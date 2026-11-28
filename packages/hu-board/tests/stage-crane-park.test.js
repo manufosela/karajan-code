@@ -44,6 +44,22 @@ describe('the crane always in sight', () => {
     expect(loadAt(trip, trip.at + FETCH_MS + CRANE_MS)).toMatchObject({ x: trip.to.x, y: trip.to.y, z: trip.to.z });
   });
 
+  // #5087 (codex): a trip turned back while the hook already holds the workshop goes on from there.
+  it('turned back while carrying, the hook keeps hold and carries at once, with no new fetch', () => {
+    const turned = { ...trip, fetched: true };
+    expect(hookAt(turned, turned.at, park)).toMatchObject({ x: trip.from.x, y: trip.from.y, z: trip.from.z, carrying: true });
+    expect(loadAt(turned, turned.at + CRANE.liftMs)).toMatchObject({ y: CRANE.top });
+    expect(hookAt(turned, turned.at + CRANE_MS + RETURN_MS, park)).toBeNull();
+  });
+
+  // #5087 (codex): turned back before the hook holds it, the hook fetches from where it is, not the park.
+  it('turned back while the hook is still away, it fetches from where the hook is', () => {
+    const start = { x: 5, y: CRANE.top, z: 2.2 };
+    const turned = { ...trip, start };
+    expect(hookAt(turned, turned.at, park)).toMatchObject({ ...start, carrying: false });
+    expect(hookAt(turned, turned.at + FETCH_MS - 1, park).x).toBeCloseTo(trip.from.x, 1);
+  });
+
   it('flies the hook back to park after setting the workshop down, and only then is done', () => {
     const back = trip.at + FETCH_MS + CRANE_MS + RETURN_MS;
     expect(CRANE_TRIP_MS).toBe(FETCH_MS + CRANE_MS + RETURN_MS);

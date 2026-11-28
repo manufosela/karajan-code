@@ -42,20 +42,26 @@ const between = (a, b, k) => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: l
 
 /** Where the workshop of `trip` hangs at `now`: waiting while the hook comes, carried, then set down (never null). */
 export function loadAt(trip, now) {
-  if (now - trip.at < FETCH_MS) return { ...trip.from };
-  return craneAt(trip, now - FETCH_MS) ?? { ...trip.to };
+  const fetch = fetchOf(trip);
+  if (now - trip.at < fetch) return { ...trip.from };
+  return craneAt(trip, now - fetch) ?? { ...trip.to };
 }
+
+/** #5087: a trip turned back (`fetched: true`) has no fetch: the hook already holds the workshop. */
+const fetchOf = (trip) => (trip.fetched ? 0 : FETCH_MS);
 
 /** The hook of `trip` at `now`, `{ x, y, z, carrying }`, flying to and from `park`; null once it is back. */
 export function hookAt(trip, now, park) {
   const t = Math.max(0, now - trip.at);
-  if (t >= CRANE_TRIP_MS) return null;
-  if (t <= FETCH_MS) return { ...fetchAt(trip.from, park, t / FETCH_MS), carrying: false };
-  if (t < FETCH_MS + CRANE_MS) {
+  const fetch = fetchOf(trip);
+  if (t >= fetch + CRANE_MS + RETURN_MS) return null;
+  // KJC-TSK-1844 (#5087): a trip turned back mid-flight fetches from where the hook is (`start`), not the park.
+  if (fetch && t <= fetch) return { ...fetchAt(trip.from, trip.start ?? park, t / fetch), carrying: false };
+  if (t < fetch + CRANE_MS) {
     const { x, y, z } = loadAt(trip, now);
     return { x, y, z, carrying: true };
   }
-  return { ...returnAt(trip.to, park, (t - FETCH_MS - CRANE_MS) / RETURN_MS), carrying: false };
+  return { ...returnAt(trip.to, park, (t - fetch - CRANE_MS) / RETURN_MS), carrying: false };
 }
 
 /** Fetch: park to over `from` in the first 60 %, then down onto it. */

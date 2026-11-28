@@ -258,22 +258,30 @@ export function createHall(scene, lanes) {
     relayout();
   };
   /** KJC-TSK-1705: the crane takes a workshop from where it hangs now to `to` (its slot, or its slab). */
-  const hoist = (lane, from, to) => {
+  const hoist = (lane, from, to, { fetched = false, start = null } = {}) => {
     const shop = shops.get(lane);
-    shop.crane = { from, to, at: performance.now() };
+    shop.crane = { from, to, at: performance.now(), ...(fetched && { fetched }), ...(start && { start }) };
     shop.hook ??= hookMesh();
-    placeHook(shop.hook, park()); // KJC-TSK-1844: it starts at the park, never out of nowhere
+    // KJC-TSK-1844: it starts at the park, never out of nowhere; #5087: a turned-back trip keeps its hook.
+    if (!fetched && !start) placeHook(shop.hook, park());
     scene.add(shop.hook);
   };
   const slotOf = (lane) => ({ ...at(lane), y: 0, scale: 1 });
   const hanging = ({ group }) => ({ x: group.position.x, y: group.position.y, z: group.position.z, scale: group.scale.x });
+  /** KJC-TSK-1844 (#5087): a trip turned back goes on from where its hook is: carrying keeps hold, else it fetches from there. */
+  const turnBack = (lane, old) => {
+    const pose = hookAt(old.crane, performance.now(), park());
+    if (!pose) return hoist(lane, hanging(old), slotOf(lane));
+    if (pose.carrying) return hoist(lane, hanging(old), slotOf(lane), { fetched: true });
+    hoist(lane, hanging(old), slotOf(lane), { start: { x: pose.x, y: pose.y, z: pose.z } });
+  };
   /** Adds the lane's workshop; KJC-TSK-1705: `from` its slab on the warehouse's shelves, carried in by the crane. */
   const ensure = (lane, { from } = {}) => {
     // KJC-BUG-0623: one fading out that comes back fades in again where it stands; one on the crane turns back.
     const old = shops.get(lane);
     if (old?.leaving) {
       old.leaving = null;
-      if (old.crane) hoist(lane, hanging(old), slotOf(lane));
+      if (old.crane) turnBack(lane, old);
       else old.born = performance.now();
       return true;
     }
