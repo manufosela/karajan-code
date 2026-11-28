@@ -41,19 +41,27 @@ function canonical(dir, file) {
 
 /**
  * Which files the runner's default config includes, asked before running: no test can fake it (HU-5084).
- * With no listing, or a failed one, every file counts as included.
+ * With no listing, or a failed one, every file counts as included; a failed one is said.
  */
-async function inclusionFilter({ command, listArgs }, { dir, files }, run) {
-  if (!listArgs) return () => true;
-  const { exitCode, stdout = "" } = await run(command, [...listArgs, ...files], { cwd: dir });
-  if (exitCode !== 0) return () => true;
-  const lines = stdout.split("\n").map((line) => line.trim().replace(PROJECT_LABEL, ""));
+async function inclusionFilter({ name, command, listArgs }, { dir, files }, run) {
+  const everyFile = () => true;
+  if (!listArgs) return { isIncluded: everyFile };
+  const asked = await run(command, [...listArgs, ...files], { cwd: dir });
+  if (asked.exitCode !== 0) return { isIncluded: everyFile, listingFailure: listingFailureNote(name, asked) };
+  const lines = (asked.stdout ?? "").split("\n").map((line) => line.trim().replace(PROJECT_LABEL, ""));
   const listed = new Set(lines.filter(Boolean).map((line) => canonical(dir, line)));
-  return (file) => listed.has(canonical(dir, file));
+  return { isIncluded: (file) => listed.has(canonical(dir, file)) };
 }
 
-function outputTail({ stdout = "", stderr = "" }) {
-  const tail = `${stdout}\n${stderr}`.trim().split("\n").slice(-TAIL_LINES).join("\n");
+const joinedOutput = ({ stdout = "", stderr = "" }) => `${stdout}\n${stderr}`.trim();
+
+function listingFailureNote(runnerName, output) {
+  const [firstLine] = joinedOutput(output).split("\n");
+  return `could not ask ${runnerName} which files its config includes (${firstLine.trim() || "no output"}): ran them all`;
+}
+
+function outputTail(output) {
+  const tail = joinedOutput(output).split("\n").slice(-TAIL_LINES).join("\n");
   return tail.length > MAX_OUTPUT_CHARS ? tail.slice(-MAX_OUTPUT_CHARS) : tail;
 }
 
@@ -114,20 +122,22 @@ async function runGroup(whole, detectGroup, run) {
   const detected = await detectGroup(group.dir);
   const runner = runnerFor(detected ?? {});
   if (!runner) return { group, playwright, skipped: detected?.framework || "this project" };
-  const isIncluded = await inclusionFilter(runner, group, run);
+  const { isIncluded, listingFailure } = await inclusionFilter(runner, group, run);
   const included = narrow(group, isIncluded);
   const unincluded = narrow(group, (file) => !isIncluded(file)).repoFiles;
   if (included.files.length === 0) return { group: included, playwright, unincluded };
   const result = await run(runner.command, [...runner.args, ...included.files], { cwd: group.dir });
-  return { group: included, playwright, unincluded, runner, result };
+  return { group: included, playwright, unincluded, listingFailure, runner, result };
 }
+
+const listingFailures = (outcomes) => outcomes.map((outcome) => outcome.listingFailure).filter(Boolean);
 
 const runnerNames = (outcomes) => [...new Set(outcomes.map((outcome) => outcome.runner.name))].join(", ");
 
 function failure(reds) {
   const files = reds.flatMap((red) => red.group.repoFiles);
   const summary = `${files.length} test file(s) of the diff fail with ${runnerNames(reds)}: ${files.join(", ")}`;
-  const description = [summary, ...reds.map((red) => outputTail(red.result))].join("\n");
+  const description = [...listingFailures(reds), summary,...reds.map((red) => outputTail(red.result))].join("\n");
   return { rejection: { verdict: "rejected", reviewer: "diff-tests", issues: [{ severity: "high", description }] }, note: null };
 }
 
@@ -138,7 +148,8 @@ function successNote(outcomes) {
     const count = ran.reduce((sum, outcome) => sum + outcome.group.files.length, 0);
     notes.push(`${count} test file(s) of the diff passed with ${runnerNames(ran)}`);
   }
-  for (const { group, skipped } of outcomes.filter((outcome) => outcome.skipped)) {
+  notes.push(...listingFailures(outcomes));
+  for (const { group, skipped }of outcomes.filter((outcome) => outcome.skipped)) {
     notes.push(`${group.files.length} test file(s) in the diff not run: no runner kj knows for ${skipped}`);
   }
   const unincluded = outcomes.flatMap((outcome) => outcome.unincluded ?? []);

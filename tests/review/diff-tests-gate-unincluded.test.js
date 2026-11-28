@@ -62,10 +62,21 @@ describe("diffTestsGate with files the runner's default config does not include 
     },
   );
 
-  it("a failed listing skips nothing: every file runs", async () => {
-    const run = fakeRunner(undefined, () => ({ exitCode: 1, stdout: "", stderr: "Unknown option `--filesOnly`" }));
+  const FAILED = "could not ask vitest which files its config includes (Unknown option `--filesOnly`): ran them all";
+  const failedListing = () => ({ exitCode: 1, stdout: "", stderr: "Unknown option `--filesOnly`\nat cli.js:1" });
+
+  it("a failed listing skips nothing: every file runs, and the note says why", async () => {
+    const run = fakeRunner(undefined, failedListing);
     const out = await gate(run);
     expect(testRuns(run)).toEqual([["npx", ["vitest", "run", KEPT, LEFT_OUT], { cwd: "/nowhere" }]]);
-    expect(out.note).toBe("2 test file(s) of the diff passed with vitest");
+    expect(out.note).toBe(`2 test file(s) of the diff passed with vitest; ${FAILED}`);
+  });
+
+  it("a red run after a failed listing starts the rejection with the reason", async () => {
+    const run = fakeRunner({ exitCode: 1, stdout: "AssertionError", stderr: "" }, failedListing);
+    const out = await gate(run);
+    const { description } = out.rejection.issues[0];
+    expect(description.startsWith(`${FAILED}\n`)).toBe(true);
+    expect(description).toMatch(/2 test file\(s\) of the diff fail with vitest/);
   });
 });
