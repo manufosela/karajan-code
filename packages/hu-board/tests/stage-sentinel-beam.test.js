@@ -32,6 +32,16 @@ describe('the Sentinel\'s watch beam', () => {
     expect(beamAt(watch, 1000 + BEAM_MS + 1, xOf, zOf)).toBeNull();
   });
 
+  // #5091 (codex): two hosts in one lane sit at different seats; the beam finds the one it checks.
+  it('aims at the seat of the very session it checks, the second host of a lane too', () => {
+    const seatOf = (sid) => ({ h1: 0, h2: 1 })[sid];
+    const watch = withWatch({}, { ...beat('a'), id: 'h2' }, 1000);
+    const beam = beamAt(watch, 1000 + BEAM_MS / 2, xOf, zOf, seatOf);
+    expect(beam.to.x).toBeCloseTo(spotOf('host', xOf('a'), 1, zOf('a')).x);
+    const denied = withWatch(watch, { ...deny('a'), sid: 'h2' }, 5000);
+    expect(beamAt(denied, 6000, xOf, zOf, seatOf).to.x).toBeCloseTo(spotOf('host', xOf('a'), 1, zOf('a')).x);
+  });
+
   it('turns red on a denial and stays on that host while it answers', () => {
     const watch = withWatch(withWatch({}, beat('main'), 0), deny('a'), 5000);
     const beam = beamAt(watch, 5000 + 2000, xOf, zOf);

@@ -396,7 +396,9 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       const sentinel = sentinelAt(watch, now, hall.xOf, hall.zOf);
       pieces.sentinel.group.position.set(sentinel.x, sentinel.y, sentinel.z);
       pieces.sentinel.group.rotation.y = sentinel.yaw;
-      sentinelBeam.show(beamAt(watch, now, hall.xOf, hall.zOf), now); // KJC-TSK-1843
+      // KJC-TSK-1843 (#5091): the beam lands on the seat of the very host session it checks.
+      const seatOf = (sid) => floor.present().find((w) => w.role === 'host' && w.id === sid)?.slot;
+      sentinelBeam.show(beamAt(watch, now, hall.xOf, hall.zOf, seatOf), now);
       // KJC-TSK-1584: it blinks its own light each time it lets a host's call through.
       const watchLight = lights.sentinel ?? DARK;
       pieces.sentinel.setLight(Math.max(watchLight.gold, blinkAt(watch, now)), watchLight.red);

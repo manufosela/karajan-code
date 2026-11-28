@@ -14,19 +14,22 @@ const HOST_Y = 0.8;
 
 const eyes = () => ({ x: SENTINEL_POST.x, y: SENTINEL_POST.height + EYES_LIFT, z: SENTINEL_POST.z });
 
-/** The host's place at the bench of `lane`'s workshop, where the beam lands. */
-function hostOf(lane, xOf, zOf) {
-  const spot = spotOf('host', xOf(lane), 0, zOf(lane));
+/** The host's place at its `seat` of the bench of `lane`'s workshop, where the beam lands. */
+function hostOf(lane, seat, xOf, zOf) {
+  const spot = spotOf('host', xOf(lane), seat ?? 0, zOf(lane));
   return { x: spot.x, y: HOST_Y, z: spot.z };
 }
 
 const answering = (watch, now) => watch.stop !== undefined && now - watch.stop.at >= 0 && now - watch.stop.at < ANSWER_MS;
 
-/** The beam at `now`: from the Sentinel's eyes to the host it checks, or null with nothing to show. */
-export function beamAt(watch, now, xOf, zOf) {
-  if (answering(watch, now)) return { from: eyes(), to: hostOf(watch.stop.lane, xOf, zOf), tone: 'deny', strength: 1 };
+/**
+ * The beam at `now`: from the Sentinel's eyes to the host it checks, or null with nothing to show.
+ * KJC-TSK-1843 (#5091): `seatOf(sid)` gives the checked session's seat (two hosts in a lane differ).
+ */
+export function beamAt(watch, now, xOf, zOf, seatOf = () => undefined) {
+  if (answering(watch, now)) return { from: eyes(), to: hostOf(watch.stop.lane, seatOf(watch.stop.sid), xOf, zOf), tone: 'deny', strength: 1 };
   if (watch.checked === undefined || !watch.lane) return null;
   const t = now - watch.checked;
   if (t < 0 || t >= BEAM_MS) return null;
-  return { from: eyes(), to: hostOf(watch.lane, xOf, zOf), tone: 'watch', strength: Math.sin((Math.PI * t) / BEAM_MS) };
+  return { from: eyes(), to: hostOf(watch.lane, seatOf(watch.sid), xOf, zOf), tone: 'watch', strength: Math.sin((Math.PI * t) / BEAM_MS) };
 }
