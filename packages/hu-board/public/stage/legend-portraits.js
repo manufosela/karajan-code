@@ -69,7 +69,7 @@ function thingOf(id) {
   if (id === 'wall') createWall(group).show(SAMPLE);
   if (id === 'release') createReleaseTable(group).show(SAMPLE.filter((card) => card.status === 'done'), null);
   if (id === 'drone') createDrone(group).show({ x: 0, y: 0, z: 0, carrying: true }, 0);
-  if (id === 'wall-drone') createWallDrone(group).show({ x: 0, y: 0, z: 0, carrying: null }, 0);
+  if (id === 'wall-drone') createWallDrone(group).show({ x: 0, y: 0, z: 0, carrying: null, docked: true }, 0);
   const mailbox = id === 'mailbox' ? createMailbox() : null;
   mailbox?.light(1);
   if (mailbox) group.add(mailbox.group);

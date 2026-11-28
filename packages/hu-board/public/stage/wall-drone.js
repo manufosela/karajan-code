@@ -4,14 +4,15 @@
 // the card is, takes it, flies it to where it goes, leaves it and comes back, always in sight.
 // Pure: wall-drone-mesh.js draws it.
 import { wallAt } from './layout.js';
+import { DRONE_SHAPE, PAD } from './wall-drone-shape.js';
 
 export const WALL_DRONE_TRIP_MS = 9000;
-/** How far over the top of the wall it waits. */
-export const DOCK_ABOVE = 1.2;
-/** Where it waits for `n` lanes: over the wall, a little in front, in sight. */
+/** KJC-TSK-1845: how far over the top of the wall its centre rests: on the pad. */
+export const DOCK_ABOVE = PAD.height + DRONE_SHAPE.body.radius;
+/** Where it rests for `n` lanes: on its pad on top of the wall. */
 export const dockAt = (n) => {
   const wall = wallAt(n);
-  return { x: wall.x, y: wall.y + wall.height + DOCK_ABOVE, z: wall.z + 0.8 };
+  return { x: wall.x, y: wall.y + wall.height + DOCK_ABOVE, z: wall.z };
 };
 
 const CRUISE = 5;
@@ -66,7 +67,7 @@ function legsOf(trip, xOf, zOf, n) {
 export function wallDroneAt(scheduled, now, xOf, zOf, n = 1) {
   const dock = dockAt(n);
   const trip = scheduled.find((t) => now >= t.start && now < t.start + WALL_DRONE_TRIP_MS);
-  if (!trip) return { ...dock, carrying: null };
+  if (!trip) return { ...dock, carrying: null, docked: true };
   let left = now - trip.start;
   let from = dock;
   let carrying = null;
@@ -74,11 +75,11 @@ export function wallDroneAt(scheduled, now, xOf, zOf, n = 1) {
     if (left < ms) {
       const k = ease(left / ms);
       const at = (axis) => from[axis] + (to[axis] - from[axis]) * k;
-      return { x: at('x'), y: at('y'), z: at('z'), carrying };
+      return { x: at('x'), y: at('y'), z: at('z'), carrying, docked: false };
     }
     left -= ms;
     from = to;
     carrying = holds ? trip.id : null;
   }
-  return { ...dock, carrying: null };
+  return { ...dock, carrying: null, docked: true };
 }
