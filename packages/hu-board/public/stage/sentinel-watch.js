@@ -26,9 +26,10 @@ export function placeDenial(event, workers) {
 export function withWatch(watch, event, now) {
   // KJC-BUG-0620: with no robot seen to answer it, the Sentinel stays at its post (it lights red there).
   if (event?.type === 'sentinel-deny' && event.unseen) return watch;
-  if (event?.type === 'sentinel-deny') return { ...watch, lane: lane(event), stop: { lane: lane(event), at: now } };
+  // KJC-TSK-1843 (#5091): it keeps who it checks (`sid`), so the beam finds that session's seat.
+  if (event?.type === 'sentinel-deny') return { ...watch, lane: lane(event), sid: event.sid, stop: { lane: lane(event), sid: event.sid, at: now } };
   // KJC-TSK-1584: the beat is the Sentinel checking that call and letting it through.
-  if (event?.type === 'agent-activity' && event.role === 'host' && event.phase === 'start') return { ...watch, lane: lane(event), checked: now };
+  if (event?.type === 'agent-activity' && event.role === 'host' && event.phase === 'start') return { ...watch, lane: lane(event), sid: event.id, checked: now };
   return watch;
 }
 

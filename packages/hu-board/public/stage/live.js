@@ -8,6 +8,8 @@ import { createAgentsFloor, typeOn } from './agents-floor.js';
 import { RAGAN_ACCENT } from './crew.js';
 import { WALL_DRONE_TRIP_MS, droneTrips, tripFor, wallDroneAt } from './wall-drone.js';
 import { createWallDrone } from './wall-drone-mesh.js';
+import { beamAt } from './sentinel-beam.js';
+import { createSentinelBeam } from './sentinel-beam-mesh.js';
 import { createPlumbersFloor } from './plumbers-floor.js';
 import { createCoffeeFloor } from './coffee-floor.js';
 import { createBenchNotes } from './bench-notes.js';
@@ -149,6 +151,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   // KJC-TSK-1569 (ADR 0056): the own robots wear this person's avatar.
   const floor = createAgentsFloor({ scene, camera, xOf: hall.xOf, zOf: hall.zOf, origin, avatar, doorOf: () => boothAt(hall.count()) }, working, performance.now());
   const wallDrone = createWallDrone(scene); // KJC-TSK-1832: the one drone that carries the cards
+  const sentinelBeam = createSentinelBeam(scene); // KJC-TSK-1843: its watch beam on the host it checks
   let errands = []; // the card trips, in the order they came
   const sendDrone = (event, now) => {
     const trip = tripFor(event, now);
@@ -393,6 +396,9 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       const sentinel = sentinelAt(watch, now, hall.xOf, hall.zOf);
       pieces.sentinel.group.position.set(sentinel.x, sentinel.y, sentinel.z);
       pieces.sentinel.group.rotation.y = sentinel.yaw;
+      // KJC-TSK-1843 (#5091): the beam lands on the seat of the very host session it checks.
+      const seatOf = (sid) => floor.present().find((w) => w.role === 'host' && w.id === sid)?.slot;
+      sentinelBeam.show(beamAt(watch, now, hall.xOf, hall.zOf, seatOf), now);
       // KJC-TSK-1584: it blinks its own light each time it lets a host's call through.
       const watchLight = lights.sentinel ?? DARK;
       pieces.sentinel.setLight(Math.max(watchLight.gold, blinkAt(watch, now)), watchLight.red);
