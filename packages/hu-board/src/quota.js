@@ -38,6 +38,39 @@ function jsonlFiles(dir) {
   });
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+// A cost stays null while no call of the group reported one.
+function spendOf(calls) {
+  const costs = calls.map((c) => c.costUsd).filter((v) => typeof v === 'number');
+  return { calls: calls.length, costUsd: costs.length > 0 ? costs.reduce((a, b) => a + b, 0) : null };
+}
+
+// KJC-TSK-1840: an agent with provider readings gets only those; any other agent with calls this
+// month (UTC) gets the week's (every call of the last 7 days) and the month's spend. Never a guessed percentage.
+export function quotaReport({ readings, calls, now }) {
+  const month = now.toISOString().slice(0, 7);
+  const since = now.getTime() - WEEK_MS;
+  const dated = calls.filter((c) => typeof c.ts === 'string');
+  const monthCalls = dated.filter((c) => c.ts.slice(0, 7) === month);
+  const weekCalls = dated.filter((c) => Date.parse(c.ts) >= since && Date.parse(c.ts) <= now.getTime());
+  const withReadings = [...new Set(readings.map((r) => r.agent))];
+  const spenders = [...new Set(monthCalls.map((c) => c.provider))].filter(
+    (a) => !withReadings.includes(a),
+  );
+  const entries = [
+    ...withReadings.map((agent) => ({ agent, readings: readings.filter((r) => r.agent === agent) })),
+    ...spenders.map((agent) => ({
+      agent,
+      spend: {
+        week: spendOf(weekCalls.filter((c) => c.provider === agent)),
+        month: spendOf(monthCalls.filter((c) => c.provider === agent)),
+      },
+    })),
+  ];
+  return entries.toSorted((a, b) => a.agent.localeCompare(b.agent));
+}
+
 export function latestCodexReadings(root) {
   let files;
   try {

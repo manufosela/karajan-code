@@ -24,7 +24,7 @@ function monthsBetween(from, to) {
 }
 
 /** The calls of one month; none when the month has no file. A line that is not JSON throws, naming it. */
-function readMonth(home, month) {
+export function readMonth(home, month) {
   const file = path.join(home, "usage", `${month}.jsonl`);
   if (!fs.existsSync(file)) return [];
   return fs.readFileSync(file, "utf8").split("\n").flatMap((line, i) => {
