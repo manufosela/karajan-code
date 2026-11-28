@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.42.0] - 2026-11-28
+
+PHP projects that run in Docker can commit again, the diff-tests gate no longer rejects tests it should not run, and the Sentinel starts speaking your language.
+
+### Added
+- **The Sentinel speaks the configured language, or the system's**: `language` in the project's `kj.config.yml`, then the one in your Karajan home (`KARAJAN_HOME` honoured), then the OS locale; English when there is no translation. The trailer and the first blocks come from the catalog; the rest follow (#5055).
+- **kj harden says what a Docker Makefile needs**: a target the hooks use that runs `docker compose exec` without `-T` gets a warning with the exact fix (a git hook has no TTY), and a PHP project whose Makefile runs in Docker is told which target each missing step needs (#5083).
+
+### Fixed
+- **PHP hooks use the project's own tools, never the host PHP when it runs in Docker**: the format step was php-cs-fixer on the host, with no config, in a repo that formats with Pint inside its container, so no commit could pass. Now Pint when the project has it, php-cs-fixer only with its config, phpstan and phpunit only when present, and a Makefile that runs in Docker leaves no host step (#5068).
+- **The diff-tests gate leaves Playwright's specs to their own runner**: in a package with vitest and Playwright it ran the e2e specs with vitest and rejected the review. It reads the package's `playwright.config` (testDir, testMatch, testIgnore) as text and notes those files; fixtures under `e2e/` are not tests, other languages' tests there still are (#5049).
+- **The diff-tests gate runs only the files the runner's config includes**: it asks vitest (`list --filesOnly`) or jest (`--listTests`) first, so a test excluded from the default config is noted, not taken as failing; if the runner cannot be asked, everything runs and the note says why (#5084).
+- **The upgrade-path test judges an unsigned seal as ADR 0060 asks** (#5039).
+
+### Changed
+- **kj stage**: the hall is one line of workshops in two rows, with the booth, Karajan's team and pieces on it; the crane at the warehouse, the wall drone, agents that come and go by the booth, a tilting view, and hovering any Karajan figure says what it is. The board reads each agent's quota as its provider reports it.
+
 ## [5.41.1] - 2026-11-28
 
 Public repos get warned before GitHub stops running their `pull_request_target` workflows, and a timed-out command is killed for real. 5.41.0 was tagged but never published: its release run stopped at the upgrade-path guard, which found that a repo could not merge the seal of the new pre-push (fixed below). Everything listed under 5.41.0 ships here.
