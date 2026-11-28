@@ -1,0 +1,54 @@
+// KJC-TSK-1844 (the maintainer, 2026-11-28: "no quiero que aparezcan cosas de la nada, todo lo que
+// aparezca, está o aparece desde la cabina"; the warehouse's blocks: "¿cómo se llevan esos bloques?").
+// The crane stands by the warehouse all the time, its hook parked over the rack. To move a workshop,
+// the hook flies out from there to it, carries it as before, and flies back to park. It never appears
+// out of nowhere and never vanishes where it set a workshop down.
+import { describe, expect, it } from 'vitest';
+
+import { CRANE, CRANE_MS, CRANE_TRIP_MS, FETCH_MS, RETURN_MS, craneParkAt, hookAt, loadAt } from '../public/stage/crane.js';
+import { RACK, rackX } from '../public/stage/warehouse.js';
+
+const park = craneParkAt(3);
+const trip = { from: { x: -10, y: 0, z: 2.2, scale: 1 }, to: { x: 20, y: 1, z: 2.2, scale: CRANE.small }, at: 1000 };
+
+describe('the crane always in sight', () => {
+  it('parks its hook over the warehouse rack, at the height it carries at', () => {
+    expect(park.x).toBeCloseTo(rackX(3));
+    expect(park.y).toBeCloseTo(CRANE.top);
+    expect(Math.abs(park.x - rackX(3))).toBeLessThan(RACK.w);
+  });
+
+  it('flies its empty hook out from the park to over the workshop, which waits where it is', () => {
+    expect(hookAt(trip, trip.at, park)).toMatchObject({ x: park.x, y: park.y, z: park.z, carrying: false });
+    expect(loadAt(trip, trip.at + FETCH_MS / 2)).toMatchObject({ x: trip.from.x, y: trip.from.y, z: trip.from.z });
+    // Over the workshop it comes down to it before taking it: no jump when the carry starts.
+    expect(hookAt(trip, trip.at + FETCH_MS * 0.6, park).y).toBeCloseTo(CRANE.top, 0);
+    const before = hookAt(trip, trip.at + FETCH_MS - 1, park);
+    const after = hookAt(trip, trip.at + FETCH_MS + 1, park);
+    for (const axis of ['x', 'y', 'z']) expect(Math.abs(after[axis] - before[axis])).toBeLessThan(0.05);
+    expect(before.y).toBeCloseTo(trip.from.y, 1);
+  });
+
+  it('rises from the workshop it set down before flying back: no jump when the carry ends', () => {
+    const end = trip.at + FETCH_MS + CRANE_MS;
+    const before = hookAt(trip, end - 1, park);
+    const after = hookAt(trip, end + 1, park);
+    for (const axis of ['x', 'y', 'z']) expect(Math.abs(after[axis] - before[axis])).toBeLessThan(0.05);
+  });
+
+  it('then carries the workshop as before, the hook with it', () => {
+    const now = trip.at + FETCH_MS + CRANE.liftMs + CRANE.carryMs / 2;
+    const load = loadAt(trip, now);
+    expect(load.y).toBeCloseTo(CRANE.top);
+    expect(hookAt(trip, now, park)).toMatchObject({ x: load.x, z: load.z, carrying: true });
+    expect(loadAt(trip, trip.at + FETCH_MS + CRANE_MS)).toMatchObject({ x: trip.to.x, y: trip.to.y, z: trip.to.z });
+  });
+
+  it('flies the hook back to park after setting the workshop down, and only then is done', () => {
+    const back = trip.at + FETCH_MS + CRANE_MS + RETURN_MS;
+    expect(CRANE_TRIP_MS).toBe(FETCH_MS + CRANE_MS + RETURN_MS);
+    expect(hookAt(trip, back - 1, park).carrying).toBe(false);
+    expect(hookAt(trip, back - 1, park).x).toBeCloseTo(park.x, 0);
+    expect(hookAt(trip, back, park)).toBeNull();
+  });
+});
