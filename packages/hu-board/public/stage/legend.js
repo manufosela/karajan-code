@@ -45,14 +45,22 @@ export const CARDS = [
   {
     id: 'coder', kind: 'agent', name: 'Coder',
     does: 'Writes the code of a card with a clean context and the model its level asks for.',
-    when: 'It buds out of Karajan, walks to its desk and melts back into Karajan when it finishes.',
-    calledBy: 'Karajan, when the host runs kj code (or kj run).',
+    when: 'It comes in by the booth, walks to its desk and leaves by the booth when it finishes.',
+    calledBy: 'Karajan, when the host runs kj code.',
+    marks: [COLOUR, BACKPACK, LAPTOP],
+  },
+  // KJC-TSK-1846: the reviewer is an agent of its own, at its seat while it reviews.
+  {
+    id: 'reviewer', kind: 'agent', name: 'Reviewer',
+    does: 'Reviews the exact diff of a card: a different AI from the one that wrote it.',
+    when: 'It comes in by the booth, sits at its seat in the lane while it reviews and leaves by the booth.',
+    calledBy: 'Karajan, when the host runs kj review.',
     marks: [COLOUR, BACKPACK, LAPTOP],
   },
   {
     id: 'solomon', kind: 'agent', name: 'Solomon',
     does: 'Arbitrates: a third AI decides when the coder and the reviewer do not agree.',
-    when: 'Only after the review iterations end without agreement; it goes back when it rules.',
+    when: 'Only after the review iterations end without agreement; it comes in by the booth and leaves by it when it rules.',
     calledBy: 'Karajan (kj solomon), never the coder or the reviewer.',
     marks: [{ mark: 'Robe and crown', means: 'King Solomon, the judge.' }, COLOUR, BACKPACK],
   },
@@ -79,7 +87,7 @@ export const CARDS = [
   {
     id: 'conductor', kind: 'crew', name: 'Karajan',
     does: 'Conducts the method: it launches the agents and reacts to what the method decides.',
-    when: 'Always, at the end of the row of posts.',
+    when: 'Always, in its row behind the workshops, between the team and the posts.',
     calledBy: 'A review verdict, a commit at the gates or a Ledger seal turn it to that lane.',
     marks: [{ mark: 'Green, with a baton', means: 'It waves the baton when the work passes and raises its hand when it does not.' }],
   },
@@ -100,9 +108,9 @@ export const CARDS = [
   {
     id: 'wall-drone', kind: 'thing', name: 'Wall drone',
     does: 'Carries the cards between the task wall and the lanes: a new or finished card to the wall, a started one to its lane.',
-    when: 'Docked over the wall; it flies each errand in sight, one after another.',
+    when: 'It rests on its pad on top of the wall; it flies each errand in sight, one after another.',
     calledBy: 'A card created, started or done.',
-    marks: [],
+    marks: [{ mark: 'Karajan\'s head', means: 'In Karajan\'s style: his head, green trim, guarded rotors and a gripper for the cards.' }],
   },
   // KJC-TSK-1641: the plumber who fixes a failed pipeline's belt.
   {
@@ -134,19 +142,16 @@ export const CARDS = [
   {
     id: 'sentinel', kind: 'piece', name: 'Sentinel',
     does: 'Checks every tool call of the host against the method, and stops the ones that break it.',
-    when: 'On its raised post, turned to the lane it checks; its light blinks on each call it lets through.',
-    calledBy: 'Every tool call. On a denial it flashes red at its post, turned to that lane.',
+    when: 'On its raised post, it shines a gold watch beam from its eyes to the host whose call it checks; its light blinks on each call it lets through.',
+    calledBy: 'Every tool call. While it answers a denial, its beam turns red.',
     marks: [{ mark: 'Trench coat and magnifier', means: 'Karajan as a detective: he watches every move.' }],
   },
   {
     id: 'review', kind: 'piece', name: 'AI review',
     does: 'A different AI reviews the exact diff; its verdict is bound to it.',
-    when: 'It goes to the coder\'s side while it reviews. With several reviews at once, a see-through ghost keeps its post.',
+    when: 'It goes to a lane only to stamp a verdict, then back to its post. With several at once, a see-through ghost keeps its post.',
     calledBy: 'kj review, before every commit.',
-    marks: [
-      { mark: 'Judge with a gavel', means: 'Karajan as a judge, in robe and jabot: his verdict is bound to the diff.' },
-      { mark: 'No agent', means: 'The reviewer is this piece, not an agent at a desk.' },
-    ],
+    marks: [{ mark: 'Judge with a gavel', means: 'Karajan as a judge, in robe and jabot: his verdict is bound to the diff.' }],
   },
   { id: 'gates', kind: 'piece', name: 'Git gates', does: 'Let a commit in only with a verdict from another AI; main moves only by PR.', when: 'At its post; the back edge of the lane\'s workshop lights with each commit, and it lights (gold) or flashes red at its post.', calledBy: 'Every commit and push.', marks: [{ mark: 'Doorman with a barrier', means: 'Karajan as a doorman: no commit gets in without a verdict.' }] },
   { id: 'sonar', kind: 'tool', name: 'SonarQube', does: 'Static analysis and a quality gate on the code you change.', when: 'At its post; it lights (gold) or flashes red when the gate is judged on a lane\'s work.', calledBy: 'The method, before a commit.', marks: [{ mark: 'Headphones and radar', means: 'Karajan as a radar operator: he listens for smells in the code.' }] },
@@ -159,7 +164,7 @@ export const CARDS = [
     calledBy: 'kj hu start, when a card brings skills.',
     marks: [],
   },
-  { id: 'wall', kind: 'thing', name: 'Task wall', does: 'The project\'s cards in three columns: to do, in progress, done.', when: 'Always, beside the posts.', calledBy: 'The board; the wall drone pins and fetches its cards.', marks: [] },
+  { id: 'wall', kind: 'thing', name: 'Task wall', does: 'The project\'s cards in three columns: to do, in progress, done.', when: 'Always, in Karajan\'s row, after the posts.', calledBy: 'The board; the wall drone pins and fetches its cards.', marks: [] },
   {
     id: 'release', kind: 'thing', name: 'Ready to release',
     does: 'A table with the cards done since the last release, and the counter with that release.',
@@ -171,8 +176,16 @@ export const CARDS = [
   {
     id: 'mailbox', kind: 'thing', name: 'Mailbox',
     does: 'Holds what the agents left for you to do (handoffs).',
-    when: 'Always, at the front right of the factory.',
+    when: 'Always, at the end of Karajan\'s row.',
     calledBy: 'kj handoff add.',
     marks: [{ mark: 'Amber glow, blinking', means: 'Something waits for you.' }],
+  },
+  // KJC-TSK-1844: the crane stands by the warehouse.
+  {
+    id: 'crane', kind: 'thing', name: 'Crane',
+    does: 'Carries a workshop from the hall to the warehouse, or back from it.',
+    when: 'Always, by the warehouse, its hook parked over the rack; it flies out to carry a workshop and flies back.',
+    calledBy: 'A lane stored in the warehouse or brought back from it.',
+    marks: [],
   },
 ];
