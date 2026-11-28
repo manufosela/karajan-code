@@ -20,6 +20,8 @@ const check = () => p.kj("policy", "check", "--range", "chore/kj-setup...HEAD", 
 beforeAll(() => {
   p = makeScenarioProject();
   p.kj("harden");
+  // Pin the Sentinel's language: CI runs with an English locale, the assertions are in Spanish.
+  fs.writeFileSync(path.join(p.dir, ".karajan", "kj.config.yml"), "language: es\n");
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const signer = publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
   fs.writeFileSync(path.join(p.dir, ".karajan", "supervisor-signers.json"), JSON.stringify({ signers: [{ publicKey: signer }] }));
