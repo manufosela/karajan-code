@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { diffTestFiles, diffTestsGate } from "../../src/review/diff-tests-gate.js";
+import { fakeRunner, testRuns } from "./_fake-runner.js";
 
 let root;
 const seed = (rel, text) => {
@@ -14,9 +15,9 @@ const seed = (rel, text) => {
 const config = (body) => seed("playwright.config.ts", `import { defineConfig } from "@playwright/test";\nexport default defineConfig({\n${body}\n});\n`);
 const vitest = async () => ({ framework: "vitest", language: "javascript" });
 const gate = async (liveFiles) => {
-  const run = vi.fn(async () => ({ exitCode: 0, stdout: "passed", stderr: "" }));
+  const run = fakeRunner();
   const out = await diffTestsGate({ projectDir: root, liveFiles, detect: vitest, run });
-  return { out, ran: run.mock.calls.flatMap(([, args]) => args.slice(2)) };
+  return { out, ran: testRuns(run).flatMap(([, args]) => args.slice(2)) };
 };
 
 beforeEach(() => {
