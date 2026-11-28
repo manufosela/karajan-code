@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { diffTestsGate } from "../../src/review/diff-tests-gate.js";
+import { fakeRunner, testRuns } from "./_fake-runner.js";
 
 let root;
 const seed = (rel, text = "{}") => {
@@ -14,7 +15,7 @@ const seed = (rel, text = "{}") => {
   writeFileSync(join(root, rel), text);
 };
 const vitest = async () => ({ hasTests: true, framework: "vitest", language: "javascript" });
-const green = () => vi.fn(async () => ({ exitCode: 0, stdout: "passed", stderr: "" }));
+const green = () => fakeRunner();
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "kj-diff-tests-pkg-"));
@@ -41,7 +42,7 @@ describe("diffTestsGate in a monorepo (HU-4918)", () => {
     });
     expect(run).toHaveBeenCalledWith("npx", ["vitest", "run", "tests/a.test.js"], { cwd: root });
     expect(run).toHaveBeenCalledWith("npx", ["vitest", "run", "tests/b.test.js", "tests/c.test.js"], { cwd: join(root, "packages/hu-board") });
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(testRuns(run)).toHaveLength(2);
     expect(out.note).toMatch(/3 test file\(s\) of the diff passed/);
   });
 
@@ -59,7 +60,7 @@ describe("diffTestsGate in a monorepo (HU-4918)", () => {
   });
 
   it("a red package rejects, naming its files with the repo path", async () => {
-    const run = vi.fn(async (_cmd, _args, { cwd }) => (cwd === root
+    const run = fakeRunner((_cmd, _args, { cwd }) => (cwd === root
       ? { exitCode: 0, stdout: "passed", stderr: "" }
       : { exitCode: 1, stdout: "AssertionError: expected 1 to be 2", stderr: "" }));
     const out = await diffTestsGate({ projectDir: root, liveFiles: ["tests/a.test.js", "packages/hu-board/tests/b.test.js"], detect: vitest, run });

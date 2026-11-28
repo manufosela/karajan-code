@@ -2,6 +2,7 @@
 // a red one ends the review in a rejection without calling the model.
 import { describe, expect, it, vi } from "vitest";
 import { diffTestFiles, diffTestsGate } from "../../src/review/diff-tests-gate.js";
+import { fakeRunner, testRuns } from "./_fake-runner.js";
 
 const vitest = async () => ({ hasTests: true, framework: "vitest", language: "javascript" });
 const passing = vi.fn(async () => ({ exitCode: 0, stdout: "2 passed", stderr: "" }));
@@ -15,7 +16,7 @@ describe("diffTestFiles (HU-4870)", () => {
 
 describe("diffTestsGate (HU-4870)", () => {
   it("runs the diff's test files with the project's runner and lets a green run reach the reviewer", async () => {
-    const run = vi.fn(async () => ({ exitCode: 0, stdout: "2 passed", stderr: "" }));
+    const run = fakeRunner();
     const out = await diffTestsGate({ projectDir: "/p", liveFiles: ["src/a.js", "tests/a.test.js"], detect: vitest, run });
     expect(out.rejection).toBeNull();
     expect(run).toHaveBeenCalledWith("npx", ["vitest", "run", "tests/a.test.js"], { cwd: "/p" });
@@ -23,7 +24,7 @@ describe("diffTestsGate (HU-4870)", () => {
   });
 
   it("rejects without the model when a test of the diff fails, naming the file and its error", async () => {
-    const run = vi.fn(async () => ({ exitCode: 1, stdout: "FAIL tests/a.test.js > adds\nAssertionError: expected 3 to be 4", stderr: "" }));
+    const run = fakeRunner({ exitCode: 1, stdout: "FAIL tests/a.test.js > adds\nAssertionError: expected 3 to be 4", stderr: "" });
     const out = await diffTestsGate({ projectDir: "/p", liveFiles: ["tests/a.test.js"], detect: vitest, run });
     expect(out.rejection).toMatchObject({ verdict: "rejected", reviewer: "diff-tests" });
     const [issue] = out.rejection.issues;
@@ -33,11 +34,11 @@ describe("diffTestsGate (HU-4870)", () => {
   });
 
   it("uses jest and pytest the same way", async () => {
-    const run = vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
+    const run = fakeRunner();
     await diffTestsGate({ projectDir: "/p", liveFiles: ["a.test.js"], detect: async () => ({ framework: "jest", language: "javascript" }), run });
     await diffTestsGate({ projectDir: "/p", liveFiles: ["tests/test_a.py"], detect: async () => ({ framework: "pytest", language: "python" }), run });
-    expect(run.mock.calls[0]).toEqual(["npx", ["jest", "a.test.js"], { cwd: "/p" }]);
-    expect(run.mock.calls[1]).toEqual(["python", ["-m", "pytest", "tests/test_a.py"], { cwd: "/p" }]);
+    expect(testRuns(run)[0]).toEqual(["npx", ["jest", "a.test.js"], { cwd: "/p" }]);
+    expect(testRuns(run)[1]).toEqual(["python", ["-m", "pytest", "tests/test_a.py"], { cwd: "/p" }]);
   });
 
   it("does nothing and says nothing when the diff carries no test file", async () => {
@@ -56,7 +57,7 @@ describe("diffTestsGate (HU-4870)", () => {
 
   it("keeps the error short: the tail of the output, not all of it", async () => {
     const long = Array.from({ length: 400 }, (_, i) => `line ${i}`).join("\n");
-    const run = async () => ({ exitCode: 1, stdout: long, stderr: "" });
+    const run = fakeRunner({ exitCode: 1, stdout: long, stderr: "" });
     const out = await diffTestsGate({ projectDir: "/p", liveFiles: ["tests/a.test.js"], detect: vitest, run });
     expect(out.rejection.issues[0].description.length).toBeLessThan(4000);
     expect(out.rejection.issues[0].description).toMatch(/line 399/);

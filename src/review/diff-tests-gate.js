@@ -1,6 +1,6 @@
 // HU-4870 (KJC-TSK-1761): kj review --staged runs the diff's own test files before the reviewer;
 // a red one ends the review in a rejection without calling the model.
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { runCommand } from "../utils/process.js";
 import { playwrightMatcher } from "./playwright-specs.js";
@@ -23,11 +23,33 @@ export function diffTestFiles(files) {
   });
 }
 
-function runnerFor({ framework, language }, files) {
-  if (framework === "vitest") return { name: "vitest", command: "npx", args: ["vitest", "run", ...files] };
-  if (framework === "jest") return { name: "jest", command: "npx", args: ["jest", ...files] };
-  if (framework === "pytest" || language === "python") return { name: "pytest", command: "python", args: ["-m", "pytest", ...files] };
+function runnerFor({ framework, language }) {
+  if (framework === "vitest") return { name: "vitest", command: "npx", args: ["vitest", "run"], listArgs: ["vitest", "list", "--filesOnly"] };
+  if (framework === "jest") return { name: "jest", command: "npx", args: ["jest"], listArgs: ["jest", "--listTests"] };
+  if (framework === "pytest" || language === "python") return { name: "pytest", command: "python", args: ["-m", "pytest"] };
   return null;
+}
+
+// vitest prefixes each listed path with "[project] " when the config declares projects.
+const PROJECT_LABEL = /^\[[^\]]*\]\s+/;
+
+/** The absolute path with symlinks resolved: jest lists real paths. */
+function canonical(dir, file) {
+  const absolute = path.resolve(dir, file);
+  return existsSync(absolute) ? realpathSync(absolute) : absolute;
+}
+
+/**
+ * Which files the runner's default config includes, asked before running: no test can fake it (HU-5084).
+ * With no listing, or a failed one, every file counts as included.
+ */
+async function inclusionFilter({ command, listArgs }, { dir, files }, run) {
+  if (!listArgs) return () => true;
+  const { exitCode, stdout = "" } = await run(command, [...listArgs, ...files], { cwd: dir });
+  if (exitCode !== 0) return () => true;
+  const lines = stdout.split("\n").map((line) => line.trim().replace(PROJECT_LABEL, ""));
+  const listed = new Set(lines.filter(Boolean).map((line) => canonical(dir, line)));
+  return (file) => listed.has(canonical(dir, file));
 }
 
 function outputTail({ stdout = "", stderr = "" }) {
@@ -73,22 +95,31 @@ function detectorFor(projectDir, detect) {
   return async (dir) => (dir === projectDir ? detectRoot() : (await detect(dir)) ?? detectRoot());
 }
 
+/** The group with only the files that pass `keep`. */
+function narrow({ dir, files, repoFiles }, keep) {
+  const kept = files.map((file) => keep(file));
+  return { dir, files: files.filter((_, i) => kept[i]), repoFiles: repoFiles.filter((_, i) => kept[i]) };
+}
+
 /** The group without Playwright's files (e2e needs browsers and a web server), and how many those were. */
-function withoutPlaywright({ dir, files, repoFiles }) {
-  const isPlaywright = playwrightMatcher(dir);
-  const keep = files.map((file) => !isPlaywright(file));
-  const group = { dir, files: files.filter((_, i) => keep[i]), repoFiles: repoFiles.filter((_, i) => keep[i]) };
-  return { group, playwright: files.length - group.files.length };
+function withoutPlaywright(whole) {
+  const isPlaywright = playwrightMatcher(whole.dir);
+  const group = narrow(whole, (file) => !isPlaywright(file));
+  return { group, playwright: whole.files.length - group.files.length };
 }
 
 async function runGroup(whole, detectGroup, run) {
   const { group, playwright } = withoutPlaywright(whole);
   if (group.files.length === 0) return { group, playwright };
   const detected = await detectGroup(group.dir);
-  const runner = runnerFor(detected ?? {}, group.files);
+  const runner = runnerFor(detected ?? {});
   if (!runner) return { group, playwright, skipped: detected?.framework || "this project" };
-  const result = await run(runner.command, runner.args, { cwd: group.dir });
-  return { group, playwright, runner, result };
+  const isIncluded = await inclusionFilter(runner, group, run);
+  const included = narrow(group, isIncluded);
+  const unincluded = narrow(group, (file) => !isIncluded(file)).repoFiles;
+  if (included.files.length === 0) return { group: included, playwright, unincluded };
+  const result = await run(runner.command, [...runner.args, ...included.files], { cwd: group.dir });
+  return { group: included, playwright, unincluded, runner, result };
 }
 
 const runnerNames = (outcomes) => [...new Set(outcomes.map((outcome) => outcome.runner.name))].join(", ");
@@ -109,6 +140,10 @@ function successNote(outcomes) {
   }
   for (const { group, skipped } of outcomes.filter((outcome) => outcome.skipped)) {
     notes.push(`${group.files.length} test file(s) in the diff not run: no runner kj knows for ${skipped}`);
+  }
+  const unincluded = outcomes.flatMap((outcome) => outcome.unincluded ?? []);
+  if (unincluded.length > 0) {
+    notes.push(`${unincluded.length} test file(s) in the diff not run: not included by the runner's default config: ${unincluded.join(", ")}`);
   }
   const e2e = outcomes.reduce((sum, outcome) => sum + outcome.playwright, 0);
   if (e2e > 0) notes.push(`${e2e} Playwright test file(s) in the diff not run: their own CI runs them`);

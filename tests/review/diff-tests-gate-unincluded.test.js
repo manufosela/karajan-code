@@ -1,0 +1,71 @@
+// HU-5084: a test file the runner's default config does not include is not run. The gate asks
+// the runner before running: a test can print anything, but it cannot fake a listing.
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { diffTestsGate } from "../../src/review/diff-tests-gate.js";
+import { fakeRunner, testRuns } from "./_fake-runner.js";
+
+const KEPT = "tests/a.test.js";
+const LEFT_OUT = "tests/scenarios/governance.scenario.test.js";
+const NOTE = `1 test file(s) in the diff not run: not included by the runner's default config: ${LEFT_OUT}`;
+const listed = (...lines) => () => ({ exitCode: 0, stdout: lines.join("\n"), stderr: "" });
+const gate = (run, { framework = "vitest", liveFiles = [KEPT, LEFT_OUT], projectDir = "/nowhere" } = {}) =>
+  diffTestsGate({ projectDir, liveFiles, detect: async () => ({ framework, language: "javascript" }), run });
+
+describe("diffTestsGate with files the runner's default config does not include (HU-5084)", () => {
+  it.each([
+    ["vitest", ["vitest", "list", "--filesOnly"], ["vitest", "run"], KEPT],
+    ["jest", ["jest", "--listTests"], ["jest"], `/nowhere/${KEPT}`],
+  ])("%s runs only what it lists and notes the rest", async (framework, listArgs, runArgs, line) => {
+    const run = fakeRunner(undefined, listed(line));
+    const out = await gate(run, { framework });
+    expect(run.mock.calls[0]).toEqual(["npx", [...listArgs, KEPT, LEFT_OUT], { cwd: "/nowhere" }]);
+    expect(testRuns(run)).toEqual([["npx", [...runArgs, KEPT], { cwd: "/nowhere" }]]);
+    expect(out.rejection).toBeNull();
+    expect(out.note).toBe(`1 test file(s) of the diff passed with ${framework}; ${NOTE}`);
+  });
+
+  it("runs nothing when the listing includes none of the files", async () => {
+    const run = fakeRunner(undefined, listed(""));
+    const out = await gate(run, { liveFiles: [LEFT_OUT] });
+    expect(testRuns(run)).toHaveLength(0);
+    expect(out).toEqual({ rejection: null, note: NOTE });
+  });
+
+  it("reads the project label vitest puts before each path", async () => {
+    const run = fakeRunner(undefined, listed(`[unit] ${KEPT}`));
+    await gate(run, { liveFiles: [KEPT] });
+    expect(testRuns(run)).toHaveLength(1);
+  });
+
+  it("matches jest's real paths when the project dir is a symlink", async () => {
+    const base = mkdtempSync(join(tmpdir(), "kj-diff-tests-link-"));
+    mkdirSync(join(base, "real/tests"), { recursive: true });
+    writeFileSync(join(base, "real", KEPT), "");
+    symlinkSync(join(base, "real"), join(base, "link"));
+    const run = fakeRunner(undefined, listed(join(base, "real", KEPT)));
+    await gate(run, { framework: "jest", liveFiles: [KEPT], projectDir: join(base, "link") });
+    rmSync(base, { recursive: true, force: true });
+    expect(testRuns(run)).toHaveLength(1);
+  });
+
+  it.each(["No test files found, exiting with code 1", "No tests found, exiting with code 1"])(
+    'an included red file rejects even if it prints "%s"',
+    async (message) => {
+      const run = fakeRunner({ exitCode: 1, stdout: "", stderr: message }, listed(KEPT));
+      const out = await gate(run);
+      expect(out.rejection?.verdict).toBe("rejected");
+      expect(out.rejection.issues[0].description).toMatch(/1 test file\(s\) of the diff fail with vitest: tests\/a\.test\.js/);
+      expect(out.rejection.issues[0].description).not.toContain(LEFT_OUT);
+    },
+  );
+
+  it("a failed listing skips nothing: every file runs", async () => {
+    const run = fakeRunner(undefined, () => ({ exitCode: 1, stdout: "", stderr: "Unknown option `--filesOnly`" }));
+    const out = await gate(run);
+    expect(testRuns(run)).toEqual([["npx", ["vitest", "run", KEPT, LEFT_OUT], { cwd: "/nowhere" }]]);
+    expect(out.note).toBe("2 test file(s) of the diff passed with vitest");
+  });
+});

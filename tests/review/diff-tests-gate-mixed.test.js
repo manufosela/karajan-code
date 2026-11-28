@@ -5,13 +5,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { diffTestsGate } from "../../src/review/diff-tests-gate.js";
+import { fakeRunner, testRuns } from "./_fake-runner.js";
 
 let root;
 const seed = (rel) => {
   mkdirSync(join(root, rel, ".."), { recursive: true });
   writeFileSync(join(root, rel), "{}");
 };
-const green = () => vi.fn(async () => ({ exitCode: 0, stdout: "passed", stderr: "" }));
+const green = () => fakeRunner();
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "kj-diff-tests-mixed-"));
@@ -32,7 +33,7 @@ describe("diffTestsGate with mixed runners (HU-4918)", () => {
     const detect = async (dir) => ({ framework: dir.endsWith("/a") ? "vitest" : "go", language: "javascript" });
     const run = green();
     const out = await diffTestsGate({ projectDir: root, liveFiles: ["packages/a/x.test.js", "packages/b/y.test.js"], detect, run });
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(testRuns(run)).toHaveLength(1);
     expect(out.rejection).toBeNull();
     expect(out.note).toBe("1 test file(s) of the diff passed with vitest; 1 test file(s) in the diff not run: no runner kj knows for go");
   });
