@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.41.1: public repos are warned about the Actions event policy, a timed-out command is killed for real (current)
+### v5.42.0: PHP in Docker commits again, the tests gate runs only what it should, the Sentinel speaks your language (current)
+
+PHP hooks use the project's own tools (Pint, else a configured php-cs-fixer; phpstan and phpunit only when present) and never the host PHP when the Makefile runs in Docker; `kj harden` says which `-T` a Docker Makefile target needs, since a git hook has no TTY. The diff-tests gate leaves Playwright's specs to their own runner and runs only the files the runner's config includes. The Sentinel starts answering in the language of `kj.config.yml`, or the system's. kj stage lays the hall out as one line of workshops.
+
+### v5.41.1: public repos are warned about the Actions event policy, a timed-out command is killed for real
 
 A hook template newer than a repo's judges now reaches it in two steps: `kj harden` keeps the previous template with your current settings until the seal PR moves the judges to this kj, then the next `kj harden` brings the new pre-push. 5.41.0 was tagged but never published; all of it ships here.
 

@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.41.1: los repos públicos reciben el aviso de la política de eventos de Actions, un comando que se pasa de tiempo muere de verdad (actual)
+### v5.42.0: PHP en Docker vuelve a poder commitear, el gate de tests ejecuta solo lo que debe, el Sentinel habla tu idioma (actual)
+
+Los hooks de PHP usan las herramientas del propio proyecto (Pint, o php-cs-fixer si está configurado; phpstan y phpunit solo si están) y nunca el PHP del ordenador cuando el Makefile trabaja en Docker; `kj harden` dice qué `-T` necesita un target de Docker, porque un hook de git no tiene terminal. El gate de tests deja los specs de Playwright a su propio runner y ejecuta solo los ficheros que incluye la configuración del runner. El Sentinel empieza a responder en el idioma de `kj.config.yml`, o en el del sistema. kj stage coloca la nave como una sola línea de talleres.
+
+### v5.41.1: los repos públicos reciben el aviso de la política de eventos de Actions, un comando que se pasa de tiempo muere de verdad
 
 Una plantilla de hook más nueva que los jueces de un repo le llega ahora en dos pasos: `kj harden` mantiene la plantilla anterior con tus ajustes actuales hasta que la PR del sello pasa los jueces a este kj, y el siguiente `kj harden` trae el pre-push nuevo. La 5.41.0 se etiquetó pero nunca se publicó; todo lo suyo sale aquí.
 
