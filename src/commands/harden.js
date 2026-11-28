@@ -26,7 +26,7 @@ import { detectRulesync, maybeRulesyncGenerate } from "../utils/rulesync.js";
 import { installGeminiContext } from "../harden/gemini-context.js";
 import { agentGuide } from "../harden/agent-guide.js";
 import { commandsForLanguage } from "../harden/hook-commands.js";
-import { makefileCommands } from "../harden/makefile-targets.js";
+import { makefileCommands, makefileNotes } from "../harden/makefile-targets.js";
 import { HOOK_STEPS, pinnedCommands } from "../harden/pinned-commands.js";
 import { installHooks } from "../harden/harden-engine.js";
 import { basePinOf } from "../harden/critical-seal.js";
@@ -196,6 +196,7 @@ export async function hardenCommand({
     for (const root of cmds.roots ?? []) delete root.test;
     cmds.testSkippedByCi = true;
   }
+  for (const note of makefileNotes(projectDir, cmds, roots[0]?.language)) logger.warn?.(`⚠ kj harden: ${note}`);
   // KJC-TSK-0648: branch-first guard — the base branch only moves via PR.
   // Resolved from the project's kj config (default "main"); best-effort so
   // harden keeps working on repos that never ran kj init.
