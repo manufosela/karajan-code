@@ -9,6 +9,17 @@ const POST_ROLES = Object.freeze({ review: 'reviewer', solomon: 'solomon' });
 const actingIn = (panel, role) => panel.substitutions?.[role]?.acting ?? panel[role];
 
 /**
+ * KJC-TSK-1852: the posts whose role has a worker on the floor (any workshop): their figure is out.
+ * @param {Array<{ role?: string }> | undefined} working what agents-floor's working() returns
+ * @returns {Set<string>}
+ */
+export function rowBusy(working) {
+  return new Set(Object.entries(POST_ROLES)
+    .filter(([, role]) => (working ?? []).some((w) => w.role === role))
+    .map(([post]) => post));
+}
+
+/**
  * The agent figure of each post of the row the panel names: { review: { agent, role }, solomon: ... }.
  * A role the panel does not name is left out; without a panel, no post has one.
  * @param {{ reviewer?: string, solomon?: string, substitutions?: Record<string, { acting?: string }> } | null} panel

@@ -24,6 +24,7 @@ import { avoidance } from './avoid.js';
 import { PIECE_WALK_MS, WALKS_TO_WORK, gestureAt, pieceAt, withVisit } from './piece-visit.js';
 import { DRONE_TINT } from './drone-tint.js';
 import { reviewsAt, withReviews } from './review-crew.js';
+import { rowBusy } from './row-agents.js';
 import { POST, WORKSHOP, boothAt, postX } from './layout.js';
 import { tagAt } from './screen.js';
 import { newRelease, readyToRelease, versionLine } from './release.js';
@@ -57,7 +58,7 @@ const OVER_PIECE = 1.6;
 const overPiece = (text, position, camera, origin, className) =>
   tagAt(text, position.clone().setY(position.y + OVER_PIECE), camera, { className, origin });
 
-export function createLive({ scene, pieces, crew, camera, stand, hall, wall, releaseTable, versionBoard, refit, origin }, { state: initial, tell, counts, avatar = null, warehouse = true }) {
+export function createLive({ scene, pieces, crew, camera, stand, hall, wall, releaseTable, versionBoard, refit, origin, rowPosts }, { state: initial, tell, counts, avatar = null, warehouse = true }) {
   let state = initial;
   let turn = null; // KJC-TSK-1428: the atril skills an agent just started with
   let watch = {}; // KJC-TSK-1436: the lane the Sentinel looks at and the denial it answers
@@ -266,7 +267,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     scene.add(copy);
     return copy;
   };
-  const moveReviews = (now) => {
+  const moveReviews = (now, busy) => {
     const real = pieces.review.group;
     // KJC-TSK-1850: the review figure was replaced, so the ghost and the copies are cloned again.
     const version = pieces.review.version ?? 0;
@@ -280,7 +281,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     const { pieces: out, ghost: away } = reviewsAt(reviews, now, { x: postX('review'), z: POST.z }, hall.xOf, hall.zOf);
     if (away && !ghost) ghost = ghostOf(real);
     if (ghost) ghost.visible = away;
-    real.visible = !away;
+    real.visible = !away && !busy.has('review'); // KJC-TSK-1852: one figure per agent at a time
     const lanes = new Set(out.map((p) => p.lane));
     for (const [lane, copy] of copies) if (!lanes.has(lane)) { scene.remove(copy); copies.delete(lane); }
     return out.flatMap(({ lane, by, pose, act }) => {
@@ -392,7 +393,10 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       stacked = stackOf([...folded], state.cards ?? [], lifted ? state.release : flight.before);
       stack.show(stacked, hall.count());
       conduct(now);
-      tags.push(...movePieces(now), ...moveReviews(now));
+      // KJC-TSK-1852: Solomon's post is empty while a solomon worker is on the floor (the review post, in moveReviews).
+      const busy = rowBusy(floor.working());
+      if (rowPosts) rowPosts.solomon.group.visible = !busy.has('solomon');
+      tags.push(...movePieces(now), ...moveReviews(now, busy));
       const scheduled = droneTrips(errands);
       errands = scheduled.filter((trip) => now < trip.start + WALL_DRONE_TRIP_MS);
       wallDrone.show(wallDroneAt(scheduled, now, hall.xOf, hall.zOf, hall.count()), now);

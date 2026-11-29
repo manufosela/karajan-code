@@ -103,5 +103,5 @@ export function populate(scene) {
     return [id, piece];
   }));
   scene.add(stand.group, posts.solomon.group, ...Object.values(crew).map((r) => r.root), ...Object.values(pieces).map((p) => p.group));
-  return { crew, pieces, stand, showRowAgents: rowAgentsAt(posts) };
+  return { crew, pieces, stand, showRowAgents: rowAgentsAt(posts), rowPosts: posts };
 }
