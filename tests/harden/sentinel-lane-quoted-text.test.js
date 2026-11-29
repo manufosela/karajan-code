@@ -3,6 +3,7 @@
 // messages with a slash. Narrow exemption: inert quoted text (single quotes, or
 // double quotes with no $ or backtick) and the values of known text options.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +11,8 @@ import { spawnSync, execSync } from "node:child_process";
 import { stripInertQuotes, stripTextOptionValues } from "../../src/harden/sentinel/sentinel-shell.mjs";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+
+pinSentinelLanguage("es");
 
 describe("stripInertQuotes / stripTextOptionValues", () => {
   it("blanks quoted text that does not run, keeps what does", () => {

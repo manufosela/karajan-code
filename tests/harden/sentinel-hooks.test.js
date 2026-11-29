@@ -12,10 +12,13 @@ import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { declareTestIdentity } from "./_test-identity.js";
 import { wireLegacy } from "./_legacy-wiring.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
+
+pinSentinelLanguage("es");
 
 let dir, postScript, stopScript, statePath, idEnv;
 // A suite run from a runner's subprocess (kj code) inherits KJ_POLICY_ROLE: hosts here must not.
-const hostEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "KJ_POLICY_ROLE"));
+const hostEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "KJ_POLICY_ROLE"));
 const run = (script, payload, env = {}) =>
   spawnSync("node", [script], {
     input: typeof payload === "string" ? payload : JSON.stringify(payload),
@@ -23,7 +26,7 @@ const run = (script, payload, env = {}) =>
     // The clone declares the identity the session runs as (no escape, ADR 0015).
     // rag-first has its own suite (sentinel-rag-gate.test.js): here the state
     // is an empty index, where that gate stands down.
-    env: { ...hostEnv, ...idEnv, ...env },
+    env: { ...hostEnv(), ...idEnv, ...env },
   });
 const editTool = (file, session = "s1") => ({ session_id: session, tool_name: "Edit", tool_input: { file_path: file } });
 const state = () => JSON.parse(fs.readFileSync(statePath, "utf8"));
@@ -597,7 +600,7 @@ describe("pretooluse-sentinel lane boundary (MONO-0)", () => {
     run(gate, { session_id: "s8", tool_name: "Edit", tool_input: { file_path: path.join(inTree, "src", "x.js") }, cwd: inTree });
     const spawn = (command) => spawnSync("node", [gate], {
       input: JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command } }),
-      encoding: "utf8", cwd: dir, env: { ...hostEnv },
+      encoding: "utf8", cwd: dir, env: { ...hostEnv() },
     });
     const bare = spawn("sed -i s/a/b/ .kj/worktrees/wt2/src/x.js");
     expect(bare.status).toBe(2);
@@ -723,7 +726,7 @@ describe("pretooluse-sentinel lane boundary (MONO-0)", () => {
       input: JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command: `sed -i s/a/b/ ${rel}` } }),
       encoding: "utf8",
       cwd: dir,
-      env: { ...hostEnv },
+      env: { ...hostEnv() },
     });
     expect(res.status).toBe(2);
     expect(res.stderr).toContain("carril");

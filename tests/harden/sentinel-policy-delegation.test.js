@@ -5,6 +5,7 @@
 // gate de commit falla cerrado); sin policy.yml no se paga el spawn.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -48,6 +49,8 @@ beforeEach(() => {
   fs.writeFileSync(statePath, JSON.stringify({ sessions: { s1: { edited_sources: [], edited_tests: [], escapes: [], errors: [], blocks: 0, rag_hits: ["src/a.js"], rag_queries: [{ ts: 0, text: "q", hits: ["src/a.js"] }] } } }));
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+pinSentinelLanguage("es");
 
 describe("pretooluse delega en kj policy eval --strict (PL-B)", () => {
   it("deny del motor bloquea la tool call con la regla en el mensaje", () => {

@@ -10,6 +10,9 @@ import { spawnSync, execFileSync } from "node:child_process";
 import { commitStaging } from "../../src/harden/sentinel/sentinel-shell.mjs";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
+
+pinSentinelLanguage("es");
 
 describe("commitStaging", () => {
   it("a commit after a piped review stages nothing of its own", () => {
