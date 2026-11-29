@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.43.0] - 2026-11-29
+
+A personal mode for repos whose team does not use kj, and the Sentinel's blocks in your language.
+
+### Added
+- **kj harden's personal mode**: with `harden: { personal: true }` in the kj config, kj harden leaves no team-versioned change: no CI workflows, no AGENTS.md/CLAUDE.md/GEMINI.md, no lint/format configs, no .gitignore edit, the shared agent settings untouched; `.karajan/` goes to `.git/info/exclude`, the hooks stay in the clone, and `kj harden --commit` writes the seal's record locally and commits nothing (ADR 0070). `kj check` does not count the missing team contract as drift. A repo that already versions `.karajan/` or the local agent settings is refused, with the paths; a broken kj config stops kj harden (#4811 point 3, #5001, #5124).
+- **Every PreToolUse block of the Sentinel speaks the configured language**: English or Spanish from `language` in `kj.config.yml` (project, then Karajan home), else the OS locale (#5072, #5116, #5125).
+- **The board shows each agent's quota as its provider reports it**, and kj keeps Claude's last quota report; the Sentinel notes each test run of a lane for kj stage.
+
+### Fixed
+- **A CLAUDE.md that only points at AGENTS.md is left as it is**: kj copied the pointer into AGENTS.md and deleted the file the team keeps (#5128).
+- **A test helper under test/ or e2e/ is test code, not source**: the Sonar pre-gate blocked a Playwright helper; a `sonar.test.inclusions` with no `sonar.tests` directory is now applied as Sonar does (#5112).
+
 ## [5.42.0] - 2026-11-28
 
 PHP projects that run in Docker can commit again, the diff-tests gate no longer rejects tests it should not run, and the Sentinel starts speaking your language.
