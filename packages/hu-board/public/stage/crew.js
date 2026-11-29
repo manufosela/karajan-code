@@ -69,6 +69,7 @@ function rowAgentsAt(posts) {
       if (shown.get(id)?.agent === want?.agent) continue;
       if (shown.has(id)) post.group.remove(shown.get(id).root);
       shown.delete(id);
+      post.version = (post.version ?? 0) + 1; // KJC-TSK-1850: live.js re-clones its copies when this changes
       if (!want) continue;
       // Facing the camera, at the crew's scale robotFor gives it.
       const { root } = robotFor(want, null, null);

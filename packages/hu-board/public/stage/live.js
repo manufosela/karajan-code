@@ -258,6 +258,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
    */
   const copies = new Map();
   let ghost = null;
+  let builtWith = 0;
   const seeThrough = (material) => Object.assign(material.clone(), { transparent: true, opacity: 0.25, depthWrite: false });
   const ghostOf = (group) => {
     const copy = group.clone();
@@ -267,6 +268,15 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   };
   const moveReviews = (now) => {
     const real = pieces.review.group;
+    // KJC-TSK-1850: the review figure was replaced, so the ghost and the copies are cloned again.
+    const version = pieces.review.version ?? 0;
+    if (version !== builtWith) {
+      if (ghost) scene.remove(ghost);
+      ghost = null;
+      for (const copy of copies.values()) scene.remove(copy);
+      copies.clear();
+      builtWith = version;
+    }
     const { pieces: out, ghost: away } = reviewsAt(reviews, now, { x: postX('review'), z: POST.z }, hall.xOf, hall.zOf);
     if (away && !ghost) ghost = ghostOf(real);
     if (ghost) ghost.visible = away;
