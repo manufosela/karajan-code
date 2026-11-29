@@ -14,7 +14,9 @@ import { spawnSync, execSync } from "node:child_process";
 
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
 
+pinSentinelLanguage("es");
 let dir, gate, bin;
 const hook = (script, payload, env = {}) => spawnSync("node", [script], {
   input: JSON.stringify({ session_id: "s1", ...payload }),

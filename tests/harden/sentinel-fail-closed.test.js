@@ -11,8 +11,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
 import { declareTestIdentity } from "./_test-identity.js";
 
+pinSentinelLanguage("es");
 let dir, idEnv, bin, state;
 const harness = (name) => path.join(dir, ".karajan", "harness", name);
 beforeEach(() => {

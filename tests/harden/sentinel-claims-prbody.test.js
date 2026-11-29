@@ -10,8 +10,10 @@ import path from "node:path";
 import { spawnSync, execSync } from "node:child_process";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
 import { declareTestIdentity } from "./_test-identity.js";
 
+pinSentinelLanguage("es");
 let dir, pre, home, bin, idEnv;
 // Same shim as the Stop-gate suite: the hook spawns `kj` from PATH and fails
 // OPEN without it; CI has no global kj, so point a shim at this checkout.

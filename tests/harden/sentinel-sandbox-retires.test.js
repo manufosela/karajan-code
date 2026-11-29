@@ -8,8 +8,10 @@ import path from "node:path";
 import { spawnSync, execSync } from "node:child_process";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
 import { declareTestIdentity } from "./_test-identity.js";
 
+pinSentinelLanguage("es");
 let dir, pre, idEnv, savedRole;
 const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 // KJC-BUG-0541: run inside a kj code coder, process.env carries KJ_POLICY_ROLE, and the Sentinel

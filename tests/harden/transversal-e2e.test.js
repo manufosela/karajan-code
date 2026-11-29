@@ -9,6 +9,7 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readRagLedger } from "../../src/review/rag-ledger.js";
+import { sentinelLocale } from "./_sentinel-lang.js";
 
 const HOOK = fileURLToPath(new URL("../../bin/kj-hook.js", import.meta.url));
 const KJ = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
@@ -56,7 +57,7 @@ describe("a transversal session over two child repos, real guards (ADR 0055 step
     fs.mkdirSync(parent);
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, "kj"), `#!/bin/sh\nexec "${process.execPath}" "${KJ}" "$@"\n`, { mode: 0o755 });
-    env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, KARAJAN_HOME: path.join(root, "kjhome"), KJ_SENTINEL_OFF: "", CLAUDECODE: "" };
+    env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, KARAJAN_HOME: path.join(root, "kjhome"), KJ_SENTINEL_OFF: "", CLAUDECODE: "", ...sentinelLocale("es") };
     for (const k of Object.keys(env)) if (k.startsWith("GIT_") || k === "VITEST") delete env[k];
     fs.writeFileSync(path.join(parent, ".claude-transversal"), "");
     a = repo("a");
