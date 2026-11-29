@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.42.0: PHP en Docker vuelve a poder commitear, el gate de tests ejecuta solo lo que debe, el Sentinel habla tu idioma (actual)
+### v5.43.0: un modo personal para equipos que no usan kj, el Sentinel entero en tu idioma (actual)
+
+`harden: { personal: true }` en la configuración de kj hace que `kj harden` no deje ningún cambio versionado del equipo: ni workflows, ni ficheros de reglas del agente, ni configuraciones, ni cambios en .gitignore; `.karajan/` queda fuera de git y el sello no hace commit. Todos los bloqueos que el Sentinel lanza antes de una herramienta siguen ya el `language` de `kj.config.yml`, o el del sistema. Un CLAUDE.md que solo remite a AGENTS.md se deja como está, y un fichero de ayuda para tests bajo `test/` o `e2e/` cuenta como código de test para el gate de Sonar.
+
+### v5.42.0: PHP en Docker vuelve a poder commitear, el gate de tests ejecuta solo lo que debe, el Sentinel habla tu idioma
 
 Los hooks de PHP usan las herramientas del propio proyecto (Pint, o php-cs-fixer si está configurado; phpstan y phpunit solo si están) y nunca el PHP del ordenador cuando el Makefile trabaja en Docker; `kj harden` dice qué `-T` necesita un target de Docker, porque un hook de git no tiene terminal. El gate de tests deja los specs de Playwright a su propio runner y ejecuta solo los ficheros que incluye la configuración del runner. El Sentinel empieza a responder en el idioma de `kj.config.yml`, o en el del sistema. kj stage coloca la nave como una sola línea de talleres.
 
