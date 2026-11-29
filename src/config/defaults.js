@@ -110,6 +110,7 @@ const DEFAULTS = {
   review_rules: "./.karajan/review-rules.md",
   coder_rules: "./.karajan/coder-rules.md",
   base_branch: "main",
+  harden: { personal: false },
   coder_options: { model: null, auto_approve: true, fallback_coder: null },
   // KJC-BUG-0217: los flags con los que kj invoca el CLI de cada provider son
   // los que su version acepta, y eso cambia con el CLI. Aqui se declaran por

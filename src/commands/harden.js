@@ -34,7 +34,8 @@ import { installHarnessHooks } from "../harden/harness-hooks.js";
 import { installSentinelHooks } from "../harden/sentinel-hooks.js";
 import { installTransversalWiring, isTransversalParent, uninstallTransversalWiring } from "../harden/transversal-install.js";
 import { installSandbox } from "../harden/sandbox.js";
-import { ensureContractBlockPresent, ensureGateTrackable } from "../review/gate-gitignore.js";
+import { ensureContractBlockPresent, ensureGateTrackable, excludeLocalArtifacts, PERSONAL_EXCLUDES } from "../review/gate-gitignore.js";
+import { assertNothingTracked, isPersonalMode, PERSONAL_NO_INTERACTIVE, PERSONAL_NOTICE, PERSONAL_REASON } from "../harden/personal-mode.js";
 import { detectStackRoots } from "../harden/stack-roots.js";
 import { detectPackageManager, installWorkflows, plannedQualityBody, resolveKjPin } from "../harden/workflow-engine.js";
 import { adviseBranchProtection, baseBranchRequiredChecks } from "../harden/branch-protection.js";
@@ -163,6 +164,16 @@ export async function hardenCommand({
     return { ok: true, report: true, ...result };
   }
 
+  // HU-5001: read before --interactive, so no path writes team-versioned files in personal mode.
+  let personal;
+  try {
+    personal = await isPersonalMode(projectDir);
+    if (personal) assertNothingTracked(projectDir);
+  } catch (err) {
+    return failHarden(err.message, { json, logger });
+  }
+  if (personal && interactive) return failHarden(PERSONAL_NO_INTERACTIVE, { json, logger });
+
   // --interactive: adopt the kj standard piece by piece, default-safe (keep the
   // user's own). Only meaningful with a TTY — without one (CI, --json) we fall
   // through to the normal seed-if-absent install so nothing breaks (KJC-TSK-0567).
@@ -182,13 +193,15 @@ export async function hardenCommand({
     }
   }
 
+  if (personal) logger.info?.(PERSONAL_NOTICE);
+  const scope = personal ? { config: false, ci: false, guidelines: false } : { config, ci, guidelines };
   const roots = detectStackRoots(projectDir, { only: onlyDirs, exclude: excludeDirs });
   const cmds = await resolveHookCmds(projectDir, roots, { only: onlyDirs, exclude: excludeDirs });
   // KJC-TSK-0647: CI already running the suite per PR ⇒ pre-push drops its
   // test command (false-red source under local parallelism); opt back in
   // via package.json kj.harden.test_on_push.
   // KJC-BUG-0611: the CI this run installs counts, or the second run rewrites the sealed pre-push.
-  const installsCiTests = ci && profile !== "minimal" && runsTests(plannedQualityBody(projectDir, roots));
+  const installsCiTests = scope.ci && profile !== "minimal" && runsTests(plannedQualityBody(projectDir, roots));
   const top = resolveTestOnPush({ projectDir, repoCfg, testCmd: cmds.test ?? cmds.roots?.find((r) => r.test)?.test, installsCiTests });
   if (top.reason) {
     logger.info?.(`kj harden: ${top.reason}`);
@@ -203,7 +216,7 @@ export async function hardenCommand({
   const baseBranch = await resolveBaseBranch(projectDir, loadConfig, logger);
   const commitConvention = await resolveCommitConvention(projectDir);
   // HU-5032: resolved once; the workflows pin it and, on a base with no judges yet, it is the judge.
-  const pin = ci && profile !== "minimal" ? await resolveKjPin({ projectDir, fetchFn }) : null;
+  const pin = scope.ci && profile !== "minimal" ? await resolveKjPin({ projectDir, fetchFn }) : null;
   let result;
   try {
     result = await installSupervisor({ projectDir, profile, cmds, dryRun, baseBranch, commitConvention, commitSupervisor, sandbox, pin, logger });
@@ -212,12 +225,13 @@ export async function hardenCommand({
     else logger.error?.(`kj harden: ${err.message}`);
     return { ok: false, error: err.message };
   }
-  const out = { ok: true, ...result, ...(await installExtras({ projectDir, roots, profile, config, ci, guidelines, mutation, dryRun, logger, baseBranch, pin })) };
+  const out = { ok: true, ...result, ...(await installExtras({ projectDir, roots, profile, ...scope, mutation, dryRun, logger, baseBranch, pin })) };
   // KJC-BUG-0289 (#1984): what kj harden generates, kj commits (KJC-BUG-0273's
   // path): only that, never on the base branch. Left to the agent, 3.2k generated
   // lines exceeded its own PR size and stayed untracked. The seal (--commit, ADR
   // 0009) stays a human act over the supervisor alone.
-  if (!dryRun) {
+  if (!dryRun && personal) out.contract = await keepInClone(projectDir, logger);
+  else if (!dryRun) {
     // HU-4393: a repo hardened by an older kj keeps its old .karajan block; complete it.
     if ((await ensureGateTrackable(projectDir)).changed) logger.info?.("kj harden: .gitignore .karajan block completed");
     // KJC-BUG-0609: a repo never kj-init'ed has no block at all; kj's runtime (.karajan/traces) stayed untracked.
@@ -237,8 +251,15 @@ export async function hardenCommand({
   }
 
   printHardenSummary({ out, result, profile, dryRun, logger });
-  if (!dryRun) await afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, logger });
+  if (!dryRun) await afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, personal, logger });
   return out;
+}
+
+/** A harden that stops before writing anything: the reason, said once, and ok:false (exit 1). */
+function failHarden(error, { json, logger }) {
+  if (json) logger.info?.(JSON.stringify({ ok: false, error }));
+  else logger.error?.(`kj harden: ${error}`);
+  return { ok: false, error };
 }
 
 /** ADR 0055 step 4: a marked transversal parent gets only the hook wiring. null = not one, carry on. */
@@ -255,6 +276,17 @@ function hardenTransversal({ projectDir, uninstallTransversal, dryRun, logger })
     return { ok: true, transversal: true, dryRun: true };
   }
   return (uninstallTransversal ? uninstallTransversalWiring : installTransversalWiring)({ parent: projectDir, logger });
+}
+
+/** HU-5001: personal mode commits no contract and keeps the whole of .karajan/ in the clone's exclude, never .gitignore. */
+async function keepInClone(projectDir, logger) {
+  await excludeLocalArtifacts(projectDir, undefined, PERSONAL_EXCLUDES);
+  try {
+    quietGit(projectDir)(["check-ignore", "-q", ".karajan/hooks/pre-commit"]);
+  } catch {
+    logger.warn?.("⚠ kj harden: .karajan/ is not in .git/info/exclude, so git status shows it; add the line .karajan/ there by hand");
+  }
+  return { committed: false, reason: PERSONAL_REASON };
 }
 
 /** git's stdout; its stderr kept off the terminal (a path missing on the base is no error here). */
@@ -368,12 +400,12 @@ function printGuideline(g, logger) {
  * KJC-TSK-1654 (ADR 0060, step 3): at critical, a seal of what kj generates renews itself;
  * what governs is left to `kj harden --commit` and said. Any other level: nothing happens here.
  */
-async function renewSeal({ out, result, projectDir, profile, kjVersion, logger }) {
+async function renewSeal({ out, result, projectDir, profile, kjVersion, personal, logger }) {
   if (readSecurityLevel({ projectDir }).level !== "critical") return;
   try {
-    const renewed = await commitSupervisorRegeneration({ projectDir, kjVersion: kjVersion ?? "unknown", generation: result.generation ?? { profile }, logger, renewal: true });
+    const renewed = await commitSupervisorRegeneration({ projectDir, kjVersion: kjVersion ?? "unknown", generation: result.generation ?? { profile }, logger, renewal: true, personal });
     out.sealRenewal = renewed;
-    if (renewed.committed) logger.info?.("kj harden: seal renewed by itself (critical level: only what kj generates changed)");
+    if (renewed.committed || renewed.reason === PERSONAL_REASON) logger.info?.("kj harden: seal renewed by itself (critical level: only what kj generates changed)");
     else if (renewed.reason === "sin drift") logger.info?.("kj harden: the seal already covers what kj generates");
     else logger.warn?.(`kj harden: ${renewed.reason}; a person seals it with kj harden --commit`);
   } catch (err) {
@@ -383,7 +415,7 @@ async function renewSeal({ out, result, projectDir, profile, kjVersion, logger }
 }
 
 /** After a real install: who works the clone, the branch protection advice and, if asked, the human seal. */
-async function afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, logger }) {
+async function afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, personal, logger }) {
   // IDN-A (KJC-TSK-0762): a hardened clone declares who works it. Captured
   // only with a human confirming; headless runs get the pending command.
   const id = await ensureIdentity({ projectDir, logger });
@@ -400,7 +432,7 @@ async function afterInstall({ out, result, projectDir, profile, commitSupervisor
   // del supervisor con procedencia sellada. Acto humano — el guard vive en
   // commitSupervisorRegeneration y rechaza sesiones de agente.
   if (!commitSupervisor) {
-    await renewSeal({ out, result, projectDir, profile, kjVersion, logger });
+    await renewSeal({ out, result, projectDir, profile, kjVersion, personal, logger });
     return;
   }
   try {
@@ -409,6 +441,7 @@ async function afterInstall({ out, result, projectDir, profile, commitSupervisor
       kjVersion: kjVersion ?? "unknown",
       generation: result.generation ?? { profile },
       logger,
+      personal,
     });
   } catch (err) {
     // Fallar ALTO (catch de codex): un --commit que no commitea no puede

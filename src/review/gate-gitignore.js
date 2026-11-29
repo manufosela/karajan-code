@@ -111,7 +111,10 @@ const LOCAL_ARTIFACTS = [
   ".karajan/plans/",
 ];
 
-export async function excludeLocalArtifacts(projectDir, run = runCommand) {
+// HU-5001: in personal mode the whole of .karajan/ is the clone's; nothing of it travels.
+export const PERSONAL_EXCLUDES = [".karajan/", ...LOCAL_ARTIFACTS.filter((a) => !a.startsWith(".karajan/"))];
+
+export async function excludeLocalArtifacts(projectDir, run = runCommand, entries = LOCAL_ARTIFACTS) {
   let file = path.join(projectDir, ".git", "info", "exclude");
   try {
     const res = await run("git", ["-C", projectDir, "rev-parse", "--git-path", "info/exclude"]);
@@ -121,7 +124,7 @@ export async function excludeLocalArtifacts(projectDir, run = runCommand) {
   let text = "";
   try { text = (await fs.readFile(file, "utf8")) || ""; } catch { /* aun no existe */ }
   const lines = new Set(text.split("\n").map((l) => l.trim()));
-  const missing = LOCAL_ARTIFACTS.filter((a) => !lines.has(a));
+  const missing = entries.filter((a) => !lines.has(a));
   if (missing.length === 0) return { changed: false, added: [] };
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });
