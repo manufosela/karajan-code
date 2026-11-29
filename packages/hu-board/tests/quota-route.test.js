@@ -69,6 +69,18 @@ describe("GET /api/quota", () => {
     fs.rmSync(codex, { recursive: true, force: true });
   });
 
+  // KJC-TSK-1840 PR3: with claude's last report kept by kj, claude gets its percentages instead.
+  it("answers claude's windows from the report kj kept, not its spend", async () => {
+    fs.mkdirSync(path.join(home, "quota"), { recursive: true });
+    const info = { unifiedWindows: { five_hour: { utilization: 0.16, resetsAt: 1 }, seven_day: { utilization: 0.49, resetsAt: 2 } } };
+    fs.writeFileSync(path.join(home, "quota", "claude.json"), JSON.stringify({ at: "2026-11-29T01:00:00Z", info }));
+    const app = express();
+    app.use("/api/quota", quotaRoutes);
+    const claude = (await request(app).get("/api/quota")).body.agents.find((a) => a.agent === "claude");
+    expect(claude.readings.map((r) => [r.window, r.usedPercent])).toEqual([["5h", 16], ["week", 49]]);
+    expect(claude.spend).toBeUndefined();
+  });
+
   it("answers codex's reading from its sessions and claude's spend from kj's record", async () => {
     const app = express();
     app.use("/api/quota", quotaRoutes);
