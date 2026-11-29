@@ -154,10 +154,12 @@ describe("pretooluse-sentinel script (stateful gate — the rule fires BEFORE th
 
   it("KJC-BUG-0164: gh que publica con atribucion a IA se deniega — inline, fichero, e ilegible", () => {
     const bash = (command) => ({ session_id: "s1", tool_name: "Bash", tool_input: { command } });
+    // HU-5072: the message follows the project's language; this suite asserts the Spanish one.
+    fs.writeFileSync(path.join(dir, ".karajan", "kj.config.yml"), "language: es\n");
     // inline
     const inline = run(gate, bash('gh pr create --title x --body "Generated with [Claude Code]"'));
     expect(inline.status).toBe(2);
-    expect(inline.stderr).toMatch(/atribucion/);
+    expect(inline.stderr).toMatch(/atribución a IA/);
     // fichero sucio
     const dirty = path.join(dir, "body.md");
     fs.writeFileSync(dirty, "Todo bien.\n\nCo-Authored-By: Claude <x@y>\n");
@@ -201,9 +203,11 @@ describe("pretooluse-sentinel script (stateful gate — the rule fires BEFORE th
   it("KJC-TSK-0822 v1.1: el fichero de la clave del movil no se toca desde la sesion", () => {
     const bash = (command) => ({ session_id: "s1", tool_name: "Bash", tool_input: { command } });
     expect(run(gate, bash("cat /home/x/.karajan/supervisor-phone.json")).status).toBe(2);
+    // HU-5072: the message follows the project's language; this suite asserts the Spanish one.
+    fs.writeFileSync(path.join(dir, ".karajan", "kj.config.yml"), "language: es\n");
     const w = run(gate, { session_id: "s1", tool_name: "Write", tool_input: { file_path: "/home/x/.karajan/supervisor-phone.json", content: "{}" } });
     expect(w.status).toBe(2);
-    expect(w.stderr).toMatch(/clave del movil/);
+    expect(w.stderr).toMatch(/clave del móvil/);
     expect(run(gate, bash("kj identity show")).status).toBe(0);
     // KJC-TSK-1084: el comando ya no se lee aqui; kj identity enroll-phone se niega solo (human-act.test.js).
     expect(run(gate, bash("kj identity enroll-phone QUJDRA==")).status).toBe(0);
