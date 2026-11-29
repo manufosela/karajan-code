@@ -148,3 +148,63 @@ export function traceHost(rootDir, call, phase, now = Date.now()) {
     writeFileSync(beatsFile, JSON.stringify(after));
   } catch { /* the trace is for the stage: it never stops a tool call */ }
 }
+
+// KJC-TSK-1825: what starts a test run, after optional VAR=value words and an optional npx/bunx.
+const PKG_MANAGERS = new Set(["npm", "pnpm", "yarn", "bun"]);
+const ALONE = new Set(["vitest", "jest", "pytest", "phpunit"]);
+const WITH_TEST = new Set(["playwright", "go", "cargo", "make", "mvn", "gradle", "./gradlew"]);
+
+/** Whether one shell segment's words start with a test runner. */
+const runsTests = (words) => {
+  let i = 0;
+  while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
+  if (words[i] === "npx" || words[i] === "bunx") i++;
+  const [first = "", second, third = ""] = words.slice(i);
+  if (ALONE.has(first)) return true;
+  if (PKG_MANAGERS.has(first)) return second === "test" || (second === "run" && /^test(?::\S+)?$/.test(third));
+  if (WITH_TEST.has(first)) return second === "test";
+  if (/^python3?$/.test(first)) return second === "-m" && (third === "pytest" || third === "unittest");
+  return first === "node" && second === "--test";
+};
+
+/** Whether a command runs the tests: one of its segments (split on ; & | and parentheses) starts with a runner. */
+const isTestCommand = (command) => String(command ?? "").split(/[;&|()]/)
+  .some((segment) => runsTests(segment.trim().split(/\s+/).filter(Boolean)));
+
+const RED_COUNT = /\b[1-9]\d*\s+(?:failed|failing|failures|errors)\b/i;
+const RED_LINE = /^\s*(?:FAIL|FAILED|not ok)\b/m;
+const GREEN_COUNT = /\b\d+\s+(?:passed|passing)\b/i;
+const GREEN_LINE = /^\s*(?:ok|PASS)\b/m;
+
+/** The outcome a summary names: red on any failure, green on passes only, else null (never guessed). */
+const summaryOutcome = (text) => {
+  if (RED_COUNT.test(text) || RED_LINE.test(text)) return "red";
+  if (GREEN_COUNT.test(text) || GREEN_LINE.test(text)) return "green";
+  return null;
+};
+
+/** KJC-TSK-1825: "red" or "green" when a Bash call ran the project's tests, else null. Pure. */
+export function testRun(call) {
+  if (call?.tool_name !== "Bash" || call.is_interrupt) return null;
+  if (!isTestCommand(call.tool_input?.command)) return null;
+  if (call.hook_event_name === "PostToolUseFailure" || call.error !== undefined) return "red";
+  const { stdout = "", stderr = "" } = call.tool_response ?? {};
+  return summaryOutcome(`${stdout}\n${stderr}`);
+}
+
+/**
+ * KJC-TSK-1825: one line `{ at, outcome, id }` in <lane>/.karajan/traces/tests.jsonl for a test run,
+ * the lane from laneOf as traceHost does. Not silenced by KJ_POLICY_ROLE: kj's own coder runs the
+ * tests too. Never throws.
+ */
+export function traceTestRun(rootDir, call, now = Date.now()) {
+  if (process.env.KJ_SENTINEL_OFF === "1") return;
+  try {
+    const outcome = testRun(call);
+    if (!outcome) return;
+    const traces = join(laneOf(rootDir, call), ".karajan", "traces");
+    mkdirSync(traces, { recursive: true });
+    const line = { at: new Date(now).toISOString(), outcome, id: String(call?.session_id ?? "default") };
+    appendFileSync(join(traces, "tests.jsonl"), JSON.stringify(line) + "\n");
+  } catch { /* the trace is for the stage: it never stops a tool call */ }
+}
