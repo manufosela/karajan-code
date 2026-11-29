@@ -8,6 +8,7 @@ import { createLive } from './live.js';
 import { acrossLanes } from './rest.js';
 import { tagAt } from './screen.js';
 import { withToken } from './token.js';
+import { fetchPanel } from './panel.js';
 import { listenPan, listenZoom, panTarget } from './zoom.js';
 import { FLIGHT_MS, flightAt, groundAt, lotAt } from './flight.js';
 import { mapName } from './cards.js';
@@ -159,6 +160,12 @@ export function startMap({ canvas, factories, token, tell, counts, avatar = null
     tellOne(live.settle().lines);
     return [factory.project, { live, own, box: mailboxOf(factory.lanes), mailbox: factory.mailbox }];
   }));
+  // KJC-TSK-1850: each factory's review and Solomon posts show the agents of its own governance panel.
+  const showAgents = () => Promise.all(placed.map(async (factory) => {
+    factory.showRowAgents(await fetchPanel(factory.project, token));
+    if (still) draw(performance.now());
+  }));
+  showAgents();
   const names = document.createElement('div');
   counts.append(names);
   function draw(ms) {
@@ -210,6 +217,7 @@ export function startMap({ canvas, factories, token, tell, counts, avatar = null
         factory.box = mailboxOf(lanes);
         factory.live.resync(acrossLanes(lanes), performance.now());
       }
+      showAgents();
       if (still) draw(performance.now());
     },
   };

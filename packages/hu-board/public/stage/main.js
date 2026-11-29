@@ -12,6 +12,7 @@ import { createMailbox } from './mailbox.js';
 import { createLive } from './live.js';
 import { acrossLanes } from './rest.js';
 import { boardToken, withToken } from './token.js';
+import { fetchPanel } from './panel.js';
 import { listenPan, listenZoom, panTarget } from './zoom.js';
 import { MARK_MS } from './marks.js';
 import { mountAvatarPanel } from './avatar-panel.js';
@@ -181,19 +182,6 @@ async function fetchState() {
   }
 }
 
-/** KJC-TSK-1670: the governance panel kj resolves for the project; null, with the reason logged, without one. */
-async function fetchPanel() {
-  try {
-    const res = await fetch(`/api/governance/panel?project=${encodeURIComponent(project)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    const body = await res.json();
-    if (!body.ok) console.warn(`kj stage: no governance panel: ${body.error}`);
-    return body.ok ? body.panel : null;
-  } catch (err) {
-    console.warn(`kj stage: no governance panel: ${err.message}`);
-    return null;
-  }
-}
-
 /** KJC-TSK-1840: each agent's quota or spend from /api/quota; null, with the reason logged, when it does not answer. */
 async function fetchQuota() {
   try {
@@ -288,7 +276,7 @@ async function start(signal) {
   };
   // KJC-TSK-1670, 1685: who is coder, reviewer and solomon, on a card on top, on open and with every check.
   const showGovernance = async () => {
-    const [panel, quota] = await Promise.all([fetchPanel(), fetchQuota()]);
+    const [panel, quota] = await Promise.all([fetchPanel(project, token), fetchQuota()]);
     if (signal.aborted) return;
     drawGovernance(panel, quota);
     // KJC-TSK-1850: the row's reviewer and Solomon follow the panel, on open and on every resync.
