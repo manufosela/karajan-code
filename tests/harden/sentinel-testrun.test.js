@@ -37,6 +37,12 @@ describe("testRun: whether a Bash call ran the tests, and how they went", () => 
     }
   });
 
+  // #5103 (codex): a multiline call runs one command per line.
+  it("a newline separates commands too", () => {
+    expect(testRun(failed("cd /path/to/project\nnpm test"))).toBe("red");
+    expect(testRun(ok("cd pkg\nnpx vitest run", "Tests  2 passed (2)"))).toBe("green");
+  });
+
   it("a call that runs no tests is not a test run", () => {
     for (const cmd of ["git status", "cat vitest.config.js", "npm install", "ls tests", "kj review --staged", "grep -r pytest docs"]) {
       expect(testRun(failed(cmd)), cmd).toBeNull();
@@ -53,6 +59,10 @@ describe("testRun: whether a Bash call ran the tests, and how they went", () => 
     expect(testRun(ok("npx vitest run", " Test Files  2 passed (2)\n      Tests  14 passed (14)"))).toBe("green");
     expect(testRun(ok("pytest -q", "12 passed in 0.31s"))).toBe("green");
     expect(testRun(ok("go test ./...", "ok  \texample.com/pkg\t0.01s"))).toBe("green");
+    // #5103 (codex): unittest ends a passing run with an uppercase OK line.
+    expect(testRun(ok("python3 -m unittest", "Ran 1 test in 0.001s\n\nOK"))).toBe("green");
+    expect(testRun(ok("python3 -m unittest", "Ran 3 tests in 0.002s\n\nOK (skipped=1)"))).toBe("green");
+    expect(testRun(ok("python3 -m unittest | tail -2", "Ran 2 tests in 0.002s\n\nFAILED (failures=1)"))).toBe("red");
   });
 
   it("a run whose exit code a pipe hid is red when its summary names failures", () => {

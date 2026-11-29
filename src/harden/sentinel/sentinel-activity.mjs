@@ -167,14 +167,14 @@ const runsTests = (words) => {
   return first === "node" && second === "--test";
 };
 
-/** Whether a command runs the tests: one of its segments (split on ; & | and parentheses) starts with a runner. */
-const isTestCommand = (command) => String(command ?? "").split(/[;&|()]/)
+/** Whether a command runs the tests: one of its segments (split on newlines, ; & | and parentheses) starts with a runner. */
+const isTestCommand = (command) => String(command ?? "").split(/[\n;&|()]/)
   .some((segment) => runsTests(segment.trim().split(/\s+/).filter(Boolean)));
 
 const RED_COUNT = /\b[1-9]\d*\s+(?:failed|failing|failures|errors)\b/i;
 const RED_LINE = /^\s*(?:FAIL|FAILED|not ok)\b/m;
 const GREEN_COUNT = /\b\d+\s+(?:passed|passing)\b/i;
-const GREEN_LINE = /^\s*(?:ok|PASS)\b/m;
+const GREEN_LINE = /^\s*(?:ok|OK|PASS)\b/m;
 
 /** The outcome a summary names: red on any failure, green on passes only, else null (never guessed). */
 const summaryOutcome = (text) => {
