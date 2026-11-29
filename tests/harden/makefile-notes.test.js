@@ -48,6 +48,13 @@ describe("a git hook has no TTY", () => {
     expect(warnings(recipe)).toEqual([]);
   });
 
+  it("sees the TTY call behind Make variables (HU-5141)", () => {
+    put("Makefile", "DC = docker compose\nDCE = ${DC} exec app\n\nlint:\n\t${DCE} composer run lint\n");
+    expect(makefileNotes(dir, { lint: "make lint" }, "go")).toEqual(["a git hook has no TTY: add -T to `docker compose exec` in the lint target"]);
+    put("Makefile", "DC = docker compose\nDCE = ${DC} exec -T app\n\nlint:\n\t${DCE} composer run lint\n");
+    expect(makefileNotes(dir, { lint: "make lint" }, "go")).toEqual([]);
+  });
+
   it("reads a pinned command from the top Makefile and a root's own from its dir", () => {
     put("Makefile", "lint:\n\tdocker compose exec app a\n");
     put("api/Makefile", "test:\n\tdocker exec -t app b\n");

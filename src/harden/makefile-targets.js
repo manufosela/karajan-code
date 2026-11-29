@@ -14,21 +14,71 @@ const MAKEFILES = ["GNUmakefile", "makefile", "Makefile"];
 const NAME = String.raw`[A-Za-z0-9][\w.-]*`;
 const RULE = new RegExp(String.raw`^(${NAME}(?:[ \t]+${NAME})*)[ \t]*:(?![:=])`);
 
-/** Each target of the root Makefile (the first one make itself would read) with its recipe lines. */
+// A variable assignment, `+=` included.
+const ASSIGNMENT = /^ *(?:(?:export|override)[ \t]+)*([\w.-]+)[ \t]*(::=|:=|\?=|\+=|=)(.*)$/;
+// `$$` is a literal `$` for the shell; `$(NAME)` and `${NAME}` are make variables.
+const REFERENCE = /\$\$|\$\(([\w.-]+)\)|\$\{([\w.-]+)\}/g;
+const MAX_DEPTH = 10; // stops a cycle such as `A = ${B}`, `B = ${A}`
+
+const MAX_VARIANTS = 64; // bounds the combinations of variables with several values
+
+const unique = (texts) => [...new Set(texts)].slice(0, MAX_VARIANTS);
+const combine = (heads, tails, glue = "") => unique(heads.flatMap((head) => tails.map((tail) => `${head}${glue}${tail}`)));
+
+/** Every text a variable may expand to; memoized per depth, so self-references stay cheap. */
+function valuesOf(name, variables, memo, depth) {
+  const key = `${name} ${depth}`;
+  if (!memo.has(key)) {
+    const candidates = (depth < MAX_DEPTH && variables.get(name)) || [""];
+    memo.set(key, unique(candidates.flatMap((value) => expand(value, variables, memo, depth + 1))));
+  }
+  return memo.get(key);
+}
+
+/** Every text this one may expand to; as in make, an unknown variable is empty. */
+function expand(text, variables, memo, depth = 0) {
+  let variants = [""];
+  let end = 0;
+  for (const { 0: reference, 1: parens, 2: braces, index } of text.matchAll(REFERENCE)) {
+    const values = reference === "$$" ? [reference] : valuesOf(parens ?? braces, variables, memo, depth);
+    variants = combine(combine(variants, [text.slice(end, index)]), values);
+    end = index + reference.length;
+  }
+  return combine(variants, [text.slice(end)]);
+}
+
+// kj cannot evaluate `ifeq`/`ifdef`, nor does it model when `:=` expands: a variable keeps every
+// raw value it is given, `?=` included. A missed Docker call blocks every commit, an over-detected
+// one only leaves a step out with a note.
+function assign(variables, [, name, operator, rest]) {
+  const value = rest.split(/(?<!\\)#/, 1)[0].trim();
+  const values = variables.get(name) ?? [];
+  if (operator !== "+=") variables.set(name, unique([...values, value]));
+  else variables.set(name, values.length > 0 ? combine(values, [value], " ") : [value]);
+}
+
+/** Each target of the root Makefile (the first one make itself would read) with its recipe lines, one per way each may expand. */
 function makefileRecipes(projectDir) {
   const recipes = new Map();
   const file = MAKEFILES.map((name) => join(projectDir, name)).find((path) => existsSync(path));
   if (!file) return recipes;
+  const variables = new Map();
   let current = [];
-  for (const line of readFileSync(file, "utf8").replaceAll(/\\\r?\n[ \t]*/g, " ").split("\n")) {
+  for (const line of readFileSync(file, "utf8").replaceAll(/\\\r?\n[ \t]*/g, " ").split(/\r?\n/)) {
     const rule = RULE.exec(line)?.[1];
+    const assignment = ASSIGNMENT.exec(line);
     if (rule) {
       current = rule.split(/[ \t]+/);
       for (const target of current) if (!recipes.has(target)) recipes.set(target, []);
     } else if (line.startsWith("\t")) {
       for (const target of current) recipes.get(target).push(line);
+    } else if (assignment) {
+      assign(variables, assignment);
     }
   }
+  // make expands a recipe when it runs it, so a variable defined further down counts too.
+  const memo = new Map();
+  for (const [target, lines] of recipes) recipes.set(target, lines.flatMap((line) => expand(line, variables, memo)));
   return recipes;
 }
 
