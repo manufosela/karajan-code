@@ -14,7 +14,7 @@ import { boardStatuses, withBoardCache } from './stage-board-cache.js';
 import { lastRelease } from './stage-release.js';
 import { sessionName, sessionWait, withSessionName } from './session-names.js';
 import { pendingHandoffs, pendingMail } from './stage-mail.js';
-import { TRACE_DIRS, activityEvent, cardEvent, decisionEvent, denialEvent, gateEvent, methodEvent, verdictEvent } from './stage-feed.js';
+import { TRACE_DIRS, activityEvent, cardEvent, decisionEvent, denialEvent, gateEvent, methodEvent, testRunEvent, verdictEvent } from './stage-feed.js';
 // The scene folds the live card events with this same function (ADR 0050).
 import { atHome, mergeCards, withCard } from '../public/stage/cards.js';
 import { laneStatus } from '../public/stage/lane-status.js';
@@ -166,7 +166,8 @@ export function lastStageState(projectDir, { tailBytes = 64 * 1024, now = Date.n
     seal: lastRecord(join(root, 'policy-decisions.jsonl'), decisionEvent, tailBytes),
     gate: lastOf(trace('commit-gate.jsonl', gateEvent)),
     // KJC-TSK-1524: the last check kj review made of each of TDD, Sonar and the Steward.
-    checks: Object.fromEntries(trace('method.jsonl', methodEvent).map(({ piece, outcome, at }) => [piece, { outcome, at }])),
+    // KJC-TSK-1825: and each test run of the lane counts as a TDD check; the newest of each piece wins.
+    checks: Object.fromEntries([...trace('method.jsonl', methodEvent), ...trace('tests.jsonl', testRunEvent)].toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at)).map(({ piece, outcome, at }) => [piece, { outcome, at }])),
     working: agentsAtWork(trace('agent-activity.jsonl', activityEvent), now, waitOf, alive).map((w) => withSessionName(w, nameOf)),
     mail: pendingMail(projectDir),
     handoffs: pendingHandoffs(projectDir), // KJC-TSK-1638: what the mail asks
