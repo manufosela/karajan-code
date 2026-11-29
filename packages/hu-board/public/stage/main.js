@@ -194,14 +194,28 @@ async function fetchPanel() {
   }
 }
 
+/** KJC-TSK-1840: each agent's quota or spend from /api/quota; null, with the reason logged, when it does not answer. */
+async function fetchQuota() {
+  try {
+    const res = await fetch('/api/quota', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error ?? `status ${res.status}`);
+    return body.agents;
+  } catch (err) {
+    console.warn(`kj stage: no quota: ${err.message}`);
+    return null;
+  }
+}
+
 /** KJC-TSK-1685: the governance card on top: a cell per role, its agent in its colour, a stand-in in amber. */
-function drawGovernance(panel) {
+function drawGovernance(panel, quota) {
   const card = document.getElementById('stage-governance');
-  const cells = panelCells(panel).map(({ role, agent, colour, standIn }) => {
+  const cells = panelCells(panel, quota ?? []).map(({ role, agent, colour, standIn, quota: line }) => {
     const cell = Object.assign(document.createElement('div'), { className: standIn ? 'stage-gov-cell stage-gov-standin' : 'stage-gov-cell' });
     const name = Object.assign(document.createElement('strong'), { textContent: agent });
     if (!standIn) name.style.color = colour; // a stand-in reads dark on its amber
     cell.append(Object.assign(document.createElement('small'), { textContent: role }), name);
+    if (line) cell.append(Object.assign(document.createElement('span'), { className: 'stage-gov-quota', textContent: line }));
     if (standIn) cell.append(Object.assign(document.createElement('em'), { textContent: standIn }));
     return cell;
   });
@@ -273,7 +287,10 @@ async function start(signal) {
     }
   };
   // KJC-TSK-1670, 1685: who is coder, reviewer and solomon, on a card on top, on open and with every check.
-  const showGovernance = async () => { const panel = await fetchPanel(); if (!signal.aborted) drawGovernance(panel); };
+  const showGovernance = async () => {
+    const [panel, quota] = await Promise.all([fetchPanel(), fetchQuota()]);
+    if (!signal.aborted) drawGovernance(panel, quota);
+  };
   showGovernance();
   signal.addEventListener('abort', () => drawGovernance(null));
   // KJC-BUG-0557: every minute, the scene checks itself against the board's state.
