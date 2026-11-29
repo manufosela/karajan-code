@@ -22,6 +22,8 @@ export const SENTINEL_GUARDS = {
   stop: () => import("./sentinel/stop.mjs"),
   sessionstart: () => import("./sentinel/sessionstart.mjs"),
   presence: () => import("./sentinel/presence.mjs"),
+  // KJC-TSK-1825: each test run of a lane, red or green, for kj stage.
+  testrun: () => import("./sentinel/testrun.mjs"),
 };
 
 // ADR 0055 step 2 (KJC-TSK-1558): the guards that judge a call before it runs.
