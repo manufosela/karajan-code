@@ -16,6 +16,9 @@ const DEFAULT_SOURCE_EXTS = [".js", ".jsx", ".ts", ".tsx", ".py", ".go", ".java"
 // A Gradle build/settings script is configuration, not code under test.
 const GRADLE_SCRIPT = /(^|\/)(build|settings)\.gradle\.kts$/;
 
+// HU-5112: a helper under these directories is test code even without a .test/.spec suffix.
+const TEST_DIRS = /(^|\/)(test|tests|__tests__|e2e)\//;
+
 /**
  * The staged files that are SOURCE by the project's own definition: source
  * extension and not a test. Shared by every gate that must tell "code" from
@@ -26,7 +29,7 @@ export function sourceFilesOf(config = {}, files = [], generated = new Set()) {
   const exts = config.development?.source_file_extensions || DEFAULT_SOURCE_EXTS;
   // Staged paths are repo-relative (no leading slash) — normalize so the
   // "/tests/" style patterns also match the top-level tests directory.
-  const isTest = (f) => patterns.some((p) => `/${f}`.includes(p));
+  const isTest = (f) => patterns.some((p) => `/${f}`.includes(p)) || TEST_DIRS.test(f);
   // KJC-BUG-0377: build output (a rebuilt docs site's _astro/*.js) is nobody's code.
   return {
     sources: files.filter((f) => !isTest(f) && !isGenerated(f) && !generated.has(f) && !GRADLE_SCRIPT.test(f) && exts.some((e) => f.endsWith(e))),

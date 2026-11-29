@@ -10,28 +10,28 @@ import { readBaseSonarLayout } from "../../src/review/sonar-layout.js";
 import { pregateResult } from "../../src/review/sonar-pregate.js";
 import { touchesCode } from "../../src/review/verify-pr.js";
 
-const layout = { tests: ["e2e"], testInclusions: ["e2e/**"], testExclusions: [], exclusions: ["gen/**"] };
+const layout = { tests: ["helpers"], testInclusions: ["helpers/**"], testExclusions: [], exclusions: ["gen/**"] };
 const none = { tests: [], testInclusions: [], testExclusions: [], exclusions: [] };
 
 describe("sonarSourcesOf", () => {
-  const files = ["src/a.ts", "e2e/fixtures.ts", "gen/x.ts", "README.md"];
+  const files = ["src/a.ts", "helpers/fixtures.ts", "gen/x.ts", "README.md"];
   it("drops test and excluded files, keeps normal sources", () => {
     expect(sonarSourcesOf({ config: {}, files, layout })).toEqual(["src/a.ts"]);
   });
   it("keeps every source with the empty layout or none", () => {
-    expect(sonarSourcesOf({ config: {}, files, layout: none })).toEqual(["src/a.ts", "e2e/fixtures.ts", "gen/x.ts"]);
-    expect(sonarSourcesOf({ config: {}, files })).toEqual(["src/a.ts", "e2e/fixtures.ts", "gen/x.ts"]);
+    expect(sonarSourcesOf({ config: {}, files, layout: none })).toEqual(["src/a.ts", "helpers/fixtures.ts", "gen/x.ts"]);
+    expect(sonarSourcesOf({ config: {}, files })).toEqual(["src/a.ts", "helpers/fixtures.ts", "gen/x.ts"]);
   });
 });
 
 describe("the other gates use it", () => {
   it("pregateResult only demands coverage of what Sonar counts", () => {
-    const r = pregateResult({ config: {}, stagedFiles: ["src/a.ts", "e2e/f.ts"], touchedLines: null, indexed: new Set(["src/a.ts"]), issues: [], keys: ["k"], totalProject: 0, layout });
+    const r = pregateResult({ config: {}, stagedFiles: ["src/a.ts", "helpers/f.ts"], touchedLines: null, indexed: new Set(["src/a.ts"]), issues: [], keys: ["k"], totalProject: 0, layout });
     expect(r.uncovered).toEqual([]);
     expect(r.covered).toEqual(["src/a.ts"]);
   });
   it("touchesCode ignores a commit that only touches test files of the layout", async () => {
-    const run = async () => ({ exitCode: 0, stdout: "e2e/f.ts\n", stderr: "" });
+    const run = async () => ({ exitCode: 0, stdout: "helpers/f.ts\n", stderr: "" });
     expect(await touchesCode("/p", "abc", run, {}, layout)).toBe(false);
     expect(await touchesCode("/p", "abc", run, {}, none)).toBe(true);
   });

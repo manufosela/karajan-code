@@ -71,6 +71,12 @@ describe("classifyBySonar", () => {
   ])("%s", (_name, lay, path, expected) => {
     expect(classifyBySonar(lay, path)).toBe(expected);
   });
+  it("HU-5112: test inclusions alone classify a helper under test/", () => {
+    const lay = layoutOf({ testInclusions: ["**/test/**/*.ts"] });
+    expect(classifyBySonar(lay, "apps/webviews/test/e2e-api-mock.ts")).toBe("test");
+    expect(classifyBySonar(lay, "apps/webviews/src/a.ts")).toBeNull();
+    expect(classifyBySonar({ ...lay, testExclusions: ["**/test/**"] }, "apps/webviews/test/e2e-api-mock.ts")).toBeNull();
+  });
   it("does not throw on a hostile pattern", () => {
     expect(() => classifyBySonar(layoutOf({ exclusions: ["(((", "[a-"] }), "x.js")).not.toThrow();
   });

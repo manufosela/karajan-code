@@ -107,6 +107,8 @@ const underEntry = (entry, file) =>
 export function classifyBySonar(layout, file) {
   const { tests = [], testInclusions = [], testExclusions = [], exclusions = [] } = layout ?? {};
   if (matchesAny(exclusions, file)) return "excluded";
+  // Sonar applies test inclusions over the sources when no test directory is declared.
+  if (tests.length === 0) return testInclusions.length > 0 && matchesAny(testInclusions, file) && !matchesAny(testExclusions, file) ? "test" : null;
   if (!tests.some((entry) => underEntry(entry, file))) return null;
   if (testInclusions.length > 0 && !matchesAny(testInclusions, file)) return null;
   return matchesAny(testExclusions, file) ? null : "test";
