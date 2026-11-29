@@ -53,6 +53,14 @@ export function methodEvent(raw) {
   return { type: 'method-check', at: r.at, piece: r.piece, outcome: r.outcome };
 }
 
+/** KJC-TSK-1825: a line of tests.jsonl (one test run of a lane) → a TDD check: red refuses, green passes. Else null. */
+export function testRunEvent(raw) {
+  const r = parse(raw);
+  const outcome = { red: 'refuse', green: 'pass' }[r?.outcome];
+  if (!r?.at || !outcome) return null;
+  return { type: 'method-check', at: r.at, piece: 'tdd', outcome };
+}
+
 /** A line of agent-activity.jsonl (traces/, or harness/ for older hooks; KJC-TSK-1429) → an agent-activity event, or null. */
 export function activityEvent(raw) {
   const r = parse(raw);
@@ -158,7 +166,7 @@ export function createTail(file) {
 export function watchStageFeed(projectDir, send, { project, watch = chokidarWatch, warn = console.warn } = {}) {
   const root = join(projectDir, '.karajan');
   const reviews = join(root, 'reviews');
-  const traceEvents = [['denials.jsonl', denialEvent], ['commit-gate.jsonl', gateEvent], ['agent-activity.jsonl', activityEvent], ['cards.jsonl', cardEvent], ['method.jsonl', methodEvent]];
+  const traceEvents = [['denials.jsonl', denialEvent], ['commit-gate.jsonl', gateEvent], ['agent-activity.jsonl', activityEvent], ['cards.jsonl', cardEvent], ['method.jsonl', methodEvent], ['tests.jsonl', testRunEvent]];
   const logs = new Map([
     [join(root, 'policy-decisions.jsonl'), decisionEvent],
     ...TRACE_DIRS.flatMap((dir) => traceEvents.map(([name, event]) => [join(root, dir, name), event])),
