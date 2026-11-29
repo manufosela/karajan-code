@@ -8,7 +8,7 @@ import { deskParts } from './desk-layout.js';
 import { createBelt } from './belt.js';
 import { leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
 import { CRANE, craneParkAt, hookAt, loadAt } from './crane.js';
-import { RACK, rackX } from './warehouse.js';
+import { RACK, rackSpot, rackX } from './warehouse.js';
 
 const matte = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.1 });
 
@@ -197,11 +197,12 @@ function placeHook(group, pose) {
 /** KJC-TSK-1844: the crane by the warehouse: a mast just right of the rack and a beam over it (x relative to the rack). */
 function craneTower() {
   const steel = matte(0x5f6b7a);
+  const z = rackSpot(0, 1).z; // KJC-TSK-1848: z does not depend on n; the crane stands by the rack's first bay
   const mast = new THREE.Mesh(new THREE.BoxGeometry(0.3, HOOK_TOP, 0.3), steel);
-  mast.position.set(RACK.w / 2 + 0.6, HOOK_TOP / 2, WORKSHOP.z);
+  mast.position.set(RACK.w / 2 + 0.6, HOOK_TOP / 2, z);
   const reach = RACK.w + 1.2;
   const beam = new THREE.Mesh(new THREE.BoxGeometry(reach + 0.3, 0.25, 0.3), steel);
-  beam.position.set(RACK.w / 2 + 0.6 - reach / 2, HOOK_TOP + 0.125, WORKSHOP.z);
+  beam.position.set(RACK.w / 2 + 0.6 - reach / 2, HOOK_TOP + 0.125, z);
   const group = new THREE.Group();
   group.add(mast, beam);
   return group;
