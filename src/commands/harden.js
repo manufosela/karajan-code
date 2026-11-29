@@ -154,23 +154,24 @@ export async function hardenCommand({
   const onlyDirs = [...(repoCfg.only ?? []), ...only];
   const excludeDirs = [...(repoCfg.exclude ?? []), ...exclude];
 
+  // HU-5001: read before --interactive, so no path writes team-versioned files in personal mode.
+  // HU-5124: and before --report, which in personal mode leaves the team contract out.
+  let personal;
+  try {
+    personal = await isPersonalMode(projectDir);
+    if (personal && !report) assertNothingTracked(projectDir);
+  } catch (err) {
+    return failHarden(err.message, { json, logger });
+  }
+
   // --report is read-only: compare against the kj standard and print/emit the
   // advisory (Advisory B, KJC-TSK-0566), honouring the same scope as an install
   // so it never proposes a root that `kj harden` would skip. Writes nothing.
   if (report) {
-    const result = compareHarden({ projectDir, profile, only: onlyDirs, exclude: excludeDirs });
+    const result = compareHarden({ projectDir, profile, only: onlyDirs, exclude: excludeDirs, personal });
     if (json) logger.info?.(JSON.stringify(result));
     else for (const line of formatAdvisoryReport(result)) logger.info?.(line);
     return { ok: true, report: true, ...result };
-  }
-
-  // HU-5001: read before --interactive, so no path writes team-versioned files in personal mode.
-  let personal;
-  try {
-    personal = await isPersonalMode(projectDir);
-    if (personal) assertNothingTracked(projectDir);
-  } catch (err) {
-    return failHarden(err.message, { json, logger });
   }
   if (personal && interactive) return failHarden(PERSONAL_NO_INTERACTIVE, { json, logger });
 
@@ -219,7 +220,7 @@ export async function hardenCommand({
   const pin = scope.ci && profile !== "minimal" ? await resolveKjPin({ projectDir, fetchFn }) : null;
   let result;
   try {
-    result = await installSupervisor({ projectDir, profile, cmds, dryRun, baseBranch, commitConvention, commitSupervisor, sandbox, pin, logger });
+    result = await installSupervisor({ projectDir, profile, cmds, dryRun, baseBranch, commitConvention, commitSupervisor, sandbox, pin, personal, logger });
   } catch (err) {
     if (json) logger.info?.(JSON.stringify({ ok: false, error: err.message }));
     else logger.error?.(`kj harden: ${err.message}`);
@@ -297,20 +298,22 @@ const judgeVersionOf = (projectDir, baseBranch, pin) =>
   basePinOf(quietGit(projectDir), baseBranch ?? undefined) ?? (pin?.version ? pin.version.split(".").slice(0, 3).map(Number) : null);
 
 /** The git hooks and, from standard up, the tool gate, the Sentinel and the optional sandbox. */
-async function installSupervisor({ projectDir, profile, cmds, dryRun, baseBranch, commitConvention, commitSupervisor, sandbox, pin, logger }) {
+async function installSupervisor({ projectDir, profile, cmds, dryRun, baseBranch, commitConvention, commitSupervisor, sandbox, pin, personal, logger }) {
   const judgeVersion = judgeVersionOf(projectDir, baseBranch, pin);
   const result = await installHooks({ projectDir, profile, cmds, dryRun, baseBranch, commitConvention, judgeVersion });
   // KJC-TSK-0710 — the TOOL gate: rules imposed at tool time (Claude Code
   // PreToolUse). Standard+ only; minimal stays hooks-lite.
   if (profile === "minimal" || dryRun) return result;
-  const hh = installHarnessHooks({ projectDir, logger });
+  // HU-5124: in personal mode the shared settings.json is the team's, so kj's hooks are not moved out of it.
+  const moveShared = !personal;
+  const hh = installHarnessHooks({ projectDir, logger, moveShared });
   result.harnessHooks = hh.wired ? "wired" : "script-only";
   // KJC-TSK-0713 — the Sentinel: method state + Stop gate (turn cannot
   // end red). Same Claude-only harness surface as the tool gate.
   // KJC-BUG-0193: solo un humano avanza lo que un humano selló. Sin
   // --commit, un guardia sellado se queda como está en lugar de quedarse
   // sin sello, que es como una sesión se dejaba sin herramientas.
-  const sh = installSentinelHooks({ projectDir, logger, human: commitSupervisor });
+  const sh = installSentinelHooks({ projectDir, logger, human: commitSupervisor, moveShared });
   result.sentinelHooks = sh.wired ? "wired" : "script-only";
   // KJC-TSK-1092/1241: the host sandbox, only when asked (kj harden --sandbox):
   // inside it kj run cannot push, open the PR or reach Sonar on localhost.

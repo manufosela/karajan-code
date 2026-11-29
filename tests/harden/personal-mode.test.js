@@ -5,9 +5,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { checkCommand } from "../../src/commands/check.js";
 import { hardenCommand } from "../../src/commands/harden.js";
+import { checkHarden } from "../../src/harden/check.js";
+import { guardCommand } from "../../src/harden/harness-hooks.js";
 import { commitSupervisorRegeneration, PROVENANCE_FILE } from "../../src/harden/supervisor-commit.js";
-import { isPersonalMode, PERSONAL_NO_INTERACTIVE, PERSONAL_REASON } from "../../src/harden/personal-mode.js";
+import { isPersonalMode, PERSONAL_NO_INTERACTIVE, PERSONAL_REASON, PERSONAL_UNCHECKED } from "../../src/harden/personal-mode.js";
 import { setNormalLevel } from "../_fixtures/set-normal-level.js";
 
 let repo;
@@ -70,7 +73,7 @@ describe("kj harden in personal mode (HU-5001)", () => {
     untouched();
   });
 
-  it.each([".karajan/hooks/pre-commit", ".claude/settings.json", ".claude/settings.local.json"])("a tracked %s refuses personal mode, writing nothing", async (file) => {
+  it.each([".karajan/hooks/pre-commit", ".claude/settings.local.json"])("a tracked %s refuses personal mode, writing nothing", async (file) => {
     mkdirSync(join(repo, dirname(file)), { recursive: true });
     writeFileSync(join(repo, file), "team\n");
     git("add", "-f", file);
@@ -85,6 +88,51 @@ describe("kj harden in personal mode (HU-5001)", () => {
     const res = await hardenCommand({ projectDir: repo, profile: "standard", interactive: true, logger: quiet() });
     expect(res).toEqual({ ok: false, error: PERSONAL_NO_INTERACTIVE });
     untouched();
+  });
+});
+
+describe("personal mode and the team's settings and contract (HU-5124)", () => {
+  const quiet = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() });
+  const lines = (logger) => logger.info.mock.calls.flat().map(String);
+  const hardenQuietly = () => hardenCommand({ projectDir: repo, profile: "standard", logger: quiet() });
+
+  it("a tracked .claude/settings.json with kj hooks stays byte for byte; the wiring goes to settings.local.json", async () => {
+    const kjHook = guardCommand("pretooluse", { blocking: true, viaKj: true });
+    const shared = `{\n    "permissions": { "allow": ["Bash(ls)"] },\n    "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": ${JSON.stringify(kjHook)} } ] } ] }\n}\n`;
+    mkdirSync(join(repo, ".claude"), { recursive: true });
+    writeFileSync(join(repo, ".claude", "settings.json"), shared);
+    git("add", ".claude/settings.json");
+    git("commit", "-q", "--no-verify", "-m", "chore: team settings");
+    expect((await hardenQuietly()).ok).toBe(true);
+    expect(readFileSync(join(repo, ".claude", "settings.json"), "utf8")).toBe(shared);
+    const local = JSON.parse(readFileSync(join(repo, ".claude", "settings.local.json"), "utf8"));
+    expect(JSON.stringify(local.hooks.PreToolUse)).toContain("pretooluse-sentinel");
+    expect(git("status", "--porcelain", "--untracked-files=all")).toBe("");
+  }, 60000);
+
+  it("kj harden --report on a personal clone reports no missing team contract, and says so once", async () => {
+    await hardenQuietly();
+    const logger = quiet();
+    const res = await hardenCommand({ projectDir: repo, profile: "standard", report: true, logger });
+    expect(res.ok).toBe(true);
+    expect(res.artifacts.map((a) => a.id)).toEqual(["sentinel", "git-hooks"]);
+    expect(res.artifacts.every((a) => a.recommendation === "keep")).toBe(true);
+    expect(lines(logger).filter((l) => l.includes(PERSONAL_UNCHECKED))).toHaveLength(1);
+  }, 60000);
+
+  it("kj check on a personal clone counts no missing workflow or config: exit 0, said once", async () => {
+    await hardenQuietly();
+    const logger = quiet();
+    expect(await checkCommand({ projectDir: repo, logger })).toBe(0);
+    expect(lines(logger)).toContain("Harness OK.");
+    expect(lines(logger).filter((l) => l.includes(PERSONAL_UNCHECKED))).toHaveLength(1);
+    expect(lines(logger).some((l) => /(config|workflow):/.test(l))).toBe(false);
+  }, 60000);
+
+  it("a kj config that does not load is a failing check, never personal mode off in silence", async () => {
+    const res = await checkHarden({ projectDir: repo, profile: "minimal", isPersonal: () => Promise.reject(new Error("bad yaml")) });
+    expect(res.ok).toBe(false);
+    expect(res.checks[0]).toEqual({ id: "personal-mode", ok: false, detail: "bad yaml" });
   });
 });
 

@@ -20,6 +20,7 @@ import { wiringState } from "./harness-hooks.js";
 import { GOVERNING_WIRING } from "./sentinel-hooks.js";
 import { CONFIGS_BY_LANGUAGE, UNIVERSAL_CONFIGS } from "./config-templates.js";
 import { detectStackRoots } from "./stack-roots.js";
+import { PERSONAL_UNCHECKED } from "./personal-mode.js";
 
 const BLOCK_VERSION = 1; // current version every markered config ships at
 
@@ -230,12 +231,12 @@ function methodPiece(projectDir, { id, what, files, missingOf }) {
     : { ...head, status: "MISSING", foundAt: null, missing, recommendation: "install", rationale: `kj harden (without --report) installs ${what}; missing: ${missing.join(", ")}` };
 }
 
-export function compareHarden({ projectDir = process.cwd(), profile = "standard", only = [], exclude = [] } = {}) {
+export function compareHarden({ projectDir = process.cwd(), profile = "standard", only = [], exclude = [], personal = false } = {}) {
   if (profile === "minimal") return { artifacts: [] };
-  const artifacts = [
-    ...METHOD_PIECES.map((piece) => methodPiece(projectDir, piece)),
-    ...UNIVERSAL_CONFIGS.map((cfg) => ({ dir: ".", ...classifyArtifact(projectDir, toArtifact(cfg)) })),
-  ];
+  const pieces = METHOD_PIECES.map((piece) => methodPiece(projectDir, piece));
+  // HU-5124: personal mode writes no config, so none is reported missing; only the method's own pieces.
+  if (personal) return { artifacts: pieces, personal: true };
+  const artifacts = [...pieces, ...UNIVERSAL_CONFIGS.map((cfg) => ({ dir: ".", ...classifyArtifact(projectDir, toArtifact(cfg)) }))];
   for (const { dir, language } of detectStackRoots(projectDir, { only, exclude })) {
     const searchDir = dir === "." ? projectDir : join(projectDir, dir);
     for (const cfg of CONFIGS_BY_LANGUAGE[language] ?? []) {
@@ -255,9 +256,9 @@ const MARK = { install: "+", update: "↑", review: "~", keep: "✓" };
  * returns an array of strings, prints nothing. One line per artifact, indented
  * bullets for each improvement, then a one-line tally.
  */
-export function formatAdvisoryReport({ artifacts = [] } = {}) {
+export function formatAdvisoryReport({ artifacts = [], personal = false } = {}) {
   if (artifacts.length === 0) return ["kj harden — nothing to compare (minimal profile or empty repo)."];
-  const lines = ["kj harden — advisory report (read-only)", ""];
+  const lines = ["kj harden — advisory report (read-only)", ...(personal ? [PERSONAL_UNCHECKED] : []), ""];
   const tally = { install: 0, update: 0, review: 0, keep: 0 };
   for (const a of artifacts) {
     tally[a.recommendation] = (tally[a.recommendation] ?? 0) + 1;

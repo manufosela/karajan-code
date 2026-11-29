@@ -15,6 +15,7 @@ import { configLeftAlone } from "./config-engine.js";
 import { CONFIGS_BY_LANGUAGE, UNIVERSAL_CONFIGS } from "./config-templates.js";
 import { readHardenConfig } from "./harden-scope.js";
 import { PROFILE_HOOKS } from "./hook-templates.js";
+import { isPersonalMode } from "./personal-mode.js";
 import { detectStackRoots } from "./stack-roots.js";
 import { ownTestWorkflow } from "./test-on-push.js";
 import { qualityWorkflowFor, WORKFLOWS } from "./workflow-templates.js";
@@ -71,8 +72,18 @@ function workflowChecks(projectDir, roots) {
   return expectedWf.map((wf) => presence(projectDir, join(WORKFLOWS_DIR, wf.file), `workflow:${wf.file}`, "missing — run kj harden"));
 }
 
-export async function checkHarden({ projectDir = process.cwd(), profile = "standard" } = {}) {
-  const checks = [];
+/** HU-5124: whether personal mode is on; a kj config that does not load is a failing check, never "off" in silence. */
+async function personalModeOf(projectDir, isPersonal) {
+  try {
+    return { personal: await isPersonal(projectDir) };
+  } catch (err) {
+    return { personal: false, check: { id: "personal-mode", ok: false, detail: err.message } };
+  }
+}
+
+export async function checkHarden({ projectDir = process.cwd(), profile = "standard", isPersonal = isPersonalMode } = {}) {
+  const { personal, check } = await personalModeOf(projectDir, isPersonal);
+  const checks = check ? [check] : [];
 
   const res = await runCommand("git", ["config", "--local", "core.hooksPath"], { cwd: projectDir });
   const hooksPath = (res.stdout ?? "").trim();
@@ -86,12 +97,13 @@ export async function checkHarden({ projectDir = process.cwd(), profile = "stand
 
   // Config + workflows ship with standard+ — and surface the greenfield gap:
   // a language now present but never hardened ⇒ its config shows as missing.
-  if (profile !== "minimal") {
+  // HU-5124: personal mode writes neither, so neither is drift there.
+  if (profile !== "minimal" && !personal) {
     // KJC-BUG-0370: the same scope (package.json kj.harden) as kj harden.
     const { only = [], exclude = [] } = readHardenConfig(projectDir);
     const roots = detectStackRoots(projectDir, { only, exclude });
     checks.push(...configChecks(projectDir, roots), ...workflowChecks(projectDir, roots));
   }
 
-  return { ok: checks.every((c) => c.ok), checks };
+  return { ok: checks.every((c) => c.ok), checks, ...(personal && { personal: true }) };
 }

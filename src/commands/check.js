@@ -5,6 +5,7 @@
  */
 
 import { checkHarden } from "../harden/check.js";
+import { PERSONAL_UNCHECKED } from "../harden/personal-mode.js";
 import { baseBranchFrom } from "../config/base-branch.js";
 import { collectMethodStats, formatMethodStats } from "../checks/method.js";
 import { createRagCoverageCheck } from "../checks/rag-coverage.js";
@@ -69,6 +70,7 @@ function verdictLine(ok, harnessOk) {
 
 function printReport({ profile, result, method, ragCoverage, aiSurface, depCooldown, audit, eventPolicy, config, ok, logger }) {
   logger.info?.(`kj check (${profile})`);
+  if (result.personal) logger.info?.(`  ${PERSONAL_UNCHECKED}`);
   for (const c of result.checks) logger.info?.(`  ${mark(c.ok)} ${c.id}: ${c.detail}`);
   if (method) logger.info?.(`  method: ${formatMethodStats(method)}`);
   logger.info?.(`  ${mark(ragCoverage.ok)} rag-coverage: ${ragCoverage.detail}`);
