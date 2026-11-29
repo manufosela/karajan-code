@@ -31,10 +31,31 @@ const paragraphs = (text) => text.split(/\n\s*\n/).map((p) => p.trim()).filter(B
 const IMPORTS_AGENTS = /^@(?:\.\/)?AGENTS\.md$/;
 const withoutAgentsImport = (text) => text.split("\n").filter((line) => !IMPORTS_AGENTS.test(line.trim())).join("\n");
 
-/** A legacy file that only imports AGENTS.md holds no copy that could drift (HU-4532, HU-4549). */
+const POINTER_MAX_CHARS = 240;
+const isHeading = (line) => /^#{1,6}\s/.test(line.trim());
+// Sentences end at . ! ? followed by space or end, and at every line break.
+const sentencesOf = (lines) =>
+  lines.flatMap((line) => line.split(/(?<=[.!?])\s+/)).map((s) => s.trim()).filter(Boolean);
+// HU-5128: a short note is part of the bridge only when EVERY sentence names AGENTS.md,
+// so no sentence can carry a rule ("See AGENTS.md. Never commit secrets.").
+const isBridgePart = (paragraph) => {
+  const lines = paragraph.split("\n").filter((line) => !isHeading(line));
+  const sentences = sentencesOf(lines);
+  if (sentences.length === 0) return true;
+  return lines.join(" ").length < POINTER_MAX_CHARS && sentences.every((s) => /AGENTS\.md/.test(s));
+};
+
+/**
+ * A legacy file that only imports AGENTS.md, plus headings and short pointer
+ * paragraphs naming it, holds no copy that could drift (HU-4532, HU-4549, HU-5128).
+ */
 export const onlyBridgesToAgents = (source) => {
   const own = handWritten(source);
-  return paragraphs(own).length > 0 && paragraphs(withoutAgentsImport(own)).length === 0;
+  if (paragraphs(own).length === 0) return false;
+  const rest = paragraphs(withoutAgentsImport(own));
+  if (rest.length === 0) return true;
+  const hasImport = own.split("\n").some((line) => IMPORTS_AGENTS.test(line.trim()));
+  return hasImport && rest.every(isBridgePart);
 };
 
 /**

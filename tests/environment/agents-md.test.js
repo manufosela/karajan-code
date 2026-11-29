@@ -75,6 +75,42 @@ describe("migrateLegacyAgentFiles (KJC-TSK-1504)", () => {
     expect(existsSync(join(dir, "CLAUDE.md"))).toBe(false);
   });
 
+  // HU-5128: the import plus a heading and a short pointer to AGENTS.md is still a bridge.
+  it("leaves a CLAUDE.md that is the import, a heading and a short pointer to AGENTS.md", () => {
+    write("AGENTS.md", "# Rules\n");
+    write("CLAUDE.md", "# Claude\n\n@AGENTS.md\n\nSee AGENTS.md.\n");
+    write("GEMINI.md", "@AGENTS.md\n\nThe agent rules of this project live in AGENTS.md. Edit them in AGENTS.md.\n");
+    expect(migrateLegacyAgentFiles({ projectDir: dir })).toEqual([]);
+    expect(existsSync(join(dir, "CLAUDE.md"))).toBe(true);
+    expect(existsSync(join(dir, "GEMINI.md"))).toBe(true);
+    expect(read("AGENTS.md")).toBe("# Rules\n");
+  });
+
+  it("moves a real rule next to the import, and pointer text that does not name AGENTS.md", () => {
+    write("AGENTS.md", "# Rules\n");
+    write("CLAUDE.md", `@AGENTS.md\n\nSee AGENTS.md.\n\n${"Always run the whole suite before you commit anything. ".repeat(5)}\n`);
+    write("GEMINI.md", "@AGENTS.md\n\nSee the other file.\n");
+    const res = migrateLegacyAgentFiles({ projectDir: dir });
+    expect(res.map((r) => r.moved)).toEqual([2, 1]);
+    expect(existsSync(join(dir, "CLAUDE.md"))).toBe(false);
+    expect(existsSync(join(dir, "GEMINI.md"))).toBe(false);
+  });
+
+  it("a pointer paragraph with a sentence that is not about AGENTS.md carries a rule: it moves", () => {
+    write("AGENTS.md", "# Rules\n");
+    write("CLAUDE.md", "@AGENTS.md\n\nSee AGENTS.md. Never commit secrets.\n");
+    write("GEMINI.md", "@AGENTS.md\n\nSee AGENTS.md\nNever commit secrets\n");
+    const res = migrateLegacyAgentFiles({ projectDir: dir });
+    expect(res.map((r) => r.moved)).toEqual([1, 1]);
+    expect(existsSync(join(dir, "CLAUDE.md"))).toBe(false);
+  });
+
+  it("a one-sentence pointer is still a bridge", () => {
+    write("CLAUDE.md", "@AGENTS.md\n\nThe rules live in AGENTS.md.\n");
+    expect(migrateLegacyAgentFiles({ projectDir: dir })).toEqual([]);
+    expect(existsSync(join(dir, "CLAUDE.md"))).toBe(true);
+  });
+
   it("without legacy files it does nothing", () => {
     expect(migrateLegacyAgentFiles({ projectDir: dir })).toEqual([]);
     expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
