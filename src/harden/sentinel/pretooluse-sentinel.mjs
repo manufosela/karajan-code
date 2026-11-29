@@ -70,7 +70,7 @@ process.stdin.on("end", () => {
       const targetTop = target ? laneFor(target) : laneTop();
       const relT = target ? relative(targetTop, String(target)).replaceAll("\\", "/") : "";
       if (relT && PROTECTED.test(relT)) {
-        console.error("karajan sentinel: ese fichero es parte del supervisor (" + relT + ") — solo el humano desmonta el sentinel, editalo fuera de la sesion." + doc("supervisor"));
+        console.error(t("supervisor_file", lang, { file: relT }) + doc("supervisor"));
         process.exit(2);
       }
       // KJC-TSK-0920 (SNT-E): policies, gate settings and exclusions are the human's,
@@ -97,7 +97,7 @@ process.stdin.on("end", () => {
     // KJC-BUG-0429: nor is a command made only of known readers (an allow-list, not a write blocklist).
     const SUPERVISOR_PATHS = [".claude/settings.json", ".claude/settings.local.json", ".karajan/hooks", ".karajan/harness"];
     if (tool === "Bash" && !isReadOnlyCommand(String(input.command || "")) && PROTECTED.test(stripTextOnlyCommandValues(String(input.command || "")).replaceAll("\\", "/")) && !sandboxCovers(ROOT, SUPERVISOR_PATHS)) {
-      console.error("karajan sentinel: los ficheros del supervisor no se tocan desde Bash — consultalos con la tool Read/Grep; solo el humano los modifica, fuera de la sesion." + doc("supervisor"));
+      console.error(t("supervisor_bash", lang) + doc("supervisor"));
       process.exit(2);
     }
     // KJC-BUG-0164: todo gh que PUBLICA texto (pr/issue/release, create/edit/
@@ -123,13 +123,13 @@ process.stdin.on("end", () => {
         for (const bodyPath of optionValues(ghCmd, ["--body-file", "--notes-file", "--comment-file"])) {
           cmdText = cmdText.split(bodyPath).join(" ");
           try { pieces.push(readFileSync(bodyPath, "utf8")); } catch {
-            console.error("karajan sentinel: no puedo leer " + bodyPath + " para el escaneo de atribucion — sin escaneo no se publica." + doc("attribution"));
+            console.error(t("attribution_unreadable", lang, { file: bodyPath }) + doc("attribution"));
             process.exit(2);
           }
         }
         pieces.push(cmdText);
         if (pieces.some((p) => attrib.test(p))) {
-          console.error("karajan sentinel: atribucion a IA detectada en contenido a PUBLICAR (PR/issue/release) — prohibida por regla determinista del proyecto: limpia el texto." + doc("attribution"));
+          console.error(t("attribution_found", lang) + doc("attribution"));
           process.exit(2);
         }
       }
@@ -150,7 +150,7 @@ process.stdin.on("end", () => {
           target = String(origin.stdout || "").trim();
         }
         if (/karajan-code([^a-z0-9]|$)/i.test(target)) {
-          console.error("karajan sentinel: las issues para karajan-code salen por kj report-issue (sanitiza y busca issues parecidas), no por gh issue create." + doc("report-issue"));
+          console.error(t("report_issue_only", lang) + doc("report-issue"));
           process.exit(2);
         }
       }
@@ -165,7 +165,7 @@ process.stdin.on("end", () => {
       const namesPhoneFile = stripTextOnlyCommandValues(String(input.command || "")).includes("supervisor-phone.json");
       const writesEnroll = EDIT_TOOLS.includes(tool) && String(input.file_path || "").includes("supervisor-phone.json");
       if ((tool === "Bash" && namesPhoneFile) || writesEnroll) {
-        console.error("karajan sentinel: la clave del movil (capa 5) es del humano — supervisor-phone.json no se toca desde la sesion; enrolar es kj identity enroll-phone desde su terminal." + doc("supervisor"));
+        console.error(t("phone_key", lang) + doc("supervisor"));
         process.exit(2);
       }
     }
@@ -177,7 +177,7 @@ process.stdin.on("end", () => {
       // A git discard nested in $( ), <( ), backticks, eval, xargs or sh -c cannot be read: fail-closed.
       const nested = ["$(", "<(", ">(", String.fromCharCode(96)].some((n) => cmdD.includes(n)) || /(^|[ ;&|])(eval|xargs|bash|sh|zsh|env)( |$)/.test(cmdD);
       if (nested && /(^|[^a-z])git([^a-z]|$)/.test(cmdD) && DISCARD_VERBS.some((v) => cmdD.includes(v))) {
-        console.error("karajan sentinel: un descarte git dentro de $( ), backticks, eval, xargs o sh -c no es verificable — ejecutalo como comando simple." + doc("discard"));
+        console.error(t("nested_discard", lang) + doc("discard"));
         process.exit(2);
       }
       const touch = load().sessions?.[sid]?.first_touch || {};
@@ -186,8 +186,8 @@ process.stdin.on("end", () => {
         const lost = d ? foreignLost(d, touch, ROOT) : [];
         if (lost.length === 0) continue;
         console.error(d.stash
-          ? "karajan sentinel: git stash drop/clear borra trabajo guardado que puede no ser de esta sesion — pideselo a tu usuario." + doc("discard")
-          : "karajan sentinel: ese comando descarta cambios que esta sesion no hizo (" + lost.slice(0, 5).join(", ") + (lost.length > 5 ? ", +" + (lost.length - 5) : "") + ") — pueden ser trabajo sin commitear de tu usuario. Si estorban, guardalos recuperables (git stash push -- <ficheros>) y avisale; si el cambio es tuyo sobre su trabajo, deshazlo con Edit. Sin escape: es perdida de datos." + doc("discard"));
+          ? t("stash_drop", lang) + doc("discard")
+          : t("foreign_discard", lang, { files: lost.slice(0, 5).join(", ") + (lost.length > 5 ? ", +" + (lost.length - 5) : "") }) + doc("discard"));
         process.exit(2);
       }
     }
@@ -318,7 +318,7 @@ process.stdin.on("end", () => {
       // de ahi se invento un bootstrap. Deny sin escape en los tres verbos;
       // el cauce sancionado es kj worktree start|done (corre dentro de kj).
       if (/(^|[^a-z])git[^a-z]+worktree[^a-z]+(add|remove|prune)/.test(cmd)) {
-        console.error("karajan sentinel: git worktree add/remove/prune no se ejecuta desde una sesion — estructura del repo, sin escape; usa kj worktree start|done." + doc("cross-lane"));
+        console.error(t("raw_worktree", lang) + doc("cross-lane"));
         process.exit(2);
       }
       // KJC-TSK-1114: where the host sandbox denies writing the lanes, it confines Bash itself.
@@ -351,7 +351,7 @@ process.stdin.on("end", () => {
         // directorio se deniega conservadoramente — el remedio es no
         // necesitarlo (git -C, npm --prefix, rutas absolutas).
         if (/(^|[;&|(\s])(cd|pushd)([ \t]|$)/.test(cmd)) {
-          console.error("karajan sentinel: cd/pushd en un comando mutador — las rutas posteriores no son verificables por el guard de carriles (MONO-0); usa git -C / npm --prefix / rutas ABSOLUTAS sin cd." + doc("cross-lane"));
+          console.error(t("cd_mutator", lang) + doc("cross-lane"));
           process.exit(2);
         }
         // Absolute AND dot-relative tokens (../lane escapaba al primer scan —
@@ -367,7 +367,7 @@ process.stdin.on("end", () => {
         // de tokens de abajo; el residuo (expansion anidada en segmentos
         // runner) queda documentado como en la regla de ficheros PROTECTED.
         if (/>{1,2}[ \t]*["']?[$`]/.test(cmd)) {
-          console.error("karajan sentinel: redireccion con destino tras variable/sustitucion — el guard de carriles no puede verificarlo (MONO-0); usa una ruta LITERAL." + doc("cross-lane"));
+          console.error(t("redirect_variable", lang) + doc("cross-lane"));
           process.exit(2);
         }
         // Sustitucion de comandos ($(...) o backticks) EJECUTA su contenido

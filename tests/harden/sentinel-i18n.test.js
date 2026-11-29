@@ -84,6 +84,38 @@ describe("t", () => {
   });
 });
 
+// HU-5072: the next batch of blocks, in English and in Spanish, with their parameters.
+const MOVED_FAMILIES = [
+  ["supervisor_file", { file: "x.yml" }, "x.yml is part of the supervisor"],
+  ["supervisor_bash", {}, "the supervisor's files are not touched from Bash"],
+  ["attribution_unreadable", { file: "body.md" }, "cannot read body.md for the attribution scan"],
+  ["attribution_found", {}, "AI attribution found in content to PUBLISH"],
+  ["report_issue_only", {}, "issues for karajan-code go through kj report-issue"],
+  ["phone_key", {}, "the phone key (layer 5) belongs to the human"],
+  ["nested_discard", {}, "a git discard inside $( ), backticks, eval, xargs or sh -c cannot be verified"],
+  ["stash_drop", {}, "git stash drop/clear deletes saved work"],
+  ["foreign_discard", { files: "a.js, b.js" }, "discards changes this session did not make (a.js, b.js)"],
+  ["raw_worktree", {}, "git worktree add/remove/prune is not run from a session"],
+  ["cd_mutator", {}, "cd/pushd in a mutating command"],
+  ["redirect_variable", {}, "redirection with a target after a variable or substitution"],
+];
+
+describe("the moved Sentinel messages", () => {
+  it.each(MOVED_FAMILIES)("%s speaks English with its parameters", (key, params, phrase) => {
+    expect(t(key, "en", params)).toContain(phrase);
+  });
+
+  it("every moved message has a Spanish entry with accents and the same parameters", () => {
+    expect(t("phone_key", "es")).toContain("la clave del móvil (capa 5) es del humano");
+    expect(t("foreign_discard", "es", { files: "a.js" })).toContain("esta sesión no hizo (a.js)");
+    for (const [key, params] of MOVED_FAMILIES) expect(t(key, "es", params)).toMatch(/^karajan sentinel: /);
+  });
+
+  it("throws when a moved message is missing its parameter", () => {
+    expect(() => t("foreign_discard", "en", {})).toThrow(/files/);
+  });
+});
+
 describe("the Sentinel speaks the configured language", () => {
   let dir, pre;
   const edit = (env) => spawnSync("node", [pre], {
@@ -126,5 +158,26 @@ describe("the Sentinel speaks the configured language", () => {
 
   it("falls back to English for LANG=fr_FR.UTF-8", () => {
     expect(edit(envWith({ LANG: "fr_FR.UTF-8" })).stderr).toContain("is governance configuration");
+  });
+
+  const bash = (command, env) => spawnSync("node", [pre], {
+    input: JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command } }),
+    encoding: "utf8", cwd: dir, env,
+  });
+
+  it("denies a Bash that names the supervisor's files in English, whatever the locale", () => {
+    writeConfig(dir, "en");
+    const r = bash("cp x .karajan/harness/pretooluse-sentinel.mjs", envWith({ LANG: "es_ES.UTF-8" }));
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("the supervisor's files are not touched from Bash");
+  });
+
+  it("denies a mutating cd in English when the project language is en", () => {
+    writeConfig(dir, "en");
+    // KJ_SENTINEL_OFF=1 would exit before the Bash gates: this test needs them on.
+    const r = bash("cd src && touch a.txt", { ...envWith({ LANG: "es_ES.UTF-8" }), KJ_SENTINEL_OFF: "" });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("cd/pushd in a mutating command");
+    expect(r.stderr).toContain("Karajan governs and is obeyed");
   });
 });
