@@ -3,10 +3,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { tomlPath } from "../scripts/toml-value.js";
 
 const REPO_DIR = path.resolve(import.meta.dirname, "..");
-const SCRIPTS = ["postinstall.js", "toml-value.js"];
+const SCRIPTS = ["postinstall.js", "toml-value.js", "codex-mcp-block.js"];
+const SMOL_TOML_DIR = path.resolve(createRequire(import.meta.url).resolve("smol-toml"), "..", "..");
 
 // The script refuses to register from a git worktree (KJC-BUG-0474), and the suite itself may run
 // in one (a kj lane). So it runs from a copy of the package outside any checkout, never from REPO_DIR.
@@ -16,13 +18,16 @@ let SCRIPT;
 async function copyPackage(root) {
   await fs.mkdir(path.join(root, "scripts"), { recursive: true });
   for (const f of SCRIPTS) await fs.copyFile(path.join(REPO_DIR, "scripts", f), path.join(root, "scripts", f));
+  // The script's only dependency, linked so the copy resolves it as an installed package would.
+  await fs.mkdir(path.join(root, "node_modules"), { recursive: true });
+  await fs.symlink(SMOL_TOML_DIR, path.join(root, "node_modules", "smol-toml"), "junction");
 }
 
 // A `null` value UNSETS the variable for the child (the machine running the
 // suite may carry KARAJAN_HOME / KJ_HOME in its own env).
 function runScript(env = {}) {
   return new Promise((resolve) => {
-    const merged = { ...process.env, KARAJAN_HOME: null, KJ_HOME: null, ...env };
+    const merged = { ...process.env, KARAJAN_HOME: null, KJ_HOME: null, npm_config_global: "true", ...env };
     for (const [key, value] of Object.entries(merged)) if (value === null) delete merged[key];
     const child = spawn("node", [SCRIPT], {
       cwd: ROOT_DIR,
@@ -210,6 +215,25 @@ describe("postinstall", () => {
     expect(beginCount).toBe(1);
   });
 
+  // HU-5142: kj only manages its own marked block; anything else is the user's to fix.
+  it.each([
+    ["a broken entry", '[mcp_servers."karajan-mcp"]\ncommand = "node"\n# END karajan-mcp\n\n# BEGIN karajan-mcp\n# END karajan-mcp\n'],
+    ["a string that only mentions it", 'prompt = "use karajan-mcp"\n']
+  ])("leaves a Codex config with %s untouched, says how to fix it and still registers Claude", async (_label, toml) => {
+    await fs.writeFile(codexConfig, toml, "utf8");
+
+    const { code, stdout, stderr } = await runScript({ HOME: fakeHome });
+    expect(code).toBe(0);
+
+    expect(await fs.readFile(codexConfig, "utf8")).toBe(toml);
+    expect(stderr).toContain("has a karajan-mcp entry kj did not write (or a broken one): not touching it");
+    expect(stderr).toContain(`KJ_REGISTER_MCP=1 node ${path.join(ROOT_DIR, "scripts", "postinstall.js")}`);
+    expect(stderr).toContain('# BEGIN karajan-mcp\n[mcp_servers."karajan-mcp"]');
+    expect(stdout).toContain("registered in Claude Code.");
+    expect(stdout).not.toContain("Codex");
+    expect(JSON.parse(await fs.readFile(claudeJson, "utf8")).mcpServers["karajan-mcp"]).toBeDefined();
+  });
+
   it("creates ~/.claude.json if it does not exist", async () => {
     const { code } = await runScript({ HOME: fakeHome, KJ_HOME: "/tmp/kj-test-home" });
     expect(code).toBe(0);
@@ -246,5 +270,21 @@ describe("postinstall", () => {
     expect(result.stderr).toMatch(/not registered from a git worktree/);
     expect(JSON.parse(await fs.readFile(claudeJson, "utf8"))).toEqual({});
     await expect(fs.access(codexConfig)).rejects.toThrow();
+  });
+
+  // HU-5142: a clone or dev checkout running `npm ci` must not point the machine at itself.
+  it("outside a global install it registers nothing and says so", async () => {
+    await fs.writeFile(claudeJson, "{}", "utf8");
+    const result = await runScript({ HOME: fakeHome, npm_config_global: null, KJ_REGISTER_MCP: null });
+    expect(result.code).toBe(0);
+    expect(result.stderr).toMatch(/not registered \(not a global install; set KJ_REGISTER_MCP=1/);
+    expect(JSON.parse(await fs.readFile(claudeJson, "utf8"))).toEqual({});
+    await expect(fs.access(codexConfig)).rejects.toThrow();
+  });
+
+  it("KJ_REGISTER_MCP=1 registers a non-global copy", async () => {
+    await fs.writeFile(claudeJson, "{}", "utf8");
+    await runScript({ HOME: fakeHome, npm_config_global: null, KJ_REGISTER_MCP: "1" });
+    expect(JSON.parse(await fs.readFile(claudeJson, "utf8")).mcpServers["karajan-mcp"]).toBeDefined();
   });
 });

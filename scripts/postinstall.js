@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tomlPath } from "./toml-value.js";
+import { markedCodexBlock, upsertCodexMcpBlock } from "./codex-mcp-block.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -103,20 +104,6 @@ async function setupClaudeMcp(config, kjHome) {
   await writeJson(CLAUDE_JSON_PATH, config);
 }
 
-function upsertCodexMcpBlock(toml, block) {
-  const begin = "# BEGIN karajan-mcp";
-  const end = "# END karajan-mcp";
-  const startIdx = toml.indexOf(begin);
-  const endIdx = toml.indexOf(end);
-  let base = toml;
-
-  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-    base = `${toml.slice(0, startIdx).trimEnd()}\n\n${toml.slice(endIdx + end.length).trimStart()}`;
-  }
-
-  return `${base.trimEnd()}\n\n${begin}\n${block}\n${end}\n`;
-}
-
 async function setupCodexMcp(kjHome) {
   const configPath = path.join(os.homedir(), ".codex", "config.toml");
   let toml = "";
@@ -136,8 +123,13 @@ async function setupCodexMcp(kjHome) {
   ].join("\n");
 
   const updated = upsertCodexMcpBlock(toml, block);
+  if (updated === null) {
+    process.stderr.write(`karajan-mcp: ~/.codex/config.toml has a karajan-mcp entry kj did not write (or a broken one): not touching it; remove it and run \`KJ_REGISTER_MCP=1 node ${path.join(__dirname, "postinstall.js")}\`, or add the block by hand:\n${markedCodexBlock(block)}\n`);
+    return false;
+  }
   await fs.mkdir(path.dirname(configPath), { recursive: true });
   await fs.writeFile(configPath, updated, "utf8");
+  return true;
 }
 
 // KJC-BUG-0474 (#3128): a git worktree (a kj lane) has a `.git` FILE. `npm ci` there runs this
@@ -150,18 +142,26 @@ function insideLinkedWorktree(dir = ROOT_DIR) {
   }
 }
 
+const isGlobalInstall = () => process.env.npm_config_global === "true" || process.env.KJ_REGISTER_MCP === "1";
+
 async function main() {
   if (insideLinkedWorktree()) {
     process.stderr.write("karajan-mcp: not registered from a git worktree (a lane); the global MCP keeps pointing at the installed kj\n");
+    return;
+  }
+  // HU-5142: a clone or a temp dir (the stable-kj sync runs `npm ci` in one, then renames it) must
+  // not register itself: the entry would outlive the directory it points at.
+  if (!isGlobalInstall()) {
+    process.stderr.write("karajan-mcp: not registered (not a global install; set KJ_REGISTER_MCP=1 to register this copy)\n");
     return;
   }
   const claudeConfig = await readClaudeConfig();
   const kjHome = await resolveKjHome(claudeConfig.mcpServers?.["karajan-mcp"]);
 
   await setupClaudeMcp(claudeConfig, kjHome);
-  await setupCodexMcp(kjHome);
+  const inCodex = await setupCodexMcp(kjHome);
 
-  console.log("karajan-mcp registered in Claude Code and Codex.");
+  console.log(`karajan-mcp registered in Claude Code${inCodex ? " and Codex" : ""}.`);
 }
 
 main().catch(() => {
