@@ -432,13 +432,13 @@ process.stdin.on("end", () => {
         // KJC-BUG-0243: inert quoted text is not a substitution, and the prose value
         // of a text option (--title, -m...) is not a path.
         if (/\$\(|`/.test(stripInertQuotes(cmd)) || quotedPathWithSpaces(stripTextOptionValues(cmd))) {
-          console.error("karajan sentinel: sustitucion de comandos o ruta entrecomillada con espacios en un comando mutador — no verificable por el guard de carriles (MONO-0); usa valores/rutas LITERALES sin sustitucion. Si es texto (titulo, descripcion, error) con comillas de codigo o dolar, ponlo entre comillas SIMPLES: entre dobles la shell lo ejecuta." + doc("cross-lane"));
+          console.error(t("command_substitution", lang) + doc("cross-lane"));
           process.exit(2);
         }
         const SAFE_EXP_SEG = /^([A-Za-z_][A-Za-z0-9_]*=[^ \t]*[ \t]*)*((npm|pnpm|yarn|vitest|jest|kj|gh|echo|printf|true|test)\b|git[ \t](?![^\n]*(-C[ \t]|--git-dir|--work-tree)))[^;|&\n]*$|^[A-Za-z_][A-Za-z0-9_]*=[^;|&\n]*$/;
         const segs = cmd.split(/&&|\|\||[;|\n]/).map((s) => s.trim()).filter(Boolean);
         if (!segs.every((s) => !/[$]/.test(s) || SAFE_EXP_SEG.test(s))) {
-          console.error("karajan sentinel: expansion de shell en una herramienta generica de fichero/interprete — el objetivo no es verificable por el guard de carriles (MONO-0); usa rutas LITERALES o un runner del toolchain." + doc("cross-lane"));
+          console.error(t("shell_expansion_tool", lang) + doc("cross-lane"));
           process.exit(2);
         }
         // ...incluidas relativas A PELO (los carriles kj viven en
@@ -468,7 +468,7 @@ process.stdin.on("end", () => {
         if (["cd", "pushd", "popd"].includes(words[0])) moved = true;
         const inRepo = shellWrites(words).filter((t) => writesRepo(t, ROOT, shellDir(cwd) ?? ROOT) || (moved && !t.startsWith("/")));
         if (inRepo.length === 0) continue;
-        console.error("karajan sentinel: escribir ficheros del repo desde Bash (" + inRepo.slice(0, 3).join(", ") + ") se salta los gates de Edit/Write — usa la tool Edit/Write; para renombrar, git mv; fuera del repo (/tmp, scratchpad) Bash es libre." + doc("bash-write"));
+        console.error(t("bash_write_repo", lang, { files: inRepo.slice(0, 3).join(", ") }) + doc("bash-write"));
         process.exit(2);
       }
     }
@@ -487,7 +487,7 @@ process.stdin.on("end", () => {
       const actorRole = process.env.KJ_POLICY_ROLE || "coder";
       const pres = spawnSync("kj", ["policy", "eval", "--strict", "--role", actorRole, "--tool", tool, "--input", JSON.stringify(input)], { cwd: ROOT, encoding: "utf8" });
       if (pres.error || pres.status === null) {
-        console.error("karajan sentinel: .karajan/policy.yml declara enforcement pero kj no es ejecutable — la policy no se puede evaluar; restaura kj en el PATH (npm i -g @karajan-family/code, o el nombre legacy karajan-code) o retira la policy conscientemente." + doc("policy"));
+        console.error(t("policy_no_kj", lang) + doc("policy"));
         process.exit(2);
       }
       if (pres.status === 2) {
@@ -702,7 +702,7 @@ process.stdin.on("end", () => {
       if (commitSegments.some((ws) => ws.some(skipsVerify)) || movesHooks) {
         // ADR 0015 (KJC-TSK-0926): no escape. A broken hook is fixed; skipping it,
         // if it ever must happen, is the user's act in their own terminal.
-        console.error("karajan sentinel: el gate de commit no se apaga con una bandera — el review cruzado y la policy corren en el hook, y saltarselos deja el diff sin veredicto. Si el hook esta roto, arreglalo; si de verdad hace falta saltarlo, lo hace tu usuario en su terminal." + doc("escapes"));
+        console.error(t("commit_no_flag", lang) + doc("escapes"));
         process.exit(2);
       }
       // KJC-BUG-0455 (#2933): the verdict of the staged diff, checked HERE as well as in
@@ -712,13 +712,13 @@ process.stdin.on("end", () => {
       if (plan.commits) {
         const verdict = stagedVerdict(plan.dir ? resolve(cwd || ROOT, plan.dir) : (cwd || ROOT));
         if (verdict.gate && plan.stages) {
-          console.error("karajan sentinel: stagea y commitea en comandos separados — el veredicto se comprueba sobre lo que ya esta stageado, y este comando stagea a la vez que commitea (git add/rm/mv, -a o rutas en git commit). Stagea por nombre, pasa kj review --staged y luego git commit." + doc("commit-verdict"));
+          console.error(t("stage_commit_together", lang) + doc("commit-verdict"));
           process.exit(2);
         }
         // Only an approved verdict passes, or nothing staged (a merge: git itself decides).
         if (verdict.gate && verdict.state !== "approved" && verdict.state !== "empty") {
           const why = { rejected: "el review de este diff fue RECHAZADO por " + (verdict.reviewer || "el reviewer") + " — corrige y vuelve a pasar kj review --staged", unknown: "git no pudo leer el diff stageado, asi que el veredicto no se puede comprobar" }[verdict.state] || "no hay veredicto para el diff stageado — pasa kj review --staged (solo, sin tuberias que oculten si falla)";
-          console.error("karajan sentinel: commit sin veredicto aprobado: " + why + "." + doc("commit-verdict"));
+          console.error(t("commit_no_verdict", lang, { why }) + doc("commit-verdict"));
           process.exit(2);
         }
       }
@@ -743,7 +743,7 @@ process.stdin.on("end", () => {
         const whole = spec.some((a) => a === "." || a === "./");
         const blanket = whole || (args.some((a) => a === "-A" || a === "--all" || a === "-u" || a === "--update") && spec.length === 0);
         if (blanket) {
-          console.error("karajan sentinel: git add -A / . / -u stagea lo que no has revisado — stagea por nombre (git add -- <ruta>...) y mira git diff --cached --stat antes de commitear." + doc("commit-gate"));
+          console.error(t("git_add_all", lang) + doc("commit-gate"));
           process.exit(2);
         }
         // Directories too: .kj is runtime whole; .claude and .karajan hold the
@@ -751,7 +751,7 @@ process.stdin.on("end", () => {
         const force = args.some((a) => a === "-f" || a === "--force");
         const runtime = spec.find((a) => RUNTIME.test(a) || /^(\.\/)?\.kj\/?$/.test(a) || (force && /^(\.\/)?(\.claude|\.karajan)\/?$/.test(a)));
         if (runtime) {
-          console.error("karajan sentinel: " + runtime + " es runtime del agente (locks de .claude, .kj/, identidad local, estado del Sentinel) y no se commitea — fuera del stage." + doc("commit-gate"));
+          console.error(t("runtime_file", lang, { runtime }) + doc("commit-gate"));
           process.exit(2);
         }
       }
@@ -764,7 +764,7 @@ process.stdin.on("end", () => {
         // KJC-BUG-0198: una card partida en varias PRs no puede quedar bloqueada
         // por su primera mitad (boardGate, en la lib).
         const { blocking, carried, reason } = boardGate(sid, pend);
-        for (const c of carried) console.error("karajan sentinel: board-sync arrastra " + c.card + " — " + c.why + ", se movera al cerrarla");
+        for (const c of carried) console.error(t("board_sync_carried", lang, { card: c.card, why: c.why }));
         // ADR 0015 (KJC-TSK-0925): no escape; an epic and a card split across PRs
         // are already decided above (KJC-BUG-0230, 0198).
         // KJC-BUG-0363: when kj could not check, its reason travels with the block.
@@ -780,7 +780,7 @@ process.stdin.on("end", () => {
         const g = spawnSync("kj", ["merge-gate", "--for-command", cmd], { cwd: ROOT, encoding: "utf8" });
         if (g.error || g.status !== 0) {
           const why = g.error ? "kj merge-gate no pudo ejecutarse (" + g.error.message + ")" : (g.stderr || "").trim().replace(/^merge-gate: /, "") || "kj merge-gate salió con " + g.status;
-          console.error("karajan sentinel: merge — " + why + "\nEspera a que el CI de la PR termine en verde, o usa gh pr merge --auto, que espera GitHub." + doc("merge"));
+          console.error(t("merge_blocked", lang, { why }) + doc("merge"));
           process.exit(2);
         }
       }
@@ -816,7 +816,7 @@ process.stdin.on("end", () => {
         const lifted = (parsed && parsed.lifted) || [];
         if (res.status === 0 && lifted.length > 0) {
           // En voz alta: una exencion que nadie ve no se distingue de un gate que no mira.
-          console.error("karajan sentinel: release check en rojo SOLO por lo que este comando repara (" + lifted.join(", ") + ") — pasa, y el resto sigue en verde" + doc("release"));
+          console.error(t("release_lifted", lang, { lifted: lifted.join(", ") }) + doc("release"));
           process.exit(0);
         }
         if (res.status !== 0) {

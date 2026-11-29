@@ -98,6 +98,18 @@ const MOVED_FAMILIES = [
   ["raw_worktree", {}, "git worktree add/remove/prune is not run from a session"],
   ["cd_mutator", {}, "cd/pushd in a mutating command"],
   ["redirect_variable", {}, "redirection with a target after a variable or substitution"],
+  ["command_substitution", {}, "command substitution or a quoted path with spaces in a mutating command"],
+  ["shell_expansion_tool", {}, "shell expansion in a generic file/interpreter tool"],
+  ["bash_write_repo", { files: "src/a.js" }, "writing repo files from Bash (src/a.js) skips the Edit/Write gates"],
+  ["policy_no_kj", {}, "declares enforcement but kj is not executable"],
+  ["commit_no_flag", {}, "the commit gate is not switched off with a flag"],
+  ["stage_commit_together", {}, "stage and commit in separate commands"],
+  ["commit_no_verdict", { why: "the staged diff has no verdict" }, "commit without an approved verdict: the staged diff has no verdict."],
+  ["git_add_all", {}, "git add -A / . / -u stages what you have not reviewed"],
+  ["runtime_file", { runtime: ".kj/" }, ".kj/ is agent runtime"],
+  ["board_sync_carried", { card: "KJC-TSK-1", why: "PR open" }, "board-sync carries KJC-TSK-1 (PR open)"],
+  ["merge_blocked", { why: "CI red" }, "merge: CI red"],
+  ["release_lifted", { lifted: "npm-audit" }, "release check red ONLY for what this command repairs (npm-audit)"],
 ];
 
 describe("the moved Sentinel messages", () => {
