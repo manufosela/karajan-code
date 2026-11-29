@@ -37,7 +37,8 @@ describe("the test-run hook", () => {
 
   it("is stage wiring on Bash, after it succeeds and after it fails; the checks never demand it", () => {
     const wired = SENTINEL_WIRING.filter((e) => e.script === "testrun.mjs");
-    expect(wired.map((e) => [e.event, e.matcher, e.stage])).toEqual([["PostToolUse", "Bash", true], ["PostToolUseFailure", "Bash", true]]);
+    // KJC-TSK-1853: and before it runs (PreToolUse), for the start of the run.
+    expect(wired.map((e) => [e.event, e.matcher, e.stage])).toEqual([["PostToolUse", "Bash", true], ["PostToolUseFailure", "Bash", true], ["PreToolUse", "Bash", true]]);
     expect(GOVERNING_WIRING.some((e) => e.script === "testrun.mjs")).toBe(false);
     expect(Object.hasOwn(SENTINEL_GUARDS, "testrun")).toBe(true);
     installSentinelHooks({ projectDir: root, logger: { info() {}, warn() {} } });

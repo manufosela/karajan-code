@@ -55,6 +55,8 @@ describe("kj harden rewires a project wired with the old stage form", () => {
     expect(commandsOf(hooks, "PostToolUse", "Agent|Task")).toEqual([guardCommand("posttooluse", { viaKj: false, failOpen: true })]);
     // KJC-TSK-1825: Bash also runs the test-run trace, a stage hook, so it fails open.
     expect(commandsOf(hooks, "PostToolUse", "Bash")).toEqual([guardCommand("posttooluse", { viaKj: false }), guardCommand("testrun", { viaKj: false, failOpen: true })]);
+    // KJC-TSK-1853: before Bash too, the start of a test run fails open; the governing gate still blocks.
+    expect(commandsOf(hooks, "PreToolUse", "Bash")).toEqual([guardCommand("pretooluse-sentinel", { blocking: true, viaKj: false }), guardCommand("testrun", { viaKj: false, failOpen: true })]);
     expect(sh(commandsOf(hooks, "UserPromptSubmit")[0]).status).toBe(0);
     expect(sh(commandsOf(hooks, "Stop")[0]).status).toBe(2);
   });

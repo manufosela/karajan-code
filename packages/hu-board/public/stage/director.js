@@ -32,12 +32,12 @@ export function cueFor(event) {
   }
 }
 
-/** 0 at the start and the end of a cue, 1 at its middle. */
 // KJC-TSK-1853: a piece whose base light is amber (a run in progress) is not overwritten by a verdict cue.
 export function cueMayLight(base) {
-  return !(base?.amber > 0);
+  return (base?.amber ?? 0) <= 0;
 }
 
+/** 0 at the start and the end of a cue, 1 at its middle. */
 export function cueLevel(cue, now) {
   const x = (now - cue.at) / CUE_MS;
   return x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x);

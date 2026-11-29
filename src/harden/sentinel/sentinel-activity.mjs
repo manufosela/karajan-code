@@ -183,10 +183,14 @@ const summaryOutcome = (text) => {
   return null;
 };
 
-/** KJC-TSK-1825: "red" or "green" when a Bash call ran the project's tests, else null. Pure. */
+/**
+ * KJC-TSK-1825: "red" or "green" when a Bash call ran the project's tests, else null. Pure.
+ * KJC-TSK-1853: "running" before it runs them (PreToolUse).
+ */
 export function testRun(call) {
   if (call?.tool_name !== "Bash" || call.is_interrupt) return null;
   if (!isTestCommand(call.tool_input?.command)) return null;
+  if (call.hook_event_name === "PreToolUse") return "running";
   if (call.hook_event_name === "PostToolUseFailure" || call.error !== undefined) return "red";
   const { stdout = "", stderr = "" } = call.tool_response ?? {};
   return summaryOutcome(`${stdout}\n${stderr}`);
