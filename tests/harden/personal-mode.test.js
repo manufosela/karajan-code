@@ -70,7 +70,7 @@ describe("kj harden in personal mode (HU-5001)", () => {
     untouched();
   });
 
-  it.each([".karajan/hooks/pre-commit", ".claude/settings.json"])("a tracked %s refuses personal mode, writing nothing", async (file) => {
+  it.each([".karajan/hooks/pre-commit", ".claude/settings.json", ".claude/settings.local.json"])("a tracked %s refuses personal mode, writing nothing", async (file) => {
     mkdirSync(join(repo, dirname(file)), { recursive: true });
     writeFileSync(join(repo, file), "team\n");
     git("add", "-f", file);

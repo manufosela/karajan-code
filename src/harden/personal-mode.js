@@ -6,9 +6,9 @@ export const PERSONAL_REASON = "personal mode: the supervisor lives only in this
 export const PERSONAL_NOTICE = "kj harden: personal mode, the supervisor lives only in this clone: skipped the CI workflows, the agent guidelines (AGENTS.md, CLAUDE.md, GEMINI.md, .gemini/settings.json, the agent skill), the lint/format configs and .gitignore; .karajan/ goes to .git/info/exclude";
 export const PERSONAL_NO_INTERACTIVE = "personal mode writes no team-versioned file and --interactive only adopts those (lint/format configs, method pieces): run kj harden without --interactive";
 
-/** Throws when the team versions what kj would write here: anything under .karajan/, or .claude/settings.json. */
+/** Throws when the team versions what kj would write here: anything under .karajan/, .claude/settings.json or .claude/settings.local.json. */
 export function assertNothingTracked(projectDir) {
-  const tracked = execFileSync("git", ["ls-files", "--", ".karajan", ".claude/settings.json"], { cwd: projectDir, encoding: "utf8" }).split("\n").filter(Boolean);
+  const tracked = execFileSync("git", ["ls-files", "--", ".karajan", ".claude/settings.json", ".claude/settings.local.json"], { cwd: projectDir, encoding: "utf8" }).split("\n").filter(Boolean);
   if (tracked.length > 0) throw new Error(`personal mode is for a repo whose team does not version kj: ${tracked.slice(0, 5).join(", ")} are tracked here; use the normal mode, or untrack them first`);
 }
 
