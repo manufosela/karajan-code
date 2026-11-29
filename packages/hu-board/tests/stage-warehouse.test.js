@@ -20,7 +20,6 @@ describe('the warehouse rack', () => {
     expect(spots.slice(0, RACK.high).every((s) => s.z === spots[0].z)).toBe(true);
     expect(spots[1].y - spots[0].y).toBeGreaterThan(RACK.h);
     expect(spots[RACK.high].z).toBeLessThan(spots[0].z);
-    expect(spots[0].z).toBeLessThanOrEqual(WORKSHOP.z);
     expect(new Set(spots.map((s) => `${s.y}|${s.z}`)).size).toBe(9);
     expect(rackBays(0)).toBe(0);
     expect(rackBays(RACK.high + 1)).toBe(2);

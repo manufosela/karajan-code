@@ -197,7 +197,7 @@ function placeHook(group, pose) {
 /** KJC-TSK-1844: the crane by the warehouse: a mast just right of the rack and a beam over it (x relative to the rack). */
 function craneTower() {
   const steel = matte(0x5f6b7a);
-  const z = rackSpot(0, 1).z; // KJC-TSK-1848: z does not depend on n; the crane stands by the rack's first bay
+  const z = 0; // KJC-TSK-1849: local z; parkCrane moves the tower to the rack's first bay
   const mast = new THREE.Mesh(new THREE.BoxGeometry(0.3, HOOK_TOP, 0.3), steel);
   mast.position.set(RACK.w / 2 + 0.6, HOOK_TOP / 2, z);
   const reach = RACK.w + 1.2;
@@ -231,6 +231,7 @@ export function createHall(scene, lanes) {
   const park = () => craneParkAt(slots.length);
   const parkCrane = () => {
     tower.position.x = rackX(slots.length);
+    tower.position.z = rackSpot(0, slots.length).z; // KJC-TSK-1849: follows the rack as the rows change
     placeHook(parked, park());
   };
   parkCrane();
