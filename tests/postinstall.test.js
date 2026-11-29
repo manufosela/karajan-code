@@ -15,9 +15,10 @@ const SMOL_TOML_DIR = path.resolve(createRequire(import.meta.url).resolve("smol-
 let ROOT_DIR;
 let SCRIPT;
 
-async function copyPackage(root) {
+async function copyPackage(root, { withDeps = true } = {}) {
   await fs.mkdir(path.join(root, "scripts"), { recursive: true });
   for (const f of SCRIPTS) await fs.copyFile(path.join(REPO_DIR, "scripts", f), path.join(root, "scripts", f));
+  if (!withDeps) return;
   // The script's only dependency, linked so the copy resolves it as an installed package would.
   await fs.mkdir(path.join(root, "node_modules"), { recursive: true });
   await fs.symlink(SMOL_TOML_DIR, path.join(root, "node_modules", "smol-toml"), "junction");
@@ -279,6 +280,22 @@ describe("postinstall", () => {
     expect(result.code).toBe(0);
     expect(result.stderr).toMatch(/not registered \(not a global install; set KJ_REGISTER_MCP=1/);
     expect(JSON.parse(await fs.readFile(claudeJson, "utf8"))).toEqual({});
+    await expect(fs.access(codexConfig)).rejects.toThrow();
+  });
+
+  // A crashing postinstall breaks every install of kj: `npm ci` can run it before smol-toml resolves.
+  it.each([
+    ["not a global install", null, /^karajan-mcp: not registered \(not a global install.*\n$/],
+    ["a global install", "true", /^karajan-mcp: registration failed: .*smol-toml.*\n$/]
+  ])("with smol-toml unresolvable, %s exits 0 with one line and writes nothing", async (_label, global, line) => {
+    await fs.rm(path.join(ROOT_DIR, "node_modules"), { recursive: true, force: true });
+    await fs.writeFile(claudeJson, "{}", "utf8");
+
+    const result = await runScript({ HOME: fakeHome, npm_config_global: global, KJ_REGISTER_MCP: null });
+
+    expect(result.code).toBe(0);
+    expect(result.stderr).toMatch(line);
+    expect(await fs.readFile(claudeJson, "utf8")).toBe("{}");
     await expect(fs.access(codexConfig)).rejects.toThrow();
   });
 

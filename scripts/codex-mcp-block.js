@@ -1,5 +1,5 @@
+// Node's standard library only: the TOML parser is a parameter, so importing this never throws.
 import { isDeepStrictEqual } from "node:util";
-import { parse } from "smol-toml";
 
 const BEGIN = "# BEGIN karajan-mcp";
 const END = "# END karajan-mcp";
@@ -23,7 +23,7 @@ function placeBlock(toml, marked) {
   return [...before, marked, ...after].join("\n");
 }
 
-function parseToml(text) {
+function parseToml(text, parse) {
   try {
     return parse(text);
   } catch {
@@ -45,15 +45,15 @@ function takeEntry(config) {
 
 // What the text MEANS, whatever its lines look like: kj's entry is exactly the block, and
 // nothing else of the user's changed.
-function onlyChangesTheEntry(original, updated, block) {
-  const [before, after, wanted] = [original, updated, block].map(parseToml);
+function onlyChangesTheEntry(original, updated, block, parse) {
+  const [before, after, wanted] = [original, updated, block].map((text) => parseToml(text, parse));
   if (!before || !after) return false;
   takeEntry(before);
   return isDeepStrictEqual(takeEntry(after), takeEntry(wanted)) && isDeepStrictEqual(before, after);
 }
 
 /** The config with kj's marked block replaced or appended, or null when it must not be written. */
-export function upsertCodexMcpBlock(toml, block) {
+export function upsertCodexMcpBlock(toml, block, parse) {
   const updated = placeBlock(toml, markedCodexBlock(block));
-  return updated !== null && onlyChangesTheEntry(toml, updated, block) ? updated : null;
+  return updated !== null && onlyChangesTheEntry(toml, updated, block, parse) ? updated : null;
 }
