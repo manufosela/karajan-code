@@ -278,6 +278,9 @@ export const SENTINEL_WIRING = [
   // PostToolUse; one that exits non-zero fires PostToolUseFailure. Governs nothing.
   { event: "PostToolUse", matcher: "Bash", script: "testrun.mjs", stage: true },
   { event: "PostToolUseFailure", matcher: "Bash", script: "testrun.mjs", stage: true },
+  // KJC-TSK-1853: the start of a test run ("running"), so the stage lights TDD amber. testrun.mjs
+  // prints nothing, so it never answers the PreToolUse decision. Governs nothing.
+  { event: "PreToolUse", matcher: "Bash", script: "testrun.mjs", stage: true },
 ];
 
 /** The wiring that governs: what the checks demand. kj harden installs SENTINEL_WIRING whole. */
