@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { rateLimitOf } from "../../src/agents/claude-agent.js";
+import { keepQuota, rateLimitOf } from "../../src/agents/claude-agent.js";
 import { readQuota, recordQuota } from "../../src/usage/quota-record.js";
 
 // The shape of a real event, captured from `claude -p --output-format stream-json` on 2026-11-29.
@@ -27,6 +27,18 @@ describe("claude's quota as it reports it", () => {
     expect(rateLimitOf(JSON.stringify([{ type: "rate_limit_event", rate_limit_info: info(0.2, 0.5) }]))).toEqual(info(0.2, 0.5));
     expect(rateLimitOf(JSON.stringify({ type: "result" }))).toBeNull();
     expect(rateLimitOf("")).toBeNull();
+  });
+
+  // #5101 (codex): keeping it is best effort, but a failed write is said, never silent.
+  it("warns, naming the write that failed, when the report cannot be kept, and does not throw", () => {
+    const warned = [];
+    const raw = event(info(0.16, 0.49));
+    expect(() => keepQuota(raw, { record: () => { throw new Error("EACCES"); }, warn: (m) => warned.push(m) })).not.toThrow();
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toMatch(/quota/i);
+    expect(warned[0]).toMatch(/EACCES/);
+    keepQuota(JSON.stringify({ type: "result" }), { record: () => { throw new Error("never"); }, warn: (m) => warned.push(m) });
+    expect(warned).toHaveLength(1);
   });
 
   it("keeps the last report per provider under the karajan home, owner only, and reads it back", () => {

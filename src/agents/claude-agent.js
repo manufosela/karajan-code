@@ -1,6 +1,7 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
 import { recordQuota } from "../usage/quota-record.js";
+import { createLogger } from "../utils/logger.js";
 
 /**
  * Safely parse a JSON line, returning null on failure.
@@ -139,12 +140,17 @@ export function rateLimitOf(raw) {
   return events.at(-1)?.rate_limit_info ?? null;
 }
 
-function keepQuota(raw) {
+const quotaLogger = createLogger("warn");
+
+/** Keeps claude's last quota report. Best effort, but a failed write is said, never silent. */
+export function keepQuota(raw, { record = recordQuota, warn = (m) => quotaLogger.warn(m) } = {}) {
   const info = rateLimitOf(raw);
   if (!info) return;
   try {
-    recordQuota("claude", info);
-  } catch { /* KJC-TSK-1840: keeping the quota is a courtesy, it must never fail the run */ }
+    record("claude", info);
+  } catch (err) {
+    warn(`claude quota file write failed, the board will not show its last quota: ${err.message}`);
+  }
 }
 
 /**
