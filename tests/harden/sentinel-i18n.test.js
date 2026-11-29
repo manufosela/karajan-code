@@ -136,7 +136,7 @@ describe("the Sentinel speaks the configured language", () => {
   });
   const envWith = (extra) => {
     const env = { ...process.env, HOME: home, KJ_SENTINEL_OFF: "1" };
-    for (const key of ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"]) delete env[key];
+    for (const key of ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE", "KARAJAN_HOME", "KJ_HOME"]) delete env[key];
     return { ...env, ...extra };
   };
 

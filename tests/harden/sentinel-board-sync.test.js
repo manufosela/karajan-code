@@ -11,6 +11,9 @@ import { spawnSync, execSync } from "node:child_process";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
 import { TEST_GH_USER, declareTestIdentity } from "./_test-identity.js";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
+
+pinSentinelLanguage("es");
 
 let dir, gate, stop, post, statePath;
 let env = {};
