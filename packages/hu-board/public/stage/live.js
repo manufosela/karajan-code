@@ -166,7 +166,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   /** Every station back to its last real state; returns that state. */
   const settle = () => {
     const rest = restState(state, Date.now());
-    for (const [id, piece] of Object.entries(pieces)) piece.setLight((rest.lights[id] ?? DARK).gold, (rest.lights[id] ?? DARK).red);
+    for (const [id, piece] of Object.entries(pieces)) piece.setLight((rest.lights[id] ?? DARK).gold, (rest.lights[id] ?? DARK).red, (rest.lights[id] ?? DARK).amber ?? 0);
     wall.show(state.cards); // KJC-TSK-1459: repainted only when a card moved
     // KJC-TSK-1526: the cards done since the last release, piled on their table; KJC-TSK-1547:
     // the old pile stays until the drone takes it, and the counter until kaWATCHan switches it.

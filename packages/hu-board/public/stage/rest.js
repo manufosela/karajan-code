@@ -3,6 +3,7 @@
 import { boardLine, mergeCards, withCard } from './cards.js';
 import { WAITS } from './idle-waits.js';
 import { launchedLabel } from './models.js';
+import { tddLamp } from './traffic-light.js';
 
 /** A denial older than this no longer lights the Sentinel. */
 const RECENT_MS = 15 * 60 * 1000;
@@ -123,9 +124,23 @@ function checkStates(given, now) {
   const checks = given ?? {};
   const done = CHECKED.filter(([piece]) => checks[piece]);
   const passed = (piece) => checks[piece].outcome === 'pass';
+  const running = (piece) => checks[piece].outcome === 'running';
+  const told = (piece) => {
+    if (running(piece)) return 'running';
+    return passed(piece) ? 'passed' : 'refused';
+  };
+  const toneOf = (piece) => ({ running: 'info', passed: 'pass', refused: 'refuse' })[told(piece)];
+  // KJC-TSK-1853: TDD's light is a lamp that goes off (null: the piece stays dark); the others keep theirs.
+  const lamp = tddLamp(checks.tdd, now);
+  const tddLight = { gold: lamp === 'green' ? 1 : 0, red: lamp === 'red' ? 1 : 0, amber: lamp === 'amber' ? 1 : 0 };
+  const lightOf = (piece) => {
+    if (piece === 'tdd') return tddLight;
+    return passed(piece) ? PASSED : REFUSED;
+  };
+  const lit = done.filter(([piece]) => piece !== 'tdd' || lamp);
   return {
-    lights: Object.fromEntries(done.map(([piece]) => [piece, passed(piece) ? PASSED : REFUSED])),
-    entries: done.map(([piece, name]) => entry(`${name}: ${passed(piece) ? 'passed' : 'refused'}, ${ago(checks[piece].at, now)}`, checks[piece].at, passed(piece) ? 'pass' : 'refuse')),
+    lights: Object.fromEntries(lit.map(([piece]) => [piece, lightOf(piece)])),
+    entries: done.map(([piece, name]) => entry(`${name}: ${told(piece)}, ${ago(checks[piece].at, now)}`, checks[piece].at, toneOf(piece))),
   };
 }
 

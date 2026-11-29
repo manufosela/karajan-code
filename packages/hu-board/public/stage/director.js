@@ -23,7 +23,8 @@ export function cueFor(event) {
       return { piece: 'gates', tone: tone(event.outcome === 'pass'), key: `commit-gate:${event.outcome}` };
     // KJC-TSK-1524: kj review checked TDD (tests with the code), Sonar or the Steward.
     case 'method-check':
-      return METHOD_PIECES.has(event.piece)
+      // KJC-TSK-1853: a run that starts is no verdict; it flashes nothing.
+      return METHOD_PIECES.has(event.piece) && event.outcome !== 'running'
         ? { piece: event.piece, tone: tone(event.outcome === 'pass'), key: `method-check:${event.piece}:${event.outcome}` }
         : null;
     default:

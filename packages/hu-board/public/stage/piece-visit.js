@@ -44,7 +44,10 @@ function toneOf(event) {
       return event.verdict === 'approved' ? 'approve' : 'refuse';
     case 'commit-gate': return event.outcome === 'pass' ? 'approve' : 'refuse';
     case 'ledger-seal': return event.decision === 'deny' ? 'refuse' : 'approve';
-    case 'method-check': return event.outcome === 'pass' ? 'approve' : 'refuse';
+    // KJC-TSK-1853: a run that starts says nothing yet.
+    case 'method-check':
+      if (event.outcome === 'running') return undefined;
+      return event.outcome === 'pass' ? 'approve' : 'refuse';
     default: return undefined;
   }
 }

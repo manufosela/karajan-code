@@ -29,7 +29,8 @@ describe('restState', () => {
     let state = withEvent({}, { type: 'method-check', piece: 'tdd', outcome: 'pass', at: '2026-11-03T09:59:30Z' });
     state = withEvent(state, { type: 'method-check', piece: 'sonar', outcome: 'refuse', at: '2026-11-03T09:59:40Z' });
     const { lights, lines } = restState(state, NOW);
-    expect(lights).toEqual({ tdd: { gold: 1, red: 0 }, sonar: { gold: 0, red: 0.35 } });
+    // KJC-TSK-1853: TDD's light is one lamp of three (green here), with its amber off.
+    expect(lights).toEqual({ tdd: { gold: 1, red: 0, amber: 0 }, sonar: { gold: 0, red: 0.35 } });
     expect(lines).toEqual(['TDD: passed, just now', 'SonarQube: refused, just now']);
   });
 
