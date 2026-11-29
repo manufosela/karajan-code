@@ -267,6 +267,7 @@ export const ConfigSchema = v.looseObject({
     max_parallel_scans: v.optional(PositiveInt),
   })),
   base_branch: v.optional(v.string()),
+  harden: v.optional(v.looseObject({ personal: v.optional(v.boolean()) })),
   coder_options: CoderOptions,
   reviewer_options: ReviewerOptions,
   development: Development,

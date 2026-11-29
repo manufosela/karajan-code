@@ -21,6 +21,7 @@ import { readSecurityLevel } from "./security-level.js";
 import { provenanceSignature } from "./phone-sign.js";
 import { humanActOf } from "./human-act.js";
 import { describeSupervisorChanges } from "./sign-changes.js";
+import { PERSONAL_REASON } from "./personal-mode.js";
 
 export const PROVENANCE_FILE = ".karajan/supervisor-provenance.json";
 const HOOKS_PREFIX = ".karajan/hooks/";
@@ -125,6 +126,7 @@ export async function commitSupervisorRegeneration({
   tty = process.stdout.isTTY,
   deps = {},
   renewal = false,
+  personal = false, // HU-5001: the provenance stays in the clone, git gets no commit
 }) {
   // El cauce es humano por diseño (ADR 0009): una sesión de agente no lo usa.
   // Capas 1 a 3 (entorno, tty y ascendencia de procesos): src/harden/human-act.js.
@@ -141,7 +143,7 @@ export async function commitSupervisorRegeneration({
   // un stage ajeno se quedaba en esta rama y el siguiente commit caía aquí con la
   // card equivocada. Se para ANTES de pedir nada al humano y se nombra.
   const foreign = run(["diff", "--cached", "--name-only"]).split("\n").filter((f) => f && !f.startsWith(HOOKS_PREFIX) && f !== PROVENANCE_FILE && !isSealedConfig(f, declared));
-  if (foreign.length > 0) {
+  if (!personal && foreign.length > 0) {
     throw new Error(
       `harden --commit: hay cambios en el stage que no son del supervisor (${foreign.slice(0, 5).join(", ")}${foreign.length > 5 ? ", …" : ""}): commitéalos en su rama o sácalos del stage (git restore --staged <ficheros>) antes de sellar`,
     );
@@ -227,7 +229,7 @@ export async function commitSupervisorRegeneration({
     files: hashed,
     ...(signatureBlock ? { signature: signatureBlock } : {}),
   };
-  warnIfRosterCannotVerify({ projectDir, logger, provenance });
+  if (!personal) warnIfRosterCannotVerify({ projectDir, logger, provenance });
   writeFileSync(join(projectDir, PROVENANCE_FILE), `${JSON.stringify(provenance, null, 2)}\n`, "utf8");
   recordGateDecision(projectDir, {
     decision: "exempt",
@@ -237,6 +239,10 @@ export async function commitSupervisorRegeneration({
     files: hashed,
     who: provenance.who,
   });
+  if (personal) {
+    logger.info?.(`harden --commit: ${PERSONAL_REASON}`);
+    return { committed: false, reason: PERSONAL_REASON };
+  }
   // KJC-BUG-0264: un bloque .karajan antiguo en .gitignore dejaba la procedencia
   // fuera de git y el add fallaba. Se completa antes el bloque canónico (la misma
   // migración que kj review --install-gate); el cambio queda para una PR normal.
