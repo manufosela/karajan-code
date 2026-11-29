@@ -388,6 +388,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       wallDrone.show(wallDroneAt(scheduled, now, hall.xOf, hall.zOf, hall.count()), now);
       hall.frameBelts(now); // KJC-TSK-1639
       hall.frame(now); // KJC-BUG-0623: workshops fade in and out, and slide to their places
+      rack.show(shelf, hall.count()); // KJC-TSK-1849: a faded-out row shrinks the count; no-op when unchanged
       plumbers.frame(now, hall.xOf, hall.zOf, boothAt(hall.count())); // KJC-TSK-1642
       coffee.update(floor.hosts(now), now); // KJC-TSK-1663: a cup for a host that waits, taken back when it works
       coffee.frame(now, boothAt(hall.count()));
