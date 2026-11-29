@@ -1,5 +1,7 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
+import { recordQuota } from "../usage/quota-record.js";
+import { createLogger } from "../utils/logger.js";
 
 /**
  * Safely parse a JSON line, returning null on failure.
@@ -130,6 +132,25 @@ function parseClaudeEvents(raw) {
     if (obj && typeof obj === "object") events.push(obj);
   }
   return events;
+}
+
+/** KJC-TSK-1840: the rate_limit_info of the last rate_limit_event in a run's output, or null. */
+export function rateLimitOf(raw) {
+  const events = parseClaudeEvents(raw).filter((e) => e.type === "rate_limit_event" && e.rate_limit_info);
+  return events.at(-1)?.rate_limit_info ?? null;
+}
+
+const quotaLogger = createLogger("warn");
+
+/** Keeps claude's last quota report. Best effort, but a failed write is said, never silent. */
+export function keepQuota(raw, { record = recordQuota, warn = (m) => quotaLogger.warn(m) } = {}) {
+  const info = rateLimitOf(raw);
+  if (!info) return;
+  try {
+    record("claude", info);
+  } catch (err) {
+    warn(`claude quota file write failed, the board will not show its last quota: ${err.message}`);
+  }
 }
 
 /**
@@ -388,6 +409,7 @@ export class ClaudeAgent extends BaseAgent {
         cwd: task.cwd
       }));
       const raw = pickOutput(res);
+      keepQuota(raw);
       const output = extractTextFromStreamJson(raw);
       const usage = extractUsageFromStreamJson(raw);
       return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage };
@@ -397,6 +419,7 @@ export class ClaudeAgent extends BaseAgent {
     args.push("--output-format", "json");
     const res = await this.runCommand(resolveBin("claude"), args, cleanExecaOpts({ input, env: roleEnv, cwd: task.cwd }));
     const raw = pickOutput(res);
+    keepQuota(raw);
     const output = extractTextFromStreamJson(raw);
     const usage = extractUsageFromStreamJson(raw);
     return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage };
@@ -414,6 +437,7 @@ export class ClaudeAgent extends BaseAgent {
       env: task.env
     }));
     const raw = pickOutput(res);
+    keepQuota(raw);
     const usage = extractUsageFromStreamJson(raw);
     return { ok: res.exitCode === 0, output: raw, error: res.exitCode === 0 ? "" : raw, exitCode: res.exitCode, ...usage };
   }
