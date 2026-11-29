@@ -53,6 +53,8 @@ const SCRIPT_BODIES = {
   "sentinel-mail.mjs": readFileSync(new URL("./sentinel/sentinel-mail.mjs", import.meta.url), "utf8"),
   // HU-4745: the presence beat, the sessions open for kj stage.
   "presence.mjs": readFileSync(new URL("./sentinel/presence.mjs", import.meta.url), "utf8"),
+  // KJC-TSK-1825: the test-run note, red or green, for kj stage.
+  "testrun.mjs": readFileSync(new URL("./sentinel/testrun.mjs", import.meta.url), "utf8"),
 };
 
 /**
@@ -272,6 +274,10 @@ export const SENTINEL_WIRING = [
   { event: "SessionStart", script: "presence.mjs", stage: true },
   { event: "UserPromptSubmit", script: "presence.mjs", stage: true },
   { event: "SessionEnd", script: "presence.mjs", stage: true },
+  // KJC-TSK-1825: each test run, red or green, for kj stage. A Bash call that exits 0 fires
+  // PostToolUse; one that exits non-zero fires PostToolUseFailure. Governs nothing.
+  { event: "PostToolUse", matcher: "Bash", script: "testrun.mjs", stage: true },
+  { event: "PostToolUseFailure", matcher: "Bash", script: "testrun.mjs", stage: true },
 ];
 
 /** The wiring that governs: what the checks demand. kj harden installs SENTINEL_WIRING whole. */

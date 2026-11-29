@@ -53,7 +53,8 @@ describe("kj harden rewires a project wired with the old stage form", () => {
     const { hooks } = JSON.parse(fs.readFileSync(settingsFile(), "utf8"));
     expect(commandsOf(hooks, "UserPromptSubmit")).toEqual([guardCommand("presence", { viaKj: false, failOpen: true })]);
     expect(commandsOf(hooks, "PostToolUse", "Agent|Task")).toEqual([guardCommand("posttooluse", { viaKj: false, failOpen: true })]);
-    expect(commandsOf(hooks, "PostToolUse", "Bash")).toEqual([guardCommand("posttooluse", { viaKj: false })]);
+    // KJC-TSK-1825: Bash also runs the test-run trace, a stage hook, so it fails open.
+    expect(commandsOf(hooks, "PostToolUse", "Bash")).toEqual([guardCommand("posttooluse", { viaKj: false }), guardCommand("testrun", { viaKj: false, failOpen: true })]);
     expect(sh(commandsOf(hooks, "UserPromptSubmit")[0]).status).toBe(0);
     expect(sh(commandsOf(hooks, "Stop")[0]).status).toBe(2);
   });
