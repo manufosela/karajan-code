@@ -70,7 +70,7 @@ function buildScene(lanes, signal) {
   let floor = ground;
   let laidFloor = null;
   const HALL_CENTRE_Z = target.z;
-  const { crew, pieces, stand, showRowAgents, hall, wall, releaseTable, versionBoard } = buildFactory(scene, lanes);
+  const { crew, pieces, stand, showRowAgents, rowPosts, hall, wall, releaseTable, versionBoard } = buildFactory(scene, lanes);
   const render = () => renderer.render(scene, camera);
   // The camera pulls back as the hall grows or the screen narrows, so every workshop
   // fits; the wheel or a pinch brings it closer or further (KJC-TSK-1433).
@@ -122,7 +122,7 @@ function buildScene(lanes, signal) {
     refit();
   });
   refit();
-  return { scene, pieces, crew, stand, showRowAgents, hall, wall, releaseTable, versionBoard, camera, render, refit, glideCamera, renderer };
+  return { scene, pieces, crew, stand, showRowAgents, rowPosts, hall, wall, releaseTable, versionBoard, camera, render, refit, glideCamera, renderer };
 }
 
 /** KJC-TSK-1569 (ADR 0056): this person's avatar from the board; none when it cannot be read. */
