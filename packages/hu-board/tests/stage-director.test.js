@@ -2,7 +2,20 @@
 // for the pieces, and groups a burst so the stage stays readable.
 import { describe, expect, it } from 'vitest';
 
-import { cueFor, cueLevel, createDirector, CUE_MS } from '../public/stage/director.js';
+import { cueFor, cueLevel, cueMayLight, createDirector, CUE_MS } from '../public/stage/director.js';
+
+describe('cueMayLight', () => {
+  it('lets a cue light a piece unless its base light is amber (a run in progress)', () => {
+    expect(cueMayLight({ amber: 1 })).toBe(false);
+    expect(cueMayLight({ gold: 0, red: 0, amber: 0 })).toBe(true);
+    expect(cueMayLight({ gold: 0, red: 0 })).toBe(true);
+    expect(cueMayLight(undefined)).toBe(true);
+  });
+
+  it('keeps a partial amber from being overwritten too', () => {
+    expect(cueMayLight({ gold: 1, red: 1, amber: 0.2 })).toBe(false);
+  });
+});
 
 describe('cueFor', () => {
   it('sends each kj event to its piece, with the tone of its outcome', () => {

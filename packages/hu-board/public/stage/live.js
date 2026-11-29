@@ -2,7 +2,7 @@
 // last state of its piece and, through the director (bursts folded), flashes
 // the piece that handles it, marked with the burst count. Nothing else moves
 // unless an agent really starts or ends its work.
-import { createDirector, cueLevel, cueFor } from './director.js';
+import { createDirector, cueLevel, cueFor, cueMayLight } from './director.js';
 import { restState, withEvent } from './rest.js';
 import { createAgentsFloor, typeOn } from './agents-floor.js';
 import { RAGAN_ACCENT } from './crew.js';
@@ -167,7 +167,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   /** Every station back to its last real state; returns that state. */
   const settle = () => {
     const rest = restState(state, Date.now());
-    for (const [id, piece] of Object.entries(pieces)) piece.setLight((rest.lights[id] ?? DARK).gold, (rest.lights[id] ?? DARK).red);
+    for (const [id, piece] of Object.entries(pieces)) piece.setLight((rest.lights[id] ?? DARK).gold, (rest.lights[id] ?? DARK).red, (rest.lights[id] ?? DARK).amber ?? 0);
     wall.show(state.cards); // KJC-TSK-1459: repainted only when a card moved
     // KJC-TSK-1526: the cards done since the last release, piled on their table; KJC-TSK-1547:
     // the old pile stays until the drone takes it, and the counter until kaWATCHan switches it.
@@ -422,8 +422,10 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
         const flash = cueLevel(cue, now);
         const piece = pieces[cue.piece];
         const base = lights[cue.piece] ?? DARK;
-        if (cue.tone === 'refuse') piece.setLight(base.gold, Math.max(base.red, flash));
-        else piece.setLight(Math.max(base.gold, flash), base.red);
+        // KJC-TSK-1853: the running state (amber) wins over the last verdict's cue.
+        if (!cueMayLight(base)) continue;
+        if (cue.tone === 'refuse') piece.setLight(base.gold, Math.max(base.red, flash), base.amber ?? 0);
+        else piece.setLight(Math.max(base.gold, flash), base.red, base.amber ?? 0);
         if (cue.count > 1) tags.push(overPiece(`×${cue.count}`, piece.group.position, camera, origin));
       }
       // atril turns a page per skill; its sheets are the film's, so the skill's real name rides above it.

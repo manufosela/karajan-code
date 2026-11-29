@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HELD_PROPS, costumeOfPiece } from '../public/stage/piece-costumes.js';
-import { trafficLight } from '../public/stage/traffic-light.js';
+import { lampLevels } from '../public/stage/traffic-light.js';
 import { PIECE_WALK_MS, VISIT_SPOTS, WALKS_TO_WORK, pieceAt, withVisit } from '../public/stage/piece-visit.js';
 import { deskParts } from '../public/stage/desk-layout.js';
 import { PLINTH_WIDTH } from '../public/stage/layout.js';
@@ -14,16 +14,16 @@ import { cardsIn } from '../public/stage/legend-es.js';
 
 describe('the TDD inspector', () => {
   it('is Karajan as an inspector, the traffic light in his left hand and the right one free to stop', () => {
-    expect(costumeOfPiece('tdd')).toEqual({ name: 'inspector', parts: ['hivis', 'trafficlight'] });
+    // KJC-TSK-1853: no hi-vis vest stripes, only the traffic light.
+    expect(costumeOfPiece('tdd')).toEqual({ name: 'inspector', parts: ['trafficlight'] });
     expect(HELD_PROPS.trafficlight).toBe('left');
   });
 
   it('turns the light red and raises the hand when the check refuses, green when it passes', () => {
-    expect(trafficLight(0, 1)).toEqual({ red: 1, green: 0, stop: 1 });
-    expect(trafficLight(1, 0)).toEqual({ red: 0, green: 1, stop: 0 });
-    expect(trafficLight(0, 0)).toEqual({ red: 0, green: 0, stop: 0 });
-    // A refusal wins over the earned light: the hand stays up while the red lasts.
-    expect(trafficLight(0.4, 0.7)).toEqual({ red: 0.7, green: 0, stop: 0.7 });
+    // KJC-TSK-1853: trafficLight became tddLamp and lampLevels (stage-tdd-lamp.test.js); the hand is red's.
+    expect(lampLevels('red')).toEqual({ red: 1, amber: 0, green: 0 });
+    expect(lampLevels('green')).toEqual({ red: 0, amber: 0, green: 1 });
+    expect(lampLevels(null)).toEqual({ red: 0, amber: 0, green: 0 });
   });
 
   it('stands at the coder\'s desk, on the side away from AI review, clear of the robot and the desk', () => {

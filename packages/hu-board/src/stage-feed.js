@@ -56,7 +56,8 @@ export function methodEvent(raw) {
 /** KJC-TSK-1825: a line of tests.jsonl (one test run of a lane) → a TDD check: red refuses, green passes. Else null. */
 export function testRunEvent(raw) {
   const r = parse(raw);
-  const outcome = { red: 'refuse', green: 'pass' }[r?.outcome];
+  // KJC-TSK-1853: a run that starts is a running check (amber).
+  const outcome = { red: 'refuse', green: 'pass', running: 'running' }[r?.outcome];
   if (!r?.at || !outcome) return null;
   return { type: 'method-check', at: r.at, piece: 'tdd', outcome };
 }

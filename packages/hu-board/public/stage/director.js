@@ -23,7 +23,8 @@ export function cueFor(event) {
       return { piece: 'gates', tone: tone(event.outcome === 'pass'), key: `commit-gate:${event.outcome}` };
     // KJC-TSK-1524: kj review checked TDD (tests with the code), Sonar or the Steward.
     case 'method-check':
-      return METHOD_PIECES.has(event.piece)
+      // KJC-TSK-1853: a run that starts is no verdict; it flashes nothing.
+      return METHOD_PIECES.has(event.piece) && event.outcome !== 'running'
         ? { piece: event.piece, tone: tone(event.outcome === 'pass'), key: `method-check:${event.piece}:${event.outcome}` }
         : null;
     default:
@@ -32,6 +33,11 @@ export function cueFor(event) {
 }
 
 /** 0 at the start and the end of a cue, 1 at its middle. */
+// KJC-TSK-1853: a piece whose base light is amber (a run in progress) is not overwritten by a verdict cue.
+export function cueMayLight(base) {
+  return !(base?.amber > 0);
+}
+
 export function cueLevel(cue, now) {
   const x = (now - cue.at) / CUE_MS;
   return x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x);
