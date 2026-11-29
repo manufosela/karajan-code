@@ -126,7 +126,7 @@ describe("pretooluse delega en kj policy eval --strict (PL-B)", () => {
     const env = fakeKj("echo '" + brokenFile + ":124' >&2; echo 'SyntaxError: Unexpected token *' >&2; exit 1");
     const other = run(gate, editTool(path.join(dir, "src", "a.js")), env);
     expect(other.status).toBe(2);
-    expect(other.stderr).toMatch(/NADA MAS pasa/);
+    expect(other.stderr).toMatch(/NADA MÁS pasa/);
     expect(other.stderr).toMatch(/roto\.js/);
     // Un Bash tampoco: un comando no se puede acotar a un fichero.
     expect(run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command: "touch x.js" } }, env).status).toBe(2);

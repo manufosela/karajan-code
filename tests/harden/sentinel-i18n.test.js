@@ -110,6 +110,38 @@ const MOVED_FAMILIES = [
   ["board_sync_carried", { card: "KJC-TSK-1", why: "PR open" }, "board-sync carries KJC-TSK-1 (PR open)"],
   ["merge_blocked", { why: "CI red" }, "merge: CI red"],
   ["release_lifted", { lifted: "npm-audit" }, "release check red ONLY for what this command repairs (npm-audit)"],
+  // HU-5125: the last batch.
+  ["identity_lock", { problems: "\n- gh as 'x'" }, "identity lock (ADR 0005):\n- gh as 'x'\n(no escape, ADR 0015: put the account in the command)"],
+  ["cross_lane", { what: "a.js", lane: "/l", why: "(held)", refusal: "" }, "a.js lives in another lane (/l) of this repo (held). No escape (ADR 0015)"],
+  ["policy_deny", { rule: "r1", reason: "no" }, "policy deny [r1] no (no escape: if the rule misfires, your user fixes .karajan/policy.yml by PR)"],
+  ["policy_deny_security", { rule: "r1", reason: "no" }, "policy deny [r1] no [security: no escape and no arbitration]"],
+  ["kj_broken_repair", { error: "SyntaxError", where: " at x.js:1" }, "kj does not start (SyntaxError at x.js:1): the policy cannot be evaluated, so only fixing THAT file is allowed"],
+  ["kj_broken", { error: "SyntaxError", where: "", file: "x.js" }, "kj does not start (SyntaxError), so the policy cannot be evaluated and NOTHING ELSE passes: edit x.js to fix it"],
+  ["policy_eval_failed", { status: 1 }, "kj policy eval failed (exit 1): the declared policy could not be evaluated, deny by default"],
+  ["steward_block", { sweptAt: "t0", items: "- main-ci: red" }, "steward: the project's state blocks starting (sweep t0):\n- main-ci: red\n(no escape, ADR 0015"],
+  ["card_first_base", { branch: "main" }, "sources are not edited on the base branch 'main': create the card (kj hu add)"],
+  ["card_first_nocard", { branch: "wip" }, "the branch 'wip' references no card"],
+  ["delegate", { card: "HU-7", tier: "standard" }, "delegate: card HU-7 was planned with tier standard: kj code writes it"],
+  ["rag_blind", { why: "no adapter" }, "rag-first: no adapter: you are not required to query what the index cannot hold"],
+  ["rag_indexed", { file: "a.js" }, "rag-first: kj has indexed a.js; query it now before touching it"],
+  ["rag_index_failed", { file: "a.js", why: "boom" }, "the index does not hold a.js yet and kj could not index it (boom)"],
+  ["rag_unanswered", { file: "a.js", outside: "" }, "rag-first: the RAG has not answered about a.js in this session"],
+  ["board_sync_block", { pending: "- HU-1" }, "board-sync: the method does not advance with merged cards left unmoved:\n- HU-1"],
+  ["claims_refuted", { detail: "d", transcript: "t.jsonl", body: "b.md" }, "a figure in the PR body is REFUTED by this turn's outputs:\nd\n"],
+  ["release_no_answer", { why: "signal SIGKILL" }, "release check without an answer: kj could not check it (signal SIGKILL)"],
+  ["release_red", { items: "\n- audit: red" }, "release check RED: nothing is published or deployed until it is resolved:\n- audit: red"],
+  ["fail_closed", { error: "boom" }, "a gate failed while checking this (boom) and nothing runs unchecked"],
+];
+
+// HU-5125: the pieces the last batch builds its messages from.
+const MOVED_PIECES = [
+  ["policy_deny_reason", {}, "the tool call violates the project's policy", "la tool call viola la policy del proyecto"],
+  ["kj_broken_at", { at: "x.js:1" }, " at x.js:1", " en x.js:1"],
+  ["kj_broken_file", {}, "the file that breaks kj", "el fichero que rompe kj"],
+  ["rag_kj_silent", {}, "no answer from kj", "sin respuesta de kj"],
+  ["rag_outside", { count: 3, root: "/r", sample: "a.js" }, " The last query returned 3 hit(s) outside this tree (/r): a.js.", " La última consulta devolvió 3 hit(s) fuera de este árbol (/r): a.js."],
+  ["release_signal", { signal: "SIGKILL" }, "signal SIGKILL", "señal SIGKILL"],
+  ["release_red_hint", {}, "run kj release check for the detail", "corre kj release check para el detalle"],
 ];
 
 describe("the moved Sentinel messages", () => {
@@ -125,6 +157,17 @@ describe("the moved Sentinel messages", () => {
 
   it("throws when a moved message is missing its parameter", () => {
     expect(() => t("foreign_discard", "en", {})).toThrow(/files/);
+  });
+
+  it.each(MOVED_PIECES)("the piece %s exists in English and in Spanish", (key, params, en, es) => {
+    expect(t(key, "en", params)).toContain(en);
+    expect(t(key, "es", params)).toContain(es);
+  });
+
+  it("the last batch keeps its Spanish wording, with accents", () => {
+    expect(t("kj_broken", "es", { error: "E", where: "", file: "x.js" })).toContain("NADA MÁS pasa: edita x.js para arreglarlo");
+    expect(t("card_first_nocard", "es", { branch: "HEAD" })).toContain("la rama 'HEAD' no referencia ninguna card");
+    expect(t("rag_index_failed", "es", { file: "a.js", why: "x" })).toContain("el índice aún no tiene a.js y kj no ha podido indexarlo (x)");
   });
 });
 

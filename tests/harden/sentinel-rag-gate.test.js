@@ -9,7 +9,9 @@ import path from "node:path";
 import { spawnSync, execSync } from "node:child_process";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
 
+pinSentinelLanguage("es");
 let dir, gate, statePath;
 const env = {};
 const edit = (rel, extra = {}) => spawnSync("node", [gate], {
@@ -78,7 +80,7 @@ describe("rag-first gate", () => {
     fs.writeFileSync(path.join(fakeBin, "kj"), '#!/bin/sh\necho \'{"state":"indexed","rel":"src/a.js","canAnswer":true}\'\n', { mode: 0o755 });
     const r = edit("src/a.js", { PATH: `${fakeBin}:${process.env.PATH}` });
     expect(r.status).toBe(2);
-    expect(r.stderr).toMatch(/3 hit\(s\) fuera de este arbol/);
+    expect(r.stderr).toMatch(/3 hit\(s\) fuera de este árbol/);
     expect(r.stderr).toContain("/elsewhere/proj/src/a.js");
     expect(r.stderr).toMatch(/kj rag index --with-sources/);
   });

@@ -28,14 +28,16 @@ const PROTECTED = /\.claude\/settings(\.local)?\.json\b|\.karajan\/(hooks|harnes
 let raw = "";
 process.stdin.on("data", (d) => { raw += d; });
 process.stdin.on("end", () => {
+  // Read before any gate, so the fail-closed deny below speaks the same language.
+  let lang = "en";
   try {
+    lang = sentinelLang({ projectDir: ROOT });
     const { session_id: sid = "default", tool_name: tool, tool_input: input = {}, transcript_path: transcript = null, cwd = null } = JSON.parse(raw);
     enterLane(load(), sid, cwd);
     // KJC-TSK-0920 (SNT-E): every deny ends with the same line, whatever gate it was.
     // KJC-TSK-0968 (HUM-E, ADR 0018): and leaves a record next to the state, with the
     // gate's own words: kj handoff takes the why from here, never from the agent.
     const said = [];
-    const lang = sentinelLang({ projectDir: ROOT });
     const errOrig = console.error.bind(console);
     console.error = (m) => { said.push(String(m)); errOrig(m); };
     process.on("exit", (code) => {
@@ -286,7 +288,7 @@ process.stdin.on("end", () => {
       };
       scan(CMD_TEXT, 0);
       if (problems.length > 0) {
-        console.error("karajan sentinel: identity lock (ADR 0005) —" + problems.map((p) => ESC_NL + "- " + p).join("") + ESC_NL + "(sin escape, ADR 0015: pon la cuenta en el comando)" + doc("identity"));
+        console.error(t("identity_lock", lang, { problems: problems.map((p) => ESC_NL + "- " + p).join("") }) + doc("identity"));
         process.exit(2);
       }
     }
@@ -301,7 +303,7 @@ process.stdin.on("end", () => {
     const laneDeny = (what, lane) => {
       const why = holdLane(lane);
       if (!why) return false;
-      console.error("karajan sentinel: " + what + " vive en otro carril (" + lane + ") de este repo " + why + (laneRefusal() ? " " + laneRefusal() : "") + ". Sin escape (ADR 0015): un cruce deliberado lo hace tu usuario en su terminal." + doc("cross-lane"));
+      console.error(t("cross_lane", lang, { what, lane, why, refusal: laneRefusal() ? " " + laneRefusal() : "" }) + doc("cross-lane"));
       return true;
     };
     if (EDIT_TOOLS.includes(tool)) {
@@ -495,7 +497,8 @@ process.stdin.on("end", () => {
         try { v = JSON.parse(String(pres.stdout || "").trim().split("\n").pop()); } catch { /* mensaje generico */ }
         const secure = !!(v && v.class === "security");
         // ADR 0015 (KJC-TSK-0932): no escape; a rule that misfires is fixed by PR.
-        console.error("karajan sentinel: policy deny [" + ((v && v.rule_id) || "policy") + "] " + ((v && v.reason) || "la tool call viola la policy del proyecto") + (secure ? " [security — sin escape ni arbitraje]" : " (sin escape: si la regla falla, tu usuario corrige .karajan/policy.yml por PR)") + doc("policy"));
+        const denied = { rule: (v && v.rule_id) || "policy", reason: (v && v.reason) || t("policy_deny_reason", lang) };
+        console.error(t(secure ? "policy_deny_security" : "policy_deny", lang, denied) + doc("policy"));
         process.exit(2);
       } else if (pres.status !== 0) {
         // KJC-BUG-0207: un kj que NO ARRANCA no es una violacion de policy. Con
@@ -516,13 +519,14 @@ process.stdin.on("end", () => {
         if (broken) {
           const target = input.file_path || input.notebook_path || "";
           const repairing = EDIT_TOOLS.includes(tool) && brokenFile && target && resolve(String(target)) === resolve(brokenFile);
-          if (repairing) console.error("karajan sentinel: kj no arranca (" + broken[0] + " en " + at + ") — la policy no se puede evaluar, asi que solo se permite arreglar ESE fichero. Arreglalo y vuelve." + doc("policy"));
+          const where = at ? t("kj_broken_at", lang, { at }) : "";
+          if (repairing) console.error(t("kj_broken_repair", lang, { error: broken[0], where }) + doc("policy"));
           else {
-            console.error("karajan sentinel: kj no arranca (" + broken[0] + (at ? " en " + at : "") + "), asi que la policy no se puede evaluar y NADA MAS pasa: edita " + (brokenFile || "el fichero que rompe kj") + " para arreglarlo. No es un deny de policy, es kj roto." + doc("policy"));
+            console.error(t("kj_broken", lang, { error: broken[0], where, file: brokenFile || t("kj_broken_file", lang) }) + doc("policy"));
             process.exit(2);
           }
         } else {
-          console.error("karajan sentinel: kj policy eval fallo (exit " + pres.status + ") — la policy declarada no se pudo evaluar, deny por defecto; diagnostica con kj policy check; .karajan/policy.yml lo corrige tu usuario fuera de la sesion." + doc("policy"));
+          console.error(t("policy_eval_failed", lang, { status: pres.status }) + doc("policy"));
           process.exit(2);
         }
       }
@@ -543,7 +547,8 @@ process.stdin.on("end", () => {
           let blockOn = false;
           try { blockOn = /steward:\s*["']?block/.test(readFileSync(join(ROOT, ".karajan", "kj.config.yml"), "utf8")); } catch { /* no config — no block */ }
           if (hard.length && blockOn) {
-            console.error("karajan sentinel: steward — el estado del proyecto bloquea empezar (barrido " + rep.sweptAt + "):" + String.fromCharCode(10) + hard.map((r) => "- " + r.id + ": " + (r.evidence || "") + " -> " + (r.remedy || r.renew || "kj steward sweep")).join(String.fromCharCode(10)) + String.fromCharCode(10) + "(sin escape, ADR 0015: si el trabajo sigue, tu usuario cambia method_gates.steward a inform)" + doc("steward"));
+            const items = hard.map((r) => "- " + r.id + ": " + (r.evidence || "") + " -> " + (r.remedy || r.renew || "kj steward sweep")).join(String.fromCharCode(10));
+            console.error(t("steward_block", lang, { sweptAt: rep.sweptAt, items }) + doc("steward"));
             process.exit(2);
           }
           const st = load();
@@ -566,9 +571,7 @@ process.stdin.on("end", () => {
         const why = !branch ? null : BASE_BRANCHES.has(branch) ? "base" : !CARD.test(branch) ? "nocard" : null;
         // ADR 0015 (KJC-TSK-0925): no escape. Without a card there is no work.
         if (why) {
-          console.error(why === "base"
-            ? "karajan sentinel: no se editan fuentes en la rama base '" + branch + "' — crea la card (kj hu add) y la rama: git checkout -b feat/<CARD-ID>-descripcion." + doc("card-first")
-            : "karajan sentinel: la rama '" + branch + "' no referencia ninguna card — crea/mueve la card a running (kj hu add | kj hu move) y usa una rama feat/<CARD-ID>-descripcion." + doc("card-first"));
+          console.error(t(why === "base" ? "card_first_base" : "card_first_nocard", lang, { branch }) + doc("card-first"));
           process.exit(2);
         }
         // HU-3533 (KJC-TSK-1445): a card planned with a tier is written by kj code, in a clean
@@ -587,7 +590,7 @@ process.stdin.on("end", () => {
             dl[card] = { tier, told: Boolean(tier), at: Date.now(), ...(asked.status === 0 ? {} : { unknown: true }) };
             save(ds);
             if (tier) {
-              console.error("karajan sentinel: delegate: la card " + card + " se planificó con nivel " + tier + ": la escribe kj code con contexto limpio y el modelo de su nivel, más barato que en esta sesión. Lánzalo: kj code --card " + card + " --brief; luego kj review --staged (si rechaza: kj code --card " + card + " --retry --brief). ¿La escribes tú? Vuelve a intentarlo: pasa y queda anotado." + doc("delegate"));
+              console.error(t("delegate", lang, { card, tier }) + doc("delegate"));
               process.exit(2);
             }
           } else if (dl[card].told && !dl[card].insisted) {
@@ -641,7 +644,7 @@ process.stdin.on("end", () => {
               if (c.state === "stale" || c.state === "index-empty") absent = c.reason;
             } catch { blind = null; }
             if (blind) {
-              console.error("karajan sentinel: rag-first — " + blind + " — no se te exige consultar lo que el indice no puede tener; el gate lo anota y sigue" + doc("rag-first"));
+              console.error(t("rag_blind", lang, { why: blind }) + doc("rag-first"));
             } else if (absent) {
               // KJC-BUG-0602: this hook runs outside the host sandbox, where the agent's Bash cannot
               // reach the embedder, so the gate indexes the file itself. The query is still asked for.
@@ -649,10 +652,10 @@ process.stdin.on("end", () => {
               // An index run can end 0 with every embedding failed: only the index itself says it holds the file.
               const held = idx.status === 0 && spawnSync("kj", ["rag", "covers", rel, "--json"], { cwd: top, encoding: "utf8" }).status === 0;
               if (held) {
-                console.error("karajan sentinel: rag-first — kj ha indexado " + rel + "; consulta ahora antes de tocarlo: kj_rag_query / kj rag query <que hace " + rel + ">" + doc("rag-first"));
+                console.error(t("rag_indexed", lang, { file: rel }) + doc("rag-first"));
               } else {
-                const why = String(idx.stderr || idx.stdout || idx.error?.message || "").trim().split("\n").findLast(Boolean) || "sin respuesta de kj";
-                console.error("karajan sentinel: rag-first — el indice aun no tiene " + rel + " y kj no ha podido indexarlo (" + why + "). Indexalo desde tu terminal, fuera del sandbox: kj rag index --file " + rel + "; despues consulta: kj_rag_query / kj rag query <que hace " + rel + ">" + doc("rag-first"));
+                const why = String(idx.stderr || idx.stdout || idx.error?.message || "").trim().split("\n").findLast(Boolean) || t("rag_kj_silent", lang);
+                console.error(t("rag_index_failed", lang, { file: rel, why }) + doc("rag-first"));
               }
               process.exit(2);
             } else {
@@ -660,9 +663,9 @@ process.stdin.on("end", () => {
               // person learns the index was built from another path instead of querying again.
               const dropped = rs.rag_dropped;
               const outside = dropped?.count
-                ? " La ultima consulta devolvio " + dropped.count + " hit(s) fuera de este arbol (" + dropped.root + "): " + (dropped.sample || []).join(", ") + " — el indice se construyo desde otra ruta; reindexa desde esta: kj rag index --with-sources."
+                ? t("rag_outside", lang, { count: dropped.count, root: dropped.root, sample: (dropped.sample || []).join(", ") })
                 : "";
-              console.error("karajan sentinel: rag-first — el RAG no ha respondido sobre " + rel + " en esta sesion; consulta antes de tocarlo: kj_rag_query / kj rag query <que hace " + rel + " y donde mas vive ese concepto>." + outside + doc("rag-first"));
+              console.error(t("rag_unanswered", lang, { file: rel, outside }) + doc("rag-first"));
               process.exit(2);
             }
           }
@@ -769,7 +772,8 @@ process.stdin.on("end", () => {
         // are already decided above (KJC-BUG-0230, 0198).
         // KJC-BUG-0363: when kj could not check, its reason travels with the block.
         if (blocking.length > 0) {
-          console.error("karajan sentinel: board-sync — el metodo no avanza con cards mergeadas sin mover:\n" + blocking.map((p) => "- " + pendingText(p)).join("\n") + (reason ? "\n(" + reason + ")" : "") + doc("board-sync"));
+          const pending = blocking.map((p) => "- " + pendingText(p)).join("\n") + (reason ? "\n(" + reason + ")" : "");
+          console.error(t("board_sync_block", lang, { pending }) + doc("board-sync"));
           process.exit(2);
         }
       }
@@ -795,7 +799,7 @@ process.stdin.on("end", () => {
       if (body && transcript) {
         const g = spawnSync("kj", ["claims", "gate", "--transcript", transcript, "--file", body], { cwd: ROOT, encoding: "utf8" });
         if (!g.error && g.status === 2) {
-          console.error("karajan sentinel: claims — un dato del cuerpo de la PR esta DESMENTIDO por las salidas de este turno:\n" + (g.stderr || "").trim() + "\nVerificalo o marcalo como no comprobado antes de crear la PR. Detalle: kj claims check --transcript " + transcript + " --file " + body + doc("claims"));
+          console.error(t("claims_refuted", lang, { detail: (g.stderr || "").trim(), transcript, body }) + doc("claims"));
           process.exit(2);
         }
       }
@@ -808,7 +812,7 @@ process.stdin.on("end", () => {
         const res = spawnSync("kj", ["release", "check", "--json", "--for-command", cmd], { cwd: ROOT, encoding: "utf8" });
         // KJC-BUG-0501: fails closed like the merge gate; a publish kj could not check is unchecked.
         if (res.error || res.status === null) {
-          console.error("karajan sentinel: release check sin respuesta — kj no pudo comprobarlo (" + (res.error?.message || "señal " + res.signal) + "), así que no se publica ni despliega." + doc("release"));
+          console.error(t("release_no_answer", lang, { why: res.error?.message || t("release_signal", lang, { signal: res.signal }) }) + doc("release"));
           process.exit(2);
         }
         let parsed = null;
@@ -822,7 +826,7 @@ process.stdin.on("end", () => {
         if (res.status !== 0) {
           let items = "";
           try { items = (parsed.checks || []).filter((c) => !c.ok && c.lifted !== true).map((c) => "\n- " + c.name + ": " + c.detail).join(""); } catch { /* raw output */ }
-          console.error("karajan sentinel: release check en ROJO — no se publica ni despliega hasta resolverlo:" + (items || "\n- corre kj release check para el detalle") + "\n(sin escape: se repara lo que el check nombra)" + doc("release"));
+          console.error(t("release_red", lang, { items: items || "\n- " + t("release_red_hint", lang) }) + doc("release"));
           process.exit(2);
         }
       }
@@ -836,7 +840,7 @@ process.stdin.on("end", () => {
     let tool = null;
     try { tool = JSON.parse(raw).tool_name; } catch { /* the host's payload is unreadable */ }
     if (tool === "Bash" || EDIT_TOOLS.includes(tool)) {
-      console.error("karajan sentinel: un gate falló al comprobar esto (" + (err?.message || err) + ") y no se ejecuta sin comprobar. Si se repite, díselo a tu usuario o usa kj report-issue." + doc("fail-closed"));
+      console.error(t("fail_closed", lang, { error: err?.message || err }) + doc("fail-closed"));
       process.exit(2);
     }
   }

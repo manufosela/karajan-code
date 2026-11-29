@@ -12,7 +12,9 @@ import { spawnSync, execSync } from "node:child_process";
 
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { pinSentinelLanguage } from "./_sentinel-lang.js";
 
+pinSentinelLanguage("es");
 let dir, gate, bin, calls;
 const edit = (rel) => spawnSync("node", [gate], {
   input: JSON.stringify({ session_id: "s1", tool_name: "Edit", tool_input: { file_path: path.join(dir, rel) } }),
