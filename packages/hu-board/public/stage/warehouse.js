@@ -3,7 +3,7 @@
 // with nobody in it for a while goes to the warehouse beside the hall; one with an agent, or its
 // pipeline running, comes back. Main, the factory's own line, never leaves. Pure: live.js applies it.
 
-import { LINE, lineGroups } from './line-layout.js';
+import { lineGroups } from './line-layout.js';
 import { WORKSHOP, workshopAt } from './layout.js';
 
 /** Shelves `high` levels tall, `w` wide, right of the last workshop; a slab per stored workshop. */
@@ -18,10 +18,14 @@ export const rackX = (n) => {
 };
 
 /** Where the slab of slot `i` of the warehouse of a hall of `n` workshops stands: bottom shelf first, then the next bay back. */
-// KJC-TSK-1848: the first bay is on the back row (LINE.z), so the workshops have the front to grow into.
+// KJC-TSK-1849: the first bay's front is level with the front of the last workshop row; the rest grow back.
 export function rackSpot(i, n) {
-  return { x: rackX(n), y: RACK.h / 2 + 0.25 + (i % RACK.high) * RACK.step, z: LINE.z - Math.floor(i / RACK.high) * RACK.bay };
+  const z = rackFront(n) - RACK.d / 2 - Math.floor(i / RACK.high) * RACK.bay;
+  return { x: rackX(n), y: RACK.h / 2 + 0.25 + (i % RACK.high) * RACK.step, z };
 }
+
+/** KJC-TSK-1849: the z of the front of the last workshop row of `n` workshops (at least one). */
+export const rackFront = (n) => workshopAt(n - 1, n).z + WORKSHOP.depth / 2;
 
 /** The floor of a factory seen alone: from 2 m before the booth to 2 m past the rack, as `{ x, width }`. */
 export function floorFor(n) {
