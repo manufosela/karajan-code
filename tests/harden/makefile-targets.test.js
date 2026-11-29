@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { resolveCmds } from "../../src/commands/harden.js";
-import { makefileCommands, makefileRunsInDocker } from "../../src/harden/makefile-targets.js";
+import { makefileCommands, makefileNotes, makefileRunsInDocker } from "../../src/harden/makefile-targets.js";
 
 let dir;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "kj-makefile-")); });
@@ -80,6 +80,87 @@ describe("makefileRunsInDocker counts only a recipe that executes docker (HU-506
     "printf '%s' 'x && docker exec app sh'",
   ])("Docker: %s", (line) => {
     expect(runs(line)).toBe(true);
+  });
+});
+
+describe("Make variables are expanded before matching the recipes (HU-5141)", () => {
+  const runs = (text) => {
+    makefile(text);
+    return makefileRunsInDocker(dir);
+  };
+
+  it("sees Docker through the field Makefile, so no PHP step runs on the host", async () => {
+    makefile("DC = docker compose\nDCE = ${DC} exec app\n\nlint:\n\t${DCE} composer run lint\n");
+    writeFileSync(join(dir, "pint.json"), "{}");
+    expect(makefileRunsInDocker(dir)).toBe(true);
+    const cmds = await resolveCmds(dir, "php");
+    expect(cmds.lint).toBe("make lint");
+    expect(cmds.format).toBeFalsy();
+  });
+
+  it.each([
+    "DC := docker compose\n",
+    "DC ::= docker compose\r\n",
+    "DC ?= docker compose # the tool\n",
+    "export DC = docker compose\n",
+    "override DC = docker compose\n",
+    "DC = docker compose\nDC += --ansi never\n",
+    "DC = docker compose\nDC ?= true\n",
+    "DC := docker compose\nDC := $(DC) -f compose.yml\n",
+  ])("reads the assignment %j", (vars) => {
+    expect(runs(`${vars}test:\n\t$(DC) exec app composer test\n`)).toBe(true);
+  });
+
+  it.each([
+    "DC = docker\nDC += compose\n",
+    "DC += docker\nDC += compose\n",
+    "DC = docker\nDC += $(SUB)\nSUB = compose\n",
+    "SUB = compose\nDC := docker\nDC += $(SUB)\nSUB = other\n",
+  ])("appends with += as make does: %j", (vars) => {
+    makefile(`${vars}test:\n\t$(DC) exec app composer test\n`);
+    expect(makefileRunsInDocker(dir)).toBe(true);
+    expect(makefileNotes(dir, { test: "make test" }, "go")).toEqual(["a git hook has no TTY: add -T to `docker compose exec` in the test target"]);
+  });
+
+  it.each([
+    ["docker compose", "echo"],
+    ["echo", "docker compose"],
+  ])("keeps the value of every conditional branch: %s, else %s", (first, second) => {
+    makefile(`ifdef CI\nDC = ${first}\nelse\nDC = ${second}\nendif\ntest:\n\t$(DC) exec app composer test\n`);
+    expect(makefileRunsInDocker(dir)).toBe(true);
+    expect(makefileNotes(dir, { test: "make test" }, "go")).toEqual(["a git hook has no TTY: add -T to `docker compose exec` in the test target"]);
+  });
+
+  it("a single assignment without Docker stays undetected", () => {
+    expect(runs("DC = echo\ntest:\n\t$(DC) docker compose exec app\n")).toBe(false);
+  });
+
+  it("does not blow up on many variables with several values", () => {
+    const names = Array.from({ length: 20 }, (_, i) => `V${i}`);
+    const vars = names.map((n) => `${n} = a\n${n} = b\n`).join("");
+    expect(runs(`${vars}test:\n\t${names.map((n) => `$(${n})`).join(" ")}\n`)).toBe(false);
+  });
+
+  it("sees a Docker command defined after a := variable was set to something else", () => {
+    expect(runs("DC := echo\nDC = $(CMD)\nCMD = docker compose\ntest:\n\t$(DC) exec app composer test\n")).toBe(true);
+  });
+
+  it("builds on an earlier value through a self-reference", () => {
+    expect(runs("DC = docker\nDC := $(DC) compose\ntest:\n\t$(DC) exec app composer test\n")).toBe(true);
+  });
+
+  it("does not blow up on a variable that references itself many times over", () => {
+    const vars = Array.from({ length: 40 }, (_, i) => `V = $(V) a${i}\n`).join("");
+    expect(runs(`${vars}test:\n\t$(V)\n`)).toBe(false);
+  });
+
+  it("expands an unknown variable to nothing and leaves $$ to the shell", () => {
+    expect(runs("test:\n\tdocker $(NOPE) exec app true\n")).toBe(true);
+    expect(runs("DC = docker compose\ntest:\n\techo go; $${DC} exec app\n")).toBe(false);
+  });
+
+  it("does not hang on a cycle", () => {
+    expect(runs("A = ${B}\nB = ${A}\ntest:\n\t${A} run\n")).toBe(false);
   });
 });
 
