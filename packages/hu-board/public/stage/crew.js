@@ -1,7 +1,10 @@
 // ADR 0047, 0048: who works the factory hall. The film's seven pieces wait at
 // their posts at the back; Karajan, kaRAGan and kaWATCHan at the ends of the
 // row, with atril by kaRAGan. Nothing here moves on its own.
+import * as THREE from 'three';
 import { CREW, POST, SCALE, SENTINEL_POST, STAND, STATIONS, postX } from './layout.js';
+import { robotFor } from './agents-floor.js';
+import { rowAgents } from './row-agents.js';
 import { createRobot } from './cast/robot.js';
 import { createPiece } from './cast/piece.js';
 import { createStand } from './cast/stand.js';
@@ -46,6 +49,36 @@ const place = (object, { x, z, yaw = 0 }, scale) => {
   object.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 };
 
+/**
+ * KJC-TSK-1850: a post an agent figure stands at, not one of Karajan's pieces. Its group moves and
+ * copies like a piece's (live.js); nobody lights it, so setLight does nothing.
+ */
+const agentPost = (id) => {
+  const group = new THREE.Group();
+  place(group, { x: postX(id), z: POST.z }, SCALE.piece);
+  return { group, setLight: () => {} };
+};
+
+/** KJC-TSK-1850: puts at each agent post the figure of the agent the panel names there, rebuilt when it changes. */
+function rowAgentsAt(posts) {
+  const shown = new Map();
+  return (panel) => {
+    const wanted = rowAgents(panel);
+    for (const [id, post] of Object.entries(posts)) {
+      const want = wanted[id];
+      if (shown.get(id)?.agent === want?.agent) continue;
+      if (shown.has(id)) post.group.remove(shown.get(id).root);
+      shown.delete(id);
+      if (!want) continue;
+      // Facing the camera, at the crew's scale robotFor gives it.
+      const { root } = robotFor(want, null, null);
+      root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      post.group.add(root);
+      shown.set(id, { agent: want.agent, root });
+    }
+  };
+}
+
 /** Puts the crew and the stations on the floor; returns both by id, every station at rest. */
 export function populate(scene) {
   const crew = Object.fromEntries(ROBOTS.map(([id, look]) => {
@@ -55,7 +88,10 @@ export function populate(scene) {
   }));
   const stand = createStand('atril', [['atril', 'skills'], ...STATIONS.map((id) => [LOOKS[id][0], 'skill'])]);
   place(stand.group, STAND, SCALE.stand);
+  // KJC-TSK-1850: the review post is the reviewer's agent figure; Solomon's stands right after it.
+  const posts = { review: agentPost('review'), solomon: agentPost('solomon') };
   const pieces = Object.fromEntries(STATIONS.map((id, i) => {
+    if (posts[id]) return [id, posts[id]];
     const piece = pieceFor(id, i);
     // ADR 0048: each piece waits at its post; the Sentinel watches from its raised one.
     if (id === 'sentinel') {
@@ -65,6 +101,6 @@ export function populate(scene) {
     piece.setLight(0);
     return [id, piece];
   }));
-  scene.add(stand.group, ...Object.values(crew).map((r) => r.root), ...Object.values(pieces).map((p) => p.group));
-  return { crew, pieces, stand };
+  scene.add(stand.group, posts.solomon.group, ...Object.values(crew).map((r) => r.root), ...Object.values(pieces).map((p) => p.group));
+  return { crew, pieces, stand, showRowAgents: rowAgentsAt(posts) };
 }

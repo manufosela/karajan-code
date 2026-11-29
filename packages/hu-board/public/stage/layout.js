@@ -5,10 +5,10 @@
 // KJC-TSK-1612: wider still, for the room each agent's backpack takes.
 // KJC-TSK-1826, room for the belt beside the desks.
 import { LINE, lineGroups } from './line-layout.js';
-import { STATIONS, WORKSHOP } from './hall-sizes.js';
+import { ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
 
 // WORKSHOP and STATIONS live in hall-sizes.js so line-layout.js can use them without an import cycle.
-export { STATIONS, WORKSHOP } from './hall-sizes.js';
+export { ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
 /** The pieces that wait in the row of posts: the Sentinel has its raised post. */
 export const POSTS = STATIONS.filter((id) => id !== 'sentinel');
 // KJC-TSK-1827: the posts stand on the line, left of the lanes, the Sentinel's too.
@@ -72,8 +72,8 @@ const lineGroup = (id) => lineGroups(1).find((g) => g.id === id);
 const pieces = lineGroup('pieces');
 const team = lineGroup('team');
 const booth = lineGroup('booth');
-/** The x of each piece's post, in the film's order, centred in the pieces' stretch of the line. */
-export const postX = (id) => (pieces.from + pieces.to) / 2 + (STATIONS.indexOf(id) - (STATIONS.length - 1) / 2) * POST.spacing;
+/** The x of each post in ROW_POSTS (KJC-TSK-1850: Solomon's too), centred in the pieces' stretch of the line. */
+export const postX = (id) => (pieces.from + pieces.to) / 2 + (ROW_POSTS.indexOf(id) - (ROW_POSTS.length - 1) / 2) * POST.spacing;
 export const SENTINEL_POST = { x: postX('sentinel'), z: LINE.z, height: 1.8 };
 // The camera's fit stays as it was (the maintainer, 2026-11-28: fit about 45 m at most, drag for the rest).
 const MAX_FIT_WIDTH = 45;

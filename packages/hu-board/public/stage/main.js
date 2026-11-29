@@ -69,7 +69,7 @@ function buildScene(lanes, signal) {
   let floor = ground;
   let laidFloor = null;
   const HALL_CENTRE_Z = target.z;
-  const { crew, pieces, stand, hall, wall, releaseTable, versionBoard } = buildFactory(scene, lanes);
+  const { crew, pieces, stand, showRowAgents, hall, wall, releaseTable, versionBoard } = buildFactory(scene, lanes);
   const render = () => renderer.render(scene, camera);
   // The camera pulls back as the hall grows or the screen narrows, so every workshop
   // fits; the wheel or a pinch brings it closer or further (KJC-TSK-1433).
@@ -121,7 +121,7 @@ function buildScene(lanes, signal) {
     refit();
   });
   refit();
-  return { scene, pieces, crew, stand, hall, wall, releaseTable, versionBoard, camera, render, refit, glideCamera, renderer };
+  return { scene, pieces, crew, stand, showRowAgents, hall, wall, releaseTable, versionBoard, camera, render, refit, glideCamera, renderer };
 }
 
 /** KJC-TSK-1569 (ADR 0056): this person's avatar from the board; none when it cannot be read. */
@@ -289,7 +289,11 @@ async function start(signal) {
   // KJC-TSK-1670, 1685: who is coder, reviewer and solomon, on a card on top, on open and with every check.
   const showGovernance = async () => {
     const [panel, quota] = await Promise.all([fetchPanel(), fetchQuota()]);
-    if (!signal.aborted) drawGovernance(panel, quota);
+    if (signal.aborted) return;
+    drawGovernance(panel, quota);
+    // KJC-TSK-1850: the row's reviewer and Solomon follow the panel, on open and on every resync.
+    scene.showRowAgents(panel);
+    if (still) scene.render();
   };
   showGovernance();
   signal.addEventListener('abort', () => drawGovernance(null));
