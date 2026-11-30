@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.43.0: a personal mode for teams that do not use kj, the Sentinel fully in your language (current)
+### v5.44.0: Sonar repairs itself, a battery of real stacks, a team's hooks kept (current)
+
+Sonar stays mandatory and kj now makes it work by itself: it waits for a starting server, restarts its own stuck container once, renews a rejected token with the saved password and waits up to ten minutes for a slow analysis, and says the exact step when it cannot repair. A battery of real stacks (PHP in Docker, Python, a vitest and Playwright monorepo, personal mode) runs on every PR. kj harden chains a team's own husky or `.githooks` hooks through `.git/hooks`, so they keep running.
+
+### v5.43.0: a personal mode for teams that do not use kj, the Sentinel fully in your language
 
 `harden: { personal: true }` in the kj config makes `kj harden` leave no team-versioned change: no workflows, no agent guideline files, no configs, no .gitignore edit; `.karajan/` stays out of git and the seal commits nothing. Every block the Sentinel raises before a tool now follows `language` in `kj.config.yml`, or the system's. A CLAUDE.md that only points at AGENTS.md is left alone, and a test helper under `test/` or `e2e/` counts as test code for the Sonar gate.
 
