@@ -1,5 +1,12 @@
-// KJC-TSK-1853: the TDD inspector's traffic light: red, amber and green, off at rest. Pure:
-// rest.js decides the lamp, costumed-piece.js lights it.
+// KJC-TSK-1853: TDD's traffic light: red, amber and green, off at rest. Pure:
+// rest.js decides the lamp, traffic-light-post.js builds and lights it.
+/** KJC-TSK-1854: its sizes in metres, about a crew robot's height; a lamp is its y from the housing's centre. */
+export const TRAFFIC_LIGHT_POST = Object.freeze({
+  pole: Object.freeze({ height: 0.66, radius: 0.07 }),
+  housing: Object.freeze({ width: 0.52, height: 1.26, depth: 0.36 }),
+  lampRadius: 0.17,
+  lamps: Object.freeze({ red: 0.4, amber: 0, green: -0.4 }),
+});
 /** A run that never reports its end stops looking busy after this. */
 export const RUNNING_MS = 10 * 60 * 1000;
 /** A green or red result stays lit this long. */

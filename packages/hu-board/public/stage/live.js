@@ -21,7 +21,7 @@ import { marksAt, withMark } from './marks.js';
 import { raganAt, withIndex, withRag } from './ragan.js';
 import { buttonAt, conductorAt, withBeat } from './conductor.js';
 import { avoidance } from './avoid.js';
-import { PIECE_WALK_MS, WALKS_TO_WORK, gestureAt, pieceAt, withVisit } from './piece-visit.js';
+import { PIECE_WALK_MS, gestureAt, withVisit } from './piece-visit.js';
 import { DRONE_TINT } from './drone-tint.js';
 import { reviewsAt, withReviews } from './review-crew.js';
 import { rowBusy } from './row-agents.js';
@@ -243,14 +243,12 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   };
   /**
    * KJC-TSK-1517, 1524: each piece of the method acts on a workshop; KJC-TSK-1818: it stays on its post
-   * and gestures from there (TDD walks to the coder's desk himself).
+   * and gestures from there; KJC-TSK-1854: TDD's traffic light never gets a visit.
    * KJC-TSK-1595: AI review goes out as one copy per review (moveReviews).
    */
   const movePieces = (now) => Object.keys(DRONE_TINT).flatMap((id) => {
     const home = { x: postX(id), z: POST.z };
-    const act = gestureAt(visits[id], now);
-    if (WALKS_TO_WORK.has(id)) return place(pieces[id].group, pieceAt(visits[id], now, home, hall.xOf, hall.zOf), act, null, now);
-    return place(pieces[id].group, { ...home, yaw: 0, walking: false, away: false }, act, null, now);
+    return place(pieces[id].group, { ...home, yaw: 0, walking: false, away: false }, gestureAt(visits[id], now), null, now);
   });
   /**
    * KJC-TSK-1595 (the maintainer, 2026-11-13): one AI review piece of colour per review under way,
