@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.44.0] - 2026-11-30
+
+Sonar stays mandatory and kj now makes it work by itself; a battery of real stacks runs on every PR; a team's own hooks keep running after kj harden.
+
+### Added
+- **A battery of real stacks in the scenario suite**: PHP in Docker through Makefile variables, Python on a `develop` base, a vitest and Playwright monorepo, a team that does not use kj (personal mode), and a Sonar that breaks in the ways the field breaks it. Each runs kj harden, commits with the hooks and kj review on a throwaway repo, on every PR (#5147, #5150, #5178).
+- **kj stage**: the TDD traffic light with red, amber and green lamps on its own post; the warehouse as one wall of the latest lanes, right against the workshops (#5133, #5139, #5148, #5153, #5155, #5169, #5173).
+
+### Fixed
+- **Sonar repairs itself instead of stopping you**: kj waits for a server that is starting and restarts its own stuck container once (never one it does not own), scans the Sonar it finds on another port, renews a rejected or missing token with the password it saved (the renewed token belongs to its server only), analyses staged sources the project left out of `sonar.sources` and projects with no `src`, `lib` or `app`, waits up to ten minutes for a slow server analysis (`sonarqube.timeouts.analysis_ms`) and scans again one the server failed. What it cannot repair is said with its cause and one exact step. A scan with no analysis task is no longer taken as done (#5156, #5157, #5158, #5159, #5163, #5165, #5174).
+- **A team's own hooks folder keeps running after kj harden**: husky or `.githooks` hooks ran no more once kj took the hooks folder, also in personal mode. kj harden chains them through `.git/hooks`, recovers husky in a clone hardened before, and warns of team hooks of events it does not route yet (#5180, #5186).
+- **A test tool that is not there is a notice on push**: pytest or go missing, or pytest collecting no tests, no longer refuse a push as "tests failed"; a failing test still does (#5181).
+- **Makefile variables are expanded** before telling which targets run in Docker (#5068, #5141).
+- **The postinstall never fails an install** and registers karajan-mcp only on a global install, never touching an unrelated Codex config (#5142).
+
 ## [5.43.0] - 2026-11-29
 
 A personal mode for repos whose team does not use kj, and the Sentinel's blocks in your language.
