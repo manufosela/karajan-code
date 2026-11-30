@@ -28,11 +28,23 @@ export function resolveSonarHost(rawHost) {
   return host;
 }
 
+/** The only form of a host that is printed: a URL may carry credentials. */
+export const hostOrigin = (host) => originOf(host) ?? "the configured host";
+const originOf = (host) => (URL.canParse(host) && new URL(host).origin !== "null" ? new URL(host).origin : null);
+
+const renewedTokens = new Map(); // HU-5157: by host origin and context path, so a renewed token never reaches another server.
+const serverKey = (host) => (originOf(host) ? `${originOf(host)}${new URL(host).pathname.replace(/\/+$/, "")}` : host);
+const renewedKey = (rawHost) => serverKey(resolveSonarHost(rawHost));
+export const rememberRenewedToken = (rawHost, token) => renewedTokens.set(renewedKey(rawHost), token);
+/** @internal */
+export const __resetRenewedSonarTokensForTests = () => renewedTokens.clear();
+
 /**
  * Resolve SonarQube auth token from (in priority order):
- *   1. KJ_SONAR_TOKEN env var
- *   2. config.sonarqube.token
- *   3. SONAR_TOKEN env var
+ *   1. The token renewed in this process for config.sonarqube.host
+ *   2. KJ_SONAR_TOKEN env var
+ *   3. config.sonarqube.token
+ *   4. SONAR_TOKEN env var
  *
  * For async resolution (including credentials file), use resolveSonarTokenAsync.
  *
@@ -41,6 +53,7 @@ export function resolveSonarHost(rawHost) {
  */
 export function resolveSonarToken(config = {}) {
   const token =
+    renewedTokens.get(renewedKey(config.sonarqube?.host)) ||
     process.env.KJ_SONAR_TOKEN ||
     config.sonarqube?.token ||
     process.env.SONAR_TOKEN ||
@@ -71,8 +84,10 @@ export const sonarTokenFilePath = () => path.join(getKarajanHome(), "sonar.token
  * KJC-BUG-0266: the token bootstrap persisted the token to <karajan home>/sonar.token
  * and no resolver read it back, so a home with only that file looked tokenless.
  */
-export function readSonarTokenFile() {
-  try { return fs.readFileSync(sonarTokenFilePath(), "utf8").trim() || null; } catch { return null; }
+export const readSonarTokenFile = () => readSecretFile(sonarTokenFilePath());
+
+function readSecretFile(file) {
+  try { return fs.readFileSync(file, "utf8").trim() || null; } catch { return null; }
 }
 
 /**
@@ -80,6 +95,7 @@ export function readSonarTokenFile() {
  *   1. Env vars: KJ_SONAR_ADMIN_USER / KJ_SONAR_ADMIN_PASSWORD
  *   2. Config: sonarqube.admin_user / sonarqube.admin_password
  *   3. Credentials file: ~/.karajan/sonar-credentials.json
+ *   4. The password kj rotated admin to: <karajan home>/sonar.admin-password
  *
  * Returns all candidate passwords (de-duped) so callers can try each.
  *
@@ -99,6 +115,7 @@ export async function resolveSonarCredentials(config = {}) {
     process.env.KJ_SONAR_ADMIN_PASSWORD,
     config.sonarqube?.admin_password,
     fileCreds.password,
+    readSecretFile(path.join(getKarajanHome(), "sonar.admin-password")),
     "admin", // Default password for fresh SonarQube installs (zero-config)
   ].filter(Boolean);
 
