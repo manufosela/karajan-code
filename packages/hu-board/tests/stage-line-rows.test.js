@@ -48,17 +48,17 @@ describe('two rows seen from the front', () => {
     for (let n = 2; n <= 12; n++) expect(lineWidth(n)).toBeCloseTo(lineWidth(2));
   });
 
-  it('puts the warehouse at the right end of the hall, past the lanes (KJC-TSK-1858)', () => {
+  it('puts the warehouse right of both rows, against Karajan\'s (KJC-TSK-1861)', () => {
     for (const n of COUNTS) {
-      expect(groupOf(n, 'warehouse').to).toBeCloseTo(groupOf(n, 'mailbox').to);
+      expect(groupOf(n, 'warehouse').from).toBeCloseTo(groupOf(n, 'mailbox').to);
       expect(groupOf(n, 'warehouse').from).toBeGreaterThan(groupOf(n, 'lanes').to);
     }
   });
 
-  it('looks at the middle of both rows and fits all of Karajan\'s row, the warehouse left for the drag', () => {
+  it('looks at the middle of both rows and fits all of Karajan\'s row, the warehouse\'s wall too (KJC-TSK-1861)', () => {
     for (const n of COUNTS) {
       const lanes = groupOf(n, 'lanes');
-      expect(viewCentre(n)).toBeCloseTo((lanes.from + Math.max(lanes.to, groupOf(n, 'mailbox').to)) / 2);
+      expect(viewCentre(n)).toBeCloseTo((lanes.from + groupOf(n, 'warehouse').to) / 2);
       expect(fitWidth(n)).toBeGreaterThanOrEqual(backWidth(n));
       expect(fitWidth(n)).toBeLessThanOrEqual(45);
     }

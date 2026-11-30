@@ -7,24 +7,32 @@ import { atHome } from './cards.js';
 import { lineGroups } from './line-layout.js';
 import { WORKSHOP, workshopAt } from './layout.js';
 
-/** KJC-TSK-1858: the one wall, `high` shelves of `wide` slabs, one slab deep. */
+/** KJC-TSK-1861: the one wall, `deep` bays of `high` shelves, one slab wide, running in depth. */
 // KJC-BUG-0644 (the maintainer, 2026-11-19): "muy alejado... más cerca del centro y más arriba".
-export const RACK = { high: 4, wide: 3, step: 0.62, gap: 0.1, w: 1.8, h: 0.32, d: 0.9 };
-export const SHELF_SIZE = RACK.high * RACK.wide;
+export const RACK = { high: 6, deep: 4, step: 0.62, bay: 1.15, w: 1.8, h: 0.32, d: 0.9 };
+export const SHELF_SIZE = RACK.high * RACK.deep;
 
-/** The wall's width: its slabs, the gaps between them and 0.1 m of side panel at each end. */
-export const rackWidth = () => RACK.wide * RACK.w + (RACK.wide - 1) * RACK.gap + 0.2;
+/** The wall's width: a slab and 0.1 m of side panel at each side. */
+export const rackWidth = () => RACK.w + 0.2;
 
-/** The wall's centre, its right edge 0.2 m before the warehouse stretch ends; the same for any count. */
-export const rackX = () => lineGroups(1).find((g) => g.id === 'warehouse').to - 0.2 - rackWidth() / 2;
+/** The wall's depth: its bays. */
+export const rackDepth = () => RACK.deep * RACK.bay;
 
-/** Where slot `i`'s slab stands: row by row from the bottom shelf, left to right, in front of the first workshop row. */
+/** The wall's middle, that of the warehouse stretch; the same for any count. */
+export const rackX = () => {
+  const { from, to } = lineGroups(1).find((g) => g.id === 'warehouse');
+  return (from + to) / 2;
+};
+
+/** KJC-TSK-1861: the height of the middle of a slab on shelf `level`, 0 the bottom one, whatever the slots' order. */
+export const levelY = (level) => RACK.h / 2 + 0.25 + level * RACK.step;
+
+/** Where slot `i`'s slab stands: the front bay (level with the first workshop row) from its bottom shelf up, then bay by bay back. */
 export function rackSpot(i) {
-  const column = i % RACK.wide;
   return {
-    x: rackX() + (column - (RACK.wide - 1) / 2) * (RACK.w + RACK.gap),
-    y: RACK.h / 2 + 0.25 + Math.floor(i / RACK.wide) * RACK.step,
-    z: WORKSHOP.z + WORKSHOP.depth / 2 + 0.5 + RACK.d / 2,
+    x: rackX(),
+    y: levelY(i % RACK.high),
+    z: WORKSHOP.z + WORKSHOP.depth / 2 - RACK.d / 2 - Math.floor(i / RACK.high) * RACK.bay,
   };
 }
 

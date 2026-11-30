@@ -77,17 +77,17 @@ export const postX = (id) => (pieces.from + pieces.to) / 2 + (ROW_POSTS.indexOf(
 export const SENTINEL_POST = { x: postX('sentinel'), z: LINE.z, height: 1.8 };
 // The camera's fit stays as it was (the maintainer, 2026-11-28: fit about 45 m at most, drag for the rest).
 const MAX_FIT_WIDTH = 45;
-/** What the camera fits (KJC-TSK-1842): Karajan's back row, booth to mailbox, 45 m at most; not the lanes' count. */
-export const hallWidth = (n) => Math.min(stretchOf(n, 'mailbox').to - stretchOf(n, 'booth').from, MAX_FIT_WIDTH);
+/** What the camera fits (KJC-TSK-1861): from the booth to the warehouse's end, 45 m at most; not the lanes' count. */
+export const hallWidth = (n) => Math.min(stretchOf(n, 'warehouse').to - stretchOf(n, 'booth').from, MAX_FIT_WIDTH);
 
 /**
- * The x the camera looks at (KJC-TSK-1842): the middle of both rows, the lanes' and Karajan's back row
- * up to the mailbox, the warehouse left for the drag; the drag's reach is measured from it.
+ * The x the camera looks at (KJC-TSK-1861): the middle of both rows with the warehouse's wall right of
+ * them; the drag's reach is measured from it.
  */
 export const viewCentre = (n) => {
   const lanes = stretchOf(n, 'lanes');
-  const mailbox = stretchOf(n, 'mailbox');
-  return (lanes.from + Math.max(lanes.to, mailbox.to)) / 2;
+  const warehouse = stretchOf(n, 'warehouse');
+  return (lanes.from + Math.max(lanes.to, warehouse.to)) / 2;
 };
 
 /**

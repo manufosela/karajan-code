@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { labelTexture } from './cast/props.js';
 import { plateName } from './lane-status.js';
-import { RACK, rackSpot, rackWidth, rackX } from './warehouse.js';
+import { RACK, levelY, rackDepth, rackSpot, rackWidth, rackX } from './warehouse.js';
 
 /** A stored workshop's short name: its HU, else the start of its lane's name. */
 export const slabLabel = (lane) => /^HU-\d+/.exec(lane)?.[0] ?? plateName(lane).slice(0, 12);
@@ -24,17 +24,18 @@ const placed = (geometry, x, y, z) => {
   return mesh;
 };
 
-/** KJC-TSK-1858: the wall's shelves, always the same: a plank under each level, a side panel at each end. */
+/** KJC-TSK-1861: the wall's shelves, always the same: a plank under each level, a side panel at each side. */
 function shelves() {
   const group = new THREE.Group();
   const x = rackX();
-  const { z } = rackSpot(0);
-  const top = rackSpot((RACK.high - 1) * RACK.wide).y + RACK.h;
+  const depth = rackDepth();
+  const z = rackSpot(0).z + RACK.bay / 2 - depth / 2;
+  const top = levelY(RACK.high - 1) + RACK.h; // KJC-TSK-1861: by shelf, whatever the slots' order
   for (let level = 0; level < RACK.high; level += 1) {
-    const y = rackSpot(level * RACK.wide).y - RACK.h / 2 - 0.03;
-    group.add(placed(new THREE.BoxGeometry(rackWidth(), 0.05, RACK.d), x, y, z));
+    const y = levelY(level) - RACK.h / 2 - 0.03;
+    group.add(placed(new THREE.BoxGeometry(rackWidth(), 0.05, depth), x, y, z));
   }
-  for (const side of [-1, 1]) group.add(placed(new THREE.BoxGeometry(0.05, top, RACK.d), x + side * (rackWidth() / 2 - 0.025), top / 2, z));
+  for (const side of [-1, 1]) group.add(placed(new THREE.BoxGeometry(0.05, top, depth), x + side * (rackWidth() / 2 - 0.025), top / 2, z));
   return group;
 }
 
