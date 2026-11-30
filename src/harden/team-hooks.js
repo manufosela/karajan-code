@@ -61,14 +61,14 @@ function dropShims(hooksDir) {
 }
 
 const realOf = (path) => (isDir(path) ? realpathSync(path) : null);
-/** The folder the clone points at; the global one (same real directory) is already chained by kj's hooks. */
+/** The folder the clone points at, else the recovered one; the global one (same real directory) is already chained by kj's hooks. */
 function teamFolder(projectDir, clone) {
   const { hooksDir, configured, global } = clone;
   const isGitOwn = configured === ".git/hooks" || resolve(projectDir, configured) === hooksDir;
-  const real = configured && realOf(resolve(projectDir, configured));
-  const isGlobal = Boolean(real && global && real === realOf(resolve(projectDir, global)));
-  if (configured && !isKjFolder(configured) && !isGitOwn && !isGlobal) return configured;
-  return !configured || isKjFolder(configured) ? remembered(clone) : null;
+  const chosen = configured && !isKjFolder(configured) && !isGitOwn ? configured : null;
+  const folder = chosen ?? (!configured || isKjFolder(configured) ? remembered(clone) : null);
+  const real = folder && realOf(resolve(projectDir, folder));
+  return real && global && real === realOf(resolve(projectDir, global)) ? null : folder;
 }
 
 /** The team's executable hooks no shim runs: kj does not route their events (HU-5185), so the warning names them. */

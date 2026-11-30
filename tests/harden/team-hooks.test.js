@@ -105,6 +105,12 @@ describe("kj harden chains the team's hooks folder", () => {
     expect(await harden()).toEqual(HUSKY);
     expect([commit(), read(".git/ran")]).toEqual([0, "team\n"]);
   });
+  it("a clone hardened before whose global hooks folder is the recovered .husky/_: no shim, the team hook is not doubled", async () => {
+    husky();
+    pointAt(".karajan/hooks");
+    run(repo, "config", "--global", "core.hooksPath", join(repo, ".husky/_"));
+    expect([await harden(), existsSync(shim())]).toEqual([{ folder: null, hooks: [], notes: [] }, false]);
+  });
   it("a clone hardened before without husky: nothing is guessed", async () => {
     put(".githooks/pre-commit", "#!/bin/sh\n");
     pointAt(".karajan/hooks");
