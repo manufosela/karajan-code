@@ -94,7 +94,7 @@ function buildScene(lanes, signal) {
     target.x = viewCentre(hall.count()) + pan.x;
     target.z = HALL_CENTRE_Z + pan.z;
     // KJC-TSK-1828: and the floor reaches from the booth to the rack, whatever the number of workshops.
-    const laid = floorFor(n);
+    const laid = floorFor(n, scene.userData.shelved ?? 0); // KJC-TSK-1857: and to the rack's last column.
     // KJC-TSK-1842: also when the rows change its depth.
     if (!laidFloor || ['x', 'width', 'z', 'depth'].some((k) => laid[k] !== laidFloor[k])) {
       floor = relayFloor(scene, floor, laid);

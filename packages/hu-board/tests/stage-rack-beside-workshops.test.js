@@ -2,6 +2,7 @@
 // los bloques mal", "muévelo a ojo y punto". The rack stands right against the workshops, beside them,
 // instead of past the mailbox; once its column is full it fills another to its right, so it never
 // reaches Karajan's back row nor hides its wall.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { LINE } from '../public/stage/line-layout.js';
@@ -50,5 +51,21 @@ describe('the warehouse beside the workshops', () => {
         expect(z + RACK.d / 2).toBeLessThan(floor.z + floor.depth / 2);
       }
     }
+  });
+
+  // #5154 (codex): a fixed margin only held a few columns.
+  it('reaches past the last occupied column, however many slabs are stored', () => {
+    for (const n of COUNTS) {
+      for (const slabs of [0, 1, 24, 121, 400]) {
+        const floor = floorFor(n, slabs);
+        const last = rackSpot(Math.max(0, slabs - 1), n);
+        expect(floor.x + floor.width / 2).toBeGreaterThan(last.x + RACK.w / 2 + 1);
+      }
+    }
+  });
+
+  it('is laid with the slabs the hall stores', () => {
+    const main = readFileSync(new URL('../public/stage/main.js', import.meta.url), 'utf8');
+    expect(main).toContain('floorFor(n, scene.userData.shelved ?? 0)');
   });
 });

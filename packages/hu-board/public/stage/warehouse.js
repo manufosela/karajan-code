@@ -40,12 +40,16 @@ export const rackFront = (n) => workshopAt(Math.max(n, 3) - 1, n).z + WORKSHOP.d
 /** KJC-TSK-1857: how many bays deep a column is: those that fit between the first row's front and rackFront. */
 export const rackDepth = (n) => Math.floor((rackFront(n) - (WORKSHOP.z + WORKSHOP.depth / 2)) / RACK.bay);
 
-/** The floor of a factory seen alone: from 2 m before the booth to 6 m past the mailbox or the rack, as `{ x, width }`. */
-export function floorFor(n) {
+/**
+ * The floor of a factory seen alone with `slabs` stored, as `{ x, width, z, depth }`: from 2 m before the
+ * booth to 6 m past the mailbox or the rack's last occupied column, whichever is farther.
+ */
+export function floorFor(n, slabs = 0) {
   const groups = lineGroups(n);
   const from = groups.find((g) => g.id === 'booth').from - 2;
-  // KJC-TSK-1857: the rack no longer ends the line; the margin leaves room for its next columns.
-  const to = Math.max(groups.find((g) => g.id === 'mailbox').to, rackX(n) + RACK.w / 2) + 6;
+  // KJC-TSK-1857: the rack no longer ends the line and grows to the right with its slabs.
+  const rackRight = rackSpot(Math.max(0, slabs - 1), n).x + RACK.w / 2;
+  const to = Math.max(groups.find((g) => g.id === 'mailbox').to, rackRight) + 6;
   // KJC-TSK-1842: from 32 m behind z 0 as the fixed floor did, to 6 m past the last row's front edge.
   const front = Math.max(32, workshopAt(n - 1, n).z + WORKSHOP.depth / 2 + 6);
   return { x: (from + to) / 2, width: to - from, z: (front - 32) / 2, depth: front + 32 };
