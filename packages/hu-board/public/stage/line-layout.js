@@ -1,8 +1,8 @@
 // KJC-TSK-1817 (ADR "kj stage en una línea", accepted 2026-11-27, decided by the maintainer): the hall
 // seen from the front, the camera in front.
 // KJC-TSK-1842 (decision 4 revised, 2026-11-28): two rows. Behind, Karajan's side (booth, team, pieces,
-// wall, release, mailbox); in front, the workshops. Both start at the lanes' left edge. KJC-TSK-1858:
-// the warehouse is one wall of fixed size at the hall's right end. Each group is placed from this module.
+// wall, release, mailbox); in front, the workshops. Both start at the lanes' left edge. KJC-TSK-1861:
+// the warehouse is one wall of fixed size, running in depth, right of everything. Each group is placed from this module.
 import { ROW_POSTS, WORKSHOP } from './hall-sizes.js';
 
 /** The z the whole line stands on, and the aisle in front of it where robots walk. */
@@ -18,7 +18,7 @@ const WIDTHS = Object.freeze({
   wall: 3.6, // its board is 3.4
   release: 4.3, // table, counter, kaWATCHan
   mailbox: 1.4,
-  warehouse: 6.2, // KJC-TSK-1858: the wall of the latest stored lanes
+  warehouse: 2.4, // KJC-TSK-1861: the wall of the latest stored lanes, one slab wide
 });
 /** The gap between groups, in metres. */
 // KJC-TSK-1842 (the maintainer, 2026-11-28: "no quiero huecos"): no gap between groups.
@@ -42,8 +42,8 @@ export function lineGroups(n) {
     spans[id] = { from: edge, to: edge + widthOf(id, lanes) };
     edge = spans[id].to + GAP;
   }
-  const { to } = spans.mailbox; // KJC-TSK-1858: as far right as the back row ends
-  spans.warehouse = { from: to - widthOf('warehouse', lanes), to };
+  const { to } = spans.mailbox; // KJC-TSK-1861: right after the back row, so it hides nothing
+  spans.warehouse = { from: to, to: to + widthOf('warehouse', lanes) };
   return LINE_ORDER.map((id) => ({ id, ...spans[id] }));
 }
 

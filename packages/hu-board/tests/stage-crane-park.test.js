@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CRANE, CRANE_MS, CRANE_TRIP_MS, FETCH_MS, RETURN_MS, craneParkAt, hookAt, loadAt } from '../public/stage/crane.js';
-import { rackSpot, rackX } from '../public/stage/warehouse.js';
+import { SHELF_SIZE, rackSpot, rackX } from '../public/stage/warehouse.js';
 
 const park = craneParkAt(3);
 const trip = { from: { x: -10, y: 0, z: 2.2, scale: 1 }, to: { x: 20, y: 1, z: 2.2, scale: CRANE.small }, at: 1000 };
@@ -15,7 +15,7 @@ describe('the crane always in sight', () => {
   it('parks its hook over the warehouse rack, at the height it carries at', () => {
     expect(park.x).toBeCloseTo(rackX()); // KJC-TSK-1858: over the middle of the wall
     expect(park.y).toBeCloseTo(CRANE.top);
-    expect(park.z).toBeCloseTo(rackSpot(0).z);
+    expect(park.z).toBeCloseTo((rackSpot(0).z + rackSpot(SHELF_SIZE - 1).z) / 2); // KJC-TSK-1861
   });
 
   it('flies its empty hook out from the park to over the workshop, which waits where it is', () => {

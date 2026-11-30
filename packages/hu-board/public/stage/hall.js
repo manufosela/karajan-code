@@ -198,7 +198,7 @@ function placeHook(group, pose) {
 /** KJC-TSK-1844: the crane by the warehouse: a mast just right of the wall and a beam over all of it (x relative to its middle). */
 function craneTower() {
   const steel = matte(0x5f6b7a);
-  const mastX = rackWidth() / 2 + 0.6; // KJC-TSK-1858
+  const mastX = rackWidth() / 2 + 0.6; // KJC-TSK-1861
   const mast = new THREE.Mesh(new THREE.BoxGeometry(0.3, HOOK_TOP, 0.3), steel);
   mast.position.set(mastX, HOOK_TOP / 2, 0);
   const reach = rackWidth() + 0.6;

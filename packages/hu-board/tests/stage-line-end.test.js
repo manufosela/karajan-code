@@ -19,12 +19,12 @@ describe('the end of the line', () => {
     }
   });
 
-  it('stands the warehouse wall in its stretch, which ends with the mailbox\'s (KJC-TSK-1858)', () => {
+  it('stands the warehouse wall in its stretch, right after the mailbox\'s (KJC-TSK-1861)', () => {
     for (const n of COUNTS) {
       const { from, to } = stretch(n, 'warehouse');
       expect(rackX() - rackWidth() / 2).toBeGreaterThanOrEqual(from);
       expect(rackX() + rackWidth() / 2).toBeLessThanOrEqual(to);
-      expect(to).toBeCloseTo(stretch(n, 'mailbox').to);
+      expect(from).toBeCloseTo(stretch(n, 'mailbox').to);
     }
   });
 
