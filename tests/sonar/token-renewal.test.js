@@ -39,6 +39,12 @@ describe("sonar token renewal", () => {
     expect(sonar.calls).not.toContain("/api/authentication/validate fresh:");
   });
 
+  it("a renewed token belongs to its context path, however the URL is written", async () => {
+    const at = (url) => resolveSonarToken({ sonarqube: { host: `https://${url}`, ...tokenIs("good") } });
+    expect(await resolveSonarTokenWithFallback({}, "https://example.test/sonar-a")).toBe("fresh");
+    expect(["example.test/sonar-a/", "u:p@example.test/sonar-a/?q=1#f", "example.test/sonar-b", "example.test"].map(at)).toEqual(["fresh", "fresh", "good", "good"]);
+  });
+
   it("a missing token is created with the password kj rotated admin to, before the default one", async () => {
     expect((await resolveSonarCredentials({})).passwords).toEqual(["rotated", "admin"]);
     expect(await resolve()).toBe("fresh");
