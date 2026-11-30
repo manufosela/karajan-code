@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os, { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 // KJC-BUG-0156: with a sonar-project.properties in cwd (this repo has one),
 // kj's layout opts stand down — these three tests pin the CONFIG-driven layout,
@@ -58,7 +58,7 @@ const loginOf = (call) => Buffer.from(call[1].headers.Authorization.slice(6), "b
 const { runCommand } = await import("../../src/utils/process.js");
 const { sonarUp } = await import("../../src/sonar/manager.js");
 const { loadSonarCredentials } = await import("../../src/sonar/credentials.js");
-const { runSonarScan } = await import("../../src/sonar/scanner.js");
+const { bareProjectSources, runSonarScan } = await import("../../src/sonar/scanner.js");
 const { __resetRenewedSonarTokensForTests } = await import("../../src/sonar/config-resolver.js");
 
 const baseConfig = {
@@ -240,6 +240,46 @@ describe("[opt-in: sonar] runSonarScan", () => {
       expect(opts).not.toContain("host.url");
       expect(existsSync("sonar-project.properties")).toBe(Boolean(props));
     }, { withSrc: true });
+  });
+
+  // HU-5158: no src/, lib/ or app/: the code is analysed where it is, never refused.
+  it("a project with no src, lib or app scans exactly the extra files, keeps its tests and says so once", async () => {
+    sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
+    await inRepoWithoutProperties(async () => {
+      for (const d of ["routes", "tests", "node_modules"]) mkdirSync(d);
+      for (const f of ["routes/web.php", "node_modules/x.js", "tests/web.php"]) writeFileSync(f, "x\n");
+      const config = { sonarqube: { ...baseConfig.sonarqube, scanner: { sources: "src,public,lib", exclusions: "**/node_modules/**" } } };
+      const result = await runSonarScan(config, "k", { extraSources: ["routes/web.php", "node_modules/x.js", "tests/web.php"] });
+      const opts = runCommand.mock.calls.at(-1)[2].env.SONAR_SCANNER_OPTS;
+      expect(opts).toMatch(/-Dsonar\.sources=routes\/web\.php(\s|$)/);
+      expect(opts).toContain("-Dsonar.tests=tests");
+      expect(result.ok).toBe(true);
+      expect(result.note).toBe("sonar: no sonar-project.properties and no src/, lib/, app/ folder, kj scanned with sonar.sources=routes/web.php, sonar.tests=tests: commit a sonar-project.properties to own the layout");
+      expect(existsSync("sonar-project.properties")).toBe(false);
+    });
+  });
+
+  it.each([
+    ["plus the extra files", ["tools/x.js"], "backend,tools/x.js"],
+    ["alone when the diff is inside them", ["backend/a.js"], "backend"],
+    ["alone without extra files", [], "backend"],
+  ])("with no src, lib or app, the configured sources on disk are scanned %s", async (_name, extraSources, expected) => {
+    sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
+    await inRepoWithoutProperties(async () => {
+      for (const f of ["backend/a.js", "tools/x.js"]) {
+        mkdirSync(dirname(f));
+        writeFileSync(f, "x\n");
+      }
+      const config = { sonarqube: { ...baseConfig.sonarqube, scanner: { sources: "backend,missing" } } };
+      const result = await runSonarScan(config, "k", { extraSources });
+      const opts = runCommand.mock.calls.at(-1)[2].env.SONAR_SCANNER_OPTS;
+      expect(/-Dsonar\.sources=(\S+)/.exec(opts)?.[1]).toBe(expected);
+      expect(result.ok).toBe(true);
+      expect(result.note).toContain(`kj scanned with sonar.sources=${expected}:`);
+      expect(await bareProjectSources(config, process.cwd(), extraSources)).toEqual([]);
+    });
   });
 
   it("fails immediately when SonarQube service cannot be started", async () => {

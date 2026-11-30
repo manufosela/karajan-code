@@ -11,7 +11,7 @@
 
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { addableSources, indexedFilesFrom, runSonarScan } from "../sonar/scanner.js";
+import { addableSources, bareProjectSources, indexedFilesFrom, runSonarScan } from "../sonar/scanner.js";
 import { getOpenIssues } from "../sonar/api.js";
 import { acquireToolLock } from "../utils/tool-governor.js";
 
@@ -84,6 +84,9 @@ export function groupByScanRoot(files, { root = process.cwd(), exists = existsSy
 
 // HU-5163: sources the first scan never indexed are analysed by ONE more scan, whose result is the group's.
 async function scanWithAllSources(config, options, scanDir, sources) {
+  // HU-5158: with no source folder there is one scan, over this code; its note names the files.
+  const bare = await bareProjectSources(config, scanDir, sources);
+  if (bare.length > 0) return { scan: await runSonarScan(config, null, { ...options, extraSources: bare }), added: [] };
   const first = await runSonarScan(config, null, options);
   const own = indexedFilesFrom(first.stdout);
   const missing = first.ok ? sources.filter((f) => !own.has(f)) : [];
