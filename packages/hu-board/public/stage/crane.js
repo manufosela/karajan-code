@@ -2,7 +2,7 @@
 // quiero que aparezcan y desaparezcan bloques". A crane carries a workshop between its slab on the
 // warehouse's shelves and its slot in the hall: up, across over everyone (growing or shrinking), down.
 // Pure: hall.js moves the workshop and its hook with what this says.
-import { rackSpot } from './warehouse.js';
+import { rackSpot, rackX } from './warehouse.js';
 
 /** How long it lifts, carries and lowers; the height it carries at; a workshop's size as a slab. */
 export const CRANE = { liftMs: 500, carryMs: 1600, lowerMs: 500, top: 4.2, small: 0.27 };
@@ -31,9 +31,8 @@ export const FETCH_MS = 1200;
 export const RETURN_MS = 1200;
 export const CRANE_TRIP_MS = FETCH_MS + CRANE_MS + RETURN_MS;
 
-/** Where the hook rests, over the warehouse rack of a hall of `n` workshops. */
-// KJC-TSK-1848: over the rack's first bay, at the back row.
-export const craneParkAt = (n) => ({ x: rackSpot(0, n).x, y: CRANE.top, z: rackSpot(0, n).z });
+/** Where the hook rests: KJC-TSK-1858, over the middle of the warehouse's wall. */
+export const craneParkAt = () => ({ x: rackX(), y: CRANE.top, z: rackSpot(0).z });
 
 const FETCH_FLY = 0.6;
 const RETURN_RISE = 0.4;

@@ -19,8 +19,8 @@ describe('the one-line hall', () => {
     for (const n of COUNTS) {
       const groups = lineGroups(n);
       for (const g of groups) expect(g.to).toBeGreaterThan(g.from);
-      // KJC-TSK-1857: the warehouse follows the lanes, with no gap.
-      expect(groups.at(-1).from).toBeCloseTo(groups.find((g) => g.id === 'lanes').to);
+      // KJC-TSK-1858: the warehouse ends where the back row ends.
+      expect(groups.at(-1).to).toBeCloseTo(groups.find((g) => g.id === 'mailbox').to);
     }
   });
 

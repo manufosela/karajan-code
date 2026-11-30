@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { lineGroups } from '../public/stage/line-layout.js';
 import { mailboxSpot } from '../public/stage/layout.js';
-import { RACK, rackSpot, rackX } from '../public/stage/warehouse.js';
+import { rackSpot, rackWidth, rackX } from '../public/stage/warehouse.js';
 
 const COUNTS = [1, 4, 9];
 const stretch = (n, id) => lineGroups(n).find((g) => g.id === id);
@@ -19,21 +19,21 @@ describe('the end of the line', () => {
     }
   });
 
-  it('stands the warehouse rack in its stretch, after the lanes (KJC-TSK-1857), not past the mailbox', () => {
+  it('stands the warehouse wall in its stretch, which ends with the mailbox\'s (KJC-TSK-1858)', () => {
     for (const n of COUNTS) {
       const { from, to } = stretch(n, 'warehouse');
-      expect(rackX(n) - RACK.w / 2).toBeGreaterThanOrEqual(from);
-      expect(rackX(n) + RACK.w / 2).toBeLessThanOrEqual(to);
-      expect(from).toBeCloseTo(stretch(n, 'lanes').to);
+      expect(rackX() - rackWidth() / 2).toBeGreaterThanOrEqual(from);
+      expect(rackX() + rackWidth() / 2).toBeLessThanOrEqual(to);
+      expect(to).toBeCloseTo(stretch(n, 'mailbox').to);
     }
   });
 
   it('so the crane takes a stored workshop to a slab in the warehouse\'s stretch', () => {
     for (const n of COUNTS) {
       const { from, to } = stretch(n, 'warehouse');
-      for (const i of [0, 5, 6, 13]) {
-        expect(rackSpot(i, n).x).toBeGreaterThanOrEqual(from);
-        expect(rackSpot(i, n).x).toBeLessThanOrEqual(to);
+      for (const i of [0, 5, 6, 11]) {
+        expect(rackSpot(i).x).toBeGreaterThanOrEqual(from);
+        expect(rackSpot(i).x).toBeLessThanOrEqual(to);
       }
     }
   });
