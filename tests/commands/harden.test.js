@@ -40,7 +40,7 @@ describe("the hook commands of each stack root (HU-4036)", () => {
     await hardenCommand({ projectDir: repo, only: ["backend"], config: false, ci: false, guidelines: false, json: true, logger });
     const hook = (name) => readFileSync(join(repo, ".karajan", "hooks", name), "utf8");
     expect(hook("pre-commit")).toContain("if kj_staged_touches ':(literal)backend'; then\n  (\n    cd 'backend'");
-    expect(hook("pre-push")).toContain("    cd 'backend'\n    go test ./... || { echo 'kj harden: tests failed in backend'; exit 1; }");
+    expect(hook("pre-push")).toContain("    cd 'backend'\n    if ! command -v go >/dev/null 2>&1; then echo 'kj harden: tests skipped: go not found'; else go test ./...; fi || { echo 'kj harden: tests failed in backend'; exit 1; }");
   });
 
   it("two roots resolve each one from its own dir; a pinned step stays repo-wide", async () => {
