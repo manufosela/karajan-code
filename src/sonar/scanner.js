@@ -8,6 +8,7 @@ import { waitForAnalysis } from "./api.js";
 import { resolveSonarProjectKey } from "./project-key.js";
 import { resolveSonarHost, resolveSonarTokenAsync } from "./config-resolver.js";
 import { checkSonarLogin, renewSonarToken } from "./token-renewal.js";
+import { planExtraSources } from "./extra-sources.js";
 
 async function findNativeSonarScanner() {
   const which = await runCommand("sh", ["-c", "command -v sonar-scanner"]);
@@ -339,7 +340,17 @@ async function serverAnalysis(result, apiConfig) {
   return { ok: false, analysisNote: `sonar: the server did not finish analysis ${taskId} (${done.status}${done.timedOut ? ", timed out" : ""}) — its issues would be the previous analysis` };
 }
 
-export async function runSonarScan(config, projectKey = null, { verbose = false, cwd = null } = {}) {
+const planSources = (cwd, repoProps, config, files) => planExtraSources({
+  cwd, files, existed: repoProps.existed,
+  scanner: normalizeScannerConfig({ ...repoProps.layout, ...config?.sonarqube?.scanner }, cwd),
+});
+
+/** HU-5163: the files (relative to cwd) a scan of cwd can analyse besides its declared sources. */
+export async function addableSources(config, cwd, files) {
+  return planSources(cwd, await ensureSonarProjectProperties(cwd), config, files).added;
+}
+
+export async function runSonarScan(config, projectKey = null, { verbose = false, cwd = null, extraSources = [] } = {}) {
   const scanCwd = cwd || process.cwd();
   // KJC-TSK-0838 step 3 (monorepo): a nested package scans from its own
   // directory under the key its properties declare — so the proof of
@@ -377,6 +388,8 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
     }, scanCwd),
     repoProps
   );
+  const extra = planSources(scanCwd, repoProps, config, extraSources);
+  if (extra.sources) scannerConfig.sources = extra.sources;
   const note = repoPropertiesNote(repoProps, sonarConfig);
 
   const pick = await pickSonarScanner(sonarConfig.scanner);
