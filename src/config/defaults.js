@@ -157,7 +157,8 @@ const DEFAULTS = {
       compose_up_ms: 300000,
       compose_control_ms: 120000,
       logs_ms: 30000,
-      scanner_ms: 900000
+      scanner_ms: 900000,
+      analysis_ms: 600000
     },
     token: null,
     project_key: null,
