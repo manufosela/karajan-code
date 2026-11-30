@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { BOOTH, CONSOLE, CREW, WORKSHOP, workshopAt } from './layout.js';
 import { plateName } from './lane-status.js';
+import { NAMEPLATE } from './hall-sizes.js';
 import { deskParts } from './desk-layout.js';
 import { createBelt } from './belt.js';
 import { leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
@@ -32,7 +33,7 @@ const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` :
 const TONE = { 'waiting-person': '#f0b429', 'waiting-merge': '#7fb3ff', finished: '#2fd27a', failed: '#ff5d5d', idle: '#8a96a6', unknown: '#e0848a' };
 
 /**
- * The lane's name painted on the floor at the front of its workshop, and under it what the
+ * The lane's name painted on the floor past its workshop's pad (KJC-TSK-1860), and under it what the
  * lane is doing when it is not working (KJC-TSK-1540); `paint(line, state)` repaints it.
  */
 function nameplate(name) {
@@ -58,9 +59,9 @@ function nameplate(name) {
     texture.needsUpdate = true;
   };
   paint('', 'working');
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(WORKSHOP.width * 0.9, WORKSHOP.width * 0.9 * (150 / 512)), new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(NAMEPLATE.width, NAMEPLATE.depth), new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
   plate.rotation.x = -Math.PI / 2;
-  plate.position.set(0, 0.03, WORKSHOP.depth / 2 + 0.55);
+  plate.position.set(0, 0.03, NAMEPLATE.z);
   return { plate, paint };
 }
 
