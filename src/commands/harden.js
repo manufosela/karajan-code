@@ -365,6 +365,9 @@ function printHardenSummary({ out, result, profile, dryRun, logger }) {
   const verb = dryRun ? "would install" : "installed";
   logger.info?.(`kj harden (${profile}) — ${verb} ${result.hooks.length} hook(s) → ${result.hooksPath}`);
   for (const h of result.hooks) printHook(h, logger);
+  const { folder, hooks, notes } = result.teamHooks;
+  if (hooks.length) logger.info?.(`  • the team's hooks in ${folder} ${dryRun ? "would run" : "run"} through .git/hooks: ${hooks.join(", ")}`);
+  for (const note of notes) logger.warn?.(`⚠ kj harden: ${note}`);
   for (const c of out.configs) {
     const note = c.note ? ` (${c.note})` : "";
     logger.info?.(`  • ${c.file}: ${c.action}${note}`);

@@ -2,7 +2,7 @@
  * harden-engine — installs kj-managed git hooks idempotently (KJC-TSK-0555).
  *
  * Hooks live under `.karajan/hooks/` and are activated via `core.hooksPath`,
- * so harden never fights husky/simple-git-hooks nor touches `.git/hooks/`.
+ * so harden never fights husky/simple-git-hooks; `.git/hooks/` only gets the shims of team-hooks.js.
  * Each hook is a shebang + a kj:managed block; re-running is a no-op and any
  * content outside the block is preserved. A managed block edited by hand since
  * the sealed provenance leaves its hook as it is (HU-4997).
@@ -16,6 +16,7 @@ import { runCommand } from "../utils/process.js";
 import { predates } from "./critical-seal.js";
 import { bodyDigest, handEditDetector, recordWrittenHooks } from "./hand-edit.js";
 import { hookBody, PROFILE_HOOKS, SHEBANG, TEMPLATE_SINCE } from "./hook-templates.js";
+import { chainTeamHooks } from "./team-hooks.js";
 
 const BLOCK_VERSION = 1;
 const HOOKS_DIR = join(".karajan", "hooks");
@@ -108,6 +109,7 @@ export async function installHooks({
     }
   }
 
+  const teamHooks = await chainTeamHooks({ projectDir, installed: hooks, dryRun });
   if (!dryRun) {
     recordWrittenHooks(projectDir, written);
     await runCommand("git", ["config", "core.hooksPath", HOOKS_DIR], { cwd: projectDir });
@@ -116,5 +118,5 @@ export async function installHooks({
   // KJC-BUG-0161: los parámetros con los que SE GENERÓ — lo que la
   // provenance necesita registrar para que CI pueda recomputar y comparar.
   // HU-4997: and the digest of each managed body, for a kj that cannot re-render this template.
-  return { profile, hooksPath: HOOKS_DIR, dryRun, hooks: results, generation: { profile, cmds, baseBranch, commitConvention, bodySha256, ...(previousTemplate.length ? { previousTemplate: Object.fromEntries(previousTemplate.map((h) => [h, true])) } : {}) } };
+  return { profile, hooksPath: HOOKS_DIR, dryRun, hooks: results, teamHooks, generation: { profile, cmds, baseBranch, commitConvention, bodySha256, ...(previousTemplate.length ? { previousTemplate: Object.fromEntries(previousTemplate.map((h) => [h, true])) } : {}) } };
 }

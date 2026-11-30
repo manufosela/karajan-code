@@ -32,7 +32,9 @@ describe("scenario: personal mode in a repo of a team that does not use kj", () 
     expect(p.git("rev-parse", "HEAD")).toBe(head);
   });
 
-  // A real bug, left to its own card: kj harden replaces the clone's core.hooksPath (.husky) with
-  // .karajan/hooks, which chains only .git/hooks and the global dir, so the team's hook never runs.
-  it.todo("the team's own hook still runs on a commit");
+  // HU-5180: kj harden replaces the clone's core.hooksPath (.husky) with .karajan/hooks, and leaves a shim in .git/hooks.
+  it("the team's own hook still runs on a commit", () => {
+    expect(p.run("git", ["commit", "-q", "--allow-empty", "-m", "feat: a change"])).toMatchObject({ status: 0 });
+    expect(p.read(".git/team-hook.log")).toBe("team\n");
+  });
 });
