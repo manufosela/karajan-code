@@ -101,6 +101,36 @@ describe("ClaudeAgent", () => {
       await new ClaudeAgent("claude", baseConfig, logger).reviewTask({ prompt: "r", role: "reviewer" });
       expect(runCommand.mock.calls[0][1]).toContain("--allowedTools");
     });
+
+    it("reviewTask is read only: no Write/Edit/Bash allowed, all of them disallowed (HU-5195)", async () => {
+      await new ClaudeAgent("claude", baseConfig, logger).reviewTask({ prompt: "r", role: "reviewer" });
+      const args = runCommand.mock.calls[0][1];
+      const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
+      expect(allowed).toEqual(["Read", "Glob", "Grep"]);
+      const denied = args.slice(args.indexOf("--disallowedTools") + 1).filter((a) => !a.startsWith("-"));
+      for (const t of ["Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "WebSearch"]) expect(denied).toContain(t);
+    });
+
+    it("reviewTask pins the tool set, loads no MCP server and denies prompts (HU-5195)", async () => {
+      await new ClaudeAgent("claude", baseConfig, logger).reviewTask({ prompt: "r", role: "reviewer" });
+      const args = runCommand.mock.calls[0][1];
+      const tools = args.slice(args.indexOf("--tools") + 1, args.indexOf("--tools") + 4);
+      expect(tools).toEqual(["Read", "Glob", "Grep"]);
+      expect(args[args.indexOf("--tools") + 4]).toBe("--strict-mcp-config");
+      expect(args).not.toContain("--mcp-config");
+      expect(args[args.indexOf("--permission-prompts") + 1]).toBe("none");
+    });
+
+    it("runTask never pins the tool set", async () => {
+      await new ClaudeAgent("claude", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
+      const args = runCommand.mock.calls[0][1];
+      for (const flag of ["--tools", "--strict-mcp-config", "--permission-prompts"]) expect(args).not.toContain(flag);
+    });
+
+    it("runTask never carries a disallow list", async () => {
+      await new ClaudeAgent("claude", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
+      expect(runCommand.mock.calls[0][1]).not.toContain("--disallowedTools");
+    });
   });
 
   // Φ1-D (KJC-PCS-0057): stable/volatile system-prompt split.
