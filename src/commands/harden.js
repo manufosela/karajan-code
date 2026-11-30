@@ -218,7 +218,7 @@ export async function hardenCommand({
   const baseBranch = await resolveBaseBranch(projectDir, loadConfig, logger);
   const commitConvention = await resolveCommitConvention(projectDir);
   // HU-5181: only what renders the hooks gets the tolerant test; everything above read the plain command.
-  const hookCmds = hookTestCommands(projectDir, cmds, await pinnedCommands(projectDir));
+  const hookCmds = hookTestCommands(cmds, await pinnedCommands(projectDir));
   // HU-5032: resolved once; the workflows pin it and, on a base with no judges yet, it is the judge.
   const pin = scope.ci && profile !== "minimal" ? await resolveKjPin({ projectDir, fetchFn }) : null;
   let result;

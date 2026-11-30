@@ -54,39 +54,23 @@ describe("tolerantTest run by a real sh", () => {
     expect(push(tolerantTest("go test ./..."), { go: "exit 5" }).status).toBe(1);
   });
 
-  it.each([["make test", { docker: true }], ["docker compose exec -T app phpunit", {}]])("%s: with docker down it is skipped with a notice", (cmd, opts) => {
-    const tool = cmd.split(" ")[0];
-    const res = push(tolerantTest(cmd, opts), { [tool]: "exit 1", docker: "exit 1" });
-    expect(res).toEqual({ status: 0, out: "kj harden: tests skipped: docker is not running\nafter\n" });
-  });
-
-  it("with docker up the command runs and its failure refuses the push", () => {
-    expect(push(tolerantTest("make test", { docker: true }), { make: "exit 2", docker: "exit 0" }).status).toBe(1);
-  });
-
   it("a command with no plain tool name is left as it is", () => {
     expect(tolerantTest("CI=1 pytest")).toBe("CI=1 pytest");
   });
 });
 
 describe("hookTestCommands", () => {
-  it("wraps docker only for make when a Makefile recipe runs in Docker", () => {
-    write("Makefile", "test:\n\tdocker compose exec -T app vendor/bin/phpunit\n");
-    expect(hookTestCommands(repo, { test: "make test" }).test).toContain("docker info");
-    expect(hookTestCommands(repo, { test: "npm test" }).test).not.toContain("docker info");
-  });
-
-  it("wraps each root from its own dir and leaves the input untouched", () => {
-    write("api/Makefile", "test:\n\tdocker compose run app pytest\n");
-    const cmds = { roots: [{ dir: "api", test: "make test" }, { dir: "web" }] };
-    const wrapped = hookTestCommands(repo, cmds);
-    expect(wrapped.roots[0].test).toContain("docker info");
+  it("wraps each root's test and leaves the input untouched", () => {
+    const cmds = { roots: [{ dir: "api", test: "pytest" }, { dir: "web" }] };
+    const wrapped = hookTestCommands(cmds);
+    expect(wrapped.roots[0].test).toContain("command -v pytest");
     expect(wrapped.roots[1]).toEqual({ dir: "web" });
-    expect(cmds.roots[0].test).toBe("make test");
+    expect(cmds.roots[0].test).toBe("pytest");
+    expect(hookTestCommands({ test: "npm test" }).test).not.toContain("docker info");
   });
 
   it("never wraps a pinned test", () => {
-    expect(hookTestCommands(repo, { test: "pytest -x" }, { test: "pytest -x" })).toEqual({ test: "pytest -x" });
+    expect(hookTestCommands({ test: "pytest -x" }, { test: "pytest -x" })).toEqual({ test: "pytest -x" });
   });
 });
 

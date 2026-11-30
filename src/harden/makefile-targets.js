@@ -87,7 +87,7 @@ export const makefileTargets = (projectDir) => new Set(makefileRecipes(projectDi
 
 // `docker compose` / `docker-compose`, with any global options before the subcommand.
 const COMPOSE = String.raw`docker(?:-compose|[ \t]+compose)(?:[ \t]+-\S+(?:[ \t]+(?!(?:exec|run)\b)[^-\s]\S*)?)*[ \t]+`;
-export const IN_DOCKER = new RegExp(String.raw`\b(?:${COMPOSE}(?:exec|run)|docker[ \t]+exec)\b`);
+const IN_DOCKER = new RegExp(String.raw`\b(?:${COMPOSE}(?:exec|run)|docker[ \t]+exec)\b`);
 
 // A command substitution or a separator: the line may run more than its first command.
 const MAY_RUN_MORE = /\$\(|`|&&|[;|]/;
