@@ -109,8 +109,11 @@ export class BaseAgent {
       // so an overlay caller can never cost the child PATH/HOME.
       const complete = options.env && ("PATH" in options.env || "Path" in options.env);
       const base = complete ? options.env : { ...process.env, ...options.env };
+      // HU-5194: execa 9 merges process.env back in unless extendEnv is false,
+      // which would make the allowlist a no-op: the filtered env is the whole env.
       options = {
         ...options,
+        extendEnv: false,
         env: buildAgentEnv(base, {
           agent: this.name,
           passthrough: this.config?.security?.env_passthrough || [],
