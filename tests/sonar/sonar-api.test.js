@@ -290,28 +290,29 @@ describe("[opt-in: sonar] sonar/api", () => {
       expect(runCommand).toHaveBeenCalledTimes(1);
     });
 
-    it("times out at the bound on a token recovery that never ends", async () => {
-      vi.useFakeTimers();
-      try {
-        runCommand.mockResolvedValue(http(401));
-        recover.mockReturnValue(new Promise(() => {}));
-        const done = vi.fn();
-        const waiting = wait({ timeoutMs: 70_000, log: vi.fn() }).then(done);
-        await vi.advanceTimersByTimeAsync(69_999);
-        expect(done).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(1);
-        await waiting;
-        expect(done).toHaveBeenCalledWith(expect.objectContaining({ ok: false, timedOut: true }));
-        expect(vi.getTimerCount()).toBe(0);
-      } finally { vi.useRealTimers(); }
-    });
-
-    it("limits the request after a token recovery to the time left then", async () => {
+    it("recovers the token on a later poll, after a transient first read, then succeeds", async () => {
       const clock = server(() => "PENDING", () => null);
       recover.mockImplementation(async () => { await clock.sleep(); return { ok: true }; });
-      runCommand.mockResolvedValueOnce(http(401)).mockResolvedValueOnce(success);
+      runCommand.mockResolvedValueOnce(down).mockResolvedValueOnce(http(401)).mockResolvedValueOnce(success);
       expect(await wait({ ...clock, timeoutMs: 70_000 })).toEqual({ ok: true, status: "SUCCESS" });
-      expect(runCommand.mock.calls.map(([, , opts]) => opts.timeout)).toEqual([30_000, 10_000]);
+      // The request after the recovery is bounded like a poll: what was left, not eaten by the recovery.
+      expect(runCommand.mock.calls.map(([, , opts]) => opts.timeout)).toEqual([30_000, 10_000, 10_000]);
+    });
+
+    it("throws a second 401 with its message, and never starts a second recovery", async () => {
+      recover.mockResolvedValue({ ok: true });
+      runCommand.mockResolvedValue(http(401));
+      await expect(wait({})).rejects.toThrow(/even after auto-recovery/);
+      expect([runCommand.mock.calls.length, recover.mock.calls.length]).toEqual([2, 1]);
+    });
+
+    it("does not let a recovery eat the bound, and the rest never exceeds it", async () => {
+      const clock = server(() => "PENDING", () => null);
+      const answer = runCommand.getMockImplementation();
+      recover.mockImplementation(async () => { await clock.sleep(); return { ok: true }; });
+      runCommand.mockImplementation(answer).mockResolvedValueOnce(http(401));
+      expect(await wait({ ...clock, timeoutMs: 180_000 })).toMatchObject({ ok: false, timedOut: true });
+      expect(clock.now()).toBe(240_000); // 60s of recovery, then exactly the bound
     });
 
     it("leaves other requests without a time limit", async () => {
