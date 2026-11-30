@@ -1,7 +1,7 @@
 // HU-5156: a review needs Sonar UP: kj waits, restarts its OWN stuck container once, or names the cause and ONE fix.
 import { runCommand } from "../utils/process.js";
 import { checkVmMaxMapCount, sonarUp } from "./manager.js";
-import { hostOrigin as origin, resolveSonarHost } from "./config-resolver.js"; // host.docker.internal may not resolve on a Linux host
+import { serverAddress, resolveSonarHost } from "./config-resolver.js"; // host.docker.internal may not resolve on a Linux host
 const [READY_MS, POLL_MS] = [180_000, 3000];
 const defaultDeps = (seconds) => ({
   async probe(host) {
@@ -19,13 +19,13 @@ const defaultDeps = (seconds) => ({
   log: (message) => process.stderr.write(`${message}\n`),
   mapCount: () => checkVmMaxMapCount(process.platform),
 });
-// No text from container logs or docker output is ever printed; a URL shows as its origin only.
+// No text from container logs or docker output is ever printed; a URL shows as origin and context path only.
 async function waitUntilUp(ctx) {
   const deadline = ctx.deps.now() + ctx.boundMs;
   for (;;) {
     const status = await ctx.deps.probe(resolveSonarHost(ctx.host));
     if (status === "UP" || status === "DB_MIGRATION_NEEDED" || ctx.deps.now() >= deadline) return status;
-    if (!ctx.said) ctx.deps.log(`sonar: SonarQube is starting at ${origin(ctx.host)}, kj waits (up to ${ctx.boundMs / 1000}s)`);
+    if (!ctx.said) ctx.deps.log(`sonar: SonarQube is starting at ${serverAddress(ctx.host)}, kj waits (up to ${ctx.boundMs / 1000}s)`);
     ctx.said = true;
     await ctx.deps.sleep(POLL_MS);
   }
@@ -59,9 +59,9 @@ async function containerCause({ deps, name }) {
   return `container "${name}" is ${[state, cause].filter(Boolean).join(": ")}. Fix: ${fix}`;
 }
 async function diagnose(ctx, { summary, fix, detail = "" }) {
-  if (ctx.external) return `external SonarQube at ${origin(ctx.host)} is not ready (${summary}). Fix: start that server, or correct sonarqube.host`;
+  if (ctx.external) return `external SonarQube at ${serverAddress(ctx.host)} is not ready (${summary}). Fix: start that server, or correct sonarqube.host`;
   const known = START_FAILURES.find(([pattern]) => pattern.test(detail));
-  return known?.[1] ?? (await containerCause(ctx)) ?? `SonarQube at ${origin(ctx.host)} is not ready (${summary}). Fix: ${fix}`;
+  return known?.[1] ?? (await containerCause(ctx)) ?? `SonarQube at ${serverAddress(ctx.host)} is not ready (${summary}). Fix: ${fix}`;
 }
 /** @returns {Promise<{ok: true, host: string} | {ok: false, reason: string}>} */
 export async function ensureSonarReady({ host, sonarqube = {}, deps: overrides = {} }) {
@@ -81,7 +81,7 @@ export async function ensureSonarReady({ host, sonarqube = {}, deps: overrides =
     status = await waitUntilUp(ctx);
   }
   if (status === "UP") return { ok: true, host: ctx.host };
-  if (status === "DB_MIGRATION_NEEDED") return { ok: false, reason: `SonarQube needs a database migration. Fix: open ${origin(ctx.host)}/setup and run it` };
+  if (status === "DB_MIGRATION_NEEDED") return { ok: false, reason: `SonarQube needs a database migration. Fix: open ${serverAddress(ctx.host)}/setup and run it` };
   const seen = ["STARTING", "DOWN", "RESTARTING", "DB_MIGRATION_RUNNING"].includes(status) ? status : "unknown";
   return { ok: false, reason: await diagnose(ctx, { summary: `status ${seen} after ${ctx.boundMs / 1000}s`, fix: `read 'docker logs ${ctx.name}'` }) };
 }

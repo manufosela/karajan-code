@@ -6,7 +6,7 @@ import { runCommand } from "../utils/process.js";
 import { ensureSonarReady } from "./ready.js";
 import { waitForAnalysis } from "./api.js";
 import { resolveSonarProjectKey } from "./project-key.js";
-import { resolveSonarHost, resolveSonarTokenAsync } from "./config-resolver.js";
+import { resolveSonarHost, serverAddress, resolveSonarTokenAsync } from "./config-resolver.js";
 import { checkSonarLogin, renewSonarToken } from "./token-renewal.js";
 import { planExtraSources } from "./extra-sources.js";
 
@@ -327,17 +327,48 @@ function scannerCommand(pick, { scanCwd, isLocalHost, isExternalSonar, sonarNetw
   };
 }
 
+// A report-task.txt older than the scan names a PREVIOUS analysis.
+function reportedTaskId(scanCwd, startedAt) {
+  const report = path.join(scanCwd, ".scannerwork", "report-task.txt");
+  try {
+    if (fs.statSync(report).mtimeMs < startedAt) return null;
+    return /^ceTaskId=([\w-]+)\s*$/m.exec(fs.readFileSync(report, "utf8"))?.[1] ?? null;
+  } catch {
+    return null; // no report: the caller says there is no task to wait for
+  }
+}
+
+// The server's text is untrusted: one line, no control characters, tokens or credentials in URLs.
+const serverError = (message) => String(message || "no error message").split(/[\r\n]/)[0]
+  .replaceAll(/[\p{Cc}\p{Cf}]/gu, "")
+  .replaceAll(/\b[a-z][\w+.-]{0,30}:\/\/[^\s/]*@\S*/gi, "[url]")
+  .replaceAll(/\bsq[a-z]_\w+|\b[a-f0-9]{40}\b|\bBearer\s+\S+/gi, "[token]")
+  .slice(0, 200);
+
 // KJC-BUG-0263: the scan is done when the server has processed it; whoever reads
-// the issues next would otherwise get the previous analysis. Said out loud when
-// the log names no task to wait for.
-async function serverAnalysis(result, apiConfig) {
-  const taskId = /api\/ce\/task\?id=([\w-]+)/.exec(String(result.stdout || ""))?.[1];
+// the issues next would otherwise get the previous analysis, so no task is not ok.
+async function serverAnalysis(result, { apiConfig, scanCwd, projectKey }, startedAt) {
+  const taskId = /api\/ce\/task\?id=([\w-]+)/.exec(String(result.stdout || ""))?.[1] ?? reportedTaskId(scanCwd, startedAt);
   if (!taskId) {
-    return { ok: true, analysisNote: "sonar: the scanner log names no analysis task, so kj could not wait for the server — issues may belong to the previous analysis" };
+    return { ok: false, analysisNote: "sonar: the scanner log names no analysis task and this scan wrote no .scannerwork/report-task.txt, so kj cannot wait for the server" };
   }
   const done = await waitForAnalysis(apiConfig, taskId);
   if (done.ok) return { ok: true, analysisNote: null };
-  return { ok: false, analysisNote: `sonar: the server did not finish analysis ${taskId} (${done.status}${done.timedOut ? ", timed out" : ""}) — its issues would be the previous analysis` };
+  const why = done.timedOut
+    ? `(${done.status}, timed out; queue: ${done.queue ?? "not readable"})`
+    : `(${done.status}): ${serverError(done.errorMessage)}`;
+  const step = `open ${serverAddress(apiConfig.sonarqube.host)}/project/background_tasks?id=${encodeURIComponent(projectKey)}`;
+  return { ok: false, retry: !done.timedOut, analysisNote: `sonar: the server did not finish analysis ${taskId} ${why}. Fix: ${step}` };
+}
+
+// HU-5159: an analysis the server FAILED or CANCELED is scanned once more.
+async function analysedScan(scan, renewal, analysis, attemptsLeft = 2) {
+  const startedAt = Date.now();
+  const result = await scanWithRenewal(scan, renewal);
+  if (result.exitCode !== 0) return { result, ok: false, analysisNote: null };
+  const done = await serverAnalysis(result, analysis, startedAt);
+  if (done.retry && attemptsLeft > 1) return analysedScan(scan, renewal, analysis, attemptsLeft - 1);
+  return { result, ...done };
 }
 
 const planSources = (cwd, repoProps, config, files) => planExtraSources({
@@ -406,10 +437,8 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
 
   const { cmd, args } = scannerCommand(pick, { scanCwd, isLocalHost, isExternalSonar, sonarNetwork });
   const scan = (sonarToken) => runCommand(cmd, args, { timeout: scannerTimeout, env: { ...env, SONAR_TOKEN: sonarToken }, cwd: scanCwd });
-  const result = await scanWithRenewal(scan, { config, apiHost, token });
-  const { ok, analysisNote } = result.exitCode === 0
-    ? await serverAnalysis(result, { ...config, sonarqube: { ...sonarConfig, host: apiHost } })
-    : { ok: false, analysisNote: null };
+  const apiConfig = { ...config, sonarqube: { ...sonarConfig, host: apiHost } };
+  const { result, ok, analysisNote } = await analysedScan(scan, { config, apiHost, token }, { apiConfig, scanCwd, projectKey: effectiveProjectKey });
   return {
     ok,
     projectKey: effectiveProjectKey,

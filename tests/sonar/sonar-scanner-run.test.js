@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,6 +27,13 @@ vi.mock("../../src/utils/process.js", () => ({
 vi.mock("../../src/sonar/manager.js", () => ({
   sonarUp: vi.fn()
 }));
+
+// The wait for the analysis is tested in sonar-api: task DONE is finished, any other is polled.
+vi.mock("../../src/sonar/api.js", async (original) => {
+  const real = await original();
+  return { ...real, waitForAnalysis: (config, id) => (id === "DONE" ? { ok: true, status: "SUCCESS" } : real.waitForAnalysis(config, id)) };
+});
+const SCANNED = "api/ce/task?id=DONE";
 
 // The wait for UP is tested in sonar-ready: here ready is whatever sonarUp answers.
 vi.mock("../../src/sonar/ready.js", () => ({
@@ -87,7 +94,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
 
   it("starts SonarQube service before running scanner", async () => {
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand.mockResolvedValue({ exitCode: 0, stdout: "ok", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     const result = await runSonarScan(baseConfig, "my-key");
 
@@ -106,7 +113,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
 
   it("scans a reused Sonar on its own host and reports it for the issues read", async () => {
     sonarUp.mockResolvedValue({ exitCode: 0, reusedHost: "http://localhost:9001" });
-    runCommand.mockResolvedValue({ exitCode: 0, stdout: "ok", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
     const result = await runSonarScan(baseConfig, "my-key");
     expect(result.host).toBe("http://localhost:9001");
     expect(runCommand.mock.calls[0][2].env.SONAR_HOST_URL).toBe("http://host.docker.internal:9001");
@@ -125,18 +132,55 @@ describe("[opt-in: sonar] runSonarScan", () => {
     expect(runCommand.mock.calls[2][1].at(-1)).toContain("/api/ce/task?id=AZ-task_1");
   });
 
+  const upload = { exitCode: 0, stdout: "api/ce/task?id=AZ2", stderr: "" };
+  const task = (body) => ({ exitCode: 0, stdout: `${JSON.stringify({ task: body })}\n200`, stderr: "" });
+
   it("an analysis the server failed is a failed scan, said as such; no task in the log is said too", async () => {
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand
-      .mockResolvedValueOnce({ exitCode: 0, stdout: "api/ce/task?id=AZ2", stderr: "" })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '{"task":{"status":"FAILED"}}\n200', stderr: "" });
+    const credentialUrl = ["https://u:pw", "db.local/x"].join("@");
+    const errorMessage = `\u001b[31mbad ${credentialUrl} squ_abc123 ${"z".repeat(300)}\nsecond line`;
+    for (let i = 0; i < 2; i++) runCommand.mockResolvedValueOnce(upload).mockResolvedValueOnce(task({ status: "FAILED", errorMessage }));
     const failed = await runSonarScan(baseConfig, "my-key");
     expect(failed.ok).toBe(false);
     expect(failed.stderr).toMatch(/did not finish analysis AZ2 \(FAILED\)/);
+    expect(failed.stderr).toContain("open http://localhost:9000/project/background_tasks?id=my-key");
+    expect(failed.stderr).not.toMatch(/pw@|squ_|second line|\u001b|z{201}/);
+    expect(runCommand).toHaveBeenCalledTimes(4);
     runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: "ok", stderr: "" });
     const blind = await runSonarScan(baseConfig, "my-key");
-    expect(blind.ok).toBe(true);
+    expect(blind.ok).toBe(false);
     expect(blind.note).toMatch(/names no analysis task/);
+  });
+
+  it("links the background tasks under the server's context path", async () => {
+    sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    for (let i = 0; i < 2; i++) runCommand.mockResolvedValueOnce(upload).mockResolvedValueOnce(task({ status: "FAILED" }));
+    const config = { ...baseConfig, sonarqube: { ...baseConfig.sonarqube, host: "https://example.com/sonar/", external: true } };
+    expect((await runSonarScan(config, "my-key")).stderr).toContain("open https://example.com/sonar/project/background_tasks?id=my-key");
+  });
+
+  it("runs the scan once more after a canceled analysis, with the same options", async () => {
+    sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    runCommand.mockResolvedValueOnce(upload).mockResolvedValueOnce(task({ status: "CANCELED" }))
+      .mockResolvedValueOnce(upload).mockResolvedValueOnce(task({ status: "SUCCESS" }));
+    expect((await runSonarScan(baseConfig, "my-key")).ok).toBe(true);
+    expect(runCommand.mock.calls[2]).toEqual(runCommand.mock.calls[0]);
+  });
+
+  it.each([["this scan", 5000, true], ["an earlier scan", -5000, false]])("reads the task from the report-task.txt of %s", async (_name, age, ok) => {
+    sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    const dir = mkdtempSync(join(tmpdir(), "kj-sonar-report-"));
+    try {
+      mkdirSync(join(dir, "src"));
+      mkdirSync(join(dir, ".scannerwork"));
+      runCommand.mockImplementation(async () => {
+        const report = join(dir, ".scannerwork", "report-task.txt");
+        writeFileSync(report, "projectKey=my-key\nceTaskId=DONE\n");
+        utimesSync(report, new Date(Date.now() + age), new Date(Date.now() + age));
+        return { exitCode: 0, stdout: "ok", stderr: "" };
+      });
+      expect((await runSonarScan(baseConfig, "my-key", { cwd: dir })).ok).toBe(ok);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it("derives project key from git remote.origin.url when not provided explicitly", async () => {
@@ -147,7 +191,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
         stdout: "git@github.com:Acme/MyRepo.git\n",
         stderr: ""
       })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: "ok", stderr: "" });
+      .mockResolvedValueOnce({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     const result = await runSonarScan(baseConfig);
 
@@ -163,7 +207,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
   // under the key its properties declare, so the proof of coverage is about it.
   it("scans a nested package from its own directory with the key its properties declare", async () => {
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand.mockResolvedValue({ exitCode: 0, stdout: "ok", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
     const dir = mkdtempSync(join(tmpdir(), "kj-sonar-pkg-"));
     try {
       writeFileSync(join(dir, "sonar-project.properties"), "sonar.projectKey=pkg-key\nsonar.sources=app\n");
@@ -243,7 +287,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
     };
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
     answers({ valid: true }, created("from-creds-file"));
-    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: "scan ok", stderr: "" });
+    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     const result = await runSonarScan(config, "my-key");
 
@@ -286,7 +330,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
     };
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
     answers({ valid: false }, { valid: true }, created("from-file"));
-    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: "scan ok", stderr: "" });
+    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     const result = await runSonarScan(config, "my-key");
 
@@ -334,7 +378,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
       }
     };
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand.mockResolvedValue({ exitCode: 0, stdout: "ok", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     await inRepoWithoutProperties(async () => {
       const result = await runSonarScan(config, "my-key");
@@ -351,7 +395,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
   it("filters the source folders against the scanned directory, not the process cwd", async () => {
     const config = { sonarqube: { host: "http://localhost:9000", token: "token-123", scanner: { sources: "src,public,lib" } } };
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand.mockResolvedValue({ exitCode: 0, stdout: "ok", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
     const scanned = mkdtempSync(join(tmpdir(), "kj-sonar-scanned-"));
     try {
       mkdirSync(join(scanned, "lib"));
@@ -382,7 +426,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
     runCommand
       .mockResolvedValueOnce({ exitCode: 0, stdout: "coverage ok", stderr: "" })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: "scan ok", stderr: "" });
+      .mockResolvedValueOnce({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     await inRepoWithoutProperties(async () => {
       const result = await runSonarScan(config, "my-key");
@@ -436,7 +480,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
     runCommand
       .mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "coverage failed" })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: "scan ok", stderr: "" });
+      .mockResolvedValueOnce({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     const result = await runSonarScan(config, "my-key");
 
@@ -461,7 +505,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
       }
     };
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: "scan ok", stderr: "" });
+    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     await inRepoWithoutProperties(async () => {
       const result = await runSonarScan(config, "my-key");
@@ -477,7 +521,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
     const cov = (extra) => ({ sonarqube: { host: "http://localhost:9000", token: "t", scanner: { sources: "src" },
       coverage: { enabled: true, command: null, lcov_report_path: "package.json", ...extra } } });
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand.mockResolvedValue({ exitCode: 0, stdout: "scan ok", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
     await inRepoWithoutProperties(async () => {
       const ok = await runSonarScan(cov({ jacoco_xml_report_paths: "package.json" }), "k");
       expect(ok.ok).toBe(true);
@@ -507,7 +551,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
       }
     };
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand.mockResolvedValue({ exitCode: 0, stdout: "ok", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     const result = await runSonarScan(config, "my-key");
 
@@ -528,7 +572,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
       }
     };
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand.mockResolvedValue({ exitCode: 0, stdout: "ok", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
 
     const result = await runSonarScan(config, "my-key");
 
