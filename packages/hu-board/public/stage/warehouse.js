@@ -6,57 +6,54 @@
 import { lineGroups } from './line-layout.js';
 import { WORKSHOP, workshopAt } from './layout.js';
 
-/** Shelves `high` levels tall, `w` wide, beside the workshops; a slab per stored workshop. */
+/** KJC-TSK-1858: the one wall, `high` shelves of `wide` slabs, one slab deep. */
 // KJC-BUG-0644 (the maintainer, 2026-11-19): "muy alejado... más cerca del centro y más arriba".
-export const RACK = { high: 6, step: 0.62, bay: 1.15, w: 1.8, h: 0.32, d: 0.9 };
+export const RACK = { high: 4, wide: 3, step: 0.62, gap: 0.1, w: 1.8, h: 0.32, d: 0.9 };
+export const SHELF_SIZE = RACK.high * RACK.wide;
 
-/** KJC-TSK-1857: between two columns of the rack, where the crane's mast stands. */
-const COLUMN_GAP = 1.4;
+/** The wall's width: its slabs, the gaps between them and 0.1 m of side panel at each end. */
+export const rackWidth = () => RACK.wide * RACK.w + (RACK.wide - 1) * RACK.gap + 0.2;
 
-/** KJC-TSK-1830: the first column's x with `n` workshops: the middle of the warehouse's stretch of the line. */
-export const rackX = (n) => {
-  const { from, to } = lineGroups(n).find((g) => g.id === 'warehouse');
-  return (from + to) / 2;
-};
+/** The wall's centre, its right edge 0.2 m before the warehouse stretch ends; the same for any count. */
+export const rackX = () => lineGroups(1).find((g) => g.id === 'warehouse').to - 0.2 - rackWidth() / 2;
 
-/**
- * Where the slab of slot `i` of the warehouse of a hall of `n` workshops stands: bottom shelf first,
- * then the next bay back; KJC-TSK-1857: a full column, then the next one to its right.
- */
-// KJC-TSK-1849: the first bay's front is level with rackFront; the rest grow back.
-export function rackSpot(i, n) {
-  const bay = Math.floor(i / RACK.high);
-  const x = rackX(n) + Math.floor(bay / rackDepth(n)) * (RACK.w + COLUMN_GAP);
-  const z = rackFront(n) - RACK.d / 2 - (bay % rackDepth(n)) * RACK.bay;
-  return { x, y: RACK.h / 2 + 0.25 + (i % RACK.high) * RACK.step, z };
+/** Where slot `i`'s slab stands: row by row from the bottom shelf, left to right, in front of the first workshop row. */
+export function rackSpot(i) {
+  const column = i % RACK.wide;
+  return {
+    x: rackX() + (column - (RACK.wide - 1) / 2) * (RACK.w + RACK.gap),
+    y: RACK.h / 2 + 0.25 + Math.floor(i / RACK.wide) * RACK.step,
+    z: WORKSHOP.z + WORKSHOP.depth / 2 + 0.5 + RACK.d / 2,
+  };
 }
 
 /**
- * KJC-TSK-1849: the z of the front of the last workshop row of `n` workshops. KJC-TSK-1857: at least
- * the second row's, so a one-row factory's rack stands in front of the back row's wall.
+ * The wall's slots: the SHELF_SIZE lanes of `stored` with the highest `at(lane)`. Those already on
+ * `shelf` keep their slot, the rest fill the free ones, lowest first; null is a free slot.
  */
-export const rackFront = (n) => workshopAt(Math.max(n, 3) - 1, n).z + WORKSHOP.depth / 2;
+export function shelfNow(shelf, stored, at) {
+  const latest = [...stored].toSorted((a, b) => at(b) - at(a)).slice(0, SHELF_SIZE);
+  const kept = Array.from({ length: SHELF_SIZE }, (_, i) => (latest.includes(shelf[i]) ? shelf[i] : null));
+  const incoming = latest.filter((lane) => !kept.includes(lane));
+  return kept.map((lane) => lane ?? incoming.shift() ?? null);
+}
 
-/** KJC-TSK-1857: how many bays deep a column is: those that fit between the first row's front and rackFront. */
-export const rackDepth = (n) => Math.floor((rackFront(n) - (WORKSHOP.z + WORKSHOP.depth / 2)) / RACK.bay);
+/** The newest trace of a lane's state, in ms; 0 without any. */
+export function lastActive(laneState) {
+  const { denial, verdict, seal, gate, checks, cards } = laneState ?? {};
+  const traces = [denial, verdict, seal, gate, ...Object.values(checks ?? {}), ...(cards ?? [])];
+  return Math.max(0, ...traces.map((trace) => Date.parse(trace?.at)).filter(Number.isFinite));
+}
 
-/**
- * The floor of a factory seen alone with `slabs` stored, as `{ x, width, z, depth }`: from 2 m before the
- * booth to 6 m past the mailbox or the rack's last occupied column, whichever is farther.
- */
-export function floorFor(n, slabs = 0) {
+/** The floor of a factory seen alone, as `{ x, width, z, depth }`: from 2 m before the booth to 6 m past the mailbox. */
+export function floorFor(n) {
   const groups = lineGroups(n);
   const from = groups.find((g) => g.id === 'booth').from - 2;
-  // KJC-TSK-1857: the rack no longer ends the line and grows to the right with its slabs.
-  const rackRight = rackSpot(Math.max(0, slabs - 1), n).x + RACK.w / 2;
-  const to = Math.max(groups.find((g) => g.id === 'mailbox').to, rackRight) + 6;
+  const to = groups.find((g) => g.id === 'mailbox').to + 6;
   // KJC-TSK-1842: from 32 m behind z 0 as the fixed floor did, to 6 m past the last row's front edge.
   const front = Math.max(32, workshopAt(n - 1, n).z + WORKSHOP.depth / 2 + 6);
   return { x: (from + to) / 2, width: to - from, z: (front - 32) / 2, depth: front + 32 };
 }
-
-/** How many bays `n` slabs fill, all columns together; 0 when empty. */
-export const rackBays = (n) => Math.ceil(n / RACK.high);
 
 /** How long a lane stays idle before it is stored: a pause between turns stores nothing. */
 export const STORE_AFTER_MS = 15 * 60_000;

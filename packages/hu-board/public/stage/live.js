@@ -35,9 +35,8 @@ import { allLetters, lettersOf, mailboxOf, mailTotal, withLetters, withMail } fr
 import { goneLanes, staleEnds } from './resync.js';
 import { finishedLanes, foldedNow, stackOf } from './finished-stack.js';
 import { createStack } from './stack-mesh.js';
-import { rackSpot, storedNow } from './warehouse.js';
+import { lastActive, rackSpot, shelfNow, storedNow } from './warehouse.js';
 import { createRack } from './warehouse-rack.js';
-import { leaveSlot, takeSlot } from './hall-motion.js';
 import { Vector3 } from 'three';
 
 // The marks stack over the workshop so two of one lane never sit on each other (tagAt adds OVER_PIECE).
@@ -79,31 +78,25 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   let foldSince = null; // KJC-BUG-0633: since when each lane is finished; null while the stage opens
   const stack = createStack(scene);
   let stacked = []; // the blocks the stack shows now
-  // KJC-TSK-1704: the idle lanes on the warehouse's shelves, by slot; its clock is null while it opens.
+  // KJC-TSK-1704: the idle lanes in the warehouse; its clock is null while it opens.
   let stored = new Set();
   let storeSince = null;
-  let shelf = [];
-  const shelfLast = new Map();
+  let shelf = []; // KJC-TSK-1858: the latest of them, by their slot on the wall
+  const storedAt = new Map(); // KJC-TSK-1858: when each one stored with the stage open went in
   const rack = createRack(scene);
-  const shelve = (take, give) => {
-    for (const lane of take) shelf = takeSlot(shelf, shelfLast, lane);
-    for (const lane of give) shelf = leaveSlot(shelf, shelfLast, lane);
-    rack.show(shelf, hall.count());
-    scene.userData.shelved = shelf.length; // main.js frames the warehouse too
+  const shelve = () => {
+    const at = (lane) => Math.max(lastActive(state.lanes?.find((l) => l.lane === lane)), storedAt.get(lane) ?? 0);
+    shelf = shelfNow(shelf, stored, at);
+    rack.show(shelf);
   };
-  /** KJC-TSK-1828: the rack follows the row's end, so a changed count re-places it before the camera refits. */
-  const fit = (options) => {
-    rack.show(shelf, hall.count());
-    refit(options);
-  };
-  /** KJC-TSK-1705: where a stored lane's slab stands, where the crane takes it from or to. */
-  const slabOf = (lane) => rackSpot(shelf.indexOf(lane), hall.count());
+  /** KJC-TSK-1705: where a stored lane's slab stands, for the crane; KJC-TSK-1858: slot 0 if it is not on the wall. */
+  const slabOf = (lane) => rackSpot(Math.max(0, shelf.indexOf(lane)));
   /** A stored lane with activity of its own comes back (from its slab); its idle clock starts again. */
   const unstore = (lane) => {
     const from = slabOf(lane);
     stored.delete(lane);
     storeSince?.delete(lane);
-    shelve([], [lane]);
+    shelve();
     return from;
   };
   /** Idle lanes (no agent, no pipeline running) go, busy ones come back; never on the map, no room. */
@@ -116,7 +109,8 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     const back = [...stored].filter((lane) => !held.store.has(lane));
     const slabs = new Map(back.map((lane) => [lane, slabOf(lane)]));
     ({ store: stored, since: storeSince } = held);
-    shelve(leaving, back);
+    if (!instant) for (const lane of leaving) storedAt.set(lane, Date.now());
+    shelve();
     // KJC-TSK-1705: the crane carries each one between its slab and its slot.
     const away = leaving.map((lane) => hall.remove(lane, { instant, to: slabOf(lane) }));
     // KJC-BUG-0644: on opening the busy workshops close up, or they stay rows ahead, out of view.
@@ -124,7 +118,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     return [...away, ...back.map((lane) => hall.ensure(lane, { from: slabs.get(lane) }))].some(Boolean);
   };
   const showStatuses = () => {
-    if (store()) fit({ glide: true });
+    if (store()) refit({ glide: true });
     // KJC-BUG-0581: with the robots the floor has at work, so a sign never denies one that types.
     const all = laneStatuses([...new Set([...hall.names(), ...folded])], state, box, floor.working());
     // KJC-BUG-0633: only once finished for a while, so a host stepping out between turns folds nothing.
@@ -134,7 +128,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     // A lane that finished leaves the row; one that works again comes back to it.
     const moved = [...finished].map((lane) => hall.remove(lane)).concat([...folded].filter((lane) => !finished.has(lane)).map((lane) => hall.ensure(lane)));
     folded = finished;
-    if (moved.some(Boolean)) fit({ glide: true }); // KJC-TSK-1655: the camera glides, no jump
+    if (moved.some(Boolean)) refit({ glide: true }); // KJC-TSK-1655: the camera glides, no jump
     statuses = new Map([...all].filter(([lane]) => !finished.has(lane)));
     for (const [lane, status] of statuses) hall.showStatus(lane, statusLine(status), status.state);
     // KJC-TSK-1639: and its open pull request's pipeline on its belt.
@@ -313,7 +307,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
      */
     resync(server, now) {
       const gone = goneLanes(hall.names(), server.lanes ?? [], state.working ?? []);
-      if (gone.map((lane) => hall.remove(lane)).some(Boolean)) fit({ glide: true });
+      if (gone.map((lane) => hall.remove(lane)).some(Boolean)) refit({ glide: true });
       for (const end of staleEnds(state.working ?? [], server.working ?? [], new Date().toISOString())) api.push(end, now);
       // KJC-TSK-1699: a host inside a long tool, as the board sees it, says so over its robot.
       floor.longRuns(server.working ?? []);
@@ -353,7 +347,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       // KJC-TSK-1704: one stored in the warehouse comes back to the hall with any activity of its own.
       // KJC-TSK-1705: the crane brings it from its slab.
       const from = event.lane && stored.has(event.lane) ? unstore(event.lane) : undefined;
-      if (event.lane && !folded.has(event.lane) && hall.ensure(event.lane, { from })) fit({ glide: true });
+      if (event.lane && !folded.has(event.lane) && hall.ensure(event.lane, { from })) refit({ glide: true });
       // An agent at work flashes no piece (KJC-TSK-1430): its robot walks in or out instead.
       if (cueFor(event)) director.push(event, now);
       // KJC-TSK-1659: a host that comes in teleports in at the booth: Karajan presses its button.
@@ -400,7 +394,6 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       wallDrone.show(wallDroneAt(scheduled, now, hall.xOf, hall.zOf, hall.count()), now);
       hall.frameBelts(now); // KJC-TSK-1639
       hall.frame(now); // KJC-BUG-0623: workshops fade in and out, and slide to their places
-      rack.show(shelf, hall.count()); // KJC-TSK-1849: a faded-out row shrinks the count; no-op when unchanged
       plumbers.frame(now, hall.xOf, hall.zOf, boothAt(hall.count())); // KJC-TSK-1642
       coffee.update(floor.hosts(now), now); // KJC-TSK-1663: a cup for a host that waits, taken back when it works
       coffee.frame(now, boothAt(hall.count()));

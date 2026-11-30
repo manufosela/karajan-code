@@ -8,7 +8,7 @@ import { deskParts } from './desk-layout.js';
 import { createBelt } from './belt.js';
 import { leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
 import { CRANE, craneParkAt, hookAt, loadAt } from './crane.js';
-import { RACK, rackSpot, rackX } from './warehouse.js';
+import { rackWidth } from './warehouse.js';
 
 const matte = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.1 });
 
@@ -194,15 +194,15 @@ function placeHook(group, pose) {
   trolley.position.y = HOOK_TOP - pose.y;
 }
 
-/** KJC-TSK-1844: the crane by the warehouse: a mast just right of the rack and a beam over it (x relative to the rack). */
+/** KJC-TSK-1844: the crane by the warehouse: a mast just right of the wall and a beam over all of it (x relative to its middle). */
 function craneTower() {
   const steel = matte(0x5f6b7a);
-  const z = 0; // KJC-TSK-1849: local z; parkCrane moves the tower to the rack's first bay
+  const mastX = rackWidth() / 2 + 0.6; // KJC-TSK-1858
   const mast = new THREE.Mesh(new THREE.BoxGeometry(0.3, HOOK_TOP, 0.3), steel);
-  mast.position.set(RACK.w / 2 + 0.6, HOOK_TOP / 2, z);
-  const reach = RACK.w + 1.2;
+  mast.position.set(mastX, HOOK_TOP / 2, 0);
+  const reach = rackWidth() + 0.6;
   const beam = new THREE.Mesh(new THREE.BoxGeometry(reach + 0.3, 0.25, 0.3), steel);
-  beam.position.set(RACK.w / 2 + 0.6 - reach / 2, HOOK_TOP + 0.125, z);
+  beam.position.set(mastX - reach / 2, HOOK_TOP + 0.125, 0);
   const group = new THREE.Group();
   group.add(mast, beam);
   return group;
@@ -224,17 +224,13 @@ export function createHall(scene, lanes) {
   scene.add(booth());
   const desk = boothConsole(); // KJC-TSK-1659
   scene.add(desk.group);
-  // KJC-TSK-1844: the crane always by the warehouse, its hook parked over the rack; it follows the rack.
+  // KJC-TSK-1844: the crane always by the warehouse, its hook parked over the wall, which never moves.
+  const park = craneParkAt();
   const tower = craneTower();
+  tower.position.set(park.x, 0, park.z);
   const parked = hookMesh();
+  placeHook(parked, park);
   scene.add(tower, parked);
-  const park = () => craneParkAt(slots.length);
-  const parkCrane = () => {
-    tower.position.x = rackX(slots.length);
-    tower.position.z = rackSpot(0, slots.length).z; // KJC-TSK-1849: follows the rack as the rows change
-    placeHook(parked, park());
-  };
-  parkCrane();
   // KJC-BUG-0623: a workshop already standing slides to its new place; a new one stands there at once.
   let opening = true; // the workshops of the first state stand whole, with no fade in
   const relayout = (now = performance.now()) => order().forEach((lane) => {
@@ -265,14 +261,14 @@ export function createHall(scene, lanes) {
     shop.crane = { from, to, at: performance.now(), ...(fetched && { fetched }), ...(start && { start }) };
     shop.hook ??= hookMesh();
     // KJC-TSK-1844: it starts at the park, never out of nowhere; #5087: a turned-back trip keeps its hook.
-    if (!fetched && !start) placeHook(shop.hook, park());
+    if (!fetched && !start) placeHook(shop.hook, park);
     scene.add(shop.hook);
   };
   const slotOf = (lane) => ({ ...at(lane), y: 0, scale: 1 });
   const hanging = ({ group }) => ({ x: group.position.x, y: group.position.y, z: group.position.z, scale: group.scale.x });
   /** KJC-TSK-1844 (#5087): a trip turned back goes on from where its hook is: carrying keeps hold, else it fetches from there. */
   const turnBack = (lane, old) => {
-    const pose = hookAt(old.crane, performance.now(), park());
+    const pose = hookAt(old.crane, performance.now(), park);
     if (!pose) return hoist(lane, hanging(old), slotOf(lane));
     if (pose.carrying) return hoist(lane, hanging(old), slotOf(lane), { fetched: true });
     hoist(lane, hanging(old), slotOf(lane), { start: { x: pose.x, y: pose.y, z: pose.z } });
@@ -322,7 +318,7 @@ export function createHall(scene, lanes) {
   /** KJC-TSK-1705: moves a workshop and its hook along the crane's trip; false once it is set down. */
   const carry = (lane, shop, now) => {
     // KJC-TSK-1844: the hook flies out from the park and back; the workshop follows what loadAt says.
-    const hook = shop.crane && hookAt(shop.crane, now, park());
+    const hook = shop.crane && hookAt(shop.crane, now, park);
     if (hook) {
       const load = loadAt(shop.crane, now);
       shop.group.position.set(load.x, load.y, load.z);
@@ -354,7 +350,6 @@ export function createHall(scene, lanes) {
       if (slid && slid.x === shop.move.to.x && slid.z === shop.move.to.z) shop.move = null;
     }
     // KJC-TSK-1844: the parked hook shows only while no trip's hook is out.
-    parkCrane();
     parked.visible = ![...shops.values()].some((shop) => shop.crane);
   };
   const standing = () => order().filter((lane) => !shops.get(lane).leaving);
