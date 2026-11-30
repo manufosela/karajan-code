@@ -8,7 +8,8 @@ import { WORKSHOP, workshopAt } from '../public/stage/layout.js';
 import { RACK, rackFront, rackSpot } from '../public/stage/warehouse.js';
 
 const COUNTS = [1, 2, 3, 4, 5, 9];
-const workshopsFront = (n) => workshopAt(n - 1, n).z + WORKSHOP.depth / 2;
+// KJC-TSK-1857: with one row of workshops, level with where the second row would end.
+const workshopsFront = (n) => workshopAt(Math.max(n, 3) - 1, n).z + WORKSHOP.depth / 2;
 
 describe('the warehouse brought forward', () => {
   it('the front of its first bay is level with the front of the last workshop row', () => {

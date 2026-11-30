@@ -48,11 +48,8 @@ describe('two rows seen from the front', () => {
     for (let n = 2; n <= 12; n++) expect(lineWidth(n)).toBeCloseTo(lineWidth(2));
   });
 
-  it('puts the warehouse right of both rows', () => {
-    for (const n of COUNTS) {
-      const end = Math.max(groupOf(n, 'lanes').to, groupOf(n, 'mailbox').to);
-      expect(groupOf(n, 'warehouse').from).toBeGreaterThanOrEqual(end);
-    }
+  it('puts the warehouse right against the lanes (KJC-TSK-1857)', () => {
+    for (const n of COUNTS) expect(groupOf(n, 'warehouse').from).toBeCloseTo(groupOf(n, 'lanes').to);
   });
 
   it('looks at the middle of both rows and fits all of Karajan\'s row, the warehouse left for the drag', () => {

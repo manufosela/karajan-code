@@ -6,37 +6,52 @@
 import { lineGroups } from './line-layout.js';
 import { WORKSHOP, workshopAt } from './layout.js';
 
-/** Shelves `high` levels tall, `w` wide, right of the last workshop; a slab per stored workshop. */
-// KJC-BUG-0644 (the maintainer, 2026-11-19): "muy alejado... más cerca del centro y más arriba": right
-// against the line, taller, and growing to the back of the hall instead of towards the camera.
+/** Shelves `high` levels tall, `w` wide, beside the workshops; a slab per stored workshop. */
+// KJC-BUG-0644 (the maintainer, 2026-11-19): "muy alejado... más cerca del centro y más arriba".
 export const RACK = { high: 6, step: 0.62, bay: 1.15, w: 1.8, h: 0.32, d: 0.9 };
 
-/** KJC-TSK-1830: the rack's x with `n` workshops in the row: the middle of the warehouse's stretch of the line. */
+/** KJC-TSK-1857: between two columns of the rack, where the crane's mast stands. */
+const COLUMN_GAP = 1.4;
+
+/** KJC-TSK-1830: the first column's x with `n` workshops: the middle of the warehouse's stretch of the line. */
 export const rackX = (n) => {
   const { from, to } = lineGroups(n).find((g) => g.id === 'warehouse');
   return (from + to) / 2;
 };
 
-/** Where the slab of slot `i` of the warehouse of a hall of `n` workshops stands: bottom shelf first, then the next bay back. */
-// KJC-TSK-1849: the first bay's front is level with the front of the last workshop row; the rest grow back.
+/**
+ * Where the slab of slot `i` of the warehouse of a hall of `n` workshops stands: bottom shelf first,
+ * then the next bay back; KJC-TSK-1857: a full column, then the next one to its right.
+ */
+// KJC-TSK-1849: the first bay's front is level with rackFront; the rest grow back.
 export function rackSpot(i, n) {
-  const z = rackFront(n) - RACK.d / 2 - Math.floor(i / RACK.high) * RACK.bay;
-  return { x: rackX(n), y: RACK.h / 2 + 0.25 + (i % RACK.high) * RACK.step, z };
+  const bay = Math.floor(i / RACK.high);
+  const x = rackX(n) + Math.floor(bay / rackDepth(n)) * (RACK.w + COLUMN_GAP);
+  const z = rackFront(n) - RACK.d / 2 - (bay % rackDepth(n)) * RACK.bay;
+  return { x, y: RACK.h / 2 + 0.25 + (i % RACK.high) * RACK.step, z };
 }
 
-/** KJC-TSK-1849: the z of the front of the last workshop row of `n` workshops (at least one). */
-export const rackFront = (n) => workshopAt(n - 1, n).z + WORKSHOP.depth / 2;
+/**
+ * KJC-TSK-1849: the z of the front of the last workshop row of `n` workshops. KJC-TSK-1857: at least
+ * the second row's, so a one-row factory's rack stands in front of the back row's wall.
+ */
+export const rackFront = (n) => workshopAt(Math.max(n, 3) - 1, n).z + WORKSHOP.depth / 2;
 
-/** The floor of a factory seen alone: from 2 m before the booth to 2 m past the rack, as `{ x, width }`. */
+/** KJC-TSK-1857: how many bays deep a column is: those that fit between the first row's front and rackFront. */
+export const rackDepth = (n) => Math.floor((rackFront(n) - (WORKSHOP.z + WORKSHOP.depth / 2)) / RACK.bay);
+
+/** The floor of a factory seen alone: from 2 m before the booth to 6 m past the mailbox or the rack, as `{ x, width }`. */
 export function floorFor(n) {
-  const from = lineGroups(n).find((g) => g.id === 'booth').from - 2;
-  const to = rackX(n) + RACK.w / 2 + 2;
+  const groups = lineGroups(n);
+  const from = groups.find((g) => g.id === 'booth').from - 2;
+  // KJC-TSK-1857: the rack no longer ends the line; the margin leaves room for its next columns.
+  const to = Math.max(groups.find((g) => g.id === 'mailbox').to, rackX(n) + RACK.w / 2) + 6;
   // KJC-TSK-1842: from 32 m behind z 0 as the fixed floor did, to 6 m past the last row's front edge.
   const front = Math.max(32, workshopAt(n - 1, n).z + WORKSHOP.depth / 2 + 6);
   return { x: (from + to) / 2, width: to - from, z: (front - 32) / 2, depth: front + 32 };
 }
 
-/** How many bays deep the warehouse is with `n` slabs, for the camera; 0 when empty. */
+/** How many bays `n` slabs fill, all columns together; 0 when empty. */
 export const rackBays = (n) => Math.ceil(n / RACK.high);
 
 /** How long a lane stays idle before it is stored: a pause between turns stores nothing. */

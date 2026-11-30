@@ -4,7 +4,7 @@
 // KJC-TSK-1609 (the maintainer, 2026-11-13): wider, so its seats stand further apart (workers.js);
 // KJC-TSK-1612: wider still, for the room each agent's backpack takes.
 // KJC-TSK-1826, room for the belt beside the desks.
-import { LINE, lineGroups } from './line-layout.js';
+import { LINE, lineEnds, lineGroups } from './line-layout.js';
 import { ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
 
 // WORKSHOP and STATIONS live in hall-sizes.js so line-layout.js can use them without an import cycle.
@@ -94,12 +94,7 @@ export const viewCentre = (n) => {
  * KJC-TSK-1592: how far a drag may walk the view over a hall of `n` workshops: its width, and its
  * depth from the door to the front of the last row, with room for that row's nameplates.
  */
-// KJC-TSK-1829: the drag reaches the whole line, from the booth to the last stretch's end.
-const lineEnds = (n) => {
-  const groups = lineGroups(n);
-  return { start: groups[0].from, end: groups.at(-1).to };
-};
-
+// KJC-TSK-1829: the drag reaches the whole line, from the booth to its farthest end (lineEnds).
 /** How far the line reaches from x 0 (a lot is centred there), in metres. */
 export const lineReach = (n) => {
   const { start, end } = lineEnds(n);

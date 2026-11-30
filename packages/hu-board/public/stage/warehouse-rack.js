@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { labelTexture } from './cast/props.js';
 import { plateName } from './lane-status.js';
-import { RACK, rackBays, rackSpot, rackX } from './warehouse.js';
+import { RACK, rackBays, rackDepth, rackSpot } from './warehouse.js';
 
 /** A stored workshop's short name: its HU, else the start of its lane's name. */
 export const slabLabel = (lane) => /^HU-\d+/.exec(lane)?.[0] ?? plateName(lane).slice(0, 12);
@@ -24,15 +24,21 @@ const placed = (geometry, x, y, z) => {
   return mesh;
 };
 
-/** The shelves for `bays` bays: a plank under each level, a side panel at each end. */
-function shelves(bays, n) {
-  const group = new THREE.Group();
+/** One column of `bays` bays, its front slab at `front`: a plank under each level, a side panel at each end. */
+function addColumn(group, bays, front, n) {
   const depth = bays * RACK.bay;
-  const x = rackX(n);
-  const z = rackSpot(0, n).z + RACK.bay / 2 - depth / 2; // KJC-BUG-0644: the bays go to the back
+  const { x } = front;
+  const z = front.z + RACK.bay / 2 - depth / 2; // KJC-BUG-0644: the bays go to the back
   const top = rackSpot(RACK.high - 1, n).y + RACK.h;
   for (let level = 0; level < RACK.high; level += 1) group.add(placed(new THREE.BoxGeometry(RACK.w + 0.2, 0.05, depth), x, rackSpot(level, n).y - RACK.h / 2 - 0.03, z));
   for (const dx of [-1, 1]) group.add(placed(new THREE.BoxGeometry(0.05, top, depth), x + dx * (RACK.w / 2 + 0.1), top / 2, z));
+}
+
+/** KJC-TSK-1857: the shelves for `bays` bays, column by column; the last one may be shorter. */
+function shelves(bays, n) {
+  const group = new THREE.Group();
+  const deep = rackDepth(n);
+  for (let bay = 0; bay < bays; bay += deep) addColumn(group, Math.min(deep, bays - bay), rackSpot(bay * RACK.high, n), n);
   return group;
 }
 
