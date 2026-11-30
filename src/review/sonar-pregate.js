@@ -11,7 +11,7 @@
 
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { indexedFilesFrom, runSonarScan } from "../sonar/scanner.js";
+import { addableSources, indexedFilesFrom, runSonarScan } from "../sonar/scanner.js";
 import { getOpenIssues } from "../sonar/api.js";
 import { acquireToolLock } from "../utils/tool-governor.js";
 
@@ -82,15 +82,30 @@ export function groupByScanRoot(files, { root = process.cwd(), exists = existsSy
   return groups;
 }
 
+// HU-5163: sources the first scan never indexed are analysed by ONE more scan, whose result is the group's.
+async function scanWithAllSources(config, options, scanDir, sources) {
+  const first = await runSonarScan(config, null, options);
+  const own = indexedFilesFrom(first.stdout);
+  const missing = first.ok ? sources.filter((f) => !own.has(f)) : [];
+  const added = missing.length > 0 ? await addableSources(config, scanDir, missing) : [];
+  if (added.length === 0) return { scan: first, added };
+  return { scan: await runSonarScan(config, null, { ...options, extraSources: added }), added };
+}
+
 // One scan root: scan it, prove its coverage, read its issues (repo-relative).
-async function scanGroup(config, dir, { projectDir, rootCwd, logger }) {
+async function scanGroup(config, dir, { projectDir, rootCwd, logger, sources }) {
   const prefix = dir ? `${dir}/` : "";
   // KJC-TSK-0838: verbose, so the scanner names every file it indexed.
   const scanCwd = dir ? join(projectDir, dir) : rootCwd;
-  const scan = await runSonarScan(config, null, { verbose: true, ...(scanCwd ? { cwd: scanCwd } : {}) });
+  const options = { verbose: true, ...(scanCwd ? { cwd: scanCwd } : {}) };
+  const relative = sources.map((f) => f.slice(prefix.length));
+  const { scan, added } = await scanWithAllSources(config, options, scanCwd ?? projectDir, relative);
   if (scan.note) logger?.warn?.(scan.note); // KJC-BUG-0156: precedence is said, never silent
   if (!scan.ok) {
     return { failure: { available: false, reason: (scan.stderr || scan.stdout || "sonar scan failed").trim() } };
+  }
+  if (added.length > 0) {
+    logger?.warn?.(`sonar: ${added.length} source(s) outside sonar.sources analysed too: ${added.map((f) => prefix + f).join(", ")}`);
   }
   // Coverage is PROVED by the scanner's own index, never inferred from
   // config — a root-scoped properties file let 4 PRs under packages/radar
@@ -156,8 +171,9 @@ export async function runSonarPregate({ config, stagedFiles = [], touchedLines =
     const issues = [];
     const keys = [];
     let totalProject = 0;
-    for (const dir of groups.keys()) {
-      const group = await scanGroup(config, dir, { projectDir, rootCwd, logger });
+    for (const [dir, files] of groups) {
+      const sources = sonarSourcesOf({ config, files, generated, layout });
+      const group = await scanGroup(config, dir, { projectDir, rootCwd, logger, sources });
       if (group.failure) return group.failure;
       for (const f of group.indexed) indexed.add(f);
       keys.push(group.projectKey);

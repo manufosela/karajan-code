@@ -40,14 +40,22 @@ function logicalLines(text) {
 
 const splitList = (value) => value.split(",").map((item) => item.trim()).filter(Boolean);
 
+const keyValue = (line) => /^([^\s=:]+)\s*[=:]\s*(.*)$/.exec(line);
+
 export function parseSonarLayout(text) {
   const layout = emptyLayout();
   for (const line of logicalLines(text)) {
-    const match = /^([^\s=:]+)\s*[=:]\s*(.*)$/.exec(line);
+    const match = keyValue(line);
     const field = match && KEYS[match[1]];
     if (field) layout[field] = splitList(match[2]);
   }
   return layout;
+}
+
+/** A list property of the file, its last declaration; null when it is not declared. */
+export function sonarListProperty(text, key) {
+  const match = logicalLines(text).map(keyValue).findLast((m) => m?.[1] === key);
+  return match ? splitList(match[2]) : null;
 }
 
 const defaultRun = async (args, cwd) => {

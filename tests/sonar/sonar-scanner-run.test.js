@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -176,6 +176,26 @@ describe("[opt-in: sonar] runSonarScan", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  // HU-5163: sonar.sources grows with the extra files; nothing declared is dropped or written.
+  it.each([
+    ["the repo's properties", "sonar.projectKey=k\nsonar.sources=app, \\\n  web\n", "app,web,vitest.config.js"],
+    ["kj's own layout", null, "src,vitest.config.js"],
+    ["properties without sonar.sources (the whole dir already)", "sonar.projectKey=k\n", null],
+  ])("adds extra sources to %s", async (_name, props, expected) => {
+    sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: "ok", stderr: "" });
+    await inRepoWithoutProperties(async () => {
+      if (props) writeFileSync("sonar-project.properties", props);
+      writeFileSync("vitest.config.js", "x\n");
+      const extraSources = ["vitest.config.js", "x -Dsonar.host.url=y", "../out.js"];
+      await runSonarScan({ sonarqube: { ...baseConfig.sonarqube, scanner: {} } }, "k", { extraSources });
+      const opts = runCommand.mock.calls.at(-1)[2].env.SONAR_SCANNER_OPTS;
+      expect(/-Dsonar\.sources=(\S+)/.exec(opts)?.[1] ?? null).toBe(expected);
+      expect(opts).not.toContain("host.url");
+      expect(existsSync("sonar-project.properties")).toBe(Boolean(props));
+    }, { withSrc: true });
   });
 
   it("fails immediately when SonarQube service cannot be started", async () => {

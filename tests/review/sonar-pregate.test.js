@@ -2,7 +2,7 @@
 // With the brain outside the core (v4), skipping sonar is one decision away;
 // hanging it off the review gate makes it a gate, not discipline.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const scanMock = vi.fn();
 const issuesMock = vi.fn();
@@ -17,7 +17,9 @@ vi.mock("../../src/sonar/api.js", () => ({ getOpenIssues: (...a) => issuesMock(.
 const scanLog = (...files) => files.map((f) => `[DEBUG] ScannerEngine: '${f}' indexed with language 'js'`).join("\n");
 vi.mock("../../src/utils/tool-governor.js", () => ({ acquireToolLock: (...a) => lockMock(...a) }));
 
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { runSonarPregate, addedLinesByFile, groupByScanRoot, issueFile } from "../../src/review/sonar-pregate.js";
 
 // KJC-TSK-0838 step 3 — monorepo: a package with its own sonar-project.properties
@@ -201,5 +203,86 @@ describe("runSonarPregate", () => {
     await runSonarPregate({ config: {}, stagedFiles: [] });
     expect(lockMock).toHaveBeenCalledWith("sonar-scanner", expect.anything());
     expect(lockMock.mock.invocationCallOrder[0]).toBeLessThan(scanMock.mock.invocationCallOrder[0]);
+  });
+});
+
+// HU-5163: a staged source outside sonar.sources is analysed too, never refused unanalysed.
+describe("runSonarPregate sources outside sonar.sources", () => {
+  const dirs = [];
+  afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+  const PROPS = "sonar.projectKey=kj-test\nsonar.sources=src\nsonar.tests=checks\nsonar.test.inclusions=**/*.itcase.js\nsonar.exclusions=**/gen/**\n";
+  const project = (files, pkg = "") => {
+    const dir = mkdtempSync(join(tmpdir(), "kj-pregate-"));
+    dirs.push(dir);
+    for (const f of ["sonar-project.properties", ...files]) {
+      const full = join(dir, pkg, f);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, f === "sonar-project.properties" ? PROPS : "x\n");
+    }
+    return dir;
+  };
+  // The scanner indexes src/a.js, plus whatever kj adds.
+  beforeEach(() => {
+    issuesMock.mockResolvedValue({ total: 0, issues: [] });
+    scanMock.mockImplementation(async (_c, _k, o) =>
+      ({ ok: true, projectKey: "kj-test", stdout: scanLog("src/a.js", ...(o.extraSources ?? [])) }));
+  });
+  const run = (projectDir, stagedFiles, logger = null) => runSonarPregate({ config: {}, stagedFiles, projectDir, logger });
+
+  it("scans once more with them: covered, their issues block, and the log says it once", async () => {
+    const dir = project(["src/a.js", "vitest.config.js"]);
+    issuesMock.mockResolvedValue({ total: 1, issues: [issue("vitest.config.js", "BLOCKER")] });
+    const logger = { warn: vi.fn() };
+    const r = await run(dir, ["src/a.js", "vitest.config.js"], logger);
+    expect(scanMock).toHaveBeenCalledTimes(2);
+    expect(scanMock.mock.calls[1][2]).toEqual({ verbose: true, cwd: dir, extraSources: ["vitest.config.js"] });
+    expect(r.uncovered).toEqual([]);
+    expect(r.blocking.map(issueFile)).toEqual(["vitest.config.js"]);
+    expect(issuesMock).toHaveBeenCalledTimes(1);
+    expect(logger.warn.mock.calls).toEqual([["sonar: 1 source(s) outside sonar.sources analysed too: vitest.config.js"]]);
+  });
+
+  it("in a nested package the added paths are relative to it", async () => {
+    const dir = project(["src/a.js", "vitest.config.js"], "packages/x");
+    const r = await run(dir, ["packages/x/vitest.config.js"]);
+    expect(scanMock.mock.calls[1][2].extraSources).toEqual(["vitest.config.js"]);
+    expect(r.covered).toEqual(["packages/x/vitest.config.js"]);
+  });
+
+  it("excluded, test, already declared, missing or oddly named files are not added and stay uncovered", async () => {
+    const odd = ["gen/a.js", "checks/helper.js", "other/b.itcase.js", "src/unindexed.js", "a b.js", "a,b.js", 'a"b.js', "a'b.js", "a\\b.js", "a\u0001b.js", "-Dsonar.js"];
+    const dir = project(["src/a.js", ...odd]);
+    const staged = [...odd, "gone.js"];
+    const layout = { tests: [], testInclusions: [], testExclusions: [], exclusions: [] };
+    const r = await runSonarPregate({ config: {}, stagedFiles: staged, projectDir: dir, layout });
+    expect(scanMock).toHaveBeenCalledTimes(1);
+    expect(r.uncovered).toEqual(staged);
+  });
+
+  it("a first scan that indexes no file runs again with the addable sources", async () => {
+    const dir = project(["vitest.config.js"]);
+    scanMock.mockImplementation(async (_c, _k, o) =>
+      ({ ok: true, projectKey: "kj-test", stdout: scanLog(...(o.extraSources ?? [])) }));
+    const r = await run(dir, ["vitest.config.js"]);
+    expect(scanMock).toHaveBeenCalledTimes(2);
+    expect(r.covered).toEqual(["vitest.config.js"]);
+  });
+
+  it("a first scan that fails is not retried", async () => {
+    const dir = project(["vitest.config.js"]);
+    scanMock.mockResolvedValue({ ok: false, stderr: "boom", stdout: "" });
+    expect(await run(dir, ["vitest.config.js"])).toEqual({ available: false, reason: "boom" });
+    expect(scanMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second scan that fails is the result, never the first one's", async () => {
+    const dir = project(["src/a.js", "vitest.config.js"]);
+    scanMock
+      .mockResolvedValueOnce({ ok: true, projectKey: "kj-test", stdout: scanLog("src/a.js") })
+      .mockResolvedValueOnce({ ok: false, stderr: "indexed twice" });
+    const logger = { warn: vi.fn() };
+    expect(await run(dir, ["vitest.config.js"], logger)).toEqual({ available: false, reason: "indexed twice" });
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(issuesMock).not.toHaveBeenCalled();
   });
 });
