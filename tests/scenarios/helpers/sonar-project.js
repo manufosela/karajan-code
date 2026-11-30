@@ -11,7 +11,7 @@ import { startFakeSonar } from "../../e2e/fixtures/fake-sonar-server.js";
 import { makeStackProject } from "./stack-project.js";
 
 const SCANNER = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-sonar-scanner.js");
-const REAL_TOOLS = ["sh", "env", "git", "curl", "grep", "sed", "cat", "head", "tail", "tr", "cut", "sort", "dirname", "basename", "mktemp", "rm", "mkdir", "wc", "awk", "uname", "sysctl"];
+const REAL_TOOLS = ["sh", "env", "git", "curl", "grep", "sed", "cat", "head", "tail", "tr", "cut", "sort", "dirname", "basename", "mktemp", "rm", "mkdir", "wc", "awk", "uname", "sysctl", "date", "find", "mv"];
 export const ADMIN_PASSWORD = randomUUID();
 /** A fake token built at runtime: written out, the privacy scan would take it for a real one. */
 export const fakeToken = (name) => ["squ", name].join("_");
@@ -50,23 +50,30 @@ function sonarServer(state) {
 const realTool = (name) => process.env.PATH.split(path.delimiter).map((dir) => path.join(dir, name))
   .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
 
+/** The project's PATH becomes its own bin: the fakes, node and a few real tools. No tool of the machine answers. */
+export function isolatePath(p) {
+  const bin = path.join(p.root, "bin");
+  for (const [name, real] of [["node", process.execPath], ...REAL_TOOLS.map((tool) => [tool, realTool(tool)])]) {
+    if (real) fs.symlinkSync(real, path.join(bin, name));
+  }
+  Object.assign(p.env, { PATH: bin, HOME: p.kjHome, KJ_NO_UPDATE_CHECK: "1" });
+}
+
 function isolateTools(p, { docker, origin }) {
   const bin = path.join(p.root, "bin");
   if (!docker) fs.rmSync(path.join(bin, "docker"));
   fs.writeFileSync(path.join(bin, "sonar-scanner"), `#!/bin/sh\nNODE_OPTIONS= exec "${process.execPath}" "${SCANNER}" "$@"\n`, { mode: 0o755 });
-  for (const [name, real] of [["node", process.execPath], ...REAL_TOOLS.map((tool) => [tool, realTool(tool)])]) {
-    if (real) fs.symlinkSync(real, path.join(bin, name));
-  }
+  isolatePath(p);
   for (const name of Object.keys(p.env)) if (/^(KJ_)?SONAR_/.test(name)) delete p.env[name];
-  Object.assign(p.env, { PATH: bin, HOME: p.kjHome, KJ_FAKE_ORIGIN: origin, KJ_NO_UPDATE_CHECK: "1" });
+  p.env.KJ_FAKE_ORIGIN = origin;
 }
 
 /** @param {{files?: object, staged: object, server?: object, token?: string, up?: boolean, docker?: boolean, gate?: boolean}} opts gate: the commit gate is on */
-export async function makeSonarProject({ files = {}, staged, server = {}, token = fakeToken("good"), up = true, docker = true, gate = false }) {
+export async function makeSonarProject({ files = {}, staged, server = {}, token = fakeToken("good"), up = true, docker = true, gate = false, tools = [] }) {
   const state = { starting: 0, failedScans: 0, scans: 0, issues: [], token: fakeToken("good"), ...server };
   const sonar = await startFakeSonar({ respond: sonarServer(state) });
   if (!up) await sonar.stop();
-  const p = makeStackProject({ files: { "package.json": '{"name":"scn","scripts":{"test":"true"}}\n', ...files } });
+  const p = makeStackProject({ files: { "package.json": '{"name":"scn","scripts":{"test":"true"}}\n', ...files }, tools });
   isolateTools(p, { docker, origin: sonar.url });
   fs.writeFileSync(path.join(p.kjHome, "sonar.admin-password"), ADMIN_PASSWORD);
   fs.writeFileSync(path.join(p.kjHome, "kj.config.yml"), JSON.stringify({
