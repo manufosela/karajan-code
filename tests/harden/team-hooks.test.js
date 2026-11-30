@@ -99,4 +99,34 @@ describe("kj harden chains the team's hooks folder", () => {
     expect(await harden()).toEqual({ folder: ".githooks", hooks: ["pre-commit"], notes: [expect.stringContaining(".githooks/pre-push is not chained")] });
     expect([existsSync(shim()), read(".git/hooks/pre-push"), read(".git/hooks/commit-msg")]).toEqual([true, "#!/bin/sh\n", "#!/bin/sh\n"]);
   });
+  it("a clone hardened before, with husky installed: chains .husky/_ though core.hooksPath is already kj's", async () => {
+    husky();
+    pointAt(".karajan/hooks");
+    expect(await harden()).toEqual(HUSKY);
+    expect([commit(), read(".git/ran")]).toEqual([0, "team\n"]);
+  });
+  it("a clone hardened before without husky: nothing is guessed", async () => {
+    put(".githooks/pre-commit", "#!/bin/sh\n");
+    pointAt(".karajan/hooks");
+    expect([await harden(), existsSync(shim())]).toEqual([{ folder: null, hooks: [], notes: [] }, false]);
+  });
+  it("keeps the folder the shims recorded on a re-run, with the clone already on kj's hooks", async () => {
+    put(".githooks/pre-commit", "#!/bin/sh\n");
+    pointAt(".githooks");
+    await harden();
+    pointAt(".karajan/hooks");
+    expect([(await harden()).folder, existsSync(shim())]).toEqual([".githooks", true]);
+  });
+  it("when the team folder is gone kj's shims are removed, a foreign hook stays, and --dry-run removes nothing", async () => {
+    put(".githooks/pre-commit", "#!/bin/sh\n");
+    pointAt(".githooks");
+    await harden();
+    put(".git/hooks/pre-push", "#!/bin/sh\n");
+    rmSync(join(repo, ".githooks"), { recursive: true });
+    pointAt(".karajan/hooks");
+    await harden({ dryRun: true });
+    expect(existsSync(shim())).toBe(true);
+    expect(await harden()).toEqual({ folder: null, hooks: [], notes: [] });
+    expect([existsSync(shim()), existsSync(shim("commit-msg")), read(".git/hooks/pre-push")]).toEqual([false, false, "#!/bin/sh\n"]);
+  });
 });
