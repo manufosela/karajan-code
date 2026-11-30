@@ -8,11 +8,11 @@ const arrive = PIECE_WALK_MS;
 
 describe('gestureAt', () => {
   it('inspects on arrival, then answers with the result, then rests', () => {
-    const { tdd } = withVisit({}, { type: 'method-check', piece: 'tdd', outcome: 'pass', lane: 'a' }, 0);
-    expect(gestureAt(tdd, arrive - 1)).toBeNull();
-    expect(gestureAt(tdd, arrive + 100)).toMatchObject({ kind: 'inspect' });
-    expect(gestureAt(tdd, arrive + INSPECT_MS + GESTURE_MS / 2)).toEqual({ kind: 'approve', k: 0.5 });
-    expect(gestureAt(tdd, arrive + INSPECT_MS + GESTURE_MS)).toBeNull();
+    const { sonar } = withVisit({}, { type: 'method-check', piece: 'sonar', outcome: 'pass', lane: 'a' }, 0); // KJC-TSK-1854: TDD never visits
+    expect(gestureAt(sonar, arrive - 1)).toBeNull();
+    expect(gestureAt(sonar, arrive + 100)).toMatchObject({ kind: 'inspect' });
+    expect(gestureAt(sonar, arrive + INSPECT_MS + GESTURE_MS / 2)).toEqual({ kind: 'approve', k: 0.5 });
+    expect(gestureAt(sonar, arrive + INSPECT_MS + GESTURE_MS)).toBeNull();
   });
 
   it('shakes its head for a refusal', () => {

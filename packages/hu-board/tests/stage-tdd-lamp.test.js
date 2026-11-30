@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 
 import { LIT_MS, RUNNING_MS, lampLevels, tddLamp } from '../public/stage/traffic-light.js';
 import { restState } from '../public/stage/rest.js';
-import { costumeOfPiece } from '../public/stage/piece-costumes.js';
 import { testRunEvent } from '../src/stage-feed.js';
 
 const at = '2026-11-29T12:00:00.000Z';
@@ -39,8 +38,5 @@ describe('the TDD traffic light', () => {
     const old = restState({ checks: { tdd: { outcome: 'pass', at } } }, t0 + LIT_MS + 1);
     expect(old.lights.tdd ?? { gold: 0, red: 0 }).toMatchObject({ gold: 0, red: 0 });
   });
-
-  it('the inspector wears no vest stripes that look like lamps: only the traffic light', () => {
-    expect(costumeOfPiece('tdd').parts).toEqual(['trafficlight']);
-  });
+  // KJC-TSK-1854: TDD wears no costume at all; it is a traffic light post (stage-tdd-traffic-light-post.test.js).
 });

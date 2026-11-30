@@ -24,21 +24,7 @@ function hold(robot, part, prop) {
 }
 const solid = (geometry, material, x, y, z) => at(new THREE.Mesh(geometry, material), x, y, z);
 
-const lamp = (color, y) => ({ material: new THREE.MeshStandardMaterial({ color, emissive: 0x000000 }), y });
-
 const BUILD = {
-  trafficlight: (robot) => {
-    const light = new THREE.Group();
-    const dark = cloth(0x22262c);
-    // KJC-TSK-1853: red, amber, green top to bottom, dark at rest.
-    const lamps = { red: lamp(0x5a1a1a, 0.88), amber: lamp(0x5a4a1a, 0.6), green: lamp(0x1a5a2a, 0.32) };
-    // Housing 0.84 high (y 0.18 to 1.02) holds the bulbs (y 0.22 to 0.98); the pole stands below it.
-    light.add(solid(new THREE.CylinderGeometry(0.035, 0.035, 0.18, 10), dark, 0, 0.09, 0),
-      solid(new THREE.BoxGeometry(0.26, 0.84, 0.2), dark, 0, 0.6, 0));
-    for (const { material, y } of Object.values(lamps)) light.add(solid(new THREE.SphereGeometry(0.1, 12, 12), material, 0, y, 0.1));
-    hold(robot, 'trafficlight', light);
-    return { red: lamps.red.material, amber: lamps.amber.material, green: lamps.green.material };
-  },
   trenchcoat: ({ hover }) => {
     const beige = cloth(0xc8a675);
     hover.add(coat(0.85, 0.95, 1.2, 0.05, beige), ring(0.9, 0.05, beige, 0.55), ring(0.82, 0.07, beige, 1.25));
@@ -146,13 +132,9 @@ const BUILD = {
   },
 };
 
-/** Dresses `robot` in `costume.parts`; returns the accent material they share and, for a costume with a traffic light, its three lamp materials (`lamps`, else null). */
+/** Dresses `robot` in `costume.parts`; returns the accent material they share. */
 export function dressPiece(robot, costume) {
   const trim = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 0.6, roughness: 0.3, emissive: 0x000000 });
-  let lamps = null;
-  for (const part of costume.parts) {
-    const made = BUILD[part](robot, trim);
-    if (part === 'trafficlight') lamps = made;
-  }
-  return { trim, lamps };
+  for (const part of costume.parts) BUILD[part](robot, trim);
+  return trim;
 }

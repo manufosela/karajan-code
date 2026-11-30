@@ -108,7 +108,7 @@ describe('pieceAt', () => {
 
   // KJC-TSK-1609: every piece that visits a workshop has its spot (a stray comment once hid two).
   it('has a spot for every piece that visits a workshop', () => {
-    expect(Object.keys(VISIT_SPOTS)).toEqual(['review', 'gates', 'ledger', 'tdd', 'sonar', 'steward']);
+    expect(Object.keys(VISIT_SPOTS)).toEqual(['review', 'gates', 'ledger', 'sonar', 'steward']); // KJC-TSK-1854: TDD stays at its post
   });
 
   it('puts each piece on a spot of its own, clear of the host, kaRAGan and the Sentinel', () => {

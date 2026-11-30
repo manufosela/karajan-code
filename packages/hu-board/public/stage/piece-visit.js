@@ -15,19 +15,16 @@ const pieceOf = (event) => (event?.type === 'method-check' && METHOD_PIECES.has(
 /**
  * Where each piece stands in a workshop, from its centre: in a row behind the bench, a piece
  * width apart, the gates behind their bar at the back corner and the Ledger behind kaRAGan;
- * KJC-TSK-1524: TDD, Sonar and the Steward in a second row behind them.
+ * KJC-TSK-1524: Sonar and the Steward in a second row behind them.
+ * KJC-TSK-1854: TDD has no spot, its traffic light never leaves its post.
  */
 // KJC-TSK-1594 (the maintainer, 2026-11-13): AI review stands at the side of the coder it reviews
 // (seat 1, workers.js), on the camera's side: on the far one the robots hid it.
 // KJC-TSK-1609: AI review by the coder, whose seat moved with the wider workshop.
-// KJC-TSK-1816: TDD inspects at the coder's desk.
 export const VISIT_SPOTS = {
   review: { dx: SEATS[1] + 0.05, dz: 0.75 }, gates: { dx: 1.4, dz: -2.2 }, ledger: { dx: -1.5, dz: -2.2 },
-  tdd: { dx: SEATS[1] - 0.9, dz: 0.75 }, sonar: { dx: 0.2, dz: -3.1 }, steward: { dx: 1.6, dz: -3.1 },
+  sonar: { dx: 0.2, dz: -3.1 }, steward: { dx: 1.6, dz: -3.1 },
 };
-
-// KJC-TSK-1816: the pieces that go to the workshop themselves instead of sending a drone.
-export const WALKS_TO_WORK = new Set(['tdd']);
 
 const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k });
 const facing = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
@@ -57,7 +54,7 @@ export function withVisit(visits, event, now) {
   // KJC-TSK-1846: the reviewer is an agent at its own seat; only a verdict sends the piece.
   if (event?.type === 'agent-activity') return visits;
   const piece = pieceOf(event);
-  if (!piece) return visits;
+  if (!VISIT_SPOTS[piece]) return visits; // KJC-TSK-1854: no piece, or one that stays at its post
   const lane = event.lane ?? 'main';
   const old = visits[piece];
   const tone = toneOf(event);
