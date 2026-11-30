@@ -19,7 +19,8 @@ describe('the one-line hall', () => {
     for (const n of COUNTS) {
       const groups = lineGroups(n);
       for (const g of groups) expect(g.to).toBeGreaterThan(g.from);
-      for (const g of groups.slice(0, -1)) expect(groups.at(-1).from).toBeGreaterThanOrEqual(g.to); // no gaps
+      // KJC-TSK-1857: the warehouse follows the lanes, with no gap.
+      expect(groups.at(-1).from).toBeCloseTo(groups.find((g) => g.id === 'lanes').to);
     }
   });
 
@@ -40,8 +41,9 @@ describe('the one-line hall', () => {
   it('measures the line and finds its middle, for the camera', () => {
     for (const n of COUNTS) {
       const groups = lineGroups(n);
-      expect(lineWidth(n)).toBeCloseTo(groups.at(-1).to - groups[0].from);
-      expect(lineCentre(n)).toBeCloseTo((groups.at(-1).to + groups[0].from) / 2);
+      const end = Math.max(...groups.map((g) => g.to)); // KJC-TSK-1857: the warehouse no longer ends the line
+      expect(lineWidth(n)).toBeCloseTo(end - groups[0].from);
+      expect(lineCentre(n)).toBeCloseTo((end + groups[0].from) / 2);
       if (n > 1) expect(lineWidth(n)).toBeGreaterThanOrEqual(lineWidth(n - 1)); // KJC-TSK-1842: the back row may be the longer
     }
   });

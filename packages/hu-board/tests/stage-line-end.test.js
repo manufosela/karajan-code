@@ -19,12 +19,12 @@ describe('the end of the line', () => {
     }
   });
 
-  it('stands the warehouse rack, all of it, in the last stretch, after the mailbox', () => {
+  it('stands the warehouse rack in its stretch, after the lanes (KJC-TSK-1857), not past the mailbox', () => {
     for (const n of COUNTS) {
       const { from, to } = stretch(n, 'warehouse');
       expect(rackX(n) - RACK.w / 2).toBeGreaterThanOrEqual(from);
       expect(rackX(n) + RACK.w / 2).toBeLessThanOrEqual(to);
-      expect(rackX(n) - RACK.w / 2).toBeGreaterThan(stretch(n, 'mailbox').to);
+      expect(from).toBeCloseTo(stretch(n, 'lanes').to);
     }
   });
 
