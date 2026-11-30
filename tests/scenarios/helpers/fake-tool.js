@@ -1,7 +1,8 @@
 /**
  * HU-5147: a fake tool on a stack project's PATH. Logs its call (name, argv, cwd, whether stdin is a
  * TTY) as a JSON line in KJ_FAKE_LOG. `docker` refuses an exec that needs a TTY it does not have, as
- * the real one does; any other name is PHP on the host, which the stack must not run: it always fails.
+ * the real one does. ruff and pytest pass. npx stands for vitest: it lists the files it is asked about
+ * and fails on a Playwright spec. Any other name is PHP on the host, which no stack must run: it fails.
  */
 import fs from "node:fs";
 
@@ -34,5 +35,11 @@ function fail(message) {
 }
 
 fs.appendFileSync(process.env.KJ_FAKE_LOG, `${JSON.stringify({ name, argv, cwd: process.cwd(), tty })}\n`);
-if (!name.startsWith("docker")) fail(`HOST PHP CALLED: ${name}`);
+function vitest() {
+  if (argv[1] === "list") console.log(argv.slice(3).join("\n"));
+  else if (argv.some((arg) => arg.startsWith("e2e/"))) fail("vitest cannot run a Playwright spec");
+}
+
+if (name === "npx") vitest();
+else if (name !== "ruff" && name !== "pytest" && !name.startsWith("docker")) fail(`HOST PHP CALLED: ${name}`);
 else if (wantsTty() && !tty) fail("the input device is not a TTY");

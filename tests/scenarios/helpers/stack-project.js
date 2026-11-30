@@ -35,12 +35,12 @@ function isolate(env, log) {
   });
 }
 
-/** @param {{files: Record<string, string>}} opts the stack's files, by path from the repo root */
-export function makeStackProject({ files }) {
+/** @param {{files: Record<string, string>, tools?: string[]}} opts files by path from the repo root; tools: more fakes */
+export function makeStackProject({ files, tools = [] }) {
   const p = makeScenarioProject({ prefix: "kj-stack-" });
   const log = path.join(p.root, "fake-tools.log");
   isolate(p.env, log);
-  addFakes(path.join(p.root, "bin"), [...DOCKER, ...HOST_PHP]);
+  addFakes(path.join(p.root, "bin"), [...DOCKER, ...HOST_PHP, ...tools]);
   if (files["composer.json"]) addFakes(p.dir, VENDOR_PHP);
   if (!files["package.json"]) p.git("rm", "-q", "package.json"); // not a JavaScript stack
   for (const [file, text] of Object.entries(files)) write(p.dir, file, text);
@@ -55,6 +55,7 @@ export function makeStackProject({ files }) {
     ...p,
     read: (file) => fs.readFileSync(path.join(p.dir, file), "utf8"),
     write: (file, text) => write(p.dir, file, text),
+    run,
     harden: () => run("kj", ["harden"]),
     commit: (msg) => {
       p.git("add", "-A");
