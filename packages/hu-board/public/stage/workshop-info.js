@@ -1,17 +1,17 @@
 // KJC-TSK-1620 (asked by the maintainer on 2026-11-14): a workshop's name is cut on its plate, so
 // the pointer over it tells the whole of it and its HU. Pure: workshop-pointer.js shows it.
-import { WORKSHOP } from './layout.js';
+import { NAMEPLATE, WORKSHOP } from './hall-sizes.js';
 import { plateName } from './lane-status.js';
 
-// How far in front of its pad a workshop's name plate reaches on the floor (hall.js).
-const PLATE_REACH = 1.45;
+// KJC-TSK-1860: how far from its workshop's centre the name plate ends on the floor (hall.js).
+const PLATE_REACH = NAMEPLATE.z + NAMEPLATE.depth / 2;
 
 /** The lane whose workshop (its pad or its name plate) holds the floor `point`; null when none. */
 export function laneAtPoint(point, lanes, xOf, zOf) {
   if (!point) return null;
   return lanes.find((lane) => {
     const dz = point.z - zOf(lane);
-    return Math.abs(point.x - xOf(lane)) <= WORKSHOP.width / 2 && dz >= -WORKSHOP.depth / 2 && dz <= WORKSHOP.depth / 2 + PLATE_REACH;
+    return Math.abs(point.x - xOf(lane)) <= WORKSHOP.width / 2 && dz >= -WORKSHOP.depth / 2 && dz <= PLATE_REACH;
   }) ?? null;
 }
 
