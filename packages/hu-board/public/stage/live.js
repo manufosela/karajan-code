@@ -35,7 +35,7 @@ import { allLetters, lettersOf, mailboxOf, mailTotal, withLetters, withMail } fr
 import { goneLanes, staleEnds } from './resync.js';
 import { finishedLanes, foldedNow, stackOf } from './finished-stack.js';
 import { createStack } from './stack-mesh.js';
-import { lastActive, rackSpot, shelfNow, storedNow } from './warehouse.js';
+import { activityOf, rackSpot, shelfNow, storedNow } from './warehouse.js';
 import { createRack } from './warehouse-rack.js';
 import { Vector3 } from 'three';
 
@@ -85,7 +85,8 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   const storedAt = new Map(); // KJC-TSK-1858: when each one stored with the stage open went in
   const rack = createRack(scene);
   const shelve = () => {
-    const at = (lane) => Math.max(lastActive(state.lanes?.find((l) => l.lane === lane)), storedAt.get(lane) ?? 0);
+    const active = activityOf(state, [...stored]);
+    const at = (lane) => Math.max(active(lane), storedAt.get(lane) ?? 0);
     shelf = shelfNow(shelf, stored, at);
     rack.show(shelf);
   };

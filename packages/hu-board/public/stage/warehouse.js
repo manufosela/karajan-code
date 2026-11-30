@@ -3,6 +3,7 @@
 // with nobody in it for a while goes to the warehouse beside the hall; one with an agent, or its
 // pipeline running, comes back. Main, the factory's own line, never leaves. Pure: live.js applies it.
 
+import { atHome } from './cards.js';
 import { lineGroups } from './line-layout.js';
 import { WORKSHOP, workshopAt } from './layout.js';
 
@@ -43,6 +44,15 @@ export function lastActive(laneState) {
   const { denial, verdict, seal, gate, checks, cards } = laneState ?? {};
   const traces = [denial, verdict, seal, gate, ...Object.values(checks ?? {}), ...(cards ?? [])];
   return Math.max(0, ...traces.map((trace) => Date.parse(trace?.at)).filter(Number.isFinite));
+}
+
+/** KJC-TSK-1858: lane => ms of its newest trace, its own or a board card's whose home it is among `lanes`. */
+export function activityOf(state, lanes) {
+  const cards = atHome(state.cards ?? [], lanes);
+  return (lane) => Math.max(
+    lastActive(state.lanes?.find((l) => l.lane === lane)),
+    lastActive({ cards: cards.filter((c) => c.lane === lane) }),
+  );
 }
 
 /** The floor of a factory seen alone, as `{ x, width, z, depth }`: from 2 m before the booth to 6 m past the mailbox. */

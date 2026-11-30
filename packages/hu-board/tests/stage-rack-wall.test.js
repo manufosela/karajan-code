@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CAMERA } from '../public/stage/camera-fit.js';
 import { LINE, lineGroups } from '../public/stage/line-layout.js';
 import { WORKSHOP, workshopAt } from '../public/stage/layout.js';
-import { RACK, SHELF_SIZE, floorFor, lastActive, rackSpot, rackWidth, rackX, shelfNow } from '../public/stage/warehouse.js';
+import { RACK, SHELF_SIZE, activityOf, floorFor, lastActive, rackSpot, rackWidth, rackX, shelfNow } from '../public/stage/warehouse.js';
 
 const COUNTS = [1, 2, 3, 5, 9];
 const spots = Array.from({ length: SHELF_SIZE }, (_, i) => rackSpot(i));
@@ -75,5 +75,18 @@ describe('the lanes on the wall', () => {
     expect(lastActive({ gate: { at: '2026-11-05T00:00:00Z' }, checks: {}, cards: [] })).toBe(Date.parse('2026-11-05T00:00:00Z'));
     expect(lastActive({})).toBe(0);
     expect(lastActive(undefined)).toBe(0);
+  });
+
+  // #5160 (codex): a lane's card moved from the main checkout is recorded there, not in the lane.
+  it('counts the board\'s cards at their own lane, whichever checkout recorded them', () => {
+    const state = {
+      lanes: [{ lane: 'HU-2-old', seal: { at: '2026-11-03T00:00:00Z' } }, { lane: 'HU-9-new', cards: [] }],
+      cards: [{ id: 'HU-9', lane: 'main', at: '2026-11-08T00:00:00Z' }, { id: 'HU-2', lane: 'main', at: '2026-11-01T00:00:00Z' }],
+    };
+    const active = activityOf(state, ['HU-2-old', 'HU-9-new', 'HU-5-none']);
+    expect(active('HU-9-new')).toBe(Date.parse('2026-11-08T00:00:00Z'));
+    expect(active('HU-2-old')).toBe(Date.parse('2026-11-03T00:00:00Z'));
+    expect(active('HU-5-none')).toBe(0);
+    expect(activityOf({}, ['HU-2-old'])('HU-2-old')).toBe(0);
   });
 });
