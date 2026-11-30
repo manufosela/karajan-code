@@ -64,10 +64,11 @@ function buildResponse(mode, url) {
   return { status: 200, body: "{}" };
 }
 
-export async function startFakeSonar({ mode = "ok", host = "127.0.0.1" } = {}) {
+/** `respond(url, req)` answers `{status, body}`; what it leaves undefined gets the canned response. */
+export async function startFakeSonar({ mode = "ok", host = "127.0.0.1", respond = () => undefined } = {}) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, `http://${host}`);
-    const { status, body } = buildResponse(mode, url);
+    const { status, body } = respond(url, req) ?? buildResponse(mode, url);
     res.statusCode = status;
     res.setHeader("Content-Type", body.startsWith("{") || body.startsWith("[") ? "application/json" : "text/plain");
     res.end(body);

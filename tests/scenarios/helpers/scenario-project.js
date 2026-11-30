@@ -49,13 +49,11 @@ export function makeScenarioProject({ prefix = "kj-scn-" } = {}) {
 
   const kj = (...args) => spawnSync(shim, args, { cwd: dir, env, encoding: "utf8", timeout: 180_000 });
   /** kj with the e2e fake agent registered (agents read their script from fixtureDir). */
-  const kjFake = (fixtureDir, ...args) => spawnSync(shim, args, {
-    cwd: dir, encoding: "utf8", timeout: 180_000,
-    env: {
-      ...env, TEST_FIXTURE_DIR: fixtureDir,
-      NODE_OPTIONS: [env.NODE_OPTIONS, ...[OFFLINE_RUN, FAKE_AGENT].map((f) => `--import=${pathToFileURL(f).href}`)].filter(Boolean).join(" "),
-    },
+  const fakeEnv = (fixtureDir) => ({
+    ...env, TEST_FIXTURE_DIR: fixtureDir,
+    NODE_OPTIONS: [env.NODE_OPTIONS, ...[OFFLINE_RUN, FAKE_AGENT].map((f) => `--import=${pathToFileURL(f).href}`)].filter(Boolean).join(" "),
   });
+  const kjFake = (fixtureDir, ...args) => spawnSync(shim, args, { cwd: dir, encoding: "utf8", timeout: 180_000, env: fakeEnv(fixtureDir) });
 
   /** Run a Sentinel guard as Claude Code would: this tree's kj-hook, the project named by the host (ADR 0030). */
   const hook = (name, payload) => {
@@ -66,5 +64,5 @@ export function makeScenarioProject({ prefix = "kj-scn-" } = {}) {
   };
   const bash = (command) => hook("pretooluse-sentinel.mjs", { tool_name: "Bash", tool_input: { command } });
 
-  return { root, dir, env, kjHome, git, kj, kjFake, hook, bash, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  return { root, dir, env, kjHome, git, kj, kjFake, fakeEnv, hook, bash, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
