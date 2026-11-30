@@ -102,7 +102,8 @@ async function scanGroup(config, dir, { projectDir, rootCwd, logger }) {
   // The scan above ALWAYS runs before issues are read (single-flight), and
   // it returns once the server has processed it (KJC-BUG-0263: before, the
   // upload returned first and the issues read were the previous analysis).
-  const res = await getOpenIssues(config, scan.projectKey);
+  const readConfig = scan.host ? { ...config, sonarqube: { ...config.sonarqube, host: scan.host } } : config;
+  const res = await getOpenIssues(readConfig, scan.projectKey);
   return {
     indexed: [...own].map((f) => `${prefix}${f}`),
     projectKey: scan.projectKey,

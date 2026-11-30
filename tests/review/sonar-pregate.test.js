@@ -171,6 +171,13 @@ describe("runSonarPregate", () => {
     expect(r.blocking).toHaveLength(1);
   });
 
+  it("reads the issues on the host the scan used, not the configured one", async () => {
+    issuesMock.mockResolvedValue({ total: 0, issues: [] });
+    scanMock.mockResolvedValue({ ok: true, projectKey: "kj-test", host: "http://localhost:9001", stdout: scanLog("src/a.js") });
+    await runSonarPregate({ config: { sonarqube: { host: "http://localhost:9000" } }, stagedFiles: ["src/a.js"] });
+    expect(issuesMock.mock.calls[0][0].sonarqube.host).toBe("http://localhost:9001");
+  });
+
   it("degrades gracefully when the scan fails or the server is down", async () => {
     scanMock.mockResolvedValue({ ok: false, stderr: "connect ECONNREFUSED" });
     const r = await runSonarPregate({ config: {}, stagedFiles: ["src/a.js"] });

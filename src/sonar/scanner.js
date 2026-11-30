@@ -3,7 +3,7 @@ import fsPromises from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { runCommand } from "../utils/process.js";
-import { sonarUp } from "./manager.js";
+import { ensureSonarReady } from "./ready.js";
 import { waitForAnalysis } from "./api.js";
 import { resolveSonarProjectKey } from "./project-key.js";
 import {
@@ -308,7 +308,6 @@ function scanSettings(sonarConfig) {
     isExternalSonar: sonarConfig.external === true,
     scannerTimeout: Number(sonarConfig?.timeouts?.scanner_ms) > 0 ? Number(sonarConfig.timeouts.scanner_ms) : 15 * 60 * 1000,
     sonarNetwork: sonarConfig.network || "karajan_sonar_net",
-    apiHost: resolveSonarHost(rawHost),
     isLocalHost,
     host: isLocalHost ? rawHost.replaceAll(/localhost|127\.0\.0\.1/g, "host.docker.internal") : rawHost,
   };
@@ -320,11 +319,10 @@ const repoPropertiesNote = (repoProps, sonarConfig) => (repoProps.existed && son
 
 // Server up, token resolved (and exported for the scanner), coverage generated:
 // the first step that fails is the scan's result.
-async function prepareServer(config, rawHost, apiHost) {
-  const start = await sonarUp(rawHost);
-  if (start.exitCode !== 0) {
-    return { failure: { ok: false, stdout: start.stdout || "", stderr: start.stderr || "Failed to start SonarQube service", exitCode: start.exitCode } };
-  }
+async function prepareServer(config, rawHost) {
+  const server = await ensureSonarReady({ host: rawHost, sonarqube: config?.sonarqube });
+  if (!server.ok) return { failure: { ok: false, stdout: "", stderr: server.reason, exitCode: 1 } };
+  const apiHost = resolveSonarHost(server.host);
   const token = await resolveSonarTokenWithFallback(config, apiHost);
   if (!token) {
     return { failure: {
@@ -345,7 +343,7 @@ async function prepareServer(config, rawHost, apiHost) {
       exitCode: coverage.exitCode || 1
     } };
   }
-  return { token, coverage };
+  return { token, coverage, apiHost, readyHost: server.host };
 }
 
 // A nested package (explicit cwd, no explicit key) scans under the key its properties declare.
@@ -408,11 +406,11 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
     };
   }
   const sonarConfig = config?.sonarqube || {};
-  const { rawHost, isExternalSonar, scannerTimeout, sonarNetwork, apiHost, isLocalHost, host } = scanSettings(sonarConfig);
-
-  const prepared = await prepareServer(config, rawHost, apiHost);
+  const prepared = await prepareServer(config, scanSettings(sonarConfig).rawHost);
   if (prepared.failure) return prepared.failure;
-  const { token, coverage } = prepared;
+  const { token, coverage, apiHost, readyHost } = prepared;
+  // HU-5156: the host that is UP (maybe a reused one) serves the whole scan.
+  const { rawHost, isExternalSonar, scannerTimeout, sonarNetwork, isLocalHost, host } = scanSettings({ ...sonarConfig, host: readyHost });
   // KJC-BUG-0156: kj's -Dsonar.projectKey stays (scan and query must use the
   // SAME key), but the repo's properties own the LAYOUT from here on.
   const scannerConfig = respectRepoProperties(
@@ -449,6 +447,7 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
     projectKey: effectiveProjectKey,
     cwd: scanCwd,
     scanner: pick.type,
+    host: apiHost,
     note: [repoProps.note, note, analysisNote].filter(Boolean).join("; ") || null,
     stdout: result.stdout,
     // A scan that failed on the server's side says so, not with the scanner's own log.
