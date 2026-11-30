@@ -28,6 +28,14 @@ vi.mock("../../src/sonar/manager.js", () => ({
   sonarUp: vi.fn()
 }));
 
+// The wait for UP is tested in sonar-ready: here ready is whatever sonarUp answers.
+vi.mock("../../src/sonar/ready.js", () => ({
+  ensureSonarReady: async ({ host }) => {
+    const r = await (await import("../../src/sonar/manager.js")).sonarUp(host);
+    return { ok: r.exitCode === 0, host: r.reusedHost ?? host, reason: r.stderr };
+  }
+}));
+
 vi.mock("../../src/sonar/credentials.js", () => ({
   loadSonarCredentials: vi.fn().mockResolvedValue({ user: null, password: null }),
   credentialsPath: vi.fn().mockReturnValue("/home/user/.karajan/sonar-credentials.json")
@@ -78,6 +86,14 @@ describe("[opt-in: sonar] runSonarScan", () => {
     expect(runCommand.mock.calls[0][1].join(" ")).not.toContain("token-123");
     expect(result.projectKey).toBe("my-key");
     expect(result.ok).toBe(true);
+  });
+
+  it("scans a reused Sonar on its own host and reports it for the issues read", async () => {
+    sonarUp.mockResolvedValue({ exitCode: 0, reusedHost: "http://localhost:9001" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: "ok", stderr: "" });
+    const result = await runSonarScan(baseConfig, "my-key");
+    expect(result.host).toBe("http://localhost:9001");
+    expect(runCommand.mock.calls[0][2].env.SONAR_HOST_URL).toBe("http://host.docker.internal:9001");
   });
 
   // KJC-BUG-0263: the upload returns before the server processes it.
