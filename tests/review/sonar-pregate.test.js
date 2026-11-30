@@ -17,7 +17,7 @@ vi.mock("../../src/sonar/api.js", () => ({ getOpenIssues: (...a) => issuesMock(.
 const scanLog = (...files) => files.map((f) => `[DEBUG] ScannerEngine: '${f}' indexed with language 'js'`).join("\n");
 vi.mock("../../src/utils/tool-governor.js", () => ({ acquireToolLock: (...a) => lockMock(...a) }));
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runSonarPregate, addedLinesByFile, groupByScanRoot, issueFile } from "../../src/review/sonar-pregate.js";
@@ -284,5 +284,58 @@ describe("runSonarPregate sources outside sonar.sources", () => {
     expect(await run(dir, ["vitest.config.js"], logger)).toEqual({ available: false, reason: "indexed twice" });
     expect(logger.warn).not.toHaveBeenCalled();
     expect(issuesMock).not.toHaveBeenCalled();
+  });
+});
+
+// HU-5158: no properties and no src/, lib/ or app/: ONE scan, over the diff's code.
+describe("runSonarPregate on a project with no src, lib or app", () => {
+  const dirs = [];
+  afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+  const project = (files) => {
+    const dir = mkdtempSync(join(tmpdir(), "kj-pregate-bare-"));
+    dirs.push(dir);
+    for (const f of files) {
+      mkdirSync(dirname(join(dir, f)), { recursive: true });
+      writeFileSync(join(dir, f), "x\n");
+    }
+    return dir;
+  };
+  const indexes = (...own) => async (_c, _k, o) =>
+    ({ ok: true, projectKey: "kj-test", stdout: scanLog(...own, ...(o.extraSources ?? [])), note: "the note" });
+  beforeEach(() => {
+    issuesMock.mockResolvedValue({ total: 0, issues: [] });
+    scanMock.mockImplementation(indexes());
+  });
+
+  it.each([
+    ["a Laravel-like layout", ["routes/web.php", "config/x.php"]],
+    ["a Python package at the root", ["mypkg/mod.py", "setup.py"]],
+    ["a flat JS repo", ["index.js"]],
+  ])("scans %s once, where the code is, and writes nothing", async (_name, files) => {
+    const dir = project(files);
+    const logger = { warn: vi.fn() };
+    const r = await runSonarPregate({ config: {}, stagedFiles: files, projectDir: dir, logger });
+    expect(scanMock).toHaveBeenCalledTimes(1);
+    expect(scanMock.mock.calls[0][2]).toEqual({ verbose: true, cwd: dir, extraSources: files });
+    expect(r.covered).toEqual(files);
+    expect(r.uncovered).toEqual([]);
+    expect(logger.warn.mock.calls).toEqual([["the note"]]);
+    expect(existsSync(join(dir, "sonar-project.properties"))).toBe(false);
+  });
+
+  it("a docs-only diff passes no extra source and keeps the skipped result", async () => {
+    const dir = project(["README.md"]);
+    scanMock.mockResolvedValue({ ok: false, skipped: true, stdout: "", stderr: "sonar: nothing" });
+    expect(await runSonarPregate({ config: {}, stagedFiles: ["README.md"], projectDir: dir })).toEqual({ available: false, reason: "sonar: nothing" });
+    expect(scanMock.mock.calls.map((c) => c[2])).toEqual([{ verbose: true, cwd: dir }]);
+  });
+
+  it("with src present and the diff's code elsewhere, that code is added by a second scan", async () => {
+    const dir = project(["src/a.js", "index.js"]);
+    scanMock.mockImplementation(indexes("src/a.js"));
+    const r = await runSonarPregate({ config: {}, stagedFiles: ["index.js"], projectDir: dir });
+    expect(scanMock).toHaveBeenCalledTimes(2);
+    expect(scanMock.mock.calls[1][2].extraSources).toEqual(["index.js"]);
+    expect(r.covered).toEqual(["index.js"]);
   });
 });

@@ -35,15 +35,18 @@ function declaredLayout(cwd, existed, scanner) {
 }
 
 /**
- * @param {{cwd: string, existed: boolean, scanner: object, files: string[]}} input files relative to cwd
+ * @param {{cwd: string, existed: boolean, scanner: object, files: string[], bare?: boolean}} input files relative to cwd;
+ *   bare (HU-5158): kj found no source folder, so sonar.sources is only what is added.
  * @returns {{added: string[], sources: string|null}}
  */
-export function planExtraSources({ cwd, existed, scanner, files }) {
+export function planExtraSources({ cwd, existed, scanner, files, bare = false }) {
   const none = { added: [], sources: null };
   if (files.length === 0) return none;
-  const { sources, tests, testInclusions, exclusions } = declaredLayout(cwd, existed, scanner);
+  const layout = declaredLayout(cwd, existed, scanner);
+  const { tests, testInclusions, exclusions } = layout;
+  const sources = bare ? [] : layout.sources;
   // No sonar.sources means the whole directory; an entry that cannot be passed back would be lost.
-  if (!sources?.length || !sources.every(isSafe)) return none;
+  if ((!bare && !sources?.length) || !sources.every(isSafe)) return none;
   const added = files.filter((f) => isSafe(f) && isFile(path.join(cwd, f))
     && !isUnder(sources, f) && !isUnder(tests, f) && !matches(testInclusions, f) && !matches(exclusions, f));
   return added.length ? { added, sources: [...sources, ...added].join(",") } : none;

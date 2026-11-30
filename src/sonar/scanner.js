@@ -111,15 +111,15 @@ export function buildScannerOpts(projectKey, scanner = {}, where = {}) {
 }
 
 // The folders are checked in the scanned directory (baseDir), not in process.cwd().
+const entriesOnDisk = (list, baseDir) => String(list ?? "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter((entry) => entry && fs.existsSync(path.resolve(baseDir, entry)));
+
 function normalizeScannerConfig(scanner = {}, baseDir = process.cwd()) {
   const out = { ...scanner };
   if (typeof out.sources === "string" && out.sources.trim()) {
-    const existing = out.sources
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .filter((entry) => fs.existsSync(path.resolve(baseDir, entry)));
-
+    const existing = entriesOnDisk(out.sources, baseDir);
     if (existing.length > 0) {
       out.sources = existing.join(",");
     }
@@ -225,8 +225,15 @@ export function respectRepoProperties(scanner = {}, props = {}) {
 // folder that does not exist. Only the folders the repo HAS are declared.
 const SOURCE_DIRS = ["src", "lib", "app"];
 const TEST_DIRS = ["tests", "test"];
+const WANTED_DIRS = SOURCE_DIRS.map((d) => `${d}/`).join(", ");
 
-/** @returns {Promise<{existed: boolean, declaredKey: string|null, written?: boolean, note?: string, nothingToScan?: string}>} */
+const bareNote = (repoProps, { sources, tests }) => {
+  if (!repoProps.noSourceDirs) return null;
+  const declared = [`sonar.sources=${sources}`, ...(tests ? [`sonar.tests=${tests}`] : [])];
+  return `sonar: no sonar-project.properties and no ${WANTED_DIRS} folder, kj scanned with ${declared.join(", ")}: commit a sonar-project.properties to own the layout`;
+};
+
+/** @returns {Promise<{existed: boolean, declaredKey: string|null, written?: boolean, note?: string, noSourceDirs?: boolean, nothingToScan?: string|null}>} */
 export async function ensureSonarProjectProperties(cwd = process.cwd()) {
   const propsPath = path.join(cwd, "sonar-project.properties");
   try {
@@ -246,18 +253,18 @@ export async function ensureSonarProjectProperties(cwd = process.cwd()) {
     const existing = (dirs) => dirs.filter((d) => fs.existsSync(path.join(cwd, d)));
     const sources = existing(SOURCE_DIRS);
     const tests = existing(TEST_DIRS);
-    if (sources.length === 0) {
-      const wanted = SOURCE_DIRS.map((d) => `${d}/`).join(", ");
-      return { existed: false, declaredKey: null, written: false, nothingToScan: `no ${wanted} folder to analyse: write a sonar-project.properties declaring sonar.sources when the code arrives` };
-    }
     // KJC-BUG-0445 (#2854): nothing is written in the tree (a lane kept the file
     // untracked); the layout reaches the scanner as -D opts, under kj's config.
     const layout = {
       project_name: pkg.name || path.basename(cwd),
-      sources: sources.join(","),
+      ...(sources.length ? { sources: sources.join(",") } : {}),
       ...(tests.length ? { tests: tests.join(",") } : {}),
       exclusions: "**/node_modules/**,**/dist/**,**/build/**,**/coverage/**",
     };
+    if (sources.length === 0) {
+      // HU-5158: skipped only if the caller brings no code to analyse (see runSonarScan).
+      return { existed: false, declaredKey: null, written: false, layout, noSourceDirs: true, nothingToScan: `no ${WANTED_DIRS} folder to analyse: write a sonar-project.properties declaring sonar.sources when the code arrives` };
+    }
     const declared = [`sonar.sources=${layout.sources}`, ...(layout.tests ? [`sonar.tests=${layout.tests}`] : [])];
     const note = `sonar: no sonar-project.properties, kj scanned with ${declared.join(", ")}: commit one to own the layout`;
     return { existed: false, declaredKey: null, written: false, layout, note };
@@ -371,14 +378,27 @@ async function analysedScan(scan, renewal, analysis, attemptsLeft = 2) {
   return { result, ...done };
 }
 
-const planSources = (cwd, repoProps, config, files) => planExtraSources({
-  cwd, files, existed: repoProps.existed,
+// HU-5158: configured sources that are on disk are declared sources: then there is something to scan.
+async function projectLayout(config, cwd) {
+  const repoProps = await ensureSonarProjectProperties(cwd);
+  const configured = entriesOnDisk(config?.sonarqube?.scanner?.sources, cwd);
+  return repoProps.nothingToScan && configured.length ? { ...repoProps, nothingToScan: null } : repoProps;
+}
+
+const planSources =(cwd, repoProps, config, files) => planExtraSources({
+  cwd, files, existed: repoProps.existed, bare: Boolean(repoProps.nothingToScan),
   scanner: normalizeScannerConfig({ ...repoProps.layout, ...config?.sonarqube?.scanner }, cwd),
 });
 
 /** HU-5163: the files (relative to cwd) a scan of cwd can analyse besides its declared sources. */
 export async function addableSources(config, cwd, files) {
-  return planSources(cwd, await ensureSonarProjectProperties(cwd), config, files).added;
+  return planSources(cwd, await projectLayout(config, cwd), config, files).added;
+}
+
+/** HU-5158: the files a project with no source folder, nor a configured one, is analysed from in its first scan. */
+export async function bareProjectSources(config, cwd, files) {
+  const repoProps = await projectLayout(config, cwd);
+  return repoProps.nothingToScan ? planSources(cwd, repoProps, config, files).added : [];
 }
 
 export async function runSonarScan(config, projectKey = null, { verbose = false, cwd = null, extraSources = [] } = {}) {
@@ -386,8 +406,9 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
   // KJC-TSK-0838 step 3 (monorepo): a nested package scans from its own
   // directory under the key its properties declare — so the proof of
   // coverage is about that package, not the root's `sonar.sources`.
-  const repoProps = await ensureSonarProjectProperties(scanCwd);
-  if (repoProps.nothingToScan) {
+  const repoProps = await projectLayout(config, scanCwd);
+  const extra = planSources(scanCwd, repoProps, config, extraSources);
+  if (repoProps.nothingToScan && !extra.sources) {
     return { ok: false, skipped: true, projectKey: null, stdout: "", stderr: `sonar: ${repoProps.nothingToScan}`, exitCode: 0 };
   }
   let effectiveProjectKey;
@@ -419,7 +440,6 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
     }, scanCwd),
     repoProps
   );
-  const extra = planSources(scanCwd, repoProps, config, extraSources);
   if (extra.sources) scannerConfig.sources = extra.sources;
   const note = repoPropertiesNote(repoProps, sonarConfig);
 
@@ -445,7 +465,7 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
     cwd: scanCwd,
     scanner: pick.type,
     host: apiHost,
-    note: [repoProps.note, note, analysisNote].filter(Boolean).join("; ") || null,
+    note: [repoProps.note, bareNote(repoProps, scannerConfig), note, analysisNote].filter(Boolean).join("; ") || null,
     stdout: result.stdout,
     // A scan that failed on the server's side says so, not with the scanner's own log.
     stderr: !ok && result.exitCode === 0 ? analysisNote : result.stderr,
