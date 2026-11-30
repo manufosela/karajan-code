@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { bootstrapSonarToken, call, persistSecret } from "./token-bootstrap.js";
 import { loadSonarCredentials, saveSonarToken } from "./credentials.js";
-import { hostOrigin, readSonarTokenFile, rememberRenewedToken, resolveSonarCredentials } from "./config-resolver.js";
+import { readSonarTokenFile, rememberRenewedToken, resolveSonarCredentials, serverAddress } from "./config-resolver.js";
 
 /** A token logs in as the user, with no password. @returns {Promise<"valid"|"rejected"|"unknown">} unknown = no clear answer */
 export async function checkSonarLogin(host, user, pass = "") {
@@ -21,14 +21,14 @@ async function persistedToken(host, rejected) {
   return null;
 }
 
-const createOne = (host) => `Fix: create one at ${hostOrigin(host)}/account/security and set it in KJ_SONAR_TOKEN`;
-const noToken = (host, why) => new Error(`SonarQube at ${hostOrigin(host)} accepted the admin login but created no token (${why}). ${createOne(host)}`);
+const createOne = (host) => `Fix: create one at ${serverAddress(host)}/account/security and set it in KJ_SONAR_TOKEN`;
+const noToken = (host, why) => new Error(`SonarQube at ${serverAddress(host)} accepted the admin login but created no token (${why}). ${createOne(host)}`);
 
 // The default login goes through the bootstrap, which rotates its password.
 async function bootstrapToken(host) {
   const boot = await bootstrapSonarToken({ host });
   if (!boot.ok) throw noToken(host, "default login");
-  if (boot.passwordRotationError) process.stderr.write(`sonar: admin/admin is still active, change it at ${hostOrigin(host)}/account/security\n`);
+  if (boot.passwordRotationError) process.stderr.write(`sonar: admin/admin is still active, change it at ${serverAddress(host)}/account/security\n`);
   return boot.token;
 }
 
@@ -46,7 +46,7 @@ async function createToken(config, host) {
     if (login === "valid") return user === "admin" && pass === "admin" ? bootstrapToken(host) : generateToken(host, user, pass);
     if (login === "unknown") answered = false;
   }
-  throw new Error(`SonarQube at ${hostOrigin(host)} ${answered
+  throw new Error(`SonarQube at ${serverAddress(host)} ${answered
     ? "rejects every admin password kj knows. Fix: set KJ_SONAR_ADMIN_PASSWORD to its current admin password and run kj again"
     : "did not answer the login check. Fix: run 'kj sonar start'"}`);
 }
@@ -63,7 +63,7 @@ async function persistToken(token) {
 
 /** The cause and the one step when the server is not kj's to log in to. */
 export const externalTokenReason = (host, rejected) =>
-  `the external SonarQube at ${hostOrigin(host)} ${rejected ? "rejects the Sonar token." : "needs a Sonar token and none is configured."} ${createOne(host)}`;
+  `the external SonarQube at ${serverAddress(host)} ${rejected ? "rejects the Sonar token." : "needs a Sonar token and none is configured."} ${createOne(host)}`;
 
 /** Replaces a rejected or missing token: in force in this process for its host only, and persisted. Throws with the cause and one step. */
 export async function renewSonarToken(config, host, rejected = null) {

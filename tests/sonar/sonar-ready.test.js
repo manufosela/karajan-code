@@ -63,6 +63,8 @@ describe("ensureSonarReady", () => {
     expect(reason).toContain("open http://sonar:9000/setup");
     expect(reason).not.toMatch(/u:pw|hidden|frag/);
     expect(deps.sleep).not.toHaveBeenCalled();
+    const under = await ensureSonarReady({ host: "https://example.com/sonar/?q=1#f", deps: world(["DB_MIGRATION_NEEDED"]) });
+    expect(under.reason).toContain("open https://example.com/sonar/setup and");
   });
   const startFails = (stderr) => ({ up: out("", 1, stderr), docker: { inspect: out("", 1) } });
   const crashes = (line) => ({ docker: { port: out("", 1), inspect: out("exited"), logs: out(line) } });

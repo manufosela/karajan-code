@@ -11,7 +11,7 @@
 
 import { bootstrapSonarToken } from "./token-bootstrap.js";
 import { saveSonarToken } from "./credentials.js";
-import { hostOrigin, rememberRenewedToken, resolveSonarHost, resolveSonarToken } from "./config-resolver.js";
+import { rememberRenewedToken, resolveSonarHost, resolveSonarToken, serverAddress } from "./config-resolver.js";
 import { externalTokenReason, renewSonarToken } from "./token-renewal.js";
 
 // Per-process latch: a single Sonar run that 401s on every endpoint must
@@ -42,7 +42,7 @@ export async function recoverSonarToken(config, logger = null) {
 
   const host = resolveSonarHost(config?.sonarqube?.host);
   if (config?.sonarqube?.external === true) return { ok: false, reason: externalTokenReason(host, resolveSonarToken(config)) };
-  logger?.warn?.(`[sonar-recovery] 401 from ${hostOrigin(host)}, attempting token re-bootstrap`);
+  logger?.warn?.(`[sonar-recovery] 401 from ${serverAddress(host)}, attempting token re-bootstrap`);
 
   const boot = await bootstrapSonarToken({ host });
   const result = boot.ok ? await adoptBootstrap(boot, logger) : await renewInstead(config, host, boot.reason);

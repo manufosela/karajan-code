@@ -85,22 +85,47 @@ async function sonarFetch(config, urlPath) {
 const CE_FINAL = new Set(["SUCCESS", "FAILED", "CANCELED"]);
 const sleepMs = (ms) => new Promise((done) => setTimeout(done, ms));
 
+const ANALYSIS_MS = 600_000;
+
+// HU-5159: where the queue stands, from whichever endpoint the token may read; null = none.
+// No retries and no token recovery: a token without the permission is a normal answer here.
+async function queueState(config, taskId, componentKey) {
+  const read = async (urlPath) => JSON.parse(await sonarFetchOnce(config, urlPath, { _retriedAfterRecovery: true }));
+  const activity = await read("/api/ce/activity_status").catch(() => null);
+  if (Number.isInteger(activity?.pending)) return `${activity.pending} pending, ${Number(activity.inProgress)} in progress`;
+  const own = await read(`/api/ce/component?component=${encodeURIComponent(componentKey)}`).catch(() => null);
+  if (!Array.isArray(own?.queue)) return null;
+  return `position ${own.queue.findIndex((t) => t.id === taskId) + 1} of ${own.queue.length}`;
+}
+
+async function analysisTask(config, taskId) {
+  const body = await sonarFetch(config, `/api/ce/task?id=${encodeURIComponent(taskId)}`);
+  try { return JSON.parse(body).task || {}; } catch { return {}; }
+}
+
 /**
  * KJC-BUG-0263 — the scanner uploads the analysis and returns; the server
  * processes it in the background, and issues read before that task ends are
  * the PREVIOUS analysis. Polls /api/ce/task until it reaches a final status.
- * @returns {Promise<{ok: boolean, status: string, timedOut?: boolean}>}
+ * HU-5159: waits up to `timeoutMs`; the queue is read once, after that bound.
+ * @returns {Promise<{ok: boolean, status: string, errorMessage?: string, timedOut?: boolean, queue?: string|null}>}
  */
-export async function waitForAnalysis(config, taskId, { timeoutMs = 120_000, intervalMs = 1000, sleep = sleepMs } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  let status = "UNKNOWN";
-  while (Date.now() < deadline) {
-    const body = await sonarFetch(config, `/api/ce/task?id=${encodeURIComponent(taskId)}`);
-    try { status = JSON.parse(body).task?.status || "UNKNOWN"; } catch { status = "UNKNOWN"; }
-    if (CE_FINAL.has(status)) return { ok: status === "SUCCESS", status };
+export async function waitForAnalysis(config, taskId, {
+  timeoutMs = Number(config.sonarqube?.timeouts?.analysis_ms) || ANALYSIS_MS,
+  intervalMs = 1000, sleep = sleepMs, now = Date.now, log = (message) => process.stderr.write(`${message}\n`),
+} = {}) {
+  const deadline = now() + timeoutMs;
+  let [task, status, said] = [{}, "UNKNOWN", false];
+  while (now() < deadline) {
+    task = await analysisTask(config, taskId);
+    status = task.status || "UNKNOWN";
+    if (CE_FINAL.has(status)) return { ok: status === "SUCCESS", status, ...(task.errorMessage ? { errorMessage: task.errorMessage } : {}) };
+    if (!said) log("sonar: the server is processing the analysis, kj waits");
+    said = true;
     await sleep(intervalMs);
   }
-  return { ok: false, status, timedOut: true };
+  const queue = await queueState(config, taskId, task.componentKey);
+  return { ok: false, status, timedOut: true, queue };
 }
 
 /**

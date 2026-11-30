@@ -76,6 +76,8 @@ describe("sonar token renewal", () => {
     await expect(resolve({ ...tokenIs("stale"), external: true })).rejects.toThrow(/external SonarQube at \S+ rejects the Sonar token\. Fix: create one at/);
     await expect(resolve({ external: true })).rejects.toThrow(/none is configured/);
     expect(sonar.calls).toEqual(["/api/authentication/validate stale:"]);
+    const under = resolveSonarTokenWithFallback({ sonarqube: { external: true } }, "https://example.com/sonar/?q=1#f");
+    await expect(under).rejects.toThrow("create one at https://example.com/sonar/account/security and");
   });
 
   it("says the real cause and one step, never a secret", async () => {
