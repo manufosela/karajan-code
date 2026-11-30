@@ -52,8 +52,8 @@ async function sonarFetchOnce(config, urlPath, { _retriedAfterRecovery = false, 
         return sonarFetchOnce(config, urlPath, { _retriedAfterRecovery: true, logger });
       }
       throw new SonarApiError(
-        `SonarQube authentication failed (HTTP 401) and auto-recovery failed: ${recovery.reason}. Regenerate the token manually with 'kj init' or save admin user/password in ~/.karajan/sonar-credentials.json.`,
-        { url, httpStatus: 401, hint: "Run 'kj init' to regenerate the SonarQube token, or save admin credentials in ~/.karajan/sonar-credentials.json so Karajan can re-bootstrap automatically." }
+        `SonarQube authentication failed (HTTP 401) and auto-recovery failed: ${recovery.reason}`,
+        { url, httpStatus: 401, hint: recovery.reason }
       );
     }
     throw new SonarApiError(
