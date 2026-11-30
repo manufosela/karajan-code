@@ -1,5 +1,5 @@
 import { runCommand } from "../utils/process.js";
-import { withRetry } from "../utils/retry.js";
+import { isTransientError, withRetry } from "../utils/retry.js";
 import { resolveSonarProjectKey } from "./project-key.js";
 import { resolveSonarToken } from "./config-resolver.js";
 import { filterFalsePositives } from "./issue-filter.js";
@@ -26,10 +26,22 @@ function parseHttpResponse(stdout) {
   return { httpCode, body };
 }
 
-async function sonarFetchOnce(config, urlPath, { _retriedAfterRecovery = false, logger = null } = {}) {
+// HU-5159: the recovery a poll waits for gets only the time left.
+async function recoverInTime(config, logger, ms) {
+  let timer;
+  const expired = Object.assign(new Error("analysis wait over"), { expired: true });
+  const late = new Promise((_, fail) => { timer = setTimeout(fail, Math.min(ms, 2 ** 31 - 1), expired); });
+  try { return await Promise.race([recoverSonarToken(config, logger), late]); } finally { clearTimeout(timer); }
+}
+
+// `left` (polling only) gives the time left of the wait.
+async function sonarFetchOnce(config, urlPath, { _retriedAfterRecovery = false, logger = null, limitMs = 0, left = null } = {}) {
+  // Never 0: for curl and runCommand that means no limit at all.
+  const ms = left ? Math.max(1, Math.min(POLL_MS, left())) : limitMs;
   const token = tokenFromConfig(config);
   const url = `${config.sonarqube.host}${urlPath}`;
-  const res = await runCommand("curl", ["-s", "-w", "\n%{http_code}", "-u", `${token}:`, url]);
+  const maxTime = ms ? ["--max-time", String(ms / 1000)] : [];
+  const res = await runCommand("curl", ["-s", "-w", "\n%{http_code}", ...maxTime, "-u", `${token}:`, url], ms ? { timeout: ms } : {});
 
   if (res.exitCode !== 0) {
     const err = new SonarApiError(
@@ -47,9 +59,9 @@ async function sonarFetchOnce(config, urlPath, { _retriedAfterRecovery = false, 
     // REST API and retry ONCE. If recovery still fails — or this was already
     // the retry — surface the actionable error like before.
     if (!_retriedAfterRecovery) {
-      const recovery = await recoverSonarToken(config, logger);
+      const recovery = await (left ? recoverInTime(config, logger, left()) : recoverSonarToken(config, logger));
       if (recovery.ok) {
-        return sonarFetchOnce(config, urlPath, { _retriedAfterRecovery: true, logger });
+        return sonarFetchOnce(config, urlPath, { _retriedAfterRecovery: true, logger, limitMs, left });
       }
       throw new SonarApiError(
         `SonarQube authentication failed (HTTP 401) and auto-recovery failed: ${recovery.reason}`,
@@ -85,22 +97,62 @@ async function sonarFetch(config, urlPath) {
 const CE_FINAL = new Set(["SUCCESS", "FAILED", "CANCELED"]);
 const sleepMs = (ms) => new Promise((done) => setTimeout(done, ms));
 
+const [ANALYSIS_MS, POLL_MS, DIAGNOSTIC_MS] = [600_000, 30_000, 5000];
+
+// HU-5159: where the queue stands, from whichever endpoint the token may read; null = none.
+// No retries and no token recovery: a token without the permission is a normal answer here.
+async function queueState(config, taskId, componentKey) {
+  const read = async (urlPath) => JSON.parse(await sonarFetchOnce(config, urlPath, { _retriedAfterRecovery: true, limitMs: DIAGNOSTIC_MS }));
+  const activity = await read("/api/ce/activity_status").catch(() => null);
+  if (Number.isInteger(activity?.pending)) return `${activity.pending} pending, ${Number(activity.inProgress)} in progress`;
+  const own = await read(`/api/ce/component?component=${encodeURIComponent(componentKey)}`).catch(() => null);
+  if (!Array.isArray(own?.queue)) return null;
+  return `position ${own.queue.findIndex((t) => t.id === taskId) + 1} of ${own.queue.length}`;
+}
+
+// No retries: the next poll is the retry. A failure it may not meet again is no answer yet (null).
+async function analysisTask(config, taskId, left) {
+  let body;
+  try {
+    body = await sonarFetchOnce(config, `/api/ce/task?id=${encodeURIComponent(taskId)}`, { left });
+  } catch (error) {
+    const code = error.httpStatus;
+    const permanent = code >= 400 && code < 500 && code !== 408 && code !== 429;
+    if (!permanent && (code >= 500 || isTransientError(error))) return null;
+    throw error;
+  }
+  try { return JSON.parse(body).task || {}; } catch { return {}; }
+}
+
 /**
  * KJC-BUG-0263 — the scanner uploads the analysis and returns; the server
  * processes it in the background, and issues read before that task ends are
  * the PREVIOUS analysis. Polls /api/ce/task until it reaches a final status.
- * @returns {Promise<{ok: boolean, status: string, timedOut?: boolean}>}
+ * HU-5159: waits up to `timeoutMs`; the queue is read once, after that bound.
+ * @returns {Promise<{ok: boolean, status: string, errorMessage?: string, timedOut?: boolean, queue?: string|null}>}
  */
-export async function waitForAnalysis(config, taskId, { timeoutMs = 120_000, intervalMs = 1000, sleep = sleepMs } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  let status = "UNKNOWN";
-  while (Date.now() < deadline) {
-    const body = await sonarFetch(config, `/api/ce/task?id=${encodeURIComponent(taskId)}`);
-    try { status = JSON.parse(body).task?.status || "UNKNOWN"; } catch { status = "UNKNOWN"; }
-    if (CE_FINAL.has(status)) return { ok: status === "SUCCESS", status };
-    await sleep(intervalMs);
+export async function waitForAnalysis(config, taskId, {
+  timeoutMs = Number(config.sonarqube?.timeouts?.analysis_ms) || ANALYSIS_MS,
+  intervalMs = 1000, sleep = sleepMs, now = Date.now, log = (message) => process.stderr.write(`${message}\n`),
+} = {}) {
+  const deadline = now() + timeoutMs;
+  let [task, status, said] = [{}, "UNKNOWN", false];
+  const left = () => deadline - now();
+  while (left() > 0) {
+    let read;
+    try { read = await analysisTask(config, taskId, left); } catch (error) {
+      if (error.expired) break;
+      throw error;
+    }
+    task = read ?? task;
+    status = task.status || "UNKNOWN";
+    if (CE_FINAL.has(status)) return { ok: status === "SUCCESS", status, ...(task.errorMessage ? { errorMessage: task.errorMessage } : {}) };
+    if (!said) log("sonar: the server is processing the analysis, kj waits");
+    said = true;
+    await sleep(Math.max(0, Math.min(intervalMs, left())));
   }
-  return { ok: false, status, timedOut: true };
+  const queue = await queueState(config, taskId, task.componentKey);
+  return { ok: false, status, timedOut: true, queue };
 }
 
 /**
