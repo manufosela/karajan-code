@@ -1,15 +1,13 @@
-// HU-5156: Sonar is mandatory, so kj waits for UP and repairs its own stuck server.
 import { describe, expect, it, vi } from "vitest";
 import { ensureSonarReady } from "../../src/sonar/ready.js";
 const HOST = "http://localhost:9000";
 const out = (stdout = "", exitCode = 0, stderr = "") => ({ exitCode, stdout, stderr });
-// Fake world: the statuses the server answers in order (the last one repeats); the clock moves only on sleep.
+// HU-5156. Fake world: the statuses the server answers in order (the last one repeats); the clock moves only on sleep.
 function world(statuses, { docker = {}, up = out() } = {}) {
   let time = 0;
-  const answers = { port: out("0.0.0.0:9000"), inspect: out("running"), logs: out(), restart: out(), ...docker };
   return {
     probe: vi.fn(async () => (statuses.length > 1 ? statuses.shift() : statuses[0])),
-    docker: vi.fn(async (args) => answers[args[0]]), up: vi.fn(async () => up),
+    docker: vi.fn(async ([verb]) => ({ port: out("0.0.0.0:9000"), inspect: out("running"), logs: out(), restart: out(), ...docker })[verb]), up: vi.fn(async () => up),
     sleep: vi.fn(async (ms) => { time += ms; }), now: () => time, log: vi.fn(),
     mapCount: vi.fn(async () => ({ ok: false, fix: "sudo sysctl -w vm.max_map_count=262144" })),
   };
@@ -27,6 +25,11 @@ describe("ensureSonarReady", () => {
     const deps = world([null, "UP"], { up: { ...out(), reusedHost: "http://localhost:9001" } });
     expect(await ready(deps)).toEqual({ ok: true, host: "http://localhost:9001" });
     expect(deps.probe).toHaveBeenLastCalledWith("http://localhost:9001");
+  });
+  it("asks at localhost for a host.docker.internal host, and returns it as written", async () => {
+    const [deps, host] = [world([null, "STARTING", "UP"]), "http://host.docker.internal:9000"];
+    expect(await ensureSonarReady({ host, deps })).toEqual({ ok: true, host });
+    expect([...deps.probe.mock.calls, ...deps.up.mock.calls].flat()).toEqual(Array(4).fill(HOST));
   });
   it("restarts its own stuck container once only", async () => {
     const deps = world([null]);
@@ -71,12 +74,10 @@ describe("ensureSonarReady", () => {
     ["disk", crashes("write failed: No space left on device"), /Fix: free disk space/],
     ["memory", crashes("java.lang.OutOfMemoryError: heap"), /Fix: give docker more memory/],
     ["a JVM flag is no cause", crashes("-XX:+HeapDumpOnOutOfMemoryError"), /is exited\. Fix: read/],
-  ])("names only a known cause: %s", async (_name, scenario, expected) => {
-    expect((await ready(world([null], scenario))).reason).toMatch(expected);
-  });
+  ])("names only a known cause: %s", async (_name, scenario, expected) =>
+    expect((await ready(world([null], scenario))).reason).toMatch(expected));
   it("never copies docker or log text into the reason or the log", async () => {
-    const url = ["http://u", "pw@db"].join(":"); // in parts: the privacy scan reads a whole one as a credential
-    const leak = [["password", "hunter2"].join("="), JSON.stringify({ ["pass" + "word"]: "hunter3" }), ["Bearer", "tok123"].join(" "), url].join(" ");
+    const leak = [["password", "hunter2"].join("="), JSON.stringify({ ["pass" + "word"]: "hunter3" }), ["Bearer", "tok123"].join(" "), ["http://u", "pw@db"].join(":")].join(" "); // in parts, for the privacy scan
     const crashed = { port: out("", 1), inspect: out("restarting"), logs: out(`ERROR es: vm.max_map_count too low ${leak}`) };
     const worlds = [{ docker: crashed }, { docker: { ...crashed, logs: out(`ERROR ${leak}`) } }, startFails(leak)].map((scenario) => world([null], scenario));
     const reasons = await Promise.all(worlds.map(async (deps) => (await ready(deps)).reason));
