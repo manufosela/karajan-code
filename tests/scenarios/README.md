@@ -12,4 +12,5 @@ A field block on some stack becomes one helper call plus one scenario file:
    `{ status, output }`) and `calls()`, the fake tool calls: name, argv, cwd and whether stdin was a TTY.
 3. A stack with other tools names their fakes in `stack-project.js`; `fake-tool.js` says how each behaves.
 
-`php-docker.scenario.js` is the example to copy. No network, no real Docker.
+`php-docker.scenario.js` is the example to copy. No network, no real Docker. A case where Sonar runs uses
+`makeSonarProject()` (`helpers/sonar-project.js`): a fake server on 127.0.0.1 that breaks as the case says.

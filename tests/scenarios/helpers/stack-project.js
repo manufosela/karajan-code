@@ -12,8 +12,8 @@ const FAKE_TOOL = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-
 const DOCKER = ["docker", "docker-compose"];
 const HOST_PHP = ["php", "composer"];
 const VENDOR_PHP = ["pint", "php-cs-fixer", "phpstan", "phpunit"].map((tool) => `vendor/bin/${tool}`);
-// No network: whatever kj would fetch fails at once, as on a machine that is offline.
-const OFFLINE = `data:text/javascript,${encodeURIComponent('globalThis.fetch = async () => { throw new Error("offline scenario"); };')}`;
+// No network: whatever kj would fetch fails at once, as on a machine that is offline. Only the scenario's own fake server answers.
+const OFFLINE = `data:text/javascript,${encodeURIComponent('const real = globalThis.fetch; globalThis.fetch = async (url, options) => { const own = process.env.KJ_FAKE_ORIGIN; if (own && String(url).startsWith(own + "/")) return real(url, options); throw new Error("offline scenario"); };')}`;
 
 function write(dir, file, text, options) {
   const target = path.join(dir, file);
