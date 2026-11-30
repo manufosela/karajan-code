@@ -1,6 +1,6 @@
 // HU-5180 (KJC-BUG-0694): a team's hooks in another folder (husky, .githooks) stop running once core.hooksPath is .karajan/hooks.
 // kj's hooks chain the common .git/hooks, so kj harden leaves a shim there per hook name it manages; no template changes (ADR 0069).
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve, sep } from "node:path";
 import { runCommand } from "../utils/process.js";
 import { SHEBANG } from "./hook-templates.js";
@@ -46,13 +46,29 @@ async function readClone(projectDir) {
   return { shadows: scope === "worktree" && !isKjFolder(configured), hooksDir: join(resolve(projectDir, common), "hooks"), configured, global, roots };
 }
 
+/** kj's own shim at .git/hooks/<hook>: its text, else null (nothing there, or not kj's). */
+const kjShim = (file) => (lstatSync(file, { throwIfNoEntry: false }) && !isForeign(file) ? readFileSync(file, "utf8") : null);
+
+/** Hardened before HU-5180 the previous value is lost: kj's shims recorded it, else an installed husky (.husky/_) left a trace. */
+function remembered({ hooksDir, roots }) {
+  const recorded = [...GIT_HOOKS].map((hook) => /^kj_folder='(.+)'$/m.exec(kjShim(join(hooksDir, hook)) ?? "")?.[1]).find(Boolean);
+  return [recorded, ".husky/_"].find((folder) => folder && roots.some((root) => isDir(join(root, folder)))) ?? null;
+}
+
+/** No team folder any more: kj's own shims go; any other file in .git/hooks stays. */
+function dropShims(hooksDir) {
+  for (const hook of GIT_HOOKS) if (kjShim(join(hooksDir, hook)) !== null) rmSync(join(hooksDir, hook));
+}
+
 const realOf = (path) => (isDir(path) ? realpathSync(path) : null);
-/** The folder the clone points at; the global one (same real directory) is already chained by kj's hooks. */
-function teamFolder(projectDir, { hooksDir, configured, global }) {
+/** The folder the clone points at, else the recovered one; the global one (same real directory) is already chained by kj's hooks. */
+function teamFolder(projectDir, clone) {
+  const { hooksDir, configured, global } = clone;
   const isGitOwn = configured === ".git/hooks" || resolve(projectDir, configured) === hooksDir;
-  const real = configured && realOf(resolve(projectDir, configured));
-  const isGlobal = Boolean(real && global && real === realOf(resolve(projectDir, global)));
-  return configured && !isKjFolder(configured) && !isGitOwn && !isGlobal ? configured : null;
+  const chosen = configured && !isKjFolder(configured) && !isGitOwn ? configured : null;
+  const folder = chosen ?? (!configured || isKjFolder(configured) ? remembered(clone) : null);
+  const real = folder && realOf(resolve(projectDir, folder));
+  return real && global && real === realOf(resolve(projectDir, global)) ? null : folder;
 }
 
 /** The team's executable hooks no shim runs: kj does not route their events (HU-5185), so the warning names them. */
@@ -73,6 +89,7 @@ export async function chainTeamHooks({ projectDir, installed, dryRun = false }) 
   const notes = found && !folder ? [`the hooks in ${JSON.stringify(found)} are not chained: only a relative folder inside the repo, with plain characters, is`] : [];
   if (clone?.shadows) notes.push("core.hooksPath set for this worktree still wins over kj's: run git config --worktree --unset core.hooksPath");
   const hooks = [];
+  if (clone && !found && !dryRun) dropShims(clone.hooksDir);
   // Every name kj installs, so a hook the team adds later runs too; a name kj does not install is never reached.
   for (const hook of folder ? installed : []) {
     const target = join(clone.hooksDir, hook);
