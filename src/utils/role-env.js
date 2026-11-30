@@ -9,7 +9,33 @@
  * `security.env_allowlist: false` to disable filtering entirely.
  */
 
+// Non-secret locator and identity vars (HU-5194): the project's own tests, git and
+// the Sentinel hooks (which run kj) need them. Directories, names and flags only,
+// never a credential.
+export const LOCATOR_VARS = [
+  // kj and gh locations (a config DIRECTORY, never GH_TOKEN/GITHUB_TOKEN).
+  "KARAJAN_HOME", "KJ_HOME", "GH_CONFIG_DIR",
+  // git config locations and commit identity.
+  "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+  "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+  "GIT_SSH",
+  // JVM and Go toolchains.
+  "JAVA_HOME", "GRADLE_USER_HOME",
+  "GOPATH", "GOROOT", "GOCACHE", "GOMODCACHE",
+  // Python toolchains.
+  "PYTHONPATH", "VIRTUAL_ENV", "UV_CACHE_DIR", "POETRY_HOME", "PIPX_HOME",
+  "CONDA_PREFIX", "CONDA_DEFAULT_ENV",
+  // Node, Bun and Rust toolchains.
+  "NVM_DIR", "NVM_BIN", "PNPM_HOME", "BUN_INSTALL", "CARGO_HOME", "RUSTUP_HOME",
+  // Docker endpoint, browsers, display and host identity.
+  "DOCKER_HOST", "DOCKER_CONTEXT", "PLAYWRIGHT_BROWSERS_PATH",
+  "DISPLAY", "WAYLAND_DISPLAY", "HOSTNAME", "PWD",
+  // TLS trust: certificate files and directories, not keys.
+  "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+];
+
 const EXACT = new Set([
+  ...LOCATOR_VARS,
   "PATH", "Path", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "COLORTERM", "LANG",
   "TZ", "TMPDIR", "TMP", "TEMP", "EDITOR", "CI", "OLLAMA_HOST",
   // Windows child-process essentials: executable resolution and profile dirs.
