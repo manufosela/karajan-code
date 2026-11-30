@@ -26,6 +26,7 @@ import { detectRulesync, maybeRulesyncGenerate } from "../utils/rulesync.js";
 import { installGeminiContext } from "../harden/gemini-context.js";
 import { agentGuide } from "../harden/agent-guide.js";
 import { commandsForLanguage } from "../harden/hook-commands.js";
+import { hookTestCommands } from "../harden/hook-test-commands.js";
 import { makefileCommands, makefileNotes } from "../harden/makefile-targets.js";
 import { HOOK_STEPS, pinnedCommands } from "../harden/pinned-commands.js";
 import { installHooks } from "../harden/harden-engine.js";
@@ -216,11 +217,13 @@ export async function hardenCommand({
   // harden keeps working on repos that never ran kj init.
   const baseBranch = await resolveBaseBranch(projectDir, loadConfig, logger);
   const commitConvention = await resolveCommitConvention(projectDir);
+  // HU-5181: only what renders the hooks gets the tolerant test; everything above read the plain command.
+  const hookCmds = hookTestCommands(projectDir, cmds, await pinnedCommands(projectDir));
   // HU-5032: resolved once; the workflows pin it and, on a base with no judges yet, it is the judge.
   const pin = scope.ci && profile !== "minimal" ? await resolveKjPin({ projectDir, fetchFn }) : null;
   let result;
   try {
-    result = await installSupervisor({ projectDir, profile, cmds, dryRun, baseBranch, commitConvention, commitSupervisor, sandbox, pin, personal, logger });
+    result = await installSupervisor({ projectDir, profile, cmds: hookCmds,dryRun, baseBranch, commitConvention, commitSupervisor, sandbox, pin, personal, logger });
   } catch (err) {
     if (json) logger.info?.(JSON.stringify({ ok: false, error: err.message }));
     else logger.error?.(`kj harden: ${err.message}`);

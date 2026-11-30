@@ -4,7 +4,7 @@ const quoted = (s) => s.replaceAll("'", String.raw`'\''`);
 const sq = (s) => `'${quoted(s)}'`;
 
 // HU-3521: the executable a generated step runs (`test -z "$(gofmt -l .)"` runs gofmt); null when it is not a plain name.
-const toolOf = (cmd) => {
+export const toolOf = (cmd) => {
   const tool = cmd.replace(/^test -z "\$\(/, "").split(/\s+/)[0];
   return /^[\w./@-]+$/.test(tool) ? tool : null;
 };
