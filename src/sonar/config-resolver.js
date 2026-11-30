@@ -32,8 +32,9 @@ export function resolveSonarHost(rawHost) {
 export const hostOrigin = (host) => originOf(host) ?? "the configured host";
 const originOf = (host) => (URL.canParse(host) && new URL(host).origin !== "null" ? new URL(host).origin : null);
 
-const renewedTokens = new Map(); // HU-5157: by host origin, so a renewed token never reaches another server.
-const renewedKey = (rawHost) => originOf(resolveSonarHost(rawHost)) ?? resolveSonarHost(rawHost);
+const renewedTokens = new Map(); // HU-5157: by host origin and context path, so a renewed token never reaches another server.
+const serverKey = (host) => (originOf(host) ? `${originOf(host)}${new URL(host).pathname.replace(/\/+$/, "")}` : host);
+const renewedKey = (rawHost) => serverKey(resolveSonarHost(rawHost));
 export const rememberRenewedToken = (rawHost, token) => renewedTokens.set(renewedKey(rawHost), token);
 /** @internal */
 export const __resetRenewedSonarTokensForTests = () => renewedTokens.clear();
