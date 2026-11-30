@@ -143,7 +143,7 @@ describe("Agent implementations", () => {
       await agent.reviewTask({ prompt: "review", role: "reviewer" });
 
       expect(runCommand.mock.calls[0][1]).not.toContain("--full-auto");
-      expect(runCommand.mock.calls[0][1]).not.toContain("--sandbox");
+      expect(runCommand.mock.calls[0][1]).not.toContain("workspace-write");
     });
 
     it("adds --model flag when configured", async () => {

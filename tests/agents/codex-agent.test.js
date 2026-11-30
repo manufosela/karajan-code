@@ -42,7 +42,8 @@ describe("CodexAgent", () => {
     it.each([
       ["coder, auto_approve=true",  { coder_options: { auto_approve: true } },  "runTask",    true],
       ["coder, auto_approve=false", { coder_options: { auto_approve: false } }, "runTask",    false],
-      ["reviewer w/ coder auto",    { coder_options: { auto_approve: true } },  "reviewTask", false],
+      ["reviewer w/ coder auto",    { coder_options: { auto_approve: true } },  "reviewTask", "read-only"],
+      ["reviewer, no coder opts",   {},                                          "reviewTask", "read-only"],
       ["coder_options missing",     {},                                          "runTask",    false]
     ])("%s → flag=%s", async (_n, override, method, expected) => {
       const config = { ...baseConfig, ...override };
@@ -53,7 +54,7 @@ describe("CodexAgent", () => {
       expect(args).not.toContain("--full-auto");
       if (expected) {
         expect(args).toContain("--sandbox");
-        expect(args[args.indexOf("--sandbox") + 1]).toBe("workspace-write");
+        expect(args[args.indexOf("--sandbox") + 1]).toBe(expected === true ? "workspace-write" : expected);
       } else {
         expect(args).not.toContain("--sandbox");
       }
@@ -73,6 +74,16 @@ describe("CodexAgent", () => {
       expect(retryArgs).toContain("--full-auto");
       expect(retryArgs).not.toContain("--sandbox");
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("--full-auto"));
+    });
+
+    it("reviewer on an old CLI without --sandbox fails clearly, never runs without it (HU-5195)", async () => {
+      runCommand.mockResolvedValue({ exitCode: 2, stdout: "", stderr: "error: unexpected argument '--sandbox' found" });
+      const result = await new CodexAgent("codex", baseConfig, logger).reviewTask({ prompt: "t", role: "reviewer" });
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/update the codex CLI/);
+      expect(runCommand).toHaveBeenCalledTimes(1);
+      const args = runCommand.mock.calls[0][1];
+      expect(args[args.indexOf("--sandbox") + 1]).toBe("read-only");
     });
 
     it("does NOT retry on unrelated errors or when the flag was never sent", async () => {

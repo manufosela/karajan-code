@@ -356,11 +356,23 @@ const ALLOWED_TOOLS = [
  * single-prompt behavior is unchanged.
  */
 // KJC-BUG-0344: the -p message goes on stdin (`input`), never as an argument.
-function buildPromptArgs(task) {
+// HU-5195: a review reads a diff that may come from a third party, so a prompt
+// injected in it must not be able to run commands or write files.
+export const REVIEW_TOOLS = ["Read", "Glob", "Grep"];
+export const REVIEW_DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "WebSearch"];
+
+function buildPromptArgs(task, { tools = ALLOWED_TOOLS, disallowed = [], readOnly = false } = {}) {
+  // readOnly: --allowedTools only pre-approves, so the available set is pinned
+  // with --tools, no MCP server loads and nothing may prompt for approval.
+  const toolArgs = [
+    ...(readOnly ? ["--tools", ...tools, "--strict-mcp-config", "--permission-prompts", "none"] : []),
+    "--allowedTools", ...tools,
+    ...(disallowed.length ? ["--disallowedTools", ...disallowed] : [])
+  ];
   if (task.stablePrompt && task.volatilePrompt) {
-    return { args: ["-p", "--append-system-prompt", task.stablePrompt, "--allowedTools", ...ALLOWED_TOOLS], input: task.volatilePrompt };
+    return { args: ["-p", "--append-system-prompt", task.stablePrompt, ...toolArgs], input: task.volatilePrompt };
   }
-  return { args: ["-p", "--allowedTools", ...ALLOWED_TOOLS], input: String(task.prompt ?? "") };
+  return { args: ["-p", ...toolArgs], input: String(task.prompt ?? "") };
 }
 
 // KJC-TSK-0914: the model claude runs on when nobody declares one; whatever the
@@ -426,7 +438,7 @@ export class ClaudeAgent extends BaseAgent {
   }
 
   async _reviewTaskExec(task, model) {
-    const prompt = buildPromptArgs(task);
+    const prompt = buildPromptArgs(task, { tools: REVIEW_TOOLS, disallowed: REVIEW_DISALLOWED_TOOLS, readOnly: true });
     const args = [...prompt.args, "--output-format", "stream-json", "--verbose"];
     if (model) args.push("--model", model);
     const res = await this.runCommand(resolveBin("claude"), args, cleanExecaOpts({

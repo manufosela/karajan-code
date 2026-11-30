@@ -73,6 +73,11 @@ export class CodexAgent extends BaseAgent {
     // conocen --sandbox: si lo rechazan, se reintenta con el flag legacy.
     const autoApprove = role !== "reviewer" && this.isAutoApproveEnabled(role);
     const res = await this._execOnce(task, model, role, { autoApprove, legacyAutoFlag: false });
+    // HU-5195: the reviewer always runs with --sandbox read-only; there is no
+    // retry without it (the user's config would decide), an old CLI fails loudly.
+    if (!res.ok && role === "reviewer" && /unexpected argument '--sandbox'/.test(res.error || "")) {
+      return { ...res, error: "codex CLI does not support --sandbox read-only, which the reviewer requires: update the codex CLI" };
+    }
     if (!res.ok && autoApprove && /unexpected argument '--sandbox'/.test(res.error || "")) {
       this.logger?.warn("codex CLI sin --sandbox — reintentando con el flag legacy --full-auto");
       return this._execOnce(task, model, role, { autoApprove, legacyAutoFlag: true });
@@ -87,6 +92,7 @@ export class CodexAgent extends BaseAgent {
       if (legacyAutoFlag) args.push("--full-auto");
       else args.push("--sandbox", "workspace-write");
     }
+    if (role === "reviewer") args.push("--sandbox", "read-only");
     args.push("-");
     const res = await this.runCommand(resolveBin("codex"), args, {
       onOutput: task.onOutput,
