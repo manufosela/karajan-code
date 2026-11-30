@@ -38,13 +38,21 @@ vi.mock("../../src/sonar/ready.js", () => ({
 
 vi.mock("../../src/sonar/credentials.js", () => ({
   loadSonarCredentials: vi.fn().mockResolvedValue({ user: null, password: null }),
-  credentialsPath: vi.fn().mockReturnValue("/home/user/.karajan/sonar-credentials.json")
+  saveSonarToken: vi.fn()
 }));
+
+// No network: unless a test answers, the server says nothing and the configured token is kept.
+const fetchMock = vi.fn();
+vi.stubGlobal("fetch", fetchMock);
+const answers = (...bodies) => bodies.forEach((body) => fetchMock.mockResolvedValueOnce({ status: 200, text: async () => JSON.stringify(body) }));
+const created = (token) => ({ token });
+const loginOf = (call) => Buffer.from(call[1].headers.Authorization.slice(6), "base64").toString();
 
 const { runCommand } = await import("../../src/utils/process.js");
 const { sonarUp } = await import("../../src/sonar/manager.js");
 const { loadSonarCredentials } = await import("../../src/sonar/credentials.js");
 const { runSonarScan } = await import("../../src/sonar/scanner.js");
+const { __resetRenewedSonarTokensForTests } = await import("../../src/sonar/config-resolver.js");
 
 const baseConfig = {
   sonarqube: {
@@ -57,8 +65,14 @@ const baseConfig = {
 };
 
 describe("[opt-in: sonar] runSonarScan", () => {
+  let home;
+
   beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "kj-sonar-home-"));
+    vi.stubEnv("KARAJAN_HOME", home);
     vi.clearAllMocks();
+    __resetRenewedSonarTokensForTests();
+    fetchMock.mockReset().mockRejectedValue(new Error("no network"));
     delete process.env.KJ_SONAR_TOKEN;
     // On arm64 the scanner probes for a native sonar-scanner before docker;
     // pin x64 so these tests describe the docker path on every host.
@@ -67,6 +81,8 @@ describe("[opt-in: sonar] runSonarScan", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
   });
 
   it("starts SonarQube service before running scanner", async () => {
@@ -206,20 +222,14 @@ describe("[opt-in: sonar] runSonarScan", () => {
       }
     };
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand
-      .mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ valid: true }), stderr: "" })
-      .mockResolvedValueOnce({
-        exitCode: 0,
-        stdout: JSON.stringify({ login: "admin", name: "karajan-x", token: "from-creds-file" }),
-        stderr: ""
-      })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: "scan ok", stderr: "" });
+    answers({ valid: true }, created("from-creds-file"));
+    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: "scan ok", stderr: "" });
 
     const result = await runSonarScan(config, "my-key");
 
     expect(result.ok).toBe(true);
-    expect(runCommand.mock.calls[0][1]).toContain("admin:secret123");
-    const opts = runCommand.mock.calls[2][2];
+    expect(loginOf(fetchMock.mock.calls[0])).toBe("admin:secret123");
+    const opts = runCommand.mock.calls[0][2];
     expect(opts.env.SONAR_TOKEN).toBe("from-creds-file");
     expect(process.env.KJ_SONAR_TOKEN).toBe("from-creds-file");
   });
@@ -240,7 +250,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
 
     expect(result.ok).toBe(false);
     expect(result.stderr).toContain("Unable to resolve Sonar token");
-    expect(result.stderr).toContain("kj init");
+    expect(result.stderr).toContain("did not answer the login check. Fix: run 'kj sonar start'");
   });
 
   it("tries configured admin password before credentials file", async () => {
@@ -255,23 +265,31 @@ describe("[opt-in: sonar] runSonarScan", () => {
       }
     };
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand
-      .mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ valid: false }), stderr: "" })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ valid: true }), stderr: "" })
-      .mockResolvedValueOnce({
-        exitCode: 0,
-        stdout: JSON.stringify({ login: "admin", name: "karajan-x", token: "from-file" }),
-        stderr: ""
-      })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: "scan ok", stderr: "" });
+    answers({ valid: false }, { valid: true }, created("from-file"));
+    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: "scan ok", stderr: "" });
 
     const result = await runSonarScan(config, "my-key");
 
     expect(result.ok).toBe(true);
-    expect(runCommand.mock.calls[0][1]).toContain("admin:configpass");
-    expect(runCommand.mock.calls[1][1]).toContain("admin:filepass");
-    const scanOpts = runCommand.mock.calls[3][2];
+    expect(fetchMock.mock.calls.slice(0, 2).map(loginOf)).toEqual(["admin:configpass", "admin:filepass"]);
+    const scanOpts = runCommand.mock.calls[0][2];
     expect(scanOpts.env.SONAR_TOKEN).toBe("from-file");
+  });
+
+  // HU-5157: the scanner's 401 is the evidence, whatever the login check said; the scan runs ONCE more.
+  it.each([
+    ["renews the token on a 401 after a valid login check", { valid: true }, "failed with HTTP 401 Unauthorized", false],
+    ["renews the token on a 401 after an inconclusive login check", "<html>", "Not authorized. Check the property sonar.token", false],
+    ["is not retried on another failure", { valid: true }, "parse error at line 401", false],
+    ["is not retried on a 401 of an external server", { valid: true }, "HTTP 401", true],
+  ])("a failed scan %s", async (does, loginCheck, stdout, external) => {
+    sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    answers(loginCheck, { valid: true }, created("renewed"));
+    runCommand.mockResolvedValue({ exitCode: 1, stdout, stderr: "" });
+    expect((await runSonarScan({ sonarqube: { ...baseConfig.sonarqube, external } }, "my-key")).ok).toBe(false);
+    const renews = does.startsWith("renews");
+    expect(runCommand.mock.calls.map((c) => c[2].env.SONAR_TOKEN)).toEqual(renews ? ["token-123", "renewed"] : ["token-123"]);
+    expect(fetchMock.mock.calls.map(loginOf)).toEqual(["token-123:", ...(renews ? [expect.stringMatching(/^admin:/), expect.stringMatching(/^admin:/)] : [])]);
   });
 
   // KJC-BUG-0280 (#1979): a docs-only repo has nothing to analyse; the scan is

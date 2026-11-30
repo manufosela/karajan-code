@@ -6,11 +6,8 @@ import { runCommand } from "../utils/process.js";
 import { ensureSonarReady } from "./ready.js";
 import { waitForAnalysis } from "./api.js";
 import { resolveSonarProjectKey } from "./project-key.js";
-import {
-  resolveSonarHost,
-  resolveSonarTokenAsync,
-  resolveSonarCredentials,
-} from "./config-resolver.js";
+import { resolveSonarHost, resolveSonarTokenAsync } from "./config-resolver.js";
+import { checkSonarLogin, renewSonarToken } from "./token-renewal.js";
 
 async function findNativeSonarScanner() {
   const which = await runCommand("sh", ["-c", "command -v sonar-scanner"]);
@@ -129,43 +126,6 @@ function normalizeScannerConfig(scanner = {}, baseDir = process.cwd()) {
   return out;
 }
 
-function parseJsonSafe(text) {
-  try {
-    return JSON.parse(text);
-  } catch { /* invalid JSON */
-    return null;
-  }
-}
-
-async function validateAdminCredentials(host, user, password) {
-  const res = await runCommand("curl", [
-    "-sS",
-    "-u",
-    `${user}:${password}`,
-    `${host}/api/authentication/validate`
-  ]);
-  if (res.exitCode !== 0) return false;
-  const parsed = parseJsonSafe(res.stdout);
-  return Boolean(parsed?.valid);
-}
-
-async function generateUserToken(host, user, password) {
-  const tokenName = `karajan-${Date.now()}`;
-  const res = await runCommand("curl", [
-    "-sS",
-    "-u",
-    `${user}:${password}`,
-    "-X",
-    "POST",
-    "--data-urlencode",
-    `name=${tokenName}`,
-    `${host}/api/user_tokens/generate`
-  ]);
-  if (res.exitCode !== 0) return null;
-  const parsed = parseJsonSafe(res.stdout);
-  return parsed?.token || null;
-}
-
 function coverageConfig(config) {
   return config?.sonarqube?.coverage || {};
 }
@@ -226,22 +186,25 @@ async function maybeRunCoverage(config) {
   return checkReportsExist(lcovPath, jacocoPaths, blockOnFailure, run.stdout || "");
 }
 
+/** HU-5157: the configured token unless the server rejects it, else a renewed one. Throws with the cause and one step. */
 export async function resolveSonarTokenWithFallback(config, apiHost) {
-  // KJC-BUG-0350: the async resolver also reads the token the bootstrap persisted.
-  const explicitToken = await resolveSonarTokenAsync(config);
-  if (explicitToken) return explicitToken;
+  // KJC-BUG-0350: the async resolver also reads the token the bootstrap persisted. A reused server is another host.
+  const configured = await resolveSonarTokenAsync({ ...config, sonarqube: { ...config?.sonarqube, host: apiHost } });
+  if (configured && (await checkSonarLogin(apiHost, configured)) !== "rejected") return configured;
+  return renewSonarToken(config, apiHost, configured);
+}
 
-  const { user: adminUser, passwords } = await resolveSonarCredentials(config);
-  if (!adminUser || passwords.length === 0) return null;
-
-  for (const password of passwords) {
-    const valid = await validateAdminCredentials(apiHost, adminUser, password);
-    if (!valid) continue;
-    const token = await generateUserToken(apiHost, adminUser, password);
-    if (token) return token;
+// The scanner's 401 is the evidence, whatever the login check says: the token is renewed and the scan runs once more.
+// A 401 as a status, not any 401 in the log ("line 401") nor "not authorized to", which is a permission.
+const TOKEN_REJECTED = /\b(?:HTTP|error|code) 401\b|\[401\]|\b401 unauthorized\b|not authorized\./i;
+async function scanWithRenewal(scan, { config, apiHost, token }) {
+  const first = await scan(token);
+  if (first.exitCode === 0 || !TOKEN_REJECTED.test(`${first.stdout}\n${first.stderr}`)) return first;
+  try {
+    return await scan(await renewSonarToken(config, apiHost, token));
+  } catch (error) {
+    return { ...first, stderr: `Unable to resolve Sonar token: ${error.message}` };
   }
-
-  return null;
 }
 
 /**
@@ -323,16 +286,8 @@ async function prepareServer(config, rawHost) {
   const server = await ensureSonarReady({ host: rawHost, sonarqube: config?.sonarqube });
   if (!server.ok) return { failure: { ok: false, stdout: "", stderr: server.reason, exitCode: 1 } };
   const apiHost = resolveSonarHost(server.host);
-  const token = await resolveSonarTokenWithFallback(config, apiHost);
-  if (!token) {
-    return { failure: {
-      ok: false,
-      stdout: "",
-      stderr:
-        "Unable to resolve Sonar token. Fix: (1) run 'kj init' to configure it, (2) set KJ_SONAR_TOKEN env var, or (3) add sonarqube.token to ~/.karajan/kj.config.yml.",
-      exitCode: 1
-    } };
-  }
+  const token = await resolveSonarTokenWithFallback(config, apiHost).catch((error) => error);
+  if (token instanceof Error) return { failure: { ok: false, stdout: "", stderr: `Unable to resolve Sonar token: ${token.message}`, exitCode: 1 } };
   process.env.KJ_SONAR_TOKEN = token;
   const coverage = await maybeRunCoverage(config);
   if (!coverage.ok) {
@@ -433,12 +388,12 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
   const env = {
     ...process.env,
     SONAR_HOST_URL: pick.type === "native" ? rawHost : host,
-    SONAR_TOKEN: token || "",
     SONAR_SCANNER_OPTS: buildScannerOpts(effectiveProjectKey, scannerConfig, { linkedWorktree })
   };
 
   const { cmd, args } = scannerCommand(pick, { scanCwd, isLocalHost, isExternalSonar, sonarNetwork });
-  const result = await runCommand(cmd, args, { timeout: scannerTimeout, env, cwd: scanCwd });
+  const scan = (sonarToken) => runCommand(cmd, args, { timeout: scannerTimeout, env: { ...env, SONAR_TOKEN: sonarToken }, cwd: scanCwd });
+  const result = await scanWithRenewal(scan, { config, apiHost, token });
   const { ok, analysisNote } = result.exitCode === 0
     ? await serverAnalysis(result, { ...config, sonarqube: { ...sonarConfig, host: apiHost } })
     : { ok: false, analysisNote: null };

@@ -1,7 +1,7 @@
 // HU-5156: a review needs Sonar UP: kj waits, restarts its OWN stuck container once, or names the cause and ONE fix.
 import { runCommand } from "../utils/process.js";
 import { checkVmMaxMapCount, sonarUp } from "./manager.js";
-import { resolveSonarHost } from "./config-resolver.js"; // host.docker.internal may not resolve on a Linux host
+import { hostOrigin as origin, resolveSonarHost } from "./config-resolver.js"; // host.docker.internal may not resolve on a Linux host
 const [READY_MS, POLL_MS] = [180_000, 3000];
 const defaultDeps = (seconds) => ({
   async probe(host) {
@@ -20,7 +20,6 @@ const defaultDeps = (seconds) => ({
   mapCount: () => checkVmMaxMapCount(process.platform),
 });
 // No text from container logs or docker output is ever printed; a URL shows as its origin only.
-const origin = (host) => (URL.canParse(host) && new URL(host).origin !== "null" ? new URL(host).origin : "the configured host");
 async function waitUntilUp(ctx) {
   const deadline = ctx.deps.now() + ctx.boundMs;
   for (;;) {

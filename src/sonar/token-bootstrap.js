@@ -40,7 +40,7 @@ const TOKEN_NAME = "karajan-cli";
  * @param {string} opts.pass
  * @returns {Promise<{ status: number, body: any }>}
  */
-async function call(host, pathname, opts) {
+export async function call(host, pathname, opts) {
   const url = host.replace(/\/$/, "") + pathname;
   const headers = {
     Authorization: "Basic " + Buffer.from(`${opts.user}:${opts.pass}`).toString("base64"),
@@ -50,7 +50,7 @@ async function call(host, pathname, opts) {
     headers["Content-Type"] = "application/x-www-form-urlencoded";
     body = new URLSearchParams(opts.form).toString();
   }
-  const res = await fetch(url, { method: opts.method || "GET", headers, body });
+  const res = await fetch(url, { method: opts.method || "GET", headers, body, signal: AbortSignal.timeout(30_000) });
   let parsed = null;
   const text = await res.text();
   if (text) {
@@ -70,7 +70,7 @@ function generatePassword() {
 /**
  * Persist a value at `~/.karajan/<filename>` with mode 0600.
  */
-function persistSecret(filename, value) {
+export function persistSecret(filename, value) {
   const home = getKarajanHome();
   const target = path.join(home, filename);
   mkdirSync(dirname(target), { recursive: true });
