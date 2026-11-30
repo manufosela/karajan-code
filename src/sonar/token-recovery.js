@@ -11,6 +11,8 @@
 
 import { bootstrapSonarToken } from "./token-bootstrap.js";
 import { saveSonarToken } from "./credentials.js";
+import { hostOrigin, rememberRenewedToken, resolveSonarHost, resolveSonarToken } from "./config-resolver.js";
+import { externalTokenReason, renewSonarToken } from "./token-renewal.js";
 
 // Per-process latch: a single Sonar run that 401s on every endpoint must
 // only trigger ONE bootstrap attempt — not one per endpoint. The latch
@@ -38,30 +40,39 @@ export async function recoverSonarToken(config, logger = null) {
   }
   _recoveryAttempted = true;
 
-  const host = config?.sonarqube?.host || "http://localhost:9000";
-  logger?.warn?.(`[sonar-recovery] 401 from ${host} — attempting token re-bootstrap`);
+  const host = resolveSonarHost(config?.sonarqube?.host);
+  if (config?.sonarqube?.external === true) return { ok: false, reason: externalTokenReason(host, resolveSonarToken(config)) };
+  logger?.warn?.(`[sonar-recovery] 401 from ${hostOrigin(host)}, attempting token re-bootstrap`);
 
-  const result = await bootstrapSonarToken({ host });
+  const boot = await bootstrapSonarToken({ host });
+  const result = boot.ok ? await adoptBootstrap(boot, logger) : await renewInstead(config, host, boot.reason);
+  if (!result.ok) return result;
 
-  if (!result.ok) {
-    logger?.warn?.(`[sonar-recovery] bootstrap failed: ${result.reason}`);
-    return { ok: false, reason: result.reason };
-  }
-
-  // Mutate the in-memory config so the caller's retry sees the new token.
+  // The caller's retry sees the new token, even with KJ_SONAR_TOKEN set (it outranks config).
+  rememberRenewedToken(host, result.newToken);
   config.sonarqube = config.sonarqube || {};
-  config.sonarqube.token = result.token;
+  config.sonarqube.token = result.newToken;
+  logger?.info?.("[sonar-recovery] new token in force, retrying original request");
+  return result;
+}
 
-  // Also persist to ~/.karajan/sonar-credentials.json so future processes
-  // pick it up via the normal config-resolver chain instead of triggering
-  // recovery again. token-bootstrap.js already wrote sonar.token; this
-  // mirrors it into the structured credentials file the resolver reads.
+// token-bootstrap.js wrote sonar.token; the resolver also reads the structured credentials file.
+async function adoptBootstrap(boot, logger) {
+  if (boot.passwordRotationError) logger?.warn?.("[sonar-recovery] admin password NOT rotated: admin/admin is still active");
   try {
-    await saveSonarToken(result.token);
+    await saveSonarToken(boot.token);
   } catch (err) {
     logger?.warn?.(`[sonar-recovery] persist to sonar-credentials.json failed (non-blocking): ${err.message}`);
   }
+  return { ok: true, newToken: boot.token, savedTo: boot.savedTo, passwordRotated: boot.passwordRotated };
+}
 
-  logger?.info?.(`[sonar-recovery] new token persisted to ${result.savedTo}${result.passwordRotated ? " (admin password rotated)" : ""} — retrying original request`);
-  return { ok: true, newToken: result.token, savedTo: result.savedTo, passwordRotated: result.passwordRotated };
+// HU-5157: the saved password. Of the bootstrap's reason only the login cause is safe and not a second step.
+async function renewInstead(config, host, bootReason) {
+  try {
+    return { ok: true, newToken: await renewSonarToken(config, host, resolveSonarToken(config)) };
+  } catch (err) {
+    const login = bootReason.match(/^admin\/admin login failed/)?.[0];
+    return { ok: false, reason: login ? `${login}; ${err.message}` : err.message };
+  }
 }

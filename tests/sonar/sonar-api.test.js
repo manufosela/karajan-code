@@ -8,6 +8,8 @@ vi.mock("../../src/sonar/project-key.js", () => ({
   resolveSonarProjectKey: vi.fn().mockResolvedValue("my-project")
 }));
 
+vi.stubGlobal("fetch", async () => { throw new Error("no network in tests"); });
+
 describe("[opt-in: sonar] sonar/api", () => {
   let getQualityGateStatus, getOpenIssues, runCommand;
 

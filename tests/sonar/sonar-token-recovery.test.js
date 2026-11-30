@@ -10,6 +10,11 @@ vi.mock("../../src/sonar/credentials.js", () => ({
   saveSonarToken: vi.fn().mockResolvedValue(undefined),
 }));
 
+// HU-5157: the fallback, tested for real in token-renewal.test.js.
+vi.mock("../../src/sonar/token-renewal.js", () => ({
+  renewSonarToken: vi.fn(async () => { throw new Error("no password works. Fix: one step"); }),
+}));
+
 const noopLog = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
 beforeEach(async () => {
