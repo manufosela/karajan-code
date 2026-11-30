@@ -29,12 +29,15 @@ export function resolveSonarHost(rawHost) {
 }
 
 /** The only form of a host that is printed: a URL may carry credentials. */
-export const hostOrigin = (host) => originOf(host) ?? "the configured host";
-const originOf = (host) => (URL.canParse(host) && new URL(host).origin !== "null" ? new URL(host).origin : null);
+export const serverAddress = (host) => addressOf(host) ?? "the configured host";
+const addressOf = (host) => {
+  const url = URL.canParse(host) ? new URL(host) : null;
+  return url && url.origin !== "null" ? `${url.origin}${url.pathname.replace(/\/+$/, "")}` : null;
+};
 
 const renewedTokens = new Map(); // HU-5157: by host origin and context path, so a renewed token never reaches another server.
-const serverKey = (host) => (originOf(host) ? `${originOf(host)}${new URL(host).pathname.replace(/\/+$/, "")}` : host);
-const renewedKey = (rawHost) => serverKey(resolveSonarHost(rawHost));
+// An unparseable host keys as written: sharing the printed placeholder would mix servers.
+const renewedKey = (rawHost) => addressOf(resolveSonarHost(rawHost)) ?? resolveSonarHost(rawHost);
 export const rememberRenewedToken = (rawHost, token) => renewedTokens.set(renewedKey(rawHost), token);
 /** @internal */
 export const __resetRenewedSonarTokensForTests = () => renewedTokens.clear();
