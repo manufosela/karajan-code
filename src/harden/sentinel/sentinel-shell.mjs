@@ -298,6 +298,149 @@ export const isReadOnlyCommand = (cmd) => {
   });
 };
 
+// HU-5241: onlyReads proves that every part of a command reads. The proof is small
+// enough to trust (ADR 0014): whatever is not listed here is a no.
+const no = () => { throw new Error("not proven"); };
+const need = (ok) => ok || no();
+const TOKENS = [
+  ["escape", /\\([^])/y], ["literal", /'([^']*)'/y], ["blank", /([ \t]+)/y], ["quote", /(")/y], ["close", /(\))/y],
+  ["redir", /(&>>?|>>|>&|>(?![>|(])|<(?![<>(]))/y], ["op", /(&&|\|\|?|;(?!;)|\n)/y], ["sub", /(\$\((?!\())/y],
+  ["param", /(\$(?:[a-z_]\w*|\d))/iy], ["param", /(\$\{(?:[a-z_]\w*|\d+)\})/iy], ["text", /([^\\'"$`<>&|;() \t\n])/y],
+];
+
+const tokenAt = (src, at) => {
+  for (const [kind, re] of TOKENS) {
+    re.lastIndex = at;
+    const m = re.exec(src);
+    if (m) { return { kind, text: m[1], next: re.lastIndex }; }
+  }
+  return no();
+};
+
+/** Tokens from `at`; inside $( ) it stops at ")". Substitutions are proven as they are read. */
+const lex = (src, at = 0, nested = false) => {
+  const tokens = [];
+  let word = null;
+  let quoted = false;
+  let i = at;
+  const add = (v, flags) => { word = { ...word, ...flags, v: (word?.v ?? "") + v }; };
+  const end = () => { if (word) { tokens.push(word); } word = null; };
+  while (i < src.length) {
+    if (quoted && src[i] !== "$" && src[i] !== "`") {
+      if (src[i] === '"') { quoted = false; }
+      else {
+        if (src[i] === "\\" && '$`"\\'.includes(src[i + 1])) { i += 1; }
+        add(src[i]);
+      }
+      i += 1;
+      continue;
+    }
+    const { kind, text, next } = tokenAt(src, i);
+    i = next;
+    if (kind === "blank") { end(); }
+    else if (kind === "op") { end(); tokens.push({ op: text }); }
+    else if (kind === "redir") {
+      need(!word?.v.endsWith("}")); // {name}>file assigns the descriptor to name
+      if (word && !word.q && /^\d+$/.test(word.v)) { word = null; } // 2> : the fd number
+      end();
+      tokens.push({ redir: text });
+    } else if (kind === "close") {
+      need(nested);
+      end();
+      return { tokens, next };
+    } else if (kind === "sub") {
+      const inner = lex(src, next, true);
+      proveReads(inner.tokens);
+      i = inner.next;
+      add("$", { exp: true });
+    } else if (kind === "param") { add("$", { exp: true }); }
+    else if (kind === "quote") { quoted = true; add("", { q: true }); }
+    else if (kind === "text") {
+      need(word || text !== "#"); // no comments
+      add(text, /[*?[{]/.test(text) ? { glob: true } : {});
+    } else { add(text, { q: true }); }
+  }
+  need(!quoted && !nested);
+  end();
+  return { tokens };
+};
+
+const PLAIN = new Set([...READERS, "tr", "cut", "basename", "dirname", "pwd", "true", "echo"]);
+// No git here: it runs what its config names (diff.external, textconv, fsmonitor), as in READERS.
+const FORMS = {
+  cd: (args) => args.length === 1 && !args[0].v.startsWith("-"),
+  sed: ([flag, script, ...files]) => flag?.v === "-n" && /^[0-9$,;p ]+$/.test(script?.v) && files.every((w) => !w.v.startsWith("-")),
+};
+const proveCommand = ([name, ...args]) => need(PLAIN.has(name.v)
+  || (Object.hasOwn(FORMS, name.v) && args.every((w) => !w.exp && !w.glob) && FORMS[name.v](args)));
+
+// A lowercase name cannot be PATH, SECONDS or any other variable that changes what runs.
+const proveForHeader = ([, name, keyword, ...items]) => need(/^[a-z]\w*$/.test(name?.v) && keyword?.v === "in" && items.every((w) => !w.exp));
+
+/** One command, or the header of a loop that then waits for its "do". */
+const proveClause = (words, loops) => {
+  if (!words.length) { return; }
+  if (words[0].v !== "for" || words[0].q) { proveCommand(words); }
+  else { proveForHeader(words); loops.awaitsDo = true; }
+};
+
+/** "do" and "done" count only where a command starts; any other word joins the command. */
+const readWord = (token, words, loops) => {
+  const first = !words.length && !token.q ? token.v : undefined;
+  if (first === "do") {
+    need(loops.awaitsDo);
+    loops.awaitsDo = false;
+    loops.open += 1;
+    return;
+  }
+  need(!loops.awaitsDo);
+  if (first !== "done") { words.push(token); return; }
+  need(loops.open > 0);
+  loops.open -= 1;
+};
+
+// Quiet only: input from a literal file, another descriptor, or /dev/null.
+const proveRedirection = (op, target) => {
+  need(target?.v !== undefined && !target.exp);
+  if (op === ">&") { need(/^\d$/.test(target.v)); }
+  else if (op !== "<") { need(target.v === "/dev/null"); }
+};
+
+const proveReads = (tokens) => {
+  const loops = { open: 0, awaitsDo: false };
+  let words = [];
+  let redirection = null;
+  for (const token of tokens) {
+    if (redirection) {
+      proveRedirection(redirection, token);
+      redirection = null;
+    } else if (token.redir) { redirection = token.redir; }
+    else if (token.op) {
+      proveClause(words, loops);
+      words = [];
+    } else { readWord(token, words, loops); }
+  }
+  need(!redirection);
+  proveClause(words, loops);
+  need(!loops.open && !loops.awaitsDo);
+};
+
+/**
+ * HU-5241: whether every part of the command is proven to only read. Yes only on proof.
+ * @param {string} cmd
+ */
+export const onlyReads = (cmd) => {
+  const src = String(cmd);
+  if (src.includes("\\\n")) { return false; } // a continuation joins what is read apart here
+  try {
+    const { tokens } = lex(src);
+    proveReads(tokens);
+    return tokens.some((t) => t.v !== undefined);
+  } catch {
+    return false; // unknown syntax, or too deeply nested to read: not proven
+  }
+};
+
 /** Short flags of a cluster stop at "e": the rest is -e's value (-fen = -f -e n). */
 export const shortOpts = (a) => (/^-[a-zA-Z]/.test(a) ? a.slice(1).split("e")[0] : "");
 

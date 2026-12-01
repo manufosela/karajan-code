@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { doc, CODE, TESTS, ROOT, BASE_BRANCHES, CARD, STATE, branchOf, cardOf, enterLane, holdLane, laneFor, laneRefusal, lanesHeldByOthers, laneTop, load, save, session, shellDir, boardGate, pendingMoves, pendingText, stagedVerdict } from "./sentinel-lib.mjs";
 // KJC-TSK-0915 (ADR 0014): the shell reader is a real, unit-tested module copied here as is.
-import { commitStaging, isGhIssueCreate, isPublishCommand, isReadOnlyCommand, optionValues, pathTokens, shellSegments, stripInertQuotes, stripTextOptionValues, stripTextOnlyCommandValues } from "./sentinel-shell.mjs";
+import { commitStaging, isGhIssueCreate, isPublishCommand, isReadOnlyCommand, onlyReads, optionValues, pathTokens, shellSegments, stripInertQuotes, stripTextOptionValues, stripTextOnlyCommandValues } from "./sentinel-shell.mjs";
 import { DISCARD_VERBS, discardOf, foreignLost, removedFiles } from "./sentinel-discard.mjs";
 import { realRelatives, sandboxCovers, shellWrites, writesRepo } from "./sentinel-bash-write.mjs";
 import { blockingDeny, pendingHandoffs } from "./sentinel-handoffs.mjs";
@@ -389,7 +389,8 @@ process.stdin.on("end", () => {
       const QUIET = /[ \t]2>(?:&1|\/dev\/null)(?=[ \t]|$)/g;
       const readsOnly = (s) => s.split(/&&|\|\||[;|]/).every((seg) => READONLY.test(seg.replace(QUIET, "")) || CD_LITERAL.test(seg.replace(QUIET, "")));
       // KJC-BUG-0243: operators inside inert quotes (grep -e "a|b") do not chain anything.
-      if (!readsOnly(stripInertQuotes(cmd))) {
+      // HU-5241: or every part is proven to read, loops and substitutions included. Either one is enough.
+      if (!readsOnly(stripInertQuotes(cmd)) && !onlyReads(cmd)) {
         // EVERY literal path (a cap would be a bypass), dedup to spare git, from the session's dir; first, its
         // message is the precise one. A false token (s/a/b/) lands in the own tree: only what FALLS in a held lane is denied.
         const seen = new Set();

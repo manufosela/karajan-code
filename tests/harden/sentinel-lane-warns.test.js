@@ -60,10 +60,12 @@ const INTO_HELD = ["cd .kj/worktrees/held && rm x", "cd \".kj/worktrees/held two
   "for d in held; do cd .kj; rm -rf $d; done", "sh -c 'cd .kj/worktrees/held && rm x'", "sh -c 'cd .kj; rm -rf held'", "(cd .kj); rm -rf held", "rm \"<L>/held two/src/a.js\"", "rm <L>/held\\ two/src/a.js"];
 
 const UNREAD = [
-  ["shell_expansion_tool", "for f in src/a.js; do cat $f; done", "shell expansion"], ["shell_expansion_tool", "sed -n '$p' src/a.js", "shell expansion"],
-  ["cd_mutator", "cd src && pnpm test", "cd/pushd in a mutating command"], ["redirect_variable", "echo 'a >$b' | wc -c; true", "redirection with a target after a variable"],
+  ["shell_expansion_tool", "for f in src/a.js; do node $f; done", "shell expansion"], ["shell_expansion_tool", "sed '$p' src/a.js", "shell expansion"],
+  ["cd_mutator", "cd src && pnpm test", "cd/pushd in a mutating command"], ["redirect_variable", "echo 'a >$b' | tee /tmp/z; true", "redirection with a target after a variable"],
   ...["git commit -m \"release $(date +%F)\"", "rsync -n \"/a dir/x y\" /tmp/z"].map((c) => ["command_substitution", c, "command substitution or a quoted path with spaces"]),
 ];
+// HU-5241: the same shapes, proven to only read, are not judged at all.
+const PROVEN = ["for f in src/a.js; do cat $f; done", "sed -n '$p' src/a.js", "echo 'a >$b' | wc -c; true", "cd src && cat $F"];
 const store = () => path.join(dir, ".git", "kj-lanes");
 const freeLanes = () => fs.rmSync(store(), { recursive: true, force: true });
 const otherMark = (text) => { freeLanes(); fs.mkdirSync(store()); fs.writeFileSync(path.join(store(), "session-other.json"), text); };
@@ -80,6 +82,10 @@ describe("what it cannot read is denied while another live session holds another
 
   it.each(INTO_HELD)("into the held lane: %s", (command) => {
     expect(bash(command.replaceAll("<L>", lanes))).toMatchObject({ status: 2, stdout: "", stderr: expect.stringMatching(/lives in another lane|\(ADR 0071\)/) });
+  });
+
+  it.each(PROVEN)("proven to only read, it passes silently with lanes held: %s", (command) => {
+    expect(bash(command)).toMatchObject({ status: 0, stdout: "", stderr: "" });
   });
 
   const now = Date.now();
@@ -130,7 +136,7 @@ describe("with no other lane held, what it cannot read passes with a warning sai
   });
 
   it("several kinds go in one JSON, once each, and another session is told again", () => {
-    for (const session of ["x1", "x2"]) expect(told(bash("cd src && cat $F", session))).toMatch(/cd\/pushd[\s\S]*shell expansion/);
+    for (const session of ["x1", "x2"]) expect(told(bash("cd src && node $F", session))).toMatch(/cd\/pushd[\s\S]*shell expansion/);
   });
 
   it("a later gate's deny neither says the warning nor spends it", () => {
