@@ -54,7 +54,7 @@ describe("bash-write guard (PreToolUse Bash)", () => {
     const viaHome = spawnSync("node", [pre], { input: JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command: `echo x > ~/${path.basename(dir)}/src/a.py` } }),
       encoding: "utf8", cwd: dir, env: { ...process.env, ...idEnv, HOME: fakeHome } });
     expect(viaHome.status).toBe(2);
-    // Unknowable targets, cd before a write and nested scripts: denied (the lane guard says it first).
+    // Unknowable targets, cd before a write and nested scripts: denied (the lane guard only warns, ADR 0071).
     for (const cmd of ["echo x > \"$OUT\"", "echo $(touch src/a.py)", "touch `echo .`/file", "touch $(echo .)/file", "echo \"$(printf x > src/a.py)\"", "echo \"`printf x > src/a.py`\"", "cd src && echo x > ../a.py",
       "pushd src && cat > ../a.py", "sh -c 'echo x > src/a.py'", "bash -c \"cat >> src/errors.py\"", "eval echo x '>' src/a.py"]) expect(bash(cmd).status, cmd).toBe(2);
   });

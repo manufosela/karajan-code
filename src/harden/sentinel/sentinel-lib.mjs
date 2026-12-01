@@ -97,10 +97,11 @@ const live = (at, now) => typeof at === "number" && now - at < LANE_TTL_MS;
 // ADR 0034: a mark also lists the lanes the session wrote in (`held`); another session holds
 // a lane when it is in it or wrote there within the period. Another session's mark that cannot
 // be read or parsed throws: the caller refuses rather than read it as a free lane.
-const heldByOther = (dir, top, now) => readdirSync(dir).filter((f) => f.startsWith("session-"))
-  .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")))
-  .some((r) => r?.sid !== _sid && ((r?.lane === top && live(r.at, now)) || live(r?.held?.[top], now)));
 const liveHeld = (mark, now) => Object.fromEntries(Object.entries(mark?.held ?? {}).filter(([, at]) => live(at, now)));
+const lanesOfOthers = (dir, now) => readdirSync(dir).filter((f) => f.startsWith("session-"))
+  .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8"))).filter((r) => r?.sid !== _sid)
+  .flatMap((r) => [...(live(r?.at, now) ? [r.lane] : []), ...Object.keys(liveHeld(r, now))]);
+const heldByOther = (dir, top, now) => lanesOfOthers(dir, now).includes(top);
 // The lane the session may take: `lane` when it is home, already its live lane, or free.
 // KJC-BUG-0516: a session with KJ_POLICY_ROLE is a runner's subprocess (kj code's coder), started
 // by the host inside the host's lane. Its marks must not lock the host out: it claims and holds nothing.
@@ -169,6 +170,17 @@ export const holdLane = (top, now = Date.now()) => {
     return "(" + top + " tiene otra sesión viva: un carril, una sesión, ADR 0033/0034)";
   } catch {
     return "(no se pudo reclamar " + top + ")";
+  }
+};
+/** HU-5235: the other lanes another live session holds, by holdLane's rule but taking none; null when they cannot be read. */
+export const lanesHeldByOthers = (now = Date.now()) => {
+  const own = home();
+  if (!_sid || !own.common) return null;
+  try {
+    return [...new Set(lanesOfOthers(join(own.common, "kj-lanes"), now))].filter((top) => top !== laneTop());
+  } catch (error) {
+    // Only a runner, which writes no mark, may come before the store exists.
+    return isRunner() && error?.code === "ENOENT" && error.syscall === "scandir" ? [] : null;
   }
 };
 // KJC-BUG-0475 (#3125): during a rebase HEAD is detached; the branch being rebased is in head-name.

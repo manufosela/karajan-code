@@ -227,12 +227,10 @@ describe("the Sentinel speaks the configured language", () => {
     expect(r.stderr).toContain("the supervisor's files are not touched from Bash");
   });
 
-  it("denies a mutating cd in English when the project language is en", () => {
-    writeConfig(dir, "en");
+  it.each([["en", "let it through"], ["es", "lo ha dejado pasar"]])("ADR 0071: warns of a mutating cd in the project language %s", (language, says) => {
+    writeConfig(dir, language);
     // KJ_SENTINEL_OFF=1 would exit before the Bash gates: this test needs them on.
-    const r = bash("cd src && touch a.txt", { ...envWith({ LANG: "es_ES.UTF-8" }), KJ_SENTINEL_OFF: "" });
-    expect(r.status).toBe(2);
-    expect(r.stderr).toContain("cd/pushd in a mutating command");
-    expect(r.stderr).toContain("Karajan governs and is obeyed");
+    const r = bash("cd src && pnpm test", { ...envWith({ LANG: "fr_FR.UTF-8" }), KJ_SENTINEL_OFF: "" });
+    expect(r).toMatchObject({ status: 0, stdout: expect.stringContaining(says) });
   });
 });
