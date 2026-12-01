@@ -31,7 +31,7 @@ export async function sonarOpenCommand({ config }) {
 
 export async function sonarCommand({ action }) {
   if (action === "start") {
-    const res = await sonarUp();
+    const res = await sonarUp(null, { recreateExposed: true });
     console.log(res.stdout || res.stderr);
     return;
   }

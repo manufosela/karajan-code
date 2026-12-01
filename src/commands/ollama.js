@@ -9,12 +9,13 @@ function embedderCfg(config) {
 }
 
 export async function ollamaStartCommand({ config, logger }) {
-  const result = await ollamaUp(config?.rag?.embedder || null);
+  const result = await ollamaUp(config?.rag?.embedder || null, { recreateExposed: true });
   if (result.exitCode !== 0) {
     logger.warn(`ollama start failed: ${result.stderr || result.stdout}`);
     return result;
   }
   logger.info(result.reusedHost ? `Reusing Ollama at ${result.reusedHost}` : "Ollama container started.");
+  if (result.notice) logger.info(result.notice);
   return result;
 }
 

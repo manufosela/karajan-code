@@ -4,6 +4,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("../../src/sonar/manager.js", () => ({ isSonarReachable: vi.fn() }));
+vi.mock("../../src/sonar/own-container.js", () => ({ isExposedOwnContainer: vi.fn() }));
 vi.mock("../../src/sonar/api.js", () => ({ getProjectQualityProfiles: vi.fn() }));
 import { isSonarReachable } from "../../src/sonar/manager.js";
 import { getProjectQualityProfiles } from "../../src/sonar/api.js";

@@ -208,7 +208,7 @@ async function handleSonar({ available, dryRun }) {
   try { await fs.access(composePath); composeExists = true; } catch { /* missing */ }
   const command = composeExists
     ? "docker compose up -d"
-    : "docker run -d --name sonarqube -p 9000:9000 sonarqube:lts-community";
+    : "docker run -d --name sonarqube -p 127.0.0.1:9000:9000 sonarqube:lts-community";
   return {
     tool: "sonar",
     action: dryRun ? "dry-run" : "ready",

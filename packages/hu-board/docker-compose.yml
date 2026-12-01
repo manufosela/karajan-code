@@ -2,7 +2,7 @@ services:
   hu-board:
     build: .
     ports:
-      - "${HU_BOARD_PORT:-4000}:4000"
+      - "127.0.0.1:${HU_BOARD_PORT:-4000}:4000"
     volumes:
       - ${KJ_HOME:-~/.karajan}:/data
     environment:
