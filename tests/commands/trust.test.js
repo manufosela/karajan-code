@@ -2,8 +2,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { trustCommand } from "../../src/commands/trust.js";
+import { installSandbox } from "../../src/harden/sandbox.js";
 
 let projectDir;
 let home;
@@ -14,11 +15,12 @@ beforeEach(() => {
   mkdirSync(join(projectDir, ".karajan"));
 });
 afterEach(() => [projectDir, home].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+afterEach(() => vi.unstubAllEnvs());
 
 const configure = (text, file = "kj.config.yml") => writeFileSync(join(projectDir, ".karajan", file), text);
 const human = (extra = {}) => ({
   env: {}, ttyHuman: true, ancestry: { readProc: () => ({ ppid: 1, cmd: "bash" }) },
-  confirm: (nonce) => nonce, phone: { enrolled: () => false }, ...extra,
+  confirm: (nonce) => nonce, phone: { enrolled: () => false }, probe: () => ({ ok: true }), ...extra,
 });
 const run = async (flags = {}, deps = human()) => {
   out = [];
@@ -79,5 +81,33 @@ describe("kj trust", () => {
     await run({ approve: true });
     await run({ revoke: true }, {});
     expect((await run()).state).toBe("untrusted");
+  });
+
+  it("when trusted or just approved, says in one line that an agent could write the store while the sandbox is off", async () => {
+    configure("start_script: ./go.sh\n");
+    const line = `Host sandbox off: an agent session could write ${join(home, "trusted-repos.json")}; turn it on: kj harden --sandbox`;
+    expect((await run()).text).not.toContain("sandbox");
+    expect((await run({ approve: true })).text.split("\n").slice(-2)).toEqual(["✓ approved: trusted until one of these values changes", line]);
+    expect((await run()).text.split("\n").at(-1)).toBe(line);
+  });
+
+  it.each([["under the user's home", tmpdir()], ["outside it", "/users/me"]])("with the sandbox on, warns until it denies the store %s", async (_name, userHome) => {
+    configure("start_script: ./go.sh\n");
+    for (const [k, v] of Object.entries({ HOME: userHome, KARAJAN_HOME: home })) vi.stubEnv(k, v);
+    await run({ approve: true });
+    mkdirSync(join(projectDir, ".claude"));
+    const filesystem = { denyWrite: ["~/.karajan/trusted-repos.json"] }; // another home's store
+    writeFileSync(join(projectDir, ".claude", "settings.local.json"), JSON.stringify({ sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem } }));
+    expect((await run()).text.split("\n").at(-1)).toBe(`Host sandbox on, but it does not deny writing ${join(home, "trusted-repos.json")}: an agent session could write it; run kj harden --sandbox to add it`);
+    installSandbox({ projectDir, probe: () => ({ ok: true }) });
+    for (const flags of [{}, { approve: true }]) expect((await run(flags)).text).not.toContain("sandbox");
+  });
+
+  it("names the store KARAJAN_HOME resolves to, and keeps a reason of several lines in one", async () => {
+    configure("start_script: ./go.sh\n");
+    vi.stubEnv("KARAJAN_HOME", home);
+    await run({ approve: true });
+    await trustCommand({ projectDir, deps: { probe: () => ({ ok: false, reason: "bwrap: no\nnamespaces" }) }, print: (l) => out.push(l) });
+    expect(out.at(-1)).toBe(`Host sandbox off: an agent session could write ${join(home, "trusted-repos.json")}; turn it on: bwrap: no namespaces`);
   });
 });

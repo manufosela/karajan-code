@@ -28,7 +28,7 @@ Desde v1.57.1, el cargador de config YAML tolera claves duplicadas en ficheros d
 
 ### Confiar en la configuración de un repo
 
-La configuración del proyecto viaja con el repo, y algunas de sus claves deciden un comando que kj ejecuta o un host al que envía datos. `kj trust` te permite verlas antes de aceptarlas. Aprobar es un acto humano: tecléalo en tu propia terminal, las sesiones de agente se rechazan.
+La configuración del proyecto viaja con el repo, y algunas de sus claves deciden un comando que kj ejecuta o un host al que envía datos. `kj trust` te permite verlas antes de aceptarlas. Aprobar es un acto humano: tecléalo en tu propia terminal, las sesiones de agente se rechazan. Lo que apruebas se guarda en `~/.karajan/trusted-repos.json` (o bajo `KARAJAN_HOME`): el Sentinel deniega ahí un Edit o Write de un agente y el sandbox del host (`kj harden --sandbox`) deniega lo que escriban sus scripts; con el sandbox apagado, o encendido sin esa denegación, una sesión de agente podría escribir ese fichero, y `kj trust` lo dice.
 
 Hasta que apruebas un repo, o cuando uno de esos valores cambia después, kj no los usa: trabaja con tu configuración global y local y con los valores por defecto, dice una vez por proceso qué claves ha dejado fuera (nunca sus valores) y las conserva en el fichero si lo reescribe. Los repos que kj ya gobernaba cuando llegó esto cuentan como aprobados con los valores que tenían, y con `CI` definida no se deja nada fuera.
 

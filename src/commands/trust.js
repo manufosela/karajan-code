@@ -4,7 +4,9 @@ import { loadProjectLayer } from "../config/loader.js";
 import { signAct } from "../harden/act-sign.js";
 import { humanActOf } from "../harden/human-act.js";
 import { printable, printableKey, sensitiveOf } from "../trust/sensitive.js";
-import { approveTrust, revokeTrust, trustState } from "../trust/store.js";
+import { approveTrust, revokeTrust, trustState, trustStorePath } from "../trust/store.js";
+import { sandboxDenies, sandboxNotice } from "../checks/sandbox-state.js";
+import { trustStoreDenied } from "../harden/sandbox.js";
 
 const shownValue = (value, cut) => {
   const json = printable(JSON.stringify(value));
@@ -33,6 +35,16 @@ async function approve({ projectDir, projectConfig, home, kjVersion, deps, print
   print("✓ approved: trusted until one of these values changes");
 }
 
+// HU-5254: only the host sandbox stops what an agent's script writes, so "trusted" says when it does not deny the store.
+function printStoreExposed({ projectDir, home, probe, print }) {
+  if (sandboxDenies(projectDir, [trustStoreDenied(home)])) return;
+  const store = trustStorePath(home);
+  const notice = sandboxNotice({ projectDir, probe });
+  print(notice
+    ? `Host sandbox off: an agent session could write ${store}; turn it on: ${notice.fix.replaceAll(/\s+/g, " ")}`
+    : `Host sandbox on, but it does not deny writing ${store}: an agent session could write it; run kj harden --sandbox to add it`);
+}
+
 export async function trustCommand({ flags = {}, projectDir = process.cwd(), home, kjVersion = "unknown", deps = {}, print = console.log }) {
   if (flags.approve && flags.revoke) throw new Error("kj trust: --approve or --revoke, one at a time");
   if (flags.revoke) {
@@ -45,8 +57,10 @@ export async function trustCommand({ flags = {}, projectDir = process.cwd(), hom
   const state = await trustState({ projectDir, projectConfig, home });
   if (flags.approve && state !== "nothing-sensitive") {
     await approve({ projectDir, projectConfig, home, kjVersion, deps, print });
+    printStoreExposed({ projectDir, home, probe: deps.probe, print });
     return { state: "trusted" };
   }
   print(`State: ${state}\n${listing(projectConfig, { cut: true })}`);
+  if (state === "trusted") printStoreExposed({ projectDir, home, probe: deps.probe, print });
   return { state };
 }

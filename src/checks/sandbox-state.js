@@ -12,10 +12,10 @@ import { STRATEGY } from "./types.js";
 
 export const SANDBOX_OFF = "off: the Sentinel reads the text of a Bash command, not what a script does, so nothing stops a script from writing in another lane; the commit and push hooks, CI, the seal and the verdicts still hold";
 
-/** The Sentinel's own rule (enabled and not bypassable): no path asked leaves only that part of it. */
-const sandboxOn = (projectDir) => {
+/** The Sentinel's own rule (enabled, not bypassable, denies the paths): no path asked leaves only "on". */
+export const sandboxDenies = (projectDir, paths = []) => {
   try {
-    return sandboxCovers(projectDir, []);
+    return sandboxCovers(projectDir, paths);
   } catch {
     return false; // a malformed sandbox block covers nothing
   }
@@ -33,7 +33,7 @@ const fixFor = (probe) => {
 
 /** Null when the sandbox is on, else what is not covered and how to turn it on. Never throws. */
 export const sandboxNotice = ({ projectDir, probe = probeSandbox }) =>
-  sandboxOn(projectDir) ? null : { detail: SANDBOX_OFF, fix: fixFor(probe) };
+  sandboxDenies(projectDir) ? null : { detail: SANDBOX_OFF, fix: fixFor(probe) };
 
 export function createSandboxStateCheck({ projectDir = process.cwd(), deps = {} } = {}) {
   const wired = () => wiringState({ projectDir, entries: GOVERNING_WIRING }).missing.length === 0;

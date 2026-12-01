@@ -28,7 +28,7 @@ Since v1.57.1, the YAML config loader tolerates duplicated keys in user config f
 
 ### Trusting a repo's config
 
-The project config travels with the repo, and some of its keys decide a command kj runs or a host it sends to. `kj trust` lets you see them before you accept them. Approving is a human act: type it in your own terminal, agent sessions are refused.
+The project config travels with the repo, and some of its keys decide a command kj runs or a host it sends to. `kj trust` lets you see them before you accept them. Approving is a human act: type it in your own terminal, agent sessions are refused. What you approve is kept in `~/.karajan/trusted-repos.json` (or under `KARAJAN_HOME`): the Sentinel denies an agent's Edit or Write there and the host sandbox (`kj harden --sandbox`) denies what its scripts write; while the sandbox is off, or on without that deny, an agent session could write that file, and `kj trust` says so.
 
 Until you approve a repo, or when one of those values changes after you did, kj does not use them: it works with your global and local config and the defaults instead, says once per process which keys it left out (never their values), and keeps them in the file if it rewrites it. Repos kj already governed when this arrived count as approved with the values they had, and with `CI` set nothing is left out.
 

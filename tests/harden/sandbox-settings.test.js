@@ -1,7 +1,7 @@
 // KJC-TSK-1092: kj harden --sandbox turns the host sandbox on wherever it can
 // start (opt-in since KJC-TSK-1241). The block goes to .claude/settings.local.json: whether bwrap starts is a
 // fact of each machine, so it never travels in the shared settings.json.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +15,7 @@ const logs = () => { const out = []; return { out, info: (m) => out.push(m), war
 const ready = () => ({ ok: true });
 
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-sandbox-")); });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+afterEach(() => { vi.unstubAllEnvs(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 describe("installSandbox", () => {
   it("writes nothing when the sandbox cannot start, and says why and what to do", () => {
@@ -56,6 +56,19 @@ describe("installSandbox", () => {
     const { denyWrite } = read().sandbox.filesystem;
     expect(denyWrite).not.toContain(".kj/worktrees");
     expect(denyWrite).toContain("secrets/");
+  });
+
+  // HU-5254: ~/.karajan is writable, the store of trusted repos inside it is not.
+  it.each([
+    ["no home set", {}, []],
+    ["KARAJAN_HOME under the home, before KJ_HOME", { KARAJAN_HOME: "/users/me/kj", KJ_HOME: "/srv/old" }, ["~/kj/trusted-repos.json"]],
+    ["KJ_HOME outside the home", { KJ_HOME: "/srv/kj" }, ["/srv/kj/trusted-repos.json"]],
+    ["a folder whose name only starts like the home", { KARAJAN_HOME: "/users/me2" }, ["/users/me2/trusted-repos.json"]],
+  ])("denies the store of trusted repos, default and resolved: %s", (_name, env, resolved) => {
+    for (const [k, v] of Object.entries({ HOME: "/users/me", VITEST: "", KARAJAN_HOME: "", KJ_HOME: "", ...env })) vi.stubEnv(k, v);
+    installSandbox({ projectDir: dir, logger: logs(), probe: ready });
+    const stores = read().sandbox.filesystem.denyWrite.filter((d) => d.endsWith("trusted-repos.json"));
+    expect(stores).toEqual(["~/.karajan/trusted-repos.json", ...resolved]);
   });
 
   it("is idempotent: a second run adds no duplicates", () => {
