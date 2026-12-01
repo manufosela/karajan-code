@@ -6,7 +6,7 @@
 // is recorded as an auditable event. Fails OPEN on anything unexpected.
 import console from "node:console";
 import process from "node:process";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -15,7 +15,7 @@ import { doc, CODE, TESTS, ROOT, BASE_BRANCHES, CARD, STATE, branchOf, cardOf, e
 // KJC-TSK-0915 (ADR 0014): the shell reader is a real, unit-tested module copied here as is.
 import { commitStaging, isGhIssueCreate, isPublishCommand, isReadOnlyCommand, optionValues, pathTokens, shellSegments, stripInertQuotes, stripTextOptionValues, stripTextOnlyCommandValues } from "./sentinel-shell.mjs";
 import { DISCARD_VERBS, discardOf, foreignLost, removedFiles } from "./sentinel-discard.mjs";
-import { sandboxCovers, shellWrites, writesRepo } from "./sentinel-bash-write.mjs";
+import { realRelatives, sandboxCovers, shellWrites, writesRepo } from "./sentinel-bash-write.mjs";
 import { blockingDeny, pendingHandoffs } from "./sentinel-handoffs.mjs";
 import { sentinelLang, t } from "./sentinel-i18n.mjs";
 const EDIT_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
@@ -24,7 +24,10 @@ const inOrder = (want, got) => { let i = 0; for (const w of got) if (w === want[
 // words inside a quoted argument of another command are not a publish.
 const isPublish = isPublishCommand;
 // KJC-TSK-1444: the wiring moved to the local settings, guarded the same (settings.json stays for repos not migrated).
-const PROTECTED = /\.claude\/settings(\.local)?\.json\b|\.karajan\/(hooks|harness)\//;
+// HU-5196: .karajan/reviews holds the verdicts kj review --check trusts; only kj review writes them.
+// The store directory itself counts too (rm -rf, mv or ln -s on it would redirect the store).
+const PROTECTED = /\.claude\/settings(\.local)?\.json\b|\.karajan\/(hooks|harness)\/|\.karajan\/reviews(?=[/"'\s;&|<>()`]|$)/;
+const VERDICT_STORE = ".karajan/reviews";
 let raw = "";
 process.stdin.on("data", (d) => { raw += d; });
 process.stdin.on("end", () => {
@@ -71,7 +74,11 @@ process.stdin.on("end", () => {
       // ADR 0034: judged in the lane the write lands in (its supervisor, its config).
       const targetTop = target ? laneFor(target) : laneTop();
       const relT = target ? relative(targetTop, String(target)).replaceAll("\\", "/") : "";
-      if (relT && PROTECTED.test(relT)) {
+      // HU-5196: a link names the file by another path, so its real path is judged too; unresolvable is denied.
+      // As given: a relative target is joined to the session's cwd, never normalized ("link/.." stays).
+      const given = isAbsolute(String(target)) ? String(target) : `${cwd || process.cwd()}/${target}`;
+      const reals = relT ? realRelatives(given, targetTop) : [];
+      if (relT && (PROTECTED.test(relT) || reals === null || reals.some((r) => PROTECTED.test(r)))) {
         console.error(t("supervisor_file", lang, { file: relT }) + doc("supervisor"));
         process.exit(2);
       }
@@ -97,7 +104,7 @@ process.stdin.on("end", () => {
     // KJC-TSK-1114: where the host sandbox denies writing them, the sandbox guards them instead.
     // KJC-BUG-0425 (ADR 0036): text a command only publishes or stores (a PR description) is not a write.
     // KJC-BUG-0429: nor is a command made only of known readers (an allow-list, not a write blocklist).
-    const SUPERVISOR_PATHS = [".claude/settings.json", ".claude/settings.local.json", ".karajan/hooks", ".karajan/harness"];
+    const SUPERVISOR_PATHS = [".claude/settings.json", ".claude/settings.local.json", ".karajan/hooks", ".karajan/harness", VERDICT_STORE];
     if (tool === "Bash" && !isReadOnlyCommand(String(input.command || "")) && PROTECTED.test(stripTextOnlyCommandValues(String(input.command || "")).replaceAll("\\", "/")) && !sandboxCovers(ROOT, SUPERVISOR_PATHS)) {
       console.error(t("supervisor_bash", lang) + doc("supervisor"));
       process.exit(2);
@@ -461,7 +468,7 @@ process.stdin.on("end", () => {
     // guards. After the lane guard, whose message is the precise one for another lane.
     // KJC-TSK-1114: gates run at commit now; what only this guard kept, the governance
     // files, the host sandbox denies where it covers them.
-    if (tool === "Bash" && !sandboxCovers(ROOT, ["kj.config.yml", ".ragignore"])) {
+    if (tool === "Bash" && !sandboxCovers(ROOT, ["kj.config.yml", ".ragignore", VERDICT_STORE])) {
       let moved = false; // after cd/pushd/popd, a relative target cannot be placed: fail-closed
       // $( ) and backticks run even inside double quotes: their bodies, read from the raw text, are commands too.
       const raw = String(input.command || "");

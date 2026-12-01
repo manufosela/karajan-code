@@ -47,6 +47,18 @@ describe("writesRepo", () => {
     try { expect(writesRepo(`${link}/src/a.py`, root)).toBe(true); } finally { fs.unlinkSync(link); }
   });
 
+  // HU-5196: a ".." after a link is read where the link lands, not cut from the text.
+  it("follows a link before the .. that comes after it, absolute or relative", () => {
+    const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kj-bw-out-")));
+    fs.mkdirSync(path.join(root, "sub"));
+    fs.symlinkSync(path.join(root, "sub"), path.join(out, "link"));
+    try {
+      for (const t of [`${out}/link/../a.py`, `${out}/link/../new/a.py`]) expect(writesRepo(t, root), t).toBe(true);
+      expect(writesRepo("link/../a.py", root, out)).toBe(true);
+      expect(writesRepo(`${out}/link/../../${path.basename(out)}/a.py`, root)).toBe(false);
+    } finally { fs.rmSync(out, { recursive: true, force: true }); }
+  });
+
   // ADR 0055 step 3: in a transversal session a relative target is read from the shell's cwd (the parent).
   it("reads a relative target from the shell's dir when one is given", () => {
     const repo = path.join(root, "a");

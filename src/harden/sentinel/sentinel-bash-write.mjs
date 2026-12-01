@@ -2,9 +2,9 @@
 // ADR 0014). Inside the repo, files are written through Edit/Write only, the path
 // every gate guards. Copied byte for byte into .karajan/harness; `root` injected.
 // The stated limit: a program you run can write files; only a sandbox stops that.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { headIndex, shellSegments, withoutRedirections } from "./sentinel-shell.mjs";
 
 const WRITES = ["tee", "touch", "truncate", "cp", "mv", "install", "ln", "sed", "perl", "dd", "sh", "bash", "zsh", "dash", "eval"];
@@ -76,6 +76,41 @@ export const shellWrites = (words) => {
 };
 
 /**
+ * HU-5196: where a write to p really lands. What does not exist yet hangs from its nearest
+ * existing ancestor; a dangling link is followed (writing through it creates its target).
+ * Throws when p cannot be resolved for another reason: the caller denies.
+ * @param {string} p
+ * @returns {string}
+ */
+const realTarget = (p) => {
+  try {
+    return realpathSync.native(p);
+  } catch (error) {
+    if (error?.code !== "ENOENT" || dirname(p) === p) throw error;
+  }
+  const parent = realTarget(dirname(p));
+  if (!lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) return join(parent, basename(p));
+  const to = readlinkSync(p);
+  return realTarget(isAbsolute(to) ? to : `${parent}/${to}`);
+};
+
+/**
+ * HU-5196: p relative to root, both by real path, or null when it cannot be resolved. Both
+ * readings of "link/..": the kernel's (after the link) and the one tools that normalize use.
+ * @param {string} p
+ * @param {string} root
+ * @returns {string[] | null}
+ */
+export const realRelatives = (p, root) => {
+  try {
+    const top = realpathSync.native(root);
+    return [p, resolve(p)].map((f) => relative(top, realTarget(f)).replaceAll("\\", "/"));
+  } catch {
+    return null;
+  }
+};
+
+/**
  * Inside the repo, or unknowable ($VAR, backtick, ~user): both deny. /dev/* and
  * descriptor duplication (&1) are outside; ~/ is the home, where the repo may live.
  * Real paths: a link outside (/tmp/link -> repo) points in.
@@ -87,19 +122,10 @@ export const writesRepo = (t, root, base = root) => {
   if (t.includes("$") || t.includes("`")) return true;
   if (t.startsWith("&") || t.startsWith("/dev/")) return false;
   if (t.startsWith("~") && t !== "~" && !t.startsWith("~/")) return true;
-  let a = resolve(base, t.startsWith("~") ? homedir() + t.slice(1) : t);
-  let tail = "";
-  while (!existsSync(a) && dirname(a) !== a) {
-    tail = join(a.slice(dirname(a).length + 1), tail);
-    a = dirname(a);
-  }
-  let rel;
-  try {
-    rel = relative(realpathSync(root), join(realpathSync(a), tail));
-  } catch {
-    return true;
-  }
-  return !rel.startsWith("..") && !rel.startsWith("/");
+  // Un-normalized: resolve() would cut "link/.." before the link is followed (HU-5196).
+  const given = t.startsWith("~") ? homedir() + t.slice(1) : t;
+  const rels = realRelatives(isAbsolute(given) ? given : `${base}/${given}`, root);
+  return rels === null || rels.some((rel) => !rel.startsWith("..") && !rel.startsWith("/"));
 };
 
 /** The project's sandbox settings: the local file wins over the shared one; unreadable is none. */
