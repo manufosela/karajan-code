@@ -19,6 +19,7 @@ import { mountAvatarPanel } from './avatar-panel.js';
 import { mountStatusFold } from './status-fold.js';
 import { censusLines, censusOf } from './census.js';
 import { liveEntries, opensInPlace, panelBadge, panelEntries, panelHref, panelLine, projectOf } from './project-panel.js';
+import { byAccount, filterChoices, rememberAccount, rememberedAccount } from './account-filter.js';
 import { mountLegend } from './legend-panel.js';
 import { watchWorkshops } from './workshop-pointer.js';
 import { storyPath } from './workshop-info.js';
@@ -354,6 +355,38 @@ async function mountProjectPanel() {
 /** KJC-TSK-1652: how often the projects panel asks for its summary again. */
 const PANEL_MS = 30_000;
 
+// KJC-TSK-1862: the account the panel filters by, and the factories to draw again on a new choice.
+let account = rememberedAccount(() => localStorage);
+let lastFactories = [];
+
+function accountButton(panel, choice) {
+  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: choice.label });
+  button.addEventListener('click', () => {
+    account = choice.account;
+    rememberAccount(() => localStorage, account);
+    showPanel(panel, lastFactories);
+  });
+  return button;
+}
+
+/** KJC-TSK-1862: rebuilt only when the accounts offered change, to keep the keyboard focus. */
+function showAccountFilter(panel, choices) {
+  const group = document.getElementById('stage-accounts');
+  const offered = choices.map((c) => c.label).join(' ');
+  if (group.dataset.offered !== offered) group.replaceChildren(...choices.map((c) => accountButton(panel, c)));
+  group.dataset.offered = offered;
+  group.hidden = !choices.length;
+  choices.forEach((c, i) => group.children[i].setAttribute('aria-pressed', String(c.pressed)));
+}
+
+/** KJC-TSK-1862: the row of a project's accounts; nothing without a session. */
+function accountRow({ accounts }) {
+  if (!accounts.length) return [];
+  const row = Object.assign(document.createElement('span'), { className: 'stage-account-row' });
+  row.append(...accounts.map((name) => Object.assign(document.createElement('span'), { className: 'stage-account', textContent: name })));
+  return [row];
+}
+
 /** The projects panel's entries for `factories`, the open one marked. */
 function showPanel(panel, factories) {
   // KJC-TSK-1690: only the factories with a session on, and the one on screen.
@@ -362,11 +395,14 @@ function showPanel(panel, factories) {
   const lines = censusLines(censusOf(factories));
   for (const dd of census.querySelectorAll('dd')) dd.textContent = lines[dd.dataset.census];
   census.hidden = false;
+  lastFactories = factories;
   const live = liveEntries(panelEntries(factories, project), { map: wantsMap });
+  const shown = byAccount(live, account); // KJC-TSK-1862
+  showAccountFilter(panel, filterChoices(live, account));
   const note = panel.querySelector('p');
-  note.hidden = live.length > 0;
-  note.textContent = 'No project has a session on. Every factory, stopped ones too: the Every factory link.';
-  const items = live.map((entry) => {
+  note.hidden = shown.length > 0;
+  note.textContent = live.length ? `No project has a session of ${account} open.` : 'No project has a session on. Every factory, stopped ones too: the Every factory link.';
+  const items = shown.map((entry) => {
     const link = Object.assign(document.createElement('a'), { href: panelHref(entry.project) });
     link.dataset.project = entry.project;
     if (entry.current) link.setAttribute('aria-current', 'page');
@@ -387,7 +423,7 @@ function showPanel(panel, factories) {
       mark.setAttribute('aria-label', badge.label);
       name.append(' ', mark);
     }
-    link.append(name, what);
+    link.append(name, what, ...accountRow(entry));
     const item = document.createElement('li');
     item.append(link);
     return item;

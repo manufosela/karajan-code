@@ -24,6 +24,8 @@ export function panelEntries(factories, current) {
     // KJC-TSK-1605: the handoffs that wait for the human, in every lane.
     // KJC-TSK-1607: and every host that waits for the human.
     waiting: lanes.reduce((n, l) => n + (l.mail ?? 0) + (l.working ?? []).filter((w) => w.waiting === 'person').length, 0),
+    // KJC-TSK-1862: the Claude accounts its sessions run on, once each.
+    accounts: [...new Set(lanes.flatMap((l) => (l.working ?? []).flatMap((w) => w.account ?? [])))].toSorted((a, b) => a.localeCompare(b)),
     current: project === current,
   }));
 }
