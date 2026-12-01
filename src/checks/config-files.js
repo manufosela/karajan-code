@@ -19,6 +19,7 @@ import { resolveRoleMdPath, loadFirstExisting } from "../roles/base-role.js";
 import { withDocLink } from "../utils/doc-links.js";
 import { STRATEGY } from "./types.js";
 import { codexHome } from "../utils/agent-home.js";
+import { writeFileAtomic } from "../../packages/ai-trash/src/atomic-write.js";
 
 /**
  * kj.config.yml presence check.
@@ -223,10 +224,11 @@ function createStaleMcpPathCheck() {
     },
     async remediate({ extra }) {
       try {
-        const config = JSON.parse(await fs.readFile(extra.claudeJsonPath, "utf8"));
+        const text = await fs.readFile(extra.claudeJsonPath, "utf8");
+        const config = JSON.parse(text);
         const action = repairKarajanMcpPath(config, extra.correct, existsSync);
         if (!action) return { fixed: false, detail: "karajan-mcp entry vanished before repair" };
-        await fs.writeFile(extra.claudeJsonPath, `${JSON.stringify(config, null, 2)}\n`);
+        await writeFileAtomic(extra.claudeJsonPath, `${JSON.stringify(config, null, 2)}\n`, text);
         return {
           fixed: true,
           detail: action === "repointed" ? `Re-pointed karajan-mcp to ${extra.correct}` : "Removed the dead karajan-mcp entry",

@@ -3,9 +3,9 @@
 // `kj-trash hook`. Preserves any unrelated keys and existing hooks so
 // the user's other settings are untouched.
 
-import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { readIfPresent, writeFileAtomic } from "./atomic-write.js";
 
 export const DEFAULT_SETTINGS_PATH = join(homedir(), ".claude", "settings.json");
 // KJC-BUG-0095: the bare command fails SILENTLY when the bin drops off PATH
@@ -17,15 +17,6 @@ export const HOOK_COMMAND =
   "if command -v kj-trash >/dev/null 2>&1; then exec kj-trash hook; fi; " +
   "echo 'kj-trash: bin not on PATH — the anti-delete net is DOWN. Fix: npm i -g karajan-code (or remove this hook from ~/.claude/settings.json).' >&2; exit 2";
 const MATCHER = "Bash";
-
-async function readSettings(path) {
-  try {
-    return JSON.parse(await fs.readFile(path, "utf8"));
-  } catch (err) {
-    if (err.code === "ENOENT") return {};
-    throw err;
-  }
-}
 
 function hasHookCommand(matcherEntry, command) {
   return (matcherEntry.hooks ?? []).some((h) => h.type === "command" && h.command === command);
@@ -64,10 +55,9 @@ export function patchSettings(settings, command = HOOK_COMMAND, matcher = MATCHE
 }
 
 export async function installClaudeCodeHook({ path = DEFAULT_SETTINGS_PATH, command = HOOK_COMMAND } = {}) {
-  const settings = await readSettings(path);
-  const { settings: next, mutated } = patchSettings(settings, command);
+  const text = await readIfPresent(path);
+  const { settings: next, mutated } = patchSettings(text === null ? {} : JSON.parse(text), command);
   if (!mutated) return { path, mutated: false };
-  await fs.mkdir(dirname(path), { recursive: true });
-  await fs.writeFile(path, JSON.stringify(next, null, 2) + "\n", { encoding: "utf8" });
+  await writeFileAtomic(path,JSON.stringify(next, null, 2) + "\n", text);
   return { path, mutated: true };
 }

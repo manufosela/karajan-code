@@ -8,6 +8,7 @@ import { tomlPath } from "../scripts/toml-value.js";
 
 const REPO_DIR = path.resolve(import.meta.dirname, "..");
 const SCRIPTS = ["postinstall.js", "toml-value.js", "codex-mcp-block.js"];
+const ATOMIC_WRITE = path.join("packages", "ai-trash", "src", "atomic-write.js");
 const SMOL_TOML_DIR = path.resolve(createRequire(import.meta.url).resolve("smol-toml"), "..", "..");
 
 // The script refuses to register from a git worktree (KJC-BUG-0474), and the suite itself may run
@@ -18,6 +19,8 @@ let SCRIPT;
 async function copyPackage(root, { withDeps = true } = {}) {
   await fs.mkdir(path.join(root, "scripts"), { recursive: true });
   for (const f of SCRIPTS) await fs.copyFile(path.join(REPO_DIR, "scripts", f), path.join(root, "scripts", f));
+  await fs.mkdir(path.dirname(path.join(root, ATOMIC_WRITE)), { recursive: true });
+  await fs.copyFile(path.join(REPO_DIR, ATOMIC_WRITE), path.join(root, ATOMIC_WRITE));
   if (!withDeps) return;
   // The script's only dependency, linked so the copy resolves it as an installed package would.
   await fs.mkdir(path.join(root, "node_modules"), { recursive: true });
@@ -233,6 +236,31 @@ describe("postinstall", () => {
     expect(stdout).toContain("registered in Claude Code.");
     expect(stdout).not.toContain("Codex");
     expect(JSON.parse(await fs.readFile(claudeJson, "utf8")).mcpServers["karajan-mcp"]).toBeDefined();
+  });
+
+  // HU-5207: only a missing file means "no config"; anything else is the user's and stays as it is.
+  it.each(["{ broken", "[]", "null", '{"mcpServers":[]}', '{"mcpServers":null}'])("leaves a ~/.claude.json holding %s byte for byte, and still registers Codex", async (text) => {
+    await fs.writeFile(claudeJson, text, "utf8");
+
+    const { code, stdout, stderr } = await runScript({ HOME: fakeHome });
+
+    expect(code).toBe(0);
+    expect(await fs.readFile(claudeJson, "utf8")).toBe(text);
+    expect(stderr).toMatch(/^karajan-mcp: .*\.claude\.json left untouched.*KJ_REGISTER_MCP=1 node .*postinstall\.js.*\n$/);
+    expect(stdout).toContain("registered in Codex.");
+    expect(await fs.readFile(codexConfig, "utf8")).toContain("# BEGIN karajan-mcp");
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0).each([".claude.json", ".codex/config.toml"])("does not replace a %s it has no permission to read", async (name) => {
+    const file = path.join(fakeHome, name);
+    await fs.writeFile(file, "{}", { mode: 0o000 });
+
+    const { code, stderr } = await runScript({ HOME: fakeHome });
+    await fs.chmod(file, 0o600);
+
+    expect(code).toBe(0);
+    expect(await fs.readFile(file, "utf8")).toBe("{}");
+    expect(stderr).toContain(`${file} left untouched (EACCES`);
   });
 
   it("creates ~/.claude.json if it does not exist", async () => {

@@ -16,16 +16,12 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
+const MANUAL_COMMAND = `KJ_REGISTER_MCP=1 node ${path.join(__dirname, "postinstall.js")}`;
 const REGISTRY_PATH = path.join(os.homedir(), ".karajan", "instances.json");
 
 async function readJson(file) {
   const raw = await fs.readFile(file, "utf8");
   return JSON.parse(raw);
-}
-
-async function writeJson(file, obj) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, `${JSON.stringify(obj, null, 2)}\n`, "utf8");
 }
 
 const CLAUDE_JSON_PATH = path.join(os.homedir(), ".claude.json");
@@ -79,15 +75,40 @@ async function resolveKjHome(existingEntry) {
   return path.join(os.homedir(), ".karajan");
 }
 
-async function readClaudeConfig() {
+const isPlainObject = (value) => Object.prototype.toString.call(value) === "[object Object]";
+
+function parseClaudeConfig(text) {
+  let config;
   try {
-    return await readJson(CLAUDE_JSON_PATH);
+    config = JSON.parse(text);
   } catch {
-    return {};
+    throw new Error("not valid JSON"); // the parser's message quotes the file, which holds secrets
+  }
+  if (!isPlainObject(config)) throw new Error("not a JSON object");
+  if (config.mcpServers !== undefined && !isPlainObject(config.mcpServers)) throw new Error("mcpServers is not an object");
+  return config;
+}
+
+async function registerClaudeMcp({ readIfPresent, writeFileAtomic }) {
+  const text = await readIfPresent(CLAUDE_JSON_PATH);
+  const config = text === null ? {} : parseClaudeConfig(text);
+  const kjHome = await resolveKjHome(config.mcpServers?.["karajan-mcp"]);
+  setClaudeEntry(config, kjHome);
+  await writeFileAtomic(CLAUDE_JSON_PATH, `${JSON.stringify(config, null, 2)}\n`, text);
+  return kjHome;
+}
+
+/** A file that cannot be updated stays as it is, said in one line, and the other still registers. */
+async function leaveUntouchedOnError(file, register) {
+  try {
+    return await register();
+  } catch (error) {
+    process.stderr.write(`karajan-mcp: ${file} left untouched (${String(error?.message).split("\n")[0]}); fix it, then run \`${MANUAL_COMMAND}\`\n`);
+    return null;
   }
 }
 
-async function setupClaudeMcp(config, kjHome) {
+function setClaudeEntry(config, kjHome) {
   config.mcpServers = config.mcpServers || {};
   // Keep every env key the user added to the entry; only the home is ours,
   // and it is written under the current name (KJ_HOME is deprecated).
@@ -99,29 +120,21 @@ async function setupClaudeMcp(config, kjHome) {
     cwd: ROOT_DIR,
     env: { ...userEnv, KARAJAN_HOME: kjHome }
   };
-
-  await writeJson(CLAUDE_JSON_PATH, config);
 }
 
 /** All that registering needs beyond Node, loaded before anything is written. */
-async function loadCodexTools() {
-  const [{ tomlPath }, codex, { parse }] = await Promise.all([
+async function loadTools() {
+  const [{ tomlPath }, codex, { parse }, files] = await Promise.all([
     import("./toml-value.js"),
     import("./codex-mcp-block.js"),
-    import("smol-toml")
+    import("smol-toml"),
+    import("../packages/ai-trash/src/atomic-write.js")
   ]);
-  return { ...codex, tomlPath, parse };
+  return { ...codex, ...files, tomlPath, parse };
 }
 
-async function setupCodexMcp(kjHome, { tomlPath, markedCodexBlock, upsertCodexMcpBlock, parse }) {
-  const configPath = path.join(os.homedir(), ".codex", "config.toml");
-  let toml = "";
-  try {
-    toml = await fs.readFile(configPath, "utf8");
-  } catch {
-    toml = "";
-  }
-
+async function setupCodexMcp(configPath, kjHome, { tomlPath, markedCodexBlock, upsertCodexMcpBlock, parse, readIfPresent, writeFileAtomic }) {
+  const text = await readIfPresent(configPath);
   const block = [
     '[mcp_servers."karajan-mcp"]',
     'command = "node"',
@@ -131,13 +144,12 @@ async function setupCodexMcp(kjHome, { tomlPath, markedCodexBlock, upsertCodexMc
     `KARAJAN_HOME = ${tomlPath(kjHome)}`
   ].join("\n");
 
-  const updated = upsertCodexMcpBlock(toml, block, parse);
+  const updated = upsertCodexMcpBlock(text ?? "", block, parse);
   if (updated === null) {
-    process.stderr.write(`karajan-mcp: ~/.codex/config.toml has a karajan-mcp entry kj did not write (or a broken one): not touching it; remove it and run \`KJ_REGISTER_MCP=1 node ${path.join(__dirname, "postinstall.js")}\`, or add the block by hand:\n${markedCodexBlock(block)}\n`);
+    process.stderr.write(`karajan-mcp: ~/.codex/config.toml has a karajan-mcp entry kj did not write (or a broken one): not touching it; remove it and run \`${MANUAL_COMMAND}\`, or add the block by hand:\n${markedCodexBlock(block)}\n`);
     return false;
   }
-  await fs.mkdir(path.dirname(configPath), { recursive: true });
-  await fs.writeFile(configPath, updated, "utf8");
+  await writeFileAtomic(configPath, updated, text);
   return true;
 }
 
@@ -164,14 +176,13 @@ async function main() {
     process.stderr.write("karajan-mcp: not registered (not a global install; set KJ_REGISTER_MCP=1 to register this copy)\n");
     return;
   }
-  const codexTools = await loadCodexTools();
-  const claudeConfig = await readClaudeConfig();
-  const kjHome = await resolveKjHome(claudeConfig.mcpServers?.["karajan-mcp"]);
+  const tools = await loadTools();
+  const claudeHome = await leaveUntouchedOnError(CLAUDE_JSON_PATH, () => registerClaudeMcp(tools));
+  const codexPath = path.join(os.homedir(), ".codex", "config.toml");
+  const inCodex = await leaveUntouchedOnError(codexPath, async () => setupCodexMcp(codexPath, claudeHome ?? await resolveKjHome(), tools));
 
-  await setupClaudeMcp(claudeConfig, kjHome);
-  const inCodex = await setupCodexMcp(kjHome, codexTools);
-
-  console.log(`karajan-mcp registered in Claude Code${inCodex ? " and Codex" : ""}.`);
+  const registered = [claudeHome && "Claude Code", inCodex && "Codex"].filter(Boolean).join(" and ");
+  if (registered) console.log(`karajan-mcp registered in ${registered}.`);
 }
 
 // Never block npm install: say why in one line and exit 0.

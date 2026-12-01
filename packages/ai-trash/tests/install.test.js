@@ -1,9 +1,9 @@
 // install --claude-code tests (KJC-TSK-0390 commit 3).
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, it, expect } from "vitest";
 
 import { installClaudeCodeHook, patchSettings, HOOK_COMMAND, LEGACY_HOOK_COMMAND } from "../src/install.js";
@@ -70,6 +70,18 @@ describe("installClaudeCodeHook (filesystem)", () => {
     expect(written.theme).toBe("dark");
     expect(written.language).toBe("es");
     expect(written.hooks.PreToolUse).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === "win32")("keeps a symlinked settings.json and its mode, leaving no temp (HU-5207)", async () => {
+    const real = await makeSettings({ theme: "dark" });
+    const link = join(dirname(real), "link.json");
+    await symlink(real, link);
+    await chmod(real, 0o640);
+    await installClaudeCodeHook({ path: link });
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect((await stat(real)).mode & 0o777).toBe(0o640);
+    expect(JSON.parse(await readFile(real, "utf8")).hooks.PreToolUse).toHaveLength(1);
+    expect((await readdir(dirname(real))).sort()).toEqual(["link.json", "settings.json"]);
   });
 
   it("returns mutated:false on second run (idempotent)", async () => {
