@@ -8,6 +8,7 @@ import { basename } from 'node:path';
 
 import { getProjects } from './db.js';
 import { projectDirForSlug } from './project-dir.js';
+import { sessionAccounts } from './session-accounts.js';
 import { watchLanes as watchProjectLanes } from './stage-feed.js';
 import { laneStates } from './stage-state.js';
 import { teamCards, withTeam } from './stage-team.js';
@@ -47,6 +48,9 @@ export function stageMap(options = {}) {
 export function stageSummary(options = {}) {
   const deps = withDefaults(options);
   const light = { branchOf: () => null, readers: {} };
+  // KJC-TSK-1862: and the Claude account of each session it knows, read once per summary.
+  const accounts = options.accounts ?? sessionAccounts();
+  const seat = ({ role, waiting, id }) => ({ role, ...(waiting ? { waiting } : {}), ...(accounts.has(id) ? { account: accounts.get(id) } : {}) });
   return factories(deps).map(({ project, dir }) => ({
     project,
     name: basename(dir),
@@ -54,7 +58,7 @@ export function stageSummary(options = {}) {
     lanes: deps.lanesOf(dir, light).map(({ lane, working = [], cards = [], mail = 0, rag = null }) => ({
       lane,
       rag,
-      working: working.map(({ role, waiting }) => ({ role, ...(waiting ? { waiting } : {}) })),
+      working: working.map(seat),
       cards: cards.map(({ id, status, at, lane: home }) => ({ id, status, at, lane: home })),
       mail,
     })),
