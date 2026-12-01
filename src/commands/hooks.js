@@ -1,7 +1,7 @@
 // HU-3773 (ADR 0051): `kj hooks` shows the command each hook step runs and where it comes
 // from; `kj hooks set|unset` pins or releases one. Pinning replaces a quality step, so it is a human act.
 import path from "node:path";
-import { loadProjectConfig, writeConfig } from "../config/loader.js";
+import { loadProjectConfig, loadUsableProjectConfig, writeConfig } from "../config/loader.js";
 import { humanAct } from "../harden/human-act.js";
 import { signAct } from "../harden/act-sign.js";
 import { makefileCommands } from "../harden/makefile-targets.js";
@@ -52,7 +52,7 @@ export async function hooksUnsetCommand({
 }
 
 /** Each step with the command it runs and its origin: pinned, Makefile or detected. */
-export async function hooksCommand({ projectDir = process.cwd(), load = loadProjectConfig, print = console.log }) {
+export async function hooksCommand({ projectDir = process.cwd(), load = loadUsableProjectConfig, print = console.log }) {
   const pinned = await pinnedCommands(projectDir, load);
   const make = makefileCommands(projectDir);
   const detected = await resolveCmds(projectDir, null);

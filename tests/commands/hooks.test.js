@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hooksCommand, hooksSetCommand, hooksUnsetCommand } from "../../src/commands/hooks.js";
 import { hardenCommand } from "../../src/commands/harden.js";
 import { pinnedCommands } from "../../src/harden/pinned-commands.js";
+import { approveTrust } from "../../src/trust/store.js";
 
 let dir;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "kj-hooks-")); });
@@ -76,6 +77,7 @@ describe("kj hooks listing and precedence", () => {
     writeFileSync(join(dir, "Makefile"), "lint:\n\techo\n");
     mkdirSync(join(dir, ".karajan"));
     writeFileSync(join(dir, ".karajan", "kj.config.yml"), "harden:\n  commands:\n    lint: my-pinned-lint\n");
+    await approveTrust({ projectDir: dir, projectConfig: { harden: { commands: { lint: "my-pinned-lint" } } } });
     await hardenCommand({ projectDir: dir, profile: "standard", ci: false, guidelines: false, logger: { info() {}, error() {} } });
     const hook = readFileSync(join(dir, ".karajan", "hooks", "pre-commit"), "utf8");
     expect(hook).toContain("my-pinned-lint");

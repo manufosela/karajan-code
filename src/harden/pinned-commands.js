@@ -3,13 +3,13 @@
  * Makefile target and over the command detected for the stack. Stored in the project's
  * `.karajan/kj.config.yml` under `harden.commands.<step>`.
  */
-import { loadProjectConfig } from "../config/loader.js";
+import { loadUsableProjectConfig } from "../config/loader.js";
 
 export const HOOK_STEPS = ["lint", "format", "test"];
 const MAX_COMMAND_LENGTH = 300;
 
 /** The pinned commands, by step; only the known steps with a non-empty string count. */
-export async function pinnedCommands(projectDir, load = loadProjectConfig) {
+export async function pinnedCommands(projectDir, load = loadUsableProjectConfig) {
   const pinned = (await load(projectDir))?.harden?.commands ?? {};
   return Object.fromEntries(HOOK_STEPS.filter((s) => typeof pinned[s] === "string" && pinned[s] !== "").map((s) => [s, pinned[s]]));
 }

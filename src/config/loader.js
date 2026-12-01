@@ -29,6 +29,7 @@ import { DEFAULTS } from "./defaults.js";
 import { resolveTestHarness } from "./test-harness.js";
 import { SECRET_PATHS } from "./secrets.js";
 import { applyEffectiveGates } from "../gates/effective.js";
+import { WITHHELD, putBack, withheld } from "../trust/withhold.js";
 
 /**
  * Parse a YAML config file with an actionable error message.
@@ -57,6 +58,7 @@ function parseYamlOrThrow(raw, filePath) {
 export function mergeDeep(base, override) {
   const output = { ...base };
   for (const [key, value] of Object.entries(override || {})) {
+    if (key === "__proto__") continue; // HU-5245: it would set the prototype, with keys no check sees
     if (Array.isArray(value)) {
       output[key] = value;
     } else if (value && typeof value === "object") {
@@ -95,6 +97,9 @@ export async function loadProjectConfig(projectDir = process.cwd()) {
   return readYamlIfPresent(getProjectConfigPath(projectDir));
 }
 
+/** HU-5245: the project file without what nobody approved, for who uses it apart from loadConfig. */
+export const loadUsableProjectConfig = async (projectDir = process.cwd()) => (await withheld(projectDir, await loadProjectConfig(projectDir))).config;
+
 async function loadProjectPricingOverrides(projectDir = process.cwd()) {
   const projectConfigPath = path.join(projectDir, ".karajan.yml");
   if (!(await exists(projectConfigPath))) {
@@ -131,7 +136,7 @@ export async function loadConfig(projectDir) {
   }
 
   // Load project config (.karajan/kj.config.yml)
-  const projectConfig = await loadProjectConfig(projectDir);
+  const declared = await loadProjectConfig(projectDir);
   const localConfig = await readYamlIfPresent(getLocalConfigPath(projectDir));
 
   // KJC-TSK-0395: enforce the local-overrides-global hierarchy. A project
@@ -142,14 +147,15 @@ export async function loadConfig(projectDir) {
   // KJC-BUG-0428 (issue #2694): a CI runner never has a global config; there the
   // team's committed project config sits on the defaults instead. A member's local
   // config is never committed, so without a global it is still refused, in CI too.
-  if (!globalExists && (localConfig || (projectConfig && !process.env.CI))) {
-    const found = projectConfig ? getProjectConfigPath(projectDir) : getLocalConfigPath(projectDir);
+  if (!globalExists && (localConfig || (declared && !process.env.CI))) {
+    const found = declared ? getProjectConfigPath(projectDir) : getLocalConfigPath(projectDir);
     throw new Error(
       `Local config found at ${found} but no global config exists.\n` +
       "Local configs are merged ON TOP of the global one — run `kj init --global` first to create the base."
     );
   }
 
+  const { config: projectConfig, entries } = await withheld(projectDir ?? process.cwd(), declared); // HU-5245: only this layer, the others are the user's
   // Merge: DEFAULTS < global < project (the team's) < local (the member's, ADR 0032)
   let merged = mergeDeep(DEFAULTS, globalConfig);
   if (projectConfig) {
@@ -197,6 +203,7 @@ export async function loadConfig(projectDir) {
     || [projectConfig, localConfig].some((layer) => !!layer?.base_branch);
   // HU-4268: callers that only hold `config` read the same flag from it (see config/base-branch.js).
   Object.defineProperty(merged, Symbol.for("kj.baseBranchExplicit"), { value: baseBranchExplicit, enumerable: false });
+  if (entries.length > 0) Object.defineProperty(merged, WITHHELD, { value: entries, enumerable: false });
   return { config: merged, path: configPath, exists: globalExists, hasProjectConfig: !!projectConfig, baseBranchExplicit };
 }
 
@@ -264,7 +271,7 @@ export async function writeConfig(configPath, config) {
   await ensureDir(path.dirname(configPath));
   let sanitized = stripRuntimeOnlyKeys(config);
   let strippedSecrets = [];
-  if (isProjectConfig(configPath)) ({ out: sanitized, stripped: strippedSecrets } = stripSecrets(sanitized));
+  if (isProjectConfig(configPath)) ({ out: sanitized, stripped: strippedSecrets } = stripSecrets(putBack(sanitized, config?.[WITHHELD])));
   await fs.writeFile(configPath, yaml.dump(sanitized, { lineWidth: 120 }), "utf8");
   return { strippedSecrets };
 }

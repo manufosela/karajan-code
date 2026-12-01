@@ -9,6 +9,7 @@ import { hardenCommand, resolveCmds, resolveHookCmds } from "../../src/commands/
 import { detectStackRoots } from "../../src/harden/stack-roots.js";
 import { installSandbox } from "../../src/harden/sandbox.js";
 import { SANDBOX_OFF } from "../../src/checks/sandbox-state.js";
+import { approveTrust } from "../../src/trust/store.js";
 
 vi.mock("../../src/harden/sandbox.js", () => ({ installSandbox: vi.fn(() => ({ state: "on" })), probeSandbox: () => ({ ok: true }) }));
 
@@ -47,6 +48,7 @@ describe("the hook commands of each stack root (HU-4036)", () => {
   it("two roots resolve each one from its own dir; a pinned step stays repo-wide", async () => {
     for (const rel of ["pyproject.toml", "svc/go.mod", "android/build.gradle"]) touch(rel);
     touch(".karajan/kj.config.yml", "harden:\n  commands:\n    lint: my-lint\n");
+    await approveTrust({ projectDir: repo, projectConfig: { harden: { commands: { lint: "my-lint" } } } });
     expect(await resolveHookCmds(repo, detectStackRoots(repo))).toEqual({
       lint: "my-lint",
       roots: [

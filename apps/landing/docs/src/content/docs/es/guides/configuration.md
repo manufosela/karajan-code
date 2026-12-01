@@ -30,6 +30,8 @@ Desde v1.57.1, el cargador de config YAML tolera claves duplicadas en ficheros d
 
 La configuración del proyecto viaja con el repo, y algunas de sus claves deciden un comando que kj ejecuta o un host al que envía datos. `kj trust` te permite verlas antes de aceptarlas. Aprobar es un acto humano: tecléalo en tu propia terminal, las sesiones de agente se rechazan.
 
+Hasta que apruebas un repo, o cuando uno de esos valores cambia después, kj no los usa: trabaja con tu configuración global y local y con los valores por defecto, dice una vez por proceso qué claves ha dejado fuera (nunca sus valores) y las conserva en el fichero si lo reescribe. Los repos que kj ya gobernaba cuando llegó esto cuentan como aprobados con los valores que tenían, y con `CI` definida no se deja nada fuera.
+
 ```bash
 kj trust            # estado del repo y cada clave sensible con su valor
 kj trust --approve  # acepta los valores mostrados (te pide confirmación)

@@ -42,7 +42,9 @@ async function entryOf(projectDir, digest, { home, now }) {
 /** @returns {Promise<"nothing-sensitive"|"trusted"|"untrusted"|"changed">} what cannot be read or recorded is not trusted */
 export async function trustState({ projectDir, projectConfig, home = getKarajanHome(), now = new Date() }) {
   const digest = digestOf(projectConfig);
-  const entry = await entryOf(projectDir, digest, { home, now }).catch(() => null);
+  const ask = () => entryOf(projectDir, digest, { home, now });
+  // Asked again: of two first asks at once, one finds the store just changed.
+  const entry = await ask().catch(ask).catch(() => null);
   if (sensitiveOf(projectConfig).length === 0) return "nothing-sensitive";
   if (!entry?.digest) return "untrusted";
   return entry.digest === digest ? "trusted" : "changed";
