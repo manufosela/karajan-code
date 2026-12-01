@@ -1334,7 +1334,7 @@ export function registerMeta(program, { pkgVersion }) {
 
   program
     .command("uninstall")
-    .description("Show what kj wrote outside your projects (hooks, MCP entries, shell lines) and what stays; --yes removes it")
+    .description("Show what kj wrote outside your projects (hooks, MCP entries, shell lines), its containers and daemons, and what stays; --yes removes it")
     .option("--yes", "Remove it, from your own terminal (without this flag nothing changes)")
     .action(async (flags) => {
       const { uninstallCommand } = await import("../commands/uninstall.js");

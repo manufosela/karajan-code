@@ -24,7 +24,7 @@ describe("kj uninstall (HU-5200)", () => {
   let home, out;
   const write = async (files) => { for (const [file, text] of Object.entries(files)) { await mkdir(dirname(join(home, file)), { recursive: true }); await writeFile(join(home, file), text); } };
   const files = async () => Object.fromEntries(await Promise.all(Object.keys(FOREIGN).map(async (file) => [file, await readFile(join(home, file), "utf8")])));
-  const uninstall = (opts) => uninstallCommand({ home, env: {}, human: HUMAN, print: (text) => out.push(text), ...opts });
+  const uninstall = (opts) => uninstallCommand({ home, env: {}, human: HUMAN, runtime: { run: async () => ({ exitCode: 1 }) }, print: (text) => out.push(text), ...opts });
   beforeEach(async () => {
     [home, out] = [await mkdtemp(join(tmpdir(), "kj-uninstall-")), []];
     await write(WITH_KJ);
@@ -33,7 +33,7 @@ describe("kj uninstall (HU-5200)", () => {
   it("without --yes prints the plan and changes nothing", async () => {
     expect((await uninstall()).items.map((i) => i.kind)).toEqual(["hook", "mcp", "mcp", "shell"]);
     expect(await files()).toEqual(WITH_KJ);
-    expect(out.join("\n")).toMatch(/would remove: karajan-mcp \(user\), kj-rag \(\/p\)[\s\S]*left: .*kj-ollama[\s\S]*npm rm -g/);
+    expect(out.join("\n")).toMatch(/would remove: karajan-mcp \(user\), kj-rag \(\/p\)[\s\S]*left: docker containers[\s\S]*npm rm -g/);
   });
 
   it("--yes removes kj's lines and keeps the foreign ones byte for byte", async () => {

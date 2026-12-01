@@ -1,16 +1,17 @@
-// HU-5200: what kj wrote outside the projects and is on this machine now. It reads, it never writes.
+// HU-5200: what kj wrote outside the projects, and (HU-5223) runs, on this machine now. It reads, it never writes.
 import path from "node:path";
 import { parse } from "smol-toml";
 import { readIfPresent } from "../../packages/ai-trash/src/atomic-write.js";
 import { isOwn } from "../../packages/ai-trash/src/install.js";
 import { removeCodexMcpBlock } from "../../scripts/codex-mcp-block.js";
 import { claudeConfigFile, codexHome } from "../utils/agent-home.js";
+import { collectRuntime } from "./runtime.js";
 
 const SHELL_LINES = /(^|\n)\n?# karajan-code env\n\[ -f "([^"\n]+)" \] && source "\2"(?:\n|$)/g;
 const LEFT = {
   "~/.karajan, ~/.kj, ~/.ai-trash": "data: your boards, plans, keys and copies of deleted files",
-  "containers karajan-sonarqube, karajan-sonarqube-db, kj-ollama": "if they are kj's: docker rm -f <name>; their volumes are data",
-  "running daemons": "kj board stop; kj watch stop in each project",
+  "docker volumes, images and networks": "kj removes none: docker volume ls, docker image ls, docker network ls",
+  "daemons with no pid file": "kj board stop; kj watch stop in their project",
   "each project's files": "its git hooks (git config --unset core.hooksPath), .karajan/, .mcp.json and kj's lines in .claude/settings.local.json",
   "npm tools kj may have installed": "others may use them: npm rm -g <name> of squeezr-ai, @tobilu/qmd, openskills, lighthouse, @anthropic-ai/claude-code, @openai/codex",
   "other tools": "rtk init -g --uninstall; qmd collection remove <name>; claude mcp remove chrome-devtools; ~/.local/bin (osv-scanner, semgrep, kj)",
@@ -72,12 +73,14 @@ async function addFile({ items, left }, kind, file, edit) {
 }
 
 /** @returns {Promise<{ items: object[], left: { what: string, why: string }[] }>} */
-export async function collectPlan({ home, env }) {
+export async function collectPlan({ home, env, runtime }) {
   const plan = { items: [], left: [] };
   await addFile(plan, "hook", path.join(home, ".claude", "settings.json"), editJson(dropTrashHooks));
   for (const file of new Set([path.join(home, ".claude.json"), claudeConfigFile({ home, env })])) await addFile(plan, "mcp", file, editJson(dropKjServers));
   for (const dir of new Set([path.join(home, ".codex"), codexHome({ home, env })])) await addFile(plan, "mcp", path.join(dir, "config.toml"), editCodex);
   for (const name of [".bashrc", ".zshrc"]) await addFile(plan, "shell", path.join(home, name), editShell);
-  plan.left.push(...Object.entries(LEFT).map(([what, why]) => ({ what, why })));
+  const running = await collectRuntime(runtime);
+  plan.items.push(...running.items);
+  plan.left.push(...running.left, ...Object.entries(LEFT).map(([what, why]) => ({ what, why })));
   return plan;
 }
