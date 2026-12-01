@@ -53,6 +53,19 @@ describe("extractAddedLines", () => {
 });
 
 describe("scanDiff", () => {
+  it("rm-rf pattern catches every recursive spelling and stays linear", () => {
+    const rmRf = DESTRUCTIVE_PATTERNS.find(p => p.id === "rm-rf").pattern;
+    for (const cmd of ["rm -rf /", "rm -fr x", "rm -r x", "rm -R x", "rm -Rf x", "rm -R -f x", "rm -f -R x", "rm --recursive --force x"]) {
+      expect(rmRf.test(cmd), cmd).toBe(true);
+    }
+    for (const cmd of ["rm -f x", "rm --force x", "rm x", "git rm --cached x"]) {
+      expect(rmRf.test(cmd), cmd).toBe(false);
+    }
+    const start = Date.now();
+    rmRf.test("rm -" + "f".repeat(40000) + "!");
+    expect(Date.now() - start).toBeLessThan(200);
+  });
+
   it("detects rm -rf in added lines -> pass: false, critical", () => {
     const diff = makeDiff("src/deploy.sh", ['rm -rf /tmp/build'], ['#!/bin/bash', 'echo "deploying"']);
     const result = scanDiff(diff);
