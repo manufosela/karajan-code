@@ -8,6 +8,7 @@ import { getKarajanHome, getOllamaComposePath, getSonarComposePath } from "../..
 const box = (Id, Name, compose, ...volumes) => ({ Id, Name: `/${Name}`, Config: { Labels: compose ? { "com.docker.compose.project.config_files": compose } : {} }, Mounts: volumes.map((v) => ({ Type: "volume", Name: v })) });
 const WATCHER = "/usr/bin/node /kj/src/cli.js watch start --foreground";
 const BOARD = "/usr/bin/node /kj/packages/hu-board/src/server.js";
+const SPACED = { execPath: "/opt/my tools/node", board: "/a b (x)/hu-board/src/server.js", scripts: ["/a b (x)/bin/kj.js"] };
 
 describe("kj uninstall: containers and daemons (HU-5223)", () => {
   const watchers = join(getKarajanHome(), "watchers");
@@ -19,7 +20,7 @@ describe("kj uninstall: containers and daemons (HU-5223)", () => {
     if (!containers) return { exitCode: 1, stdout: "", stderr: "spawn docker ENOENT" };
     return { exitCode: 0, stdout: args[0] === "ps" ? containers.map((c) => c.Id).join("\n") : JSON.stringify(containers) };
   };
-  const collect = () => collectRuntime({ run, signal: (pid, name) => {
+  const collect = (install) => collectRuntime({ run, install, signal: (pid, name) => {
     if (name) signals.push([pid, name]);
     else if (!processes[pid]) throw new Error("ESRCH");
   } });
@@ -39,15 +40,11 @@ describe("kj uninstall: containers and daemons (HU-5223)", () => {
     await writeFile(boardPid, "14");
   });
 
-  it("collecting runs only read commands and stops nothing", async () => {
-    const { items } = await collect();
-    expect(items.map((i) => i.what)).toEqual(["container my-sonar (id-sonar)", "container kj-ollama (id-ollama)", "HU Board (pid 14)", "project watcher (pid 11)"]);
+  it("collecting only reads; applying removes its containers by id, never a volume, and leaves what is foreign", async () => {
+    const plan = await collect();
+    expect(plan.items.map((i) => i.what)).toEqual(["container my-sonar (id-sonar)", "container kj-ollama (id-ollama)", "HU Board (pid 14)", "project watcher (pid 11)"]);
     expect(calls.map((c) => c.slice(0, 2).join(" ")).filter((c) => !["docker ps", "docker inspect", "ps -ww"].includes(c))).toEqual([]);
     expect(signals).toEqual([]);
-  });
-
-  it("removes its own containers by id, never a volume; a same-name one and a foreign pid are left", async () => {
-    const plan = await collect();
     for (const item of plan.items) await item.apply();
     expect(calls.filter((c) => c[1] === "rm")).toEqual([["docker", "rm", "-f", "id-sonar"], ["docker", "rm", "-f", "id-ollama"]]);
     expect(calls.flat().filter((arg) => /volume|^-v$/.test(arg))).toEqual([]);
@@ -57,26 +54,32 @@ describe("kj uninstall: containers and daemons (HU-5223)", () => {
     expect(leftOf(plan)).not.toMatch(/postgres|pid 13/);
   });
 
-  it("does not signal a pid that changed hands after the plan", async () => {
-    const { items } = await collect();
-    processes = { 11: "vim", 14: "vim" };
-    for (const item of items.filter((i) => i.kind === "daemon")) await expect(item.apply()).rejects.toThrow(/no longer/);
-    expect(signals).toEqual([]);
+  it("owns a process only when its command executes kj's script, also under a path with spaces", async () => {
+    const daemons = async (install) => (await collect(install)).items.filter((i) => i.kind === "daemon");
+    for (const [script, install] of [[BOARD.split(" ")[1]], [SPACED.board, SPACED]]) {
+      Object.assign(processes, { 14: `vim ${script}`, 11: `node /tmp/other.js "${script}"` });
+      expect(await daemons(install)).toEqual([]);
+      Object.assign(processes, { 14: `/opt/bin/node --enable-source-maps ${script}`, 11: "/usr/local/bin/kj watch start --foreground" });
+      expect(await daemons(install)).toHaveLength(2);
+    }
+    Object.assign(processes, { 14: `${SPACED.execPath} ${SPACED.board}`, 11: `${SPACED.execPath} ${SPACED.scripts[0]} watch start` });
+    expect(await daemons(SPACED)).toHaveLength(2);
   });
 
-  it("signals the verified pid and keeps a pid file that now holds another one", async () => {
-    const { items } = await collect();
+  it("without docker says it in one line, plans the daemons, signals only a pid still kj's and keeps a reused pid file", async () => {
+    containers = null;
+    const { items: daemons, left } = await collect();
+    expect(daemons.map((i) => i.kind)).toEqual(["daemon", "daemon"]);
+    expect(left.filter(({ what }) => what.includes("docker"))).toHaveLength(1);
+    const planned = processes;
+    processes = { 11: "vim", 14: "vim" };
+    for (const item of daemons) await expect(item.apply()).rejects.toThrow(/no longer/);
+    expect(signals).toEqual([]);
+    processes = planned;
     const files = [boardPid, join(watchers, "mine.pid")];
     await Promise.all(files.map((f) => writeFile(f, "99")));
-    for (const item of items.filter((i) => i.kind === "daemon")) await item.apply();
+    for (const item of daemons) await item.apply();
     expect(signals).toEqual([[14, "SIGTERM"], [11, "SIGTERM"]]);
     expect(files.map((f) => existsSync(f))).toEqual([true, true]);
-  });
-
-  it("without docker says it in one line and still plans the daemons", async () => {
-    containers = null;
-    const plan = await collect();
-    expect(plan.items.map((i) => i.kind)).toEqual(["daemon", "daemon"]);
-    expect(plan.left.filter(({ what }) => what.includes("docker"))).toHaveLength(1);
   });
 });

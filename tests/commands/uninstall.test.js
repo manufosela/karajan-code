@@ -24,8 +24,7 @@ describe("kj uninstall (HU-5200)", () => {
   let home, out;
   const write = async (files) => { for (const [file, text] of Object.entries(files)) { await mkdir(dirname(join(home, file)), { recursive: true }); await writeFile(join(home, file), text); } };
   const files = async () => Object.fromEntries(await Promise.all(Object.keys(FOREIGN).map(async (file) => [file, await readFile(join(home, file), "utf8")])));
-  const noDocker = { run: async () => ({ exitCode: 1, stdout: "", stderr: "" }) };
-  const uninstall = (opts) => uninstallCommand({ home, env: {}, human: HUMAN, runtime: noDocker, print: (text) => out.push(text), ...opts });
+  const uninstall = (opts) => uninstallCommand({ home, env: {}, human: HUMAN, runtime: { run: async () => ({ exitCode: 1 }) }, print: (text) => out.push(text), ...opts });
   beforeEach(async () => {
     [home, out] = [await mkdtemp(join(tmpdir(), "kj-uninstall-")), []];
     await write(WITH_KJ);
