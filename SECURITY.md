@@ -48,6 +48,8 @@ The following are out of scope:
 - Vulnerabilities inside the SonarQube image (report to SonarSource; how kj starts it is in scope)
 - Denial of service via resource exhaustion (long-running tasks)
 
+What the verdict check proves: a member's account published a verdict for the exact diff of each commit. It does not prove who wrote it: whoever has the author's account can write that review. Where the repo has the Codex GitHub App, its own comment on the PR is the independent trace the check reads beside it. That comment never blocks by itself: what Codex found blocks through its open review threads.
+
 ---
 
 # Política de Seguridad
@@ -99,3 +101,5 @@ Fuera del alcance:
 - Vulnerabilidades en CLIs de IA de terceros (claude, codex, gemini, aider)
 - Vulnerabilidades dentro de la imagen de SonarQube (reportar a SonarSource; cómo la arranca kj está dentro del alcance)
 - Denegación de servicio por agotamiento de recursos (tareas de larga duración)
+
+Qué prueba el check de veredictos: que la cuenta de un miembro publicó un veredicto para el diff exacto de cada commit. No prueba quién lo escribió: quien tenga la cuenta del autor puede escribir esa review. Donde el repo tiene la GitHub App de Codex, su propio comentario en la PR es la huella independiente que el check lee al lado. Ese comentario nunca bloquea por sí solo: lo que Codex encontró bloquea a través de sus hilos de review abiertos.

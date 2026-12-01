@@ -58,7 +58,7 @@ describe("verifyPrReview --automatic-review codex-state", () => {
     const body = `- \`${HEAD.slice(0, 7)}\` fix: b: approved by codex (diff ${diffHash(DIFF).slice(0, 12)}) · sonar ok\n${MARKER(HEAD)}`;
     const calls = [];
     const r = await verify(fakeRun({ reviews: [{ body, author_association: "OWNER" }], calls }));
-    expect(r).toEqual({ ok: true, commits: 1, problems: [] });
+    expect(r).toEqual({ ok: true, commits: 1, problems: [], footprint: expect.objectContaining({ ok: false }) });
     expect(readComments(calls)).toBe(false);
   });
 

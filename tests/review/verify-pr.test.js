@@ -60,7 +60,7 @@ describe("verifyPrReview", () => {
   it("passes when a member's kj review for the head lists every commit with its diff hash", async () => {
     const body = await publishedBody();
     const r = await verifyPrReview({ projectDir: dir, pr: 7, run: fakeRun({ reviews: [{ body, author_association: "OWNER" }] }) });
-    expect(r).toEqual({ ok: true, commits: 2, problems: [] });
+    expect(r).toEqual({ ok: true, commits: 2, problems: [], footprint: expect.objectContaining({ ok: false }) });
   });
 
   // HU-4046: --no-verify skips the commit gate's Sonar check, so CI reads the proof on the published line.
@@ -70,7 +70,7 @@ describe("verifyPrReview", () => {
     const code = await verifyPrReview({ projectDir: dir, pr: 7, run: fakeRun({ reviews, names: { bbb2222: ["README.md"] } }) });
     expect(code.problems).toEqual(["aaa1111 (feat: a): its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr"]);
     const docs = await verifyPrReview({ projectDir: dir, pr: 7, run: fakeRun({ reviews, names: { aaa1111: ["README.md"], bbb2222: ["docs/x.md"] } }) });
-    expect(docs).toEqual({ ok: true, commits: 2, problems: [] });
+    expect(docs).toEqual({ ok: true, commits: 2, problems: [], footprint: expect.objectContaining({ ok: false }) });
   });
 
   it("a commit that only changes a source's type (git T) is code: listed as sonar n/a, it fails", async () => {
@@ -100,7 +100,7 @@ describe("verifyPrReview", () => {
     const body = posted[0].find((a) => a.startsWith("body=")).slice("body=".length);
     const ci = fakeRun({ reviews: [{ body, author_association: "OWNER" }], diffs: as(7) });
     const run = async (cmd, args, opts) => (cmd === "git" && args.includes("--abbrev=9") ? { exitCode: 0, stdout: seenByPublisher[args.at(-1)] } : ci(cmd, args, opts));
-    expect(await verifyPrReview({ projectDir: dir, pr: 7, run })).toEqual({ ok: true, commits: 2, problems: [] });
+    expect(await verifyPrReview({ projectDir: dir, pr: 7, run })).toEqual({ ok: true, commits: 2, problems: [], footprint: expect.objectContaining({ ok: false }) });
   });
 
   it("fails when no kj review was published on the PR", async () => {
@@ -116,7 +116,7 @@ describe("verifyPrReview", () => {
     const body = await publishedBody();
     const merges = { mmm3333: { parents: ["bbb2222", "main000"], tree: "t1", merged: { exitCode: 0, stdout: "t1\n" } } };
     const r = await verifyPrReview({ projectDir: dir, pr: 7, run: fakeRun({ reviews: [{ body, author_association: "OWNER" }], pr: MERGED, merges }) });
-    expect(r).toEqual({ ok: true, commits: 3, problems: [] });
+    expect(r).toEqual({ ok: true, commits: 3, problems: [], footprint: expect.objectContaining({ ok: false }) });
   });
 
   it("still asks a verdict of a merge whose tree is not the clean merge of its parents", async () => {
@@ -138,7 +138,7 @@ describe("verifyPrReview", () => {
     it("counts when its author has write permission on the repository", async () => {
       const body = await publishedBody();
       const r = await verifyPrReview({ projectDir: dir, pr: 7, run: fakeRun({ reviews: [by(body, "jorge")], permissions: { jorge: "write" } }) });
-      expect(r).toEqual({ ok: true, commits: 2, problems: [] });
+      expect(r).toEqual({ ok: true, commits: 2, problems: [], footprint: expect.objectContaining({ ok: false }) });
     });
 
     it("does not count with read permission, naming the login, the association and the permission", async () => {
