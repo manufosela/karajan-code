@@ -13,15 +13,15 @@ const foldBinaries = (patch) => patch.split(/^(?=diff --git )/m).map((section) =
   : section)).join("");
 
 /** --numstat ignores --text: a row an attribute hid is counted from its patch; a real binary keeps its dashes. */
-async function countHidden(numstat, separator, patchOf) {
+async function countHidden(numstat, patchOf, separator = numstat.includes("\0") ? "\0" : "\n") {
   const parts = numstat.split(separator);
   for (const [i, part] of parts.entries()) {
     if (!part.startsWith("-\t-\t")) continue;
     const path = part.slice(4); // empty in a -z rename: the old and the new path follow
-    const patch = await patchOf(path || parts[i + 2]);
-    const hunks = patch.indexOf("\n@@ ");
-    if (hunks === -1 || patch.includes("\0")) continue;
-    const count = (sign) => patch.slice(hunks).split("\n").filter((l) => l.startsWith(sign)).length;
+    const whole = await patchOf(path || parts[i + 2]); // a rename's destination in full: it tells a real binary
+    if (!whole.includes("\n@@ ") || whole.includes("\0")) continue;
+    const [, ...hunks] = (path ? whole : await patchOf(parts[i + 1], parts[i + 2])).split(/^(?=@@ )/m); // a pure rename has none
+    const count = (sign) => hunks.join("").split("\n").filter((l) => l.startsWith(sign)).length;
     parts[i] = `${count("+")}\t${count("-")}\t${path}`;
   }
   return parts.join(separator);
@@ -29,10 +29,10 @@ async function countHidden(numstat, separator, patchOf) {
 
 function oldGitReader(git, target) {
   const args = ["diff", "--text", ...NO_DRIVERS, target];
-  const patchOf = (path) => git([...args, "--unified=0", "--", `:(top,literal)${path}`]);
+  const patchOf = (...paths) => git([...args, "-M", "--unified=0", "--", ...paths.map((path) => `:(top,literal)${path}`)]);
   return async (extra = []) => {
     const out = await git([...args, ...extra]);
-    return extra.includes("--numstat") ? countHidden(out, extra.includes("-z") ? "\0" : "\n", patchOf) : foldBinaries(out);
+    return extra.includes("--numstat") ? countHidden(out, patchOf) : foldBinaries(out);
   };
 }
 

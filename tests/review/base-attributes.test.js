@@ -108,16 +108,22 @@ describe("a -diff in the diff under review", () => {
     expect(await review({ pr_size: "block" })).toMatchObject({ verdict: "rejected", reviewer });
   });
 
+  const oldReader = (warn) => baseDiffReader({ base: "origin/main", warn, git: async (args) => { if (args[0].startsWith("--attr-source")) throw new Error("unknown option"); return git("-c", "diff.renames=false", ...args); } });
   it("on a git without --attr-source is read as text with one warning, and counts", async () => {
     commitBase({});
     write({ ...HIDE, "x.js": lines(2), "logo.dat": "a\0b" });
     const warned = [];
-    const oldGit = async (args) => { if (args[0].startsWith("--attr-source")) throw new Error("unknown option"); return git(...args); };
-    const read = await baseDiffReader({ base: "origin/main", git: oldGit, warn: (m) => warned.push(m) });
+    const read = await oldReader((m) => warned.push(m));
     expect(await read()).toContain("+export const v1 = 1;");
     expect(await read()).toMatch(/^Binary files a\/logo\.dat and b\/logo\.dat differ\ndiff --git/m);
     expect(await read(["-M", "--numstat", "-z"])).toBe(["1\t0\t.gitattributes", "-\t-\tlogo.dat", "2\t0\tx.js", ""].join("\0"));
     expect(warned).toEqual([expect.stringMatching(/--attr-source.*2\.41/)]);
+  });
+  it.each([["one", lines(30), `${lines(29)}changed\n`, "1\t1"], ["none", lines(30), lines(30), "0\t0"], ["none, a binary", "a\0b\n", "a\0b\n", "-\t-"]])("a hidden rename counts only the lines it changes there: %s", async (_name, before, after, counts) => {
+    commitBase({ ".gitattributes": "*.js -diff\n", "x.js": before });
+    git("mv", "x.js", "y.js");
+    write({ "y.js": after });
+    expect(await (await oldReader(() => {}))(["-M", "--numstat", "-z"])).toBe(`${counts}\t\0x.js\0y.js\0`);
   });
 });
 
