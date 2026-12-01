@@ -26,6 +26,16 @@ Override priority: **CLI flags > local config > project config > global config >
 
 Since v1.57.1, the YAML config loader tolerates duplicated keys in user config files. If a key appears more than once, the last value wins without raising an error.
 
+### Trusting a repo's config
+
+The project config travels with the repo, and some of its keys decide a command kj runs or a host it sends to. `kj trust` lets you see them before you accept them. Approving is a human act: type it in your own terminal, agent sessions are refused.
+
+```bash
+kj trust            # this repo's state and each sensitive key with its value
+kj trust --approve  # accept the values shown (asks you to confirm)
+kj trust --revoke   # stop trusting them
+```
+
 ---
 
 ## Essential Configuration

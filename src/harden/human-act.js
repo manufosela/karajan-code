@@ -164,6 +164,7 @@ export const HUMAN_ACTS = Object.freeze({
   "release-approve": { label: "kj release approve", module: "src/commands/release-approve.js" },
   // HU-4897 (ADR 0015): a standing exception lifts a gate, so only a person grants it.
   "policy-grant": { label: "kj policy grant", module: "src/commands/policy.js" },
+  "trust-approve": { label: "kj trust --approve", module: "src/commands/trust.js" },
 });
 
 /**

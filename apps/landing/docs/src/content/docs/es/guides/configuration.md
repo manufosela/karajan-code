@@ -26,6 +26,16 @@ Prioridad de override: **Flags CLI > config local > config proyecto > config glo
 
 Desde v1.57.1, el cargador de config YAML tolera claves duplicadas en ficheros de configuracion del usuario. Si una clave aparece mas de una vez, el ultimo valor gana sin producir error.
 
+### Confiar en la configuración de un repo
+
+La configuración del proyecto viaja con el repo, y algunas de sus claves deciden un comando que kj ejecuta o un host al que envía datos. `kj trust` te permite verlas antes de aceptarlas. Aprobar es un acto humano: tecléalo en tu propia terminal, las sesiones de agente se rechazan.
+
+```bash
+kj trust            # estado del repo y cada clave sensible con su valor
+kj trust --approve  # acepta los valores mostrados (te pide confirmación)
+kj trust --revoke   # deja de confiar en ellos
+```
+
 ---
 
 ## Configuracion Esencial
