@@ -18,6 +18,7 @@ import { isSealCommit } from "./seal-commit.js";
 import { isRosterCommit } from "./roster-commit.js";
 import { sonarSourcesOf } from "./sonar-requirement.js";
 import { unresolvedThreadProblems } from "./review-threads.js";
+import { readFootprint } from "./codex-footprint.js";
 
 // The marker of a kj review for any head: what MARKER writes up to the head itself.
 const MARKER_PREFIX = MARKER("\0").split("\0")[0];
@@ -30,6 +31,9 @@ const NO_SONAR = "its verdict carries no Sonar proof: run kj review --staged wit
 const AUTOMATIC_REVIEWS = new Set(["codex-state"]);
 // HU-4787: how often the PR comments are re-read while waiting for the bot.
 const POLL_MS = 30_000;
+// HU-5197: what may still become a review of the head, and how long it is waited for.
+const UNSETTLED = new Set(["other-commit", "in-progress"]);
+const FOOTPRINT_MINUTES = 5;
 
 /** The commits each kj review lists; a line with its Sonar proof wins over one without it. */
 function listedCommits(kjReviews) {
@@ -81,7 +85,7 @@ async function automaticReviewProblems({ projectDir, pr, run, info, wait }) {
     if (res.exitCode !== 0) throw new Error(`gh api comments failed: ${(res.stderr || res.stdout || "").trim()}`);
     return (res.stdout || "").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   };
-  const { comments, timedOut } = await waitForBot({ read, head: info.headRefOid, ...wait });
+  const { value: comments, timedOut } = await pollUntil({ read, settled: (rows) => botSettled(rows, info.headRefOid), ...wait });
   const canWrite = (login) => canWriteRepo(login, { projectDir, run });
   const judged = await judgeAutomaticReview({ comments, head: info.headRefOid, files, prAuthor: String(info.author?.login ?? ""), canWrite });
   const waited = timedOut ? [`waited ${wait.minutes} minute(s) and the bot has not reviewed the head ${info.headRefOid.slice(0, 7)}`] : [];
@@ -101,18 +105,26 @@ function botSettled(comments, head) {
 }
 
 /**
- * HU-4787: re-reads the comments every POLL_MS until the bot reviewed the head or the deadline
- * passes; the last sleep ends at the deadline, never past it.
+ * HU-4787: re-reads every POLL_MS until what it read is settled or the deadline passes; the last
+ * sleep ends at the deadline, never past it. With no minutes it reads once.
  */
-async function waitForBot({ read, head, minutes = null, sleep, now }) {
+async function pollUntil({ read, settled, minutes = null, sleep, now }) {
   const deadline = minutes === null ? 0 : now() + minutes * 60_000;
   for (;;) {
-    const comments = await read();
-    if (minutes === null || botSettled(comments, head)) return { comments, timedOut: false };
+    const value = await read();
+    if (minutes === null || settled(value)) return { value, timedOut: false };
     const left = deadline - now();
-    if (left <= 0) return { comments, timedOut: true };
+    if (left <= 0) return { value, timedOut: true };
     await sleep(Math.min(POLL_MS, left));
   }
+}
+
+/** HU-5197: the Codex app's footprint on the head, never a problem by itself: the bot may not rewrite its comment when a thread is resolved. */
+async function codexFootprint({ projectDir, pr, run, head, sleep, now }) {
+  const read = () => readFootprint({ projectDir, pr, head, run });
+  const { value } = await pollUntil({ read, settled: ({ state }) => !UNSETTLED.has(state), minutes: FOOTPRINT_MINUTES, sleep, now });
+  const sha = head.slice(0, 7);
+  return value.state === "reviewed" ? { ok: true, sha } : { ok: false, sha, why: value.why };
 }
 
 /** The problems of a PR with no kj review by a member; the automatic review, when asked for, may cover it. */
@@ -144,7 +156,7 @@ function changesRequested(reviews) {
  *   may cover a PR with no kj review by a member; null (the default) never reads it.
  * @param {{waitAutomatic?: number | null}} options HU-4787: minutes (integer 1..60) to wait for the bot
  *   to review the head, polling every 30 s; needs automaticReview. sleep(ms) and now() are injectable.
- * @returns {Promise<{ok: boolean, commits: number, problems: string[], sealCommits?: string[], automaticReview?: true}>}
+ * @returns {Promise<{ok: boolean, commits: number, problems: string[], sealCommits?: string[], automaticReview?: true, footprint?: {ok: boolean, sha: string, why?: string}}>}
  */
 export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed = null, config = {}, automaticReview = null, waitAutomatic = null, sleep = delay, now = Date.now }) {
   if (automaticReview !== null && !AUTOMATIC_REVIEWS.has(automaticReview)) {
@@ -193,8 +205,9 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
   // HU-4774: covered by the automatic review, no kj review exists, so no per-commit verdict applies.
   const missing = kjReviews.length === 0 && !onlySeals;
   if (missing) problems.splice(0, problems.length, ...(await noKjReviewProblems({ projectDir, pr, run, info, automaticReview, rejected: judged.rejected, wait })));
+  const footprint = missing || onlySeals ? null : await codexFootprint({ projectDir, pr, run, head: info.headRefOid, sleep, now });
   problems.push(...changesRequested(reviews));
   problems.push(...(await unresolvedThreadProblems({ projectDir, pr, author: info.author?.login, run })));
   const covered = missing && problems.length === 0;
-  return { ok: problems.length === 0, commits: commits.length, problems, ...(covered ? { automaticReview: true } : {}), ...(sealCommits.length > 0 ? { sealCommits } : {}), ...(rosterCommits.length > 0 ? { rosterCommits } : {}) };
+  return { ok: problems.length === 0, commits: commits.length, problems, ...(footprint ? { footprint } : {}), ...(covered ? { automaticReview: true } : {}), ...(sealCommits.length > 0 ? { sealCommits } : {}), ...(rosterCommits.length > 0 ? { rosterCommits } : {}) };
 }
