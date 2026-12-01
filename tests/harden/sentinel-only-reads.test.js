@@ -4,10 +4,10 @@ import { onlyReads } from "../../src/harden/sentinel/sentinel-shell.mjs";
 
 const YES = [
   'for f in a b; do grep -n x "$f"; done', 'for f in src/*.js; do\n  echo "== $f"\n  head -3 "$f"\ndone',
-  "sed -n '$p' f", "sed -n 1,20p f", "cd /tmp/x && git status", 'grep "$f" f', "grep 'x$' f", 'cat ${f} "${1}" $2',
+  "sed -n '$p' f", "sed -n 1,20p f", "cd /tmp/x && ls", 'grep "$f" f',"grep 'x$' f", 'cat ${f} "${1}" $2',
   "echo $(wc -l < f)", 'echo "n: $(cat f | wc -l)"', "for a in x y\ndo for b in z; do echo $a$b; done\ndone | wc -l",
   "cat a | tr a-z A-Z | cut -d: -f1", "dirname a/b && basename a/b && pwd", "grep x f 2>/dev/null || true",
-  "grep x f &>/dev/null; ls 1>&2", "grep x f >/dev/null 2>&1", "git log --oneline -3 | head -2", 'cat "a;b|c.txt" a#b',
+  "grep x f &>/dev/null; ls 1>&2", "grep x f >/dev/null 2>&1", 'cat "a;b|c.txt" a#b',
 ];
 
 // A write, or simply not on the list (ADR 0014): not listed is no.
@@ -16,7 +16,9 @@ const NO = [
   "sort f", "sort -o out in", "sort {-o,out} in", "uniq f", "uniq a b", "pushd /tmp", "popd", "cd", "cd && ls", "cd -", "cd a b", "cd $L", "cd $(pwd)", "cd -P /tmp",
   "sed -i s/a/b/ f", "sed -n 'w out' f", "sed -n 1p -i f", "sed 1p f", 'sed -n "$S" f', "sed -n 1p $f", "$CMD x", '"$CMD" x',
   "grep x > $OUT", "grep x f > out", "grep x f >> out", "grep x f &> out", "grep x f >& out", "grep x f >| out", "cat < $IN", "cat {PATH}>/dev/null; ls",
-  "git diff --output=x", "git diff --outp=x", "git diff --ext-diff", "git log --textconv", "git log $REF", "git log $(pwd)", "git checkout -- f", "git -c core.pager=sh log",
+  // git runs what its config names (diff.external, textconv, fsmonitor): no form of it is proven.
+  "git status", "git log --oneline -3 | head -2", "git show HEAD", "git diff", "git blame f", "cd /tmp/x && git status",
+  "echo $(git status)", "for f in a; do git log $f; done", "git diff --output=x", "git checkout -- f", "git -c core.pager=sh log",
   "for f in a; do rm $f; done", "for f in a; do cat $f; done; rm a", "for f in $(rm x); do cat f; done", "for f in $(ls); do ls; done", "for f in $x; do ls; done",
   "for $x in a; do ls; done", "for F in a; do ls; done", '"for" f in a; do ls; done', "for PATH in .; do ls; done", "for RANDOM in 'a[$(touch x)]'; do ls; done", "for f in a; do ls",
   "while true; do pwd; done", "until true; do pwd; done", "if true; then ls; fi", "{ cat a; }", "(ls)", "(ls", "ls() { rm a; }; ls", "function ls { rm a; }",

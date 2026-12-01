@@ -366,12 +366,10 @@ const lex = (src, at = 0, nested = false) => {
 };
 
 const PLAIN = new Set([...READERS, "tr", "cut", "basename", "dirname", "pwd", "true", "echo"]);
-const GIT_WRITES = ["--output", "--ext-diff", "--textconv"]; // git takes them abbreviated too
-const gitWrites = (v) => GIT_WRITES.some((o) => v.startsWith(o) || (v.length > 3 && o.startsWith(v.split("=")[0])));
+// No git here: it runs what its config names (diff.external, textconv, fsmonitor), as in READERS.
 const FORMS = {
   cd: (args) => args.length === 1 && !args[0].v.startsWith("-"),
   sed: ([flag, script, ...files]) => flag?.v === "-n" && /^[0-9$,;p ]+$/.test(script?.v) && files.every((w) => !w.v.startsWith("-")),
-  git: (args) => /^(?:log|show|diff|status|blame)$/.test(args[0]?.v) && !args.some((w) => gitWrites(w.v)),
 };
 const proveCommand = ([name, ...args]) => need(PLAIN.has(name.v)
   || (Object.hasOwn(FORMS, name.v) && args.every((w) => !w.exp && !w.glob) && FORMS[name.v](args)));
