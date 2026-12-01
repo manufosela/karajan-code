@@ -16,13 +16,16 @@ import { AI_ATTRIBUTION } from "./hook-templates.js";
 // a comment (the practice kj audit demands). To bump one:
 //   gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
 export const PINNED_ACTIONS = {
-  checkout: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
-  setupNode: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4",
-  setupPython: "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5",
-  setupGo: "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5",
+  checkout: "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5",
+  setupNode: "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6",
+  setupPython: "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6",
+  setupGo: "actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6",
   setupPhp: "shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2",
-  setupJava: "actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4",
+  setupJava: "actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5",
 };
+
+// HU-5187: setup-node v5+ caches by itself when package.json names npm as packageManager; no step here asks for it.
+const NO_AUTO_CACHE = "          package-manager-cache: false";
 
 export const NO_AI_ATTRIBUTION_WORKFLOW = [
   "name: Block AI attribution",
@@ -134,6 +137,7 @@ export const policyWorkflowFor = (kjVersion, kjName = "karajan-code") => [
   `      - uses: ${PINNED_ACTIONS.setupNode}`,
   "        with:",
   "          node-version: 22",
+  NO_AUTO_CACHE,
   "      - name: kj policy check (strict) on the PR diff",
   "        env:",
   "          BASE_REF: ${{ github.base_ref }}",
@@ -180,6 +184,7 @@ export const verdictsWorkflowFor = (kjVersion, kjName = "karajan-code", { automa
   `      - uses: ${PINNED_ACTIONS.setupNode}`,
   "        with:",
   "          node-version: 22",
+  NO_AUTO_CACHE,
   "      - name: Every commit has its published cross-AI verdict",
   "        env:",
   // Set on pull_request and pull_request_review alike (github.base_ref is empty on a review).
@@ -220,6 +225,7 @@ export const secretsWorkflowFor = (kjVersion, kjName = "karajan-code") => [
   `      - uses: ${PINNED_ACTIONS.setupNode}`,
   "        with:",
   "          node-version: 22",
+  NO_AUTO_CACHE,
   "      # No ~/.karajan/privacy.yml (the personal denylist) in CI: only credential shapes block, generic PII warns.",
   "      - name: No credentials in the PR's added lines",
   "        env:",
@@ -293,6 +299,7 @@ const nodeSetupSteps = (pm, nodeVersion = null) => [
   `      - uses: ${PINNED_ACTIONS.setupNode}`,
   "        with:",
   nodeVersionLine(nodeVersion),
+  NO_AUTO_CACHE,
   ...(PM_COMMANDS[pm] || PM_COMMANDS.npm).setup,
   `      - run: ${(PM_COMMANDS[pm] || PM_COMMANDS.npm).install}`,
 ];
@@ -460,6 +467,7 @@ export const shrinkBudgetWorkflowFor = (kjVersion, kjName = "karajan-code") => [
   `      - uses: ${PINNED_ACTIONS.setupNode}`,
   "        with:",
   "          node-version: 22",
+  NO_AUTO_CACHE,
   "      - name: Net LOC delta within budget",
   "        env:",
   "          BASE_REF: ${{ github.base_ref }}",
@@ -542,6 +550,7 @@ export function mutationWorkflowFor(language, pm = "npm") {
     `      - uses: ${PINNED_ACTIONS.setupNode}`,
     "        with:",
     "          node-version: 22",
+    NO_AUTO_CACHE,
     ...toolchain,
     "      - name: Mutation testing (advisory, never blocks a PR)",
     "        continue-on-error: true",
@@ -572,6 +581,7 @@ export function stewardWorkflowFor(kjVersion, pkgName = "karajan-code") {
     `      - uses: ${PINNED_ACTIONS.setupNode}`,
     "        with:",
     '          node-version: "22"',
+    NO_AUTO_CACHE,
     `      - run: npm install -g ${pkgName}@${kjVersion}`,
     "      - name: Sweep (a broken invariant must not stop the report)",
     "        env:",
