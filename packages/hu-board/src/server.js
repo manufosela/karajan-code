@@ -16,6 +16,7 @@ import governanceRoutes from './routes/governance.js';
 import lanesRoutes from './routes/lanes.js';
 import accountsRoutes from './routes/accounts.js';
 import { authMiddleware } from './auth.js';
+import { hostGuard } from './host-guard.js';
 import { getOrCreateToken, getTokenPath } from './token-store.js';
 import { createRequire } from 'node:module';
 import { createTerminalManager } from './terminal.js';
@@ -305,6 +306,7 @@ async function main() {
   // node-pty es CJS nativo y @xterm se localiza por resolve: require clásico.
   const requireCjs = createRequire(import.meta.url);
   app.use(...buildSecurityMiddleware());
+  app.use(hostGuard()); // HU-5204: before auth and every route, static files included.
   app.use(express.json());
   app.use(express.static(PUBLIC_DIR, { setHeaders: noStoreHeaders, etag: false, lastModified: false }));
   app.use('/api', buildRateLimiter(), authMiddleware(), apiRoutes);

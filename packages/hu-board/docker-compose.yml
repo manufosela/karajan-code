@@ -8,4 +8,5 @@ services:
     environment:
       - KJ_HOME=/data
       - HU_BOARD_TOKEN=${HU_BOARD_TOKEN:-}
+      - HU_BOARD_ALLOWED_HOSTS=${HU_BOARD_ALLOWED_HOSTS:-}
     restart: unless-stopped

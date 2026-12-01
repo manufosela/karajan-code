@@ -9,6 +9,7 @@
 import { Router } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 
+import { isUpgradeAllowed } from './host-guard.js';
 import { requestProjectDir } from './project-dir.js';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -55,7 +56,7 @@ export function attachTerminalWs(server, manager) {
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname !== WS_PATH) return;
-    if (!LOOPBACK.has(req.socket.remoteAddress)) {
+    if (!LOOPBACK.has(req.socket.remoteAddress) || !isUpgradeAllowed(req)) {
       socket.destroy();
       return;
     }
