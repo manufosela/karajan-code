@@ -988,6 +988,18 @@ export function registerMeta(program, { pkgVersion }) {
       });
     });
 
+  // HU-5244: what the repo's config makes kj run or contact; --approve is a human act.
+  program.command("trust")
+    .description("Show what this repo's config makes kj run or contact; a person approves it")
+    .option("--approve", "Approve the values shown (a human act)")
+    .option("--revoke", "Stop trusting this repo's config")
+    .action(async (flags) => {
+      await withConfig(pkgVersion, "trust", flags, async ({ config }) => {
+        const { trustCommand } = await import("../commands/trust.js");
+        await trustCommand({ flags, kjVersion: pkgVersion, projectDir: config?.projectDir || process.cwd() });
+      });
+    });
+
   // KJC-TSK-1369 (ADR 0037): the audit job on every push to the protected branch.
   program.command("main-guard")
     .description("Audit a push to the protected branch: merges without their required checks, and the protection (exit 1 with a markdown report)")

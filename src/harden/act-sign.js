@@ -56,6 +56,11 @@ const EXPLAIN = {
     "El panel es tuyo: un agente no puede elegir a su propio revisor ni a su árbitro (ADR 0018).",
     "Un panel cambiado sin tu firma dejaría al agente poner como revisor a quien le conviene.",
   ],
+  "trust-approve": [
+    "Se da por bueno lo que la configuración de este repo hace que kj ejecute y los hosts a los que envía (kj trust --approve).",
+    "La configuración viaja con el repo: solo una persona acepta sus comandos y sus destinos.",
+    "Una aprobación ajena dejaría a la configuración del repo ejecutar en tu máquina o sacar tu código.",
+  ],
   "policy-grant": [
     "Se registra una excepción permanente (kj policy grant) que levanta la regla que ves, hasta la fecha y con el motivo indicados.",
     "Una excepción levanta un gate que vigila al agente: solo una persona lo levanta (ADR 0015).",

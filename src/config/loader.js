@@ -111,6 +111,13 @@ async function loadProjectPricingOverrides(projectDir = process.cwd()) {
   return pricing;
 }
 
+/** HU-5244: what the repo's own files put into the config, without the global or the local layer. */
+export async function loadProjectLayer(projectDir = process.cwd()) {
+  const config = (await loadProjectConfig(projectDir)) ?? {};
+  const pricing = await loadProjectPricingOverrides(projectDir);
+  return pricing ? mergeDeep(config, { budget: { pricing } }) : config;
+}
+
 export async function loadConfig(projectDir) {
   const configPath = getConfigPath();
   const projectPricing = await loadProjectPricingOverrides(projectDir);
