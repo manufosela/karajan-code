@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.45.0: a security release: agents get only their own environment, the reviewer only reads, verdicts are harder to forge (current)
+### v5.46.0: trust before running: a cloned repo's config waits for your approval, CI reads the Codex review, the lane guard lets what only reads pass (current)
+
+kj trust shows what a repo's versioned config makes kj run or contact, and none of those values is used until you approve it once with `kj trust --approve`. CI reads the footprint of the Codex GitHub App on the PR's last commit, next to the kj review. `kj doctor` and `kj harden` say when the host sandbox is off. kj stage shows which Claude account each session runs on. The lane guard passes what it cannot read with one warning per session, and denies it only while another live session holds a lane. It never blocks a command that only reads.
+
+### v5.45.0: a security release: agents get only their own environment, the reviewer only reads, verdicts are harder to forge
 
 A security release. Agents run with the environment kj builds for them and nothing from your shell; the reviewer runs read only, with no MCP servers; review verdicts live where an agent session cannot write them; a diff is read with the git attributes of its base, so it cannot hide or exempt its own files. `kj uninstall` shows what kj wrote outside your projects and, with `--yes` from your own terminal, removes it. ai-trash is now opt-in per project.
 
