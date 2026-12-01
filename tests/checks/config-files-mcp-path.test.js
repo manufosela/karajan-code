@@ -42,6 +42,30 @@ describe("inLinkedWorktree (KJC-BUG-0474)", () => {
   });
 });
 
+describe.skipIf(process.platform === "win32")("remediate writes ~/.claude.json atomically (HU-5207)", () => {
+  it("keeps the symlink and the mode, and leaves no temp file", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "kj-mcp-repair-"));
+    try {
+      const real = path.join(root, "real.json");
+      const claudeJsonPath = path.join(root, ".claude.json");
+      fs.writeFileSync(real, JSON.stringify({ mcpServers: { "karajan-mcp": { args: ["/gone/src/mcp/server.js"] } } }));
+      fs.chmodSync(real, 0o640);
+      fs.symlinkSync(real, claudeJsonPath);
+      const check = getConfigFileChecks().find((c) => c.name === "agent-config:karajan-mcp-path");
+
+      const result = await check.remediate({ extra: { claudeJsonPath, correct: null } });
+
+      expect(result.fixed).toBe(true);
+      expect(fs.lstatSync(claudeJsonPath).isSymbolicLink()).toBe(true);
+      expect(fs.statSync(real).mode & 0o777).toBe(0o640);
+      expect(JSON.parse(fs.readFileSync(real, "utf8"))).toEqual({ mcpServers: {} });
+      expect(fs.readdirSync(root).sort()).toEqual([".claude.json", "real.json"]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("karajanMcpServerPath (KJC-BUG-0171)", () => {
   it("returns the registered mcp server path", () => {
     const cfg = { mcpServers: { "karajan-mcp": { command: "node", args: ["/tmp/x/src/mcp/server.js"], cwd: "/tmp/x" } } };
