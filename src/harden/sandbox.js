@@ -7,8 +7,10 @@
  * bwrap has an AppArmor profile). So the probe runs first, on this machine.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { delimiter, dirname, join, sep } from "node:path";
 import { spawnSync } from "node:child_process";
+import { trustStorePath } from "../trust/store.js";
 
 const USERNS_SYSCTL = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 
@@ -77,6 +79,12 @@ const METHOD_SANDBOX = {
   ],
 };
 
+const tildeForm = (p) => (p.startsWith(homedir() + sep) ? `~/${p.slice(homedir().length + 1).replaceAll(sep, "/")}` : p);
+// HU-5254: the store of trusted repos lies inside the writable ~/.karajan. The resolved one is
+// read at install time (KARAJAN_HOME, KJ_HOME); the default is always denied too.
+export const trustStoreDenied = (home) => tildeForm(trustStorePath(home));
+const trustStoreDeny = () => ["~/.karajan/trusted-repos.json", trustStoreDenied()];
+
 const union = (have, add) => [...new Set([...(Array.isArray(have) ? have : []), ...add])];
 // KJC-BUG-0625 (#4494): denying the lanes from the main checkout's settings left the session's own
 // lane read-only for Bash; the Sentinel's cross-lane guard confines Bash instead. An earlier kj wrote it.
@@ -93,7 +101,7 @@ function withMethodSandbox(settings) {
       enabled: true,
       allowUnsandboxedCommands: false,
       excludedCommands: union(sb.excludedCommands, METHOD_SANDBOX.excludedCommands),
-      filesystem: { ...fsCfg, denyWrite: union(fsCfg.denyWrite, METHOD_SANDBOX.denyWrite).filter((d) => !RETIRED_DENY.has(d)), allowWrite: union(fsCfg.allowWrite, METHOD_SANDBOX.allowWrite) },
+      filesystem: { ...fsCfg, denyWrite: union(fsCfg.denyWrite, [...METHOD_SANDBOX.denyWrite, ...trustStoreDeny()]).filter((d) => !RETIRED_DENY.has(d)), allowWrite: union(fsCfg.allowWrite, METHOD_SANDBOX.allowWrite) },
       // KJC-TSK-1656 (#4499): a dev server the agent starts is reachable from the browser. Claude
       // Code honours it on macOS; on Linux the sandbox's localhost stays private (sentinel guide).
       network: { ...net, allowLocalBinding: net.allowLocalBinding ?? true, allowedDomains: union(net.allowedDomains, METHOD_SANDBOX.allowedDomains) },

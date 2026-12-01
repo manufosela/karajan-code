@@ -2,7 +2,7 @@
 // ADR 0014). Inside the repo, files are written through Edit/Write only, the path
 // every gate guards. Copied byte for byte into .karajan/harness; `root` injected.
 // The stated limit: a program you run can write files; only a sandbox stops that.
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { headIndex, shellSegments, withoutRedirections } from "./sentinel-shell.mjs";
@@ -107,6 +107,27 @@ export const realRelatives = (p, root) => {
     return [p, resolve(p)].map((f) => relative(top, realTarget(f)).replaceAll("\\", "/"));
   } catch {
     return null;
+  }
+};
+
+/** Device and inode, exact (bigint), or undefined for what does not exist. */
+const inodeOf = (p) => {
+  const st = statSync(p, { bigint: true, throwIfNoEntry: false });
+  return st && `${st.dev}:${st.ino}`;
+};
+
+/**
+ * HU-5254: does a write to p land on file? Real paths, case aside (disks that ignore it), or one inode
+ * (a hard link). Unresolvable is no: realRelatives denies such a p, and no other path writes such a file.
+ * @param {string} p @param {string} file @returns {boolean}
+ */
+export const landsOn = (p, file) => {
+  try {
+    const real = realTarget(file);
+    const node = inodeOf(real);
+    return [p, resolve(p)].map(realTarget).some((f) => f.toLowerCase() === real.toLowerCase() || (node !== undefined && inodeOf(f) === node));
+  } catch {
+    return false;
   }
 };
 

@@ -16,9 +16,9 @@ import { doc, CODE, TESTS, ROOT, BASE_BRANCHES, CARD, STATE, branchOf, cardOf, e
 // KJC-TSK-0915 (ADR 0014): the shell reader is a real, unit-tested module copied here as is.
 import { commitStaging, isGhIssueCreate, isPublishCommand, isReadOnlyCommand, onlyReads, optionValues, pathTokens, shellSegments, stripInertQuotes, stripTextOptionValues, stripTextOnlyCommandValues } from "./sentinel-shell.mjs";
 import { DISCARD_VERBS, discardOf, foreignLost, removedFiles } from "./sentinel-discard.mjs";
-import { realRelatives, sandboxCovers, shellWrites, writesRepo } from "./sentinel-bash-write.mjs";
+import { landsOn, realRelatives, sandboxCovers, shellWrites, writesRepo } from "./sentinel-bash-write.mjs";
 import { blockingDeny, pendingHandoffs } from "./sentinel-handoffs.mjs";
-import { sentinelLang, t } from "./sentinel-i18n.mjs";
+import { karajanHome, sentinelLang, t } from "./sentinel-i18n.mjs";
 const EDIT_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 const inOrder = (want, got) => { let i = 0; for (const w of got) if (w === want[i] && ++i === want.length) return true; return false; };
 // KJC-BUG-0333: a publish is read per simple command by the shell reader, so
@@ -105,7 +105,8 @@ process.stdin.on("end", () => {
       // As given: a relative target is joined to the session's cwd, never normalized ("link/.." stays).
       const given = isAbsolute(String(target)) ? String(target) : `${cwd || process.cwd()}/${target}`;
       const reals = relT ? realRelatives(given, targetTop) : [];
-      if (relT && (PROTECTED.test(relT) || reals === null || reals.some((r) => PROTECTED.test(r)))) {
+      // HU-5254: the store of trusted repos (src/trust/store.js) decides which commands of a config kj runs.
+      if (relT && (PROTECTED.test(relT) || reals === null || reals.some((r) => PROTECTED.test(r)) || landsOn(given, join(karajanHome(), "trusted-repos.json")))) {
         console.error(t("supervisor_file", lang, { file: relT }) + doc("supervisor"));
         process.exit(2);
       }

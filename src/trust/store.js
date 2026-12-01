@@ -10,10 +10,11 @@ const sortedKeys = (_key, v) => (v && typeof v === "object" && !Array.isArray(v)
 const digestOf = (projectConfig) => createHash("sha256").update(JSON.stringify(sensitiveOf(projectConfig), sortedKeys)).digest("hex");
 /** The git common dir, which every worktree of the repo shares; outside git, the folder. */
 const repoKey = (projectDir) => fs.realpathSync(gitOrNull(["rev-parse", "--path-format=absolute", "--git-common-dir"], projectDir) ?? projectDir);
+export const trustStorePath = (home = getKarajanHome()) => path.join(home, "trusted-repos.json");
 
 /** Its creation time is set the first time it is written. Throws on a store it cannot read. */
 async function readStore(home, now) {
-  const file = path.join(home, "trusted-repos.json");
+  const file = trustStorePath(home);
   const text = await readIfPresent(file);
   let repos = { createdAt: now.toISOString() };
   try { if (text !== null) repos = JSON.parse(text); } catch { repos = null; }
