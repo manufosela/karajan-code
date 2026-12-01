@@ -7,11 +7,12 @@ import { sonarUp, checkVmMaxMapCount } from "../sonar/manager.js";
 import { ollamaUp, waitForOllamaReady, normalizeOllamaConfig } from "../rag/ollama-manager.js";
 import { checkOllamaCapability, pullOllamaModel } from "../rag/ollama-capability.js";
 import { exists, ensureDir } from "../utils/fs.js";
-import { ensureContractBlockPresent, ensureGateTrackable } from "../review/gate-gitignore.js";
+import { ensureContractBlockPresent, ensureGateTrackable, excludeLocalArtifacts, PERSONAL_EXCLUDES } from "../review/gate-gitignore.js";
 import { getKarajanHome } from "../utils/paths.js";
 import { getTemplatesRoot } from "../utils/templates-root.js";
 import { detectAvailableAgents } from "../utils/agent-detect.js";
 import { createWizard, isTTY } from "../utils/wizard.js";
+import { detectRulesync } from "../utils/rulesync.js";
 import { offerRulesyncAdoption } from "../utils/rulesync-adopt.js";
 import { runCommand } from "../utils/process.js";
 import { getInstallCommand } from "../utils/os-detect.js";
@@ -26,6 +27,7 @@ import { detectQmd } from "../utils/qmd-detect.js";
 import { installQmd } from "../utils/qmd-install.js";
 import { registerQmdCollections } from "../utils/qmd-collection.js";
 import { isGitRepo } from "../harden/harden-engine.js";
+import { assertNothingTracked } from "../harden/personal-mode.js";
 import { isPhoneEnrolled } from "../harden/phone-sign.js";
 import { identityCommand } from "./identity.js";
 import { installKarajanCommands } from "./init-atril.js";
@@ -815,12 +817,15 @@ export async function initCommand({ logger, flags = {} }) {
   }
   const { configPath, scope } = await resolveConfigScope({ flags, interactive });
   logger.info(`Config scope: ${scope} → ${configPath}`);
+  const { config } = await loadConfig();
+  const personal = config.harden?.personal === true; // HU-5202: no team file is written; it refuses first, a subdirectory included
+  const personalRepo = personal && (isGitRepo(process.cwd()) || (await runCommand("git", ["-C", process.cwd(), "rev-parse"])).exitCode === 0);
+  if (personalRepo) assertNothingTracked(process.cwd());
   const karajanDir = path.join(process.cwd(), ".karajan");
   await ensureDir(karajanDir);
   const reviewRulesPath = path.resolve(karajanDir, "review-rules.md");
   const coderRulesPath = path.resolve(karajanDir, "coder-rules.md");
 
-  const { config } = await loadConfig();
   // KJC-BUG-0087: ask "reconfigure?" only when a config exists AT THE CHOSEN
   // scope path — not when the global cascade has one. Picking local scope in a
   // fresh dir must not report the unrelated global config as "already exists".
@@ -836,8 +841,9 @@ export async function initCommand({ logger, flags = {} }) {
   await handleConfigSetup({ config, configExists, interactive, configPath, logger });
   await ensureReviewRules(reviewRulesPath, logger);
   await ensureCoderRules(coderRulesPath, { config, projectDir: process.cwd(), logger });
-  await ensureGitignoreEntries(process.cwd(), logger);
-  await installSkills(logger, interactive, flags.rulesync !== false);
+  if (personalRepo) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES);
+  if (!personal) await ensureGitignoreEntries(process.cwd(), logger);
+  if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive, flags.rulesync !== false);
   await bootstrapOllama({ flags, config, logger, interactive });
 
   // Auto-detect project stack and preconfigure
@@ -933,11 +939,11 @@ export async function initCommand({ logger, flags = {} }) {
   } else {
     await setupSonarQube(config, logger, { interactive });
   }
-  await scaffoldCiGateway(config, flags, logger);
+  if (!personal) await scaffoldCiGateway(config, flags, logger);
 
   // HU-0004 (ADR 0022): before the harness writes kj's rules, so they land in
   // rulesync's source when the project adopts it.
-  await offerRulesyncAdoption({ projectDir: process.cwd(), flags, interactive, logger, confirm: askOnce });
+  if (!personal) await offerRulesyncAdoption({ projectDir: process.cwd(), flags, interactive, logger, confirm: askOnce });
 
   // Install the quality harness (git hooks, lint/format/commit config, CI
   // quality gates, agent guidelines) through the SAME engine as `kj harden`,
@@ -947,6 +953,7 @@ export async function initCommand({ logger, flags = {} }) {
   if (skipHarden) {
     logger.info("Quality harness skipped (--no-harden).");
   } else if (ensureGitRepo({ projectDir: process.cwd(), logger })) {
+    if (personal) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES); // a new repo: written earlier, it would leave half a .git
     logger.info("Installing quality harness (kj harden)...");
     await hardenCommand({ projectDir: process.cwd(), logger, contractBefore });
     hardened = true;

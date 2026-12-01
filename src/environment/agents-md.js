@@ -4,7 +4,7 @@
  * it. kj no longer writes CLAUDE.md or GEMINI.md: this moves what a person wrote
  * in them into AGENTS.md and removes the old file, so no copy is left to drift.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { findManagedBlock } from "../utils/managed-markers.js";
@@ -14,21 +14,27 @@ export const LEGACY_AGENT_FILES = ["CLAUDE.md", "GEMINI.md"];
 
 const OPEN_MARKER = />>> kj:managed:([\w-]+) v\d+ >>>/;
 
-/** What a person wrote in an agent file: everything outside kj's managed blocks. */
-export function handWritten(source = "") {
+/** The source without kj's managed blocks; every other line as it was. */
+function withoutBlocks(source) {
   let lines = source.split("\n");
   for (;;) {
     const id = lines.map((l) => OPEN_MARKER.exec(l)?.[1]).find(Boolean);
     const block = id ? findManagedBlock(lines.join("\n"), id) : { found: false };
     if (!block.found) break;
-    lines = [...lines.slice(0, block.startLine), ...lines.slice(block.endLine + 1)];
+    const after = lines.slice(block.endLine + 1);
+    lines = [...lines.slice(0, block.startLine), ...(after.length > 0 ? after : [""])]; // the line above keeps its newline
   }
-  return lines.join("\n").trim();
+  return lines.join("\n");
 }
+
+/** What a person wrote in an agent file: everything outside kj's managed blocks. */
+export const handWritten = (source = "") => withoutBlocks(source).trim();
 
 const paragraphs = (text) => text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 // HU-4532: an import of AGENTS.md is the bridge to it, not a rule: it is never moved into AGENTS.md.
 const IMPORTS_AGENTS = /^@(?:\.\/)?AGENTS\.md$/;
+/** HU-5202: a file whose own text imports AGENTS.md already loads it: kj never moves nor deletes it. */
+export const importsAgents = (source) => handWritten(source).split("\n").some((line) => IMPORTS_AGENTS.test(line.trim()));
 const withoutAgentsImport = (text) => text.split("\n").filter((line) => !IMPORTS_AGENTS.test(line.trim())).join("\n");
 
 const POINTER_MAX_CHARS = 240;
@@ -54,15 +60,39 @@ export const onlyBridgesToAgents = (source) => {
   if (paragraphs(own).length === 0) return false;
   const rest = paragraphs(withoutAgentsImport(own));
   if (rest.length === 0) return true;
-  const hasImport = own.split("\n").some((line) => IMPORTS_AGENTS.test(line.trim()));
-  return hasImport && rest.every(isBridgePart);
+  return importsAgents(source) && rest.every(isBridgePart);
+};
+
+export const linkedToAgents = (projectDir, file) => {
+  const paths = [file, AGENTS_FILE].map((f) => join(projectDir, f));
+  return paths.every((p) => existsSync(p)) && realpathSync(paths[0]) === realpathSync(paths[1]);
+};
+
+const BLOCK_MARKER = />>> kj:managed:|<<< kj:managed:/; // left unbalanced, the next regeneration would swallow what follows it
+const linesOf = (text) => text.split(/\r?\n/).filter((line) => line.trim());
+
+/** AGENTS.md with the paragraphs of `source` it lacks; null when a line would be lost or altered. */
+function mergeInto(agents, source) {
+  const known = new Set(paragraphs(handWritten(agents)));
+  const moved = paragraphs(handWritten(source)).filter((p) => !known.has(p));
+  const prefix = agents.trim() ? `${agents.trimEnd()}\n\n` : "";
+  const merged = moved.length > 0 ? `${prefix}${moved.join("\n\n")}\n` : agents;
+  const own = handWritten(merged);
+  const present = new Set(linesOf(own));
+  const lossless = !BLOCK_MARKER.test(own) && linesOf(withoutBlocks(source)).every((line) => present.has(line));
+  return lossless ? { agents: merged, moved: moved.length } : null;
+}
+
+export const migrationLine = ({ file, moved, kept }, dryRun = false) => {
+  if (kept) return `${file} kept: kj cannot move it into AGENTS.md without loss; move its lines by hand`;
+  return `${file}: ${dryRun ? "would move" : "moved"} into AGENTS.md (${moved} paragraph(s) written by hand)`;
 };
 
 /**
- * Move the hand-written part of CLAUDE.md and GEMINI.md into AGENTS.md (only the
- * paragraphs it does not already hold) and delete the old files. In a Rulesync
- * repo its rule source owns the agent files (KJC-TSK-0879): nothing moves.
- * @returns {{file: string, moved: number}[]} one entry per legacy file found
+ * Move the hand-written part of CLAUDE.md and GEMINI.md into AGENTS.md (only the paragraphs it does not
+ * already hold) and delete the old files, if nothing is lost. One that imports AGENTS.md only loses kj's
+ * blocks (HU-5202). In a Rulesync repo its rule source owns the agent files (KJC-TSK-0879): nothing moves.
+ * @returns {{file: string, moved: number, kept?: boolean}[]} one entry per file moved, or kept as the move loses
  */
 export function migrateLegacyAgentFiles({ projectDir, dryRun = false, rulesync = false }) {
   if (rulesync) return [];
@@ -71,19 +101,20 @@ export function migrateLegacyAgentFiles({ projectDir, dryRun = false, rulesync =
   const migrated = [];
   for (const file of LEGACY_AGENT_FILES) {
     const legacyPath = join(projectDir, file);
-    if (!existsSync(legacyPath)) continue;
+    if (!existsSync(legacyPath) || linkedToAgents(projectDir, file)) continue;
     const source = readFileSync(legacyPath, "utf8");
-    if (onlyBridgesToAgents(source)) continue;
-    const rules = paragraphs(withoutAgentsImport(handWritten(source)));
-    const known = new Set(paragraphs(agents));
-    const moved = rules.filter((p) => !known.has(p));
-    if (moved.length > 0) {
-      const base = agents.trimEnd();
-      agents = `${base}${base ? "\n\n" : ""}${moved.join("\n\n")}\n`;
+    if (importsAgents(source)) {
+      const own = withoutBlocks(source);
+      if (!dryRun && own !== source) writeFileSync(legacyPath, own);
+      continue;
     }
-    migrated.push({ file, moved: moved.length });
-    if (!dryRun) rmSync(legacyPath);
+    const merge = mergeInto(agents, source);
+    migrated.push(merge ? { file, moved: merge.moved } : { file, moved: 0, kept: true });
+    if (!merge) continue;
+    agents = merge.agents;
+    if (dryRun) continue;
+    if (merge.moved > 0) writeFileSync(agentsPath, agents); // before the old file goes: a failed write loses nothing
+    rmSync(legacyPath);
   }
-  if (!dryRun && migrated.some((m) => m.moved > 0)) writeFileSync(agentsPath, agents);
   return migrated;
 }

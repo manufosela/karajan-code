@@ -1,4 +1,6 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { describe, expect, it, vi, beforeEach, onTestFinished } from "vitest";
 
 vi.mock("../src/config.js", () => ({
   getConfigPath: vi.fn().mockReturnValue("/fake/.karajan/kj.config.yml"),
@@ -39,7 +41,7 @@ vi.mock("node:fs/promises", () => ({
   default: {
     writeFile: vi.fn().mockResolvedValue(undefined),
     readFile: vi.fn().mockRejectedValue(new Error("not found")),
-    appendFile: vi.fn().mockResolvedValue(undefined)
+    appendFile: vi.fn().mockResolvedValue(undefined), mkdir: vi.fn()
   }
 }));
 
@@ -83,6 +85,7 @@ vi.mock("../src/commands/harden.js", () => ({
 vi.mock("../src/utils/rulesync.js", async (importOriginal) => ({ ...(await importOriginal()), defaultRun: vi.fn(), detectRulesync: vi.fn(() => false) }));
 // init runs in the repo cwd: atril writes with the real fs, so its install never runs here.
 vi.mock("../src/commands/init-atril.js", () => ({ installKarajanCommands: vi.fn(() => ({ installed: 0, synced: false })) }));
+vi.mock("../src/harden/personal-mode.js", async (importOriginal) => ({ ...(await importOriginal()), assertNothingTracked: vi.fn() })); // this repo tracks .karajan/
 // HU-4999: tested with the real fs in tests/commands/init-coder-rules.test.js; the fs mock here has no template.
 vi.mock("../src/commands/init-coder-rules.js", () => ({ ensureCoderRules: vi.fn() }));
 
@@ -208,6 +211,22 @@ describe("initCommand", () => {
       expect(defaultRun.mock.calls.length > 0).toBe(ran);
       const { installKarajanCommands } = await import("../src/commands/init-atril.js");
       expect(installKarajanCommands).toHaveBeenLastCalledWith(expect.objectContaining({ offerRulesync: flags.rulesync !== false }));
+    });
+
+    it("in personal mode, in an empty directory, creates the repository with its exclude and no team file (HU-5202)", async () => {
+      const real = await vi.importActual("node:fs/promises");
+      const dir = await real.mkdtemp(`${tmpdir()}/kj-init-personal-`);
+      const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+      onTestFinished(() => { cwd.mockRestore(); return real.rm(dir, { recursive: true }); });
+      isTTY.mockReturnValue(false);
+      loadConfig.mockResolvedValue({ config: { ...structuredClone(config), harden: { personal: true }, ci: { enabled: true } }, exists: false });
+      const { defaultRun } = await import("../src/utils/rulesync.js");
+      const { default: fs } = await import("node:fs/promises");
+      for (const fn of ["mkdir", "appendFile"]) fs[fn].mockImplementation(real[fn]);
+      await initCommand({ logger, flags: { noInteractive: true, sonar: false, rulesync: true } });
+      expect(defaultRun).not.toHaveBeenCalled();
+      expect([...fs.writeFile.mock.calls, ...fs.appendFile.mock.calls].join("\n")).not.toMatch(/\.gitignore|workflows/);
+      expect(execFileSync("git", ["-C", dir, "check-ignore", "-v", ".karajan/x", ".reviews/x"], { encoding: "utf8" }).match(/^\.git\/info\/exclude:/gm)).toHaveLength(2);
     });
   });
 
