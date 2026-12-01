@@ -35,7 +35,7 @@ El [Sentinel](/docs/es/guides/sentinel/#cross-lane) juzga cada escritura por el 
 - **Una sesión puede tener varios carriles.** Lleva varias tareas en paralelo, una marca por carril. Dos sesiones nunca escriben en el mismo carril.
 - **Cada escritura se juzga con su propio carril.** Su rama, su card y su supervisor son los del carril, no los del checkout donde empezó la sesión.
 - **Leer es libre.** Cualquier sesión puede leer cualquier carril.
-- **Se rechazan las mutaciones que no puede verificar.** Entre ellas, `cd` en una cadena mutadora, la sustitución de comandos, la expansión de shell y las redirecciones cuyo destino se esconde tras una variable. Usa `git -C`, `npm --prefix` y rutas literales (esto vale donde el sandbox del anfitrión no confina ya los carriles).
+- **En Bash se bloquea lo que ve, y lo que no puede leer depende de quién más trabaja.** Se rechaza una ruta literal a un carril que tiene otra sesión viva. Un `cd` no se sigue: en un comando mutador, `cd`, la sustitución de comandos, la expansión de shell, las rutas entrecomilladas con espacios y las redirecciones a una variable se rechazan mientras otra sesión viva tenga cualquier otro carril del repo, y el mensaje nombra esos carriles; si no hay ninguno ocupado pasan con un aviso, que se dice una vez por sesión y se anota (ADR 0071). Si no se pueden leer los carriles, se rechazan. Mejor `git -C`, `npm --prefix` y rutas literales (esto vale donde el sandbox del anfitrión no confina ya los carriles).
 
 ## Qué puede seguir haciendo una persona
 

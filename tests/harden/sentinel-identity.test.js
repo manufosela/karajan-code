@@ -75,7 +75,8 @@ describe("identity lock — gh", () => {
     declare("manufosela", "a@b.c");
     activeGh("manufosela-tribbu");
     expect(run("bash -lc 'gh issue comment 1 --body hola'").status).toBe(2);
-    expect(run("bash -lc 'echo $(git push origin main)'").status).toBe(2);
+    expect(run("bash -lc 'echo $(gh pr merge 3)'").status).toBe(2);
+    expect(run("bash -lc 'echo $(git push origin main)'").status).toBe(0); // ADR 0071: pre-push judges it, the lane guard only warns
     expect(run("sudo -u bob gh pr merge 3").status).toBe(2);
     const wrapped = run("bash -lc 'gh auth switch --user manufosela && gh pr list'");
     expect(wrapped.stderr).toBe("");

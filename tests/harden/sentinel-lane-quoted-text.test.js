@@ -55,29 +55,29 @@ describe("the lane guard with quoted text (PreToolUse Bash)", () => {
     fs.writeFileSync(body, "plain\n");
     // KJC-BUG-0260: the position given to solomon is prose too.
     for (const cmd of [`gh pr create --title "repo files through edit/write only" --body-file ${body}`, `grep -n -F -e "command(" -e "a|b" src`, `git commit -m 'docs: the a/b guide'`, `kj solomon --position "the reviewer misreads src/a.js and the test"`]) {
-      const r = bash(cmd);
-      expect(r.stderr, cmd).not.toContain("entrecomillada");
+      expect(bash(cmd).stdout, cmd).not.toContain("entrecomillada");
     }
   });
 
-  it("still denies real quoted paths, substitutions and unclosed quotes", () => {
-    for (const cmd of [`cp "/otro carril/x.js" y.js`, `git commit -m "$(cat /tmp/m)"`, `git commit -m "a medias`]) expect(bash(cmd).status, cmd).toBe(2);
-    // KJC-BUG-0306: and says how text with code quotes gets through
-    expect(bash(`cp "/otro carril/x.js" y.js`).stderr).toMatch(/comillas SIMPLES: entre dobles la shell lo ejecuta/);
+  it("ADR 0071: lets real quoted paths, substitutions and unclosed quotes through, warned; the write into the repo is still bash-write's", () => {
+    // KJC-BUG-0306: and says how text with code quotes is not run (said once per session)
+    expect(bash(`git commit -m "$(cat /tmp/m)"`).stdout).toMatch(/comillas SIMPLES: entre dobles la shell lo ejecuta/);
+    expect(bash(`git commit -m "a medias`)).toMatchObject({ status: 0, stdout: "" });
+    expect(bash(`cp "/otro carril/x.js" y.js`).stderr).toContain("Edit/Write");
   });
 
   // KJC-BUG-0365 (#2208): 2>&1 / 2>/dev/null only fold stderr; they wrote nothing, yet
   // they took a read-only kj rag query out of the read-only set and into the lane guard.
   it("a read-only chain keeps reading with 2>&1 or 2>/dev/null; a real redirection still counts", () => {
     for (const cmd of [`kj rag query "referrer practices in packages/domain/src/referrer/referrer.js" 2>&1 | grep "score" | head -3`, `kj rag query 'what does packages/a b.js do' 2>/dev/null | head -8`]) {
-      expect(bash(cmd).stderr, cmd).not.toContain("entrecomillada");
+      expect(bash(cmd).stdout, cmd).not.toContain("entrecomillada");
     }
-    expect(bash(`grep -n x "a b.js" > "/otro carril/x.txt"`).status).toBe(2);
+    expect(bash(`grep -n x "a b.js" > "/otro carril/x.txt"`).stdout).toContain("entrecomillada"); // ADR 0071: warned
   });
 
   it("lets the text of kj report-issue and kj hu add through (KJC-BUG-0306)", () => {
     for (const cmd of [`kj report-issue --title 'Sentinel blocks src/a b' --description 'it denies kj hu add' --error 'ENOENT /x y/z'`, `kj hu add 'the a/b flow' --scope 'src/a b'`]) {
-      expect(bash(cmd).stderr, cmd).not.toContain("entrecomillada");
+      expect(bash(cmd).stdout, cmd).not.toContain("entrecomillada");
     }
   });
 });
