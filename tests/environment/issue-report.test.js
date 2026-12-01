@@ -2,7 +2,8 @@
 // composes a SANITIZED report (public output is a privacy boundary: no
 // home paths, no usernames, no emails, never project code) and dedups
 // against the public repo before anything is published.
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import os from "node:os";
 import { composeIssue, sanitize, findSimilarIssues, newIssueUrl } from "../../src/environment/issue-report.js";
 
 describe("sanitize", () => {
@@ -25,6 +26,42 @@ describe("sanitize", () => {
   });
 });
 
+describe("sanitize beyond home paths and emails (HU-5205)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [String.raw`at C:\Users\jdoe\app\x.js`, String.raw`at ~\app\x.js`],
+    [String.raw`at c:\\Users\\jdoe\\app`, String.raw`at ~\\app`],
+    [String.raw`C:\Users\Jane Doe`, "~"],
+    [String.raw`C:\Users\Jane Doe\x`, String.raw`~\x`],
+    [String.raw`"C:\Users\Jane Doe" failed`, '"~" failed'],
+    [String.raw`C:\Users\Jane O'Neil`, "~"],
+    [String.raw`C:\Users\Jane Doe, C:\Users\Bob`, "~~"],
+    ["C:/Users/jane/x failed", "~/x failed"],
+    ["at file:///home/jdoe/app/x.js:3", "at ~/app/x.js:3"],
+    ["at file:///C:/Users/jdoe/app", "at ~/app"],
+    [["git clone https://bob", ":pw1@git.corp.io/r"].join(""), "git clone https://git.corp.io/r"],
+    [["https://bob", ":p@w1@git.corp.io/r"].join(""), "https://git.corp.io/r"],
+    ["GET https://api.corp.io/v1?key=abc&x=1 failed", "GET https://api.corp.io/v1 failed"],
+    ["https://app.corp.io:8443?key=abc", "https://app.corp.io:8443"],
+    ["https://app.corp.io/cb#token=abc", "https://app.corp.io/cb"],
+    ["https://github.com/o/r/issues?q=kj#c1 failed", "https://github.com/o/r/issues failed"],
+    ["https://karajancode.com/docs#a?x=1", "https://karajancode.com/docs"],
+  ])("%j", (dirty, clean) => expect(sanitize(dirty)).toBe(clean));
+
+  it.each([
+    ["jdoe", "jdoe-box.corp.lan", "JDOE, jdoe-box.corp.lan, jdoe-box", "[redacted-name], [redacted-name], [redacted-name]"],
+    ["jdoe", "box", "jdoes xjdoe jdoe_1 inbox", "jdoes xjdoe jdoe_1 inbox"],
+    ["root", "pc", "root on pc", "root on pc"],
+    ["runner", "localhost", "runner, localhost", "runner, localhost"],
+    [null, "devbox", "on devbox", "on [redacted-name]"], // a uid with no user entry
+  ])("user %j on host %j: %j", (username, hostname, dirty, clean) => {
+    vi.spyOn(os, "userInfo").mockImplementation(() => { if (!username) throw new Error("ENOENT"); return { username }; });
+    vi.spyOn(os, "hostname").mockReturnValue(hostname);
+    expect(sanitize(dirty)).toBe(clean);
+  });
+});
+
 describe("composeIssue", () => {
   it("builds a body with environment metadata and sanitized sections", () => {
     const { title, body } = composeIssue({
@@ -41,6 +78,7 @@ describe("composeIssue", () => {
     expect(body).toMatch(/kj doctor/);
     expect(body).not.toMatch(/\/home\/manu/);
     expect(body).toMatch(/reported via `kj report-issue`/i);
+    expect(body).not.toMatch(/no project code|personal data/); // HU-5205: only what kj checks
   });
 });
 

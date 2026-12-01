@@ -2,6 +2,7 @@
  * `kj report-issue` (AB-F 2/2, KJC-TSK-0655) — the brain files kj
  * frictions to the public repo. Default output is a sanitized preview
  * plus a prefilled new-issue URL: publishing stays a human decision.
+ * A secret or a denylisted value stops both (HU-5205): no issue, no URL.
  * `--publish` uses the gh CLI; the playbook orders the brain to confirm
  * with its user before passing it.
  */
@@ -11,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { runCommand } from "../utils/process.js";
 import { composeIssue, findSimilarIssues, newIssueUrl, REPO } from "../environment/issue-report.js";
+import { scanIssue } from "../environment/issue-scan.js";
 
 function kjVersion() {
   try {
@@ -19,19 +21,32 @@ function kjVersion() {
   } catch { return "unknown"; }
 }
 
+function refuse(blocked, flags) {
+  const res = { published: false, blocked };
+  const lines = blocked.map(({ type, where, masked }) => `  [${type}] ${where}: ${masked}`);
+  if (flags.json) console.log(JSON.stringify(res));
+  else console.log(["✗ not published: the report carries secrets or private data. Rewrite that text and run it again:", ...lines].join("\n"));
+  process.exitCode = 1;
+  return res;
+}
+
 export async function reportIssueCommand({ logger: _logger = null, flags = {}, deps = {} }) {
   if (!flags.title || !flags.title.trim()) {
     throw new Error("kj report-issue requires --title \"<one-line summary>\"");
   }
   const { fetchFn = globalThis.fetch, runCmd = runCommand } = deps;
 
-  const { title, body } = composeIssue({
+  const draft = {
     title: flags.title,
     description: flags.description || "",
     command: flags.command || "",
     error: flags.error || "",
     env: { kjVersion: kjVersion(), nodeVersion: process.version, platform: `${os.platform()}-${os.arch()}` },
-  });
+  };
+  const { title, body } = composeIssue(draft);
+  // Before the similar-issues lookup, the URL and gh: nothing leaves the machine unscanned.
+  const blocked = scanIssue({ raw: composeIssue({ ...draft, clean: String }), composed: { title, body } });
+  if (blocked.length > 0) return refuse(blocked, flags);
   const url = newIssueUrl({ title, body });
 
   const similar = await findSimilarIssues(title, { fetchFn });
