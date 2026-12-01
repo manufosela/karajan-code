@@ -74,6 +74,15 @@
     #stage-census[hidden] { display: none; }
     #stage-census dt { font-weight: 700; color: #8cb4c9; }
     #stage-census dd { margin: 0; color: #e2e8f0; }
+    /* KJC-TSK-1862: the filter by Claude account, and each project's accounts. */
+    #stage-accounts { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; border: 0; padding: 0; min-width: 0; }
+    #stage-accounts[hidden] { display: none; }
+    #stage-accounts button { font: inherit; font-size: 13px; color: #e2e8f0; background: #1a2332; border: 1px solid #2a3a4e; border-radius: 999px; padding: 4px 10px; cursor: pointer; }
+    #stage-accounts button:hover { background: #24364d; }
+    #stage-accounts button:focus-visible { outline: 2px solid #f0b429; }
+    #stage-accounts button[aria-pressed="true"] { background: #24364d; border-color: #8cb4c9; }
+    #stage-projects .stage-account-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+    #stage-projects .stage-account { font-size: 12px; color: #8cb4c9; border: 1px solid #2a3a4e; border-radius: 999px; padding: 0 8px; }
     #stage-projects-toggle { display: none; }
     @media (min-width: 721px) { #stage-log { left: 280px; } }
     @media (max-width: 720px) {
@@ -197,7 +206,7 @@
   <!-- KJC-TSK-1685: who is coder, reviewer and solomon, and who stands in (main.js fills it). -->
   <section id="stage-governance" aria-label="Governance panel" aria-live="polite" hidden></section>
   <!-- KJC-TSK-1590: the projects; each opens its factory alone (main.js fills it). -->
-  <nav id="stage-projects" aria-label="Projects"><dl id="stage-census" aria-label="Across every factory" hidden><dt>kaRAGan</dt><dd data-census="rag"></dd><dt>Karajan</dt><dd data-census="karajan"></dd></dl><p>Loading the projects…</p><ul></ul></nav>
+  <nav id="stage-projects" aria-label="Projects"><dl id="stage-census" aria-label="Across every factory" hidden><dt>kaRAGan</dt><dd data-census="rag"></dd><dt>Karajan</dt><dd data-census="karajan"></dd></dl><fieldset id="stage-accounts" aria-label="Filter by Claude account" hidden></fieldset><p>Loading the projects…</p><ul></ul></nav>
   <!-- KJC-TSK-1570: the panel to pick the own emblem and each role's colour (avatar-panel.js). -->
   <dialog id="stage-avatar-panel" aria-labelledby="avatar-title"></dialog>
   <!-- KJC-TSK-1617: the legend of the characters, as collectable cards (legend-panel.js). -->
