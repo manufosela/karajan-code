@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.44.0: Sonar repairs itself, a battery of real stacks, a team's hooks kept (current)
+### v5.45.0: a security release: agents get only their own environment, the reviewer only reads, verdicts are harder to forge (current)
+
+A security release. Agents run with the environment kj builds for them and nothing from your shell; the reviewer runs read only, with no MCP servers; review verdicts live where an agent session cannot write them; a diff is read with the git attributes of its base, so it cannot hide or exempt its own files. `kj uninstall` shows what kj wrote outside your projects and, with `--yes` from your own terminal, removes it. ai-trash is now opt-in per project.
+
+### v5.44.0: Sonar repairs itself, a battery of real stacks, a team's hooks kept
 
 Sonar stays mandatory and kj now makes it work by itself: it waits for a starting server, restarts its own stuck container once, renews a rejected token with the saved password and waits up to ten minutes for a slow analysis, and says the exact step when it cannot repair. A battery of real stacks (PHP in Docker, Python, a vitest and Playwright monorepo, personal mode) runs on every PR. kj harden chains a team's own husky or `.githooks` hooks through `.git/hooks`, so they keep running.
 
