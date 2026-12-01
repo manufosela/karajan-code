@@ -570,6 +570,14 @@ describe("pretooluse-sentinel lane boundary (MONO-0)", () => {
     expect(ro.status).toBe(0);
   });
 
+  it("HU-5241: a command proven to only read passes silently; one that is not is denied", () => {
+    const bash = (command) => run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command } });
+    for (const cmd of [`for f in ${lane}/src/x.js; do grep -n x "$f"; done`, `cd ${lane} && sed -n '$p' src/x.js`, `echo $(wc -l < ${lane}/src/x.js)`]) {
+      expect(bash(cmd), cmd).toMatchObject({ status: 0, stderr: expect.not.stringContaining("carril") });
+    }
+    for (const cmd of [`for f in ${lane}/src/x.js; do rm "$f"; done`, `sort -o ${lane}/src/x.js in`]) expect(bash(cmd).status, cmd).toBe(2);
+  });
+
   it("expansion hiding a destructive target is denied; benign $ usage passes (solomon ruling)", () => {
     const bash = (command, env = {}) => run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command } }, env);
     expect(bash("rm -rf $LANE").status).toBe(2);
