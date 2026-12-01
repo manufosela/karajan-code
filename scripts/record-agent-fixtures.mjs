@@ -42,7 +42,23 @@ const isInit = (event) => event?.type === "system" && event.subtype === "init";
 // An allowlist, not a denylist: each CLI version adds fields about the machine
 // (socket paths, memory paths, terminal commands). Only the event's shape stays.
 const INIT_KEEP = ["type", "subtype", "session_id", "uuid", "model", "permissionMode", "apiKeySource", "claude_code_version", "output_style"];
-const trimEvent = (event) => (isInit(event) ? Object.fromEntries(INIT_KEEP.filter((k) => k in event).map((k) => [k, event[k]])) : event);
+const pick = (event, keys) => Object.fromEntries(keys.filter((k) => k in event).map((k) => [k, event[k]]));
+// The recording user's own SessionStart hooks print private instructions: their text is blanked,
+// and only the fixture's own hook output (#2151) survives. Same allowlist style as INIT_KEEP.
+const isHook = (event) => event?.type === "system" && String(event.subtype ?? "").startsWith("hook_");
+const HOOK_KEEP = ["type", "subtype", "hook_id", "hook_name", "hook_event", "exit_code", "outcome", "uuid", "session_id", "written_at"];
+const HOOK_TEXT_KEYS = ["output", "stdout", "stderr"];
+const FIXTURE_HOOK_OUTPUT = "kj-fixture-hook";
+const keepHookText = (value) => (String(value ?? "").trim() === FIXTURE_HOOK_OUTPUT ? FIXTURE_HOOK_OUTPUT : "");
+const trimHookEvent = (event) => ({
+  ...pick(event, HOOK_KEEP),
+  ...Object.fromEntries(HOOK_TEXT_KEYS.filter((k) => k in event).map((k) => [k, keepHookText(event[k])])),
+});
+const trimEvent = (event) => {
+  if (isInit(event)) return pick(event, INIT_KEEP);
+  return isHook(event) ? trimHookEvent(event) : event;
+};
+const isTrimmed = (event) => isInit(event) || isHook(event);
 
 // Both shapes claude emits: NDJSON (stream-json) and one JSON array (json, the coder's runTask).
 export function trimInitEvents(stdout) {
@@ -53,7 +69,7 @@ export function trimInitEvents(stdout) {
   return text.split("\n").map((line) => {
     let event;
     try { event = JSON.parse(line); } catch { return line; }
-    return isInit(event) ? JSON.stringify(trimEvent(event)) : line;
+    return isTrimmed(event) ? JSON.stringify(trimEvent(event)) : line;
   }).join("\n");
 }
 
