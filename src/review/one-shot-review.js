@@ -125,6 +125,8 @@ export async function runOneShotReview({
   skills = null,
   // HU-4032: what the reviewer reads when it is less than the diff; the verdict still binds to the whole diff.
   shown = null,
+  // HU-5201: the whole diff as it is read (the base's attributes); the hash stays on `diff`.
+  rendered = diff,
   // HU-4976: data the BASE branch marks generated; one summary line each in the prompt.
   generated = [],
   // HU-4524: which agent acted as reviewer, for kj stage.
@@ -141,9 +143,9 @@ export async function runOneShotReview({
 
   const { rules } = await resolveReviewProfile({ mode: "standard", projectDir });
   // KJC-TSK-1380 (#3207): facts computed without a model; the reviewer starts from them.
-  const facts = diffFacts(diff, { readFile: (p) => readFileSync(join(projectDir || process.cwd(), p), "utf8") });
+  const facts = diffFacts(rendered, { readFile: (p) => readFileSync(join(projectDir || process.cwd(), p), "utf8") });
   // KJC-BUG-0347: generated files summarized; the verdict still binds to the full diff.
-  const shownText = summarizeGeneratedFiles(shown ?? diff, generated);
+  const shownText = summarizeGeneratedFiles(shown ?? rendered, generated);
   const attempt = async (who, cfg = config, note = "", text = shownText, batch = null) => {
     const prompt = await buildReviewerPrompt({
       task: task || "Review the following diff for correctness, security and maintainability.",
@@ -177,7 +179,7 @@ export async function runOneShotReview({
 
   // HU-4837: what does not anchor is kept apart; a rejection made only of it is asked again once.
   const readFile = projectFileReader(projectDir);
-  const splitOf = (verdict) => (verdict.approved ? { blocking: [], unanchored: [] } : splitFindings(verdict.blocking_issues, { diff, readFile }));
+  const splitOf = (verdict) => (verdict.approved ? { blocking: [], unanchored: [] } : splitFindings(verdict.blocking_issues, { diff: rendered, readFile }));
   const reviewText = async (text, batch = null) => {
     let { activeReviewer, parsed } = await ask(reviewer, "", text, batch);
     let split = splitOf(parsed);

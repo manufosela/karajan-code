@@ -28,6 +28,7 @@ import { sealBase } from "../harden/critical-seal.js";
 import { SIGNERS_FILE, verifyRosterChange } from "../harden/roster.js";
 import { checkTestsWithCode } from "../review/tests-with-code.js";
 import { generatedFiles, generatedForPrompt } from "../review/linguist-generated.js";
+import { baseDiffReader } from "../review/base-diff.js";
 import { loadPrivacyList, scanText } from "../privacy/scan.js";
 import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
 import { budgetedAdded, budgetedNet, movedLines, showSpec } from "../review/loc-budget.js";
@@ -95,10 +96,10 @@ async function resultingContent(range, file, projectDir) {
  * cleanup that corrects the comments it left lying is not taken for new code.
  * Anything unreadable or of unknown syntax stays unmarked (counts as code).
  */
-export async function markCommentOnlyAdditions(numstat, { range, projectDir }) {
+export async function markCommentOnlyAdditions(numstat, { range, projectDir, read = (extra) => rawDiff(range, extra) }) {
   const touched = numstat.filter((n) => n.added > 0);
   if (touched.length === 0) return;
-  const added = addedLinesByFile(await rawDiff(range, ["--unified=0"]));
+  const added = addedLinesByFile(await read(["--unified=0"]));
   for (const n of touched) {
     const lines = added.get(n.file);
     const content = lines ? await resultingContent(range, n.file, projectDir) : null;
@@ -278,10 +279,10 @@ function rejected(reviewer, issues) {
  * source, shared with the third-party PR checks.
  * @returns {Promise<object|null>} the rejection, or null to go on
  */
-async function prSizeGate({ projectDir, config, range, generated }) {
+async function prSizeGate({ projectDir, config, range, generated, read }) {
   const { ideal: sizeIdeal, limit: sizeWarn, source: sizeSource } = prSizeLimit({ projectDir, config });
   if (sizeWarn <= 0) return null;
-  const numstat = await rawDiff(range, ["-M", "--numstat", "-z"]);
+  const numstat = await read(["-M", "--numstat", "-z"]);
   const linesOf = await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated);
   // KJC-BUG-0205: the budget caps CODE growth, so generated output and human
   // documentation are exempt — the same rule CI applies. Counting everything
@@ -356,10 +357,10 @@ function privacyGate({ diff, config }) {
  * exempt — deleting code adds no behavior to test.
  * @returns {Promise<object|null>} the rejection, or null to go on
  */
-async function testsWithCodeGate({ config, projectDir, range, changedFiles, generated }) {
-  const numstat = (await rawDiff(range, ["--numstat"])).split("\n").map((l) => l.trim()).filter(Boolean)
+async function testsWithCodeGate({ config, projectDir, range, changedFiles, generated, read }) {
+  const numstat = (await read(["--numstat"])).split("\n").map((l) => l.trim()).filter(Boolean)
     .map((l) => { const [a, r, ...f] = l.split(/\s+/); return { file: f.join(" "), added: a === "-" ? 1 : Number(a) || 0, removed: r === "-" ? 0 : Number(r) || 0 }; });
-  await markCommentOnlyAdditions(numstat, { range, projectDir });
+  await markCommentOnlyAdditions(numstat, { range, projectDir, read });
   const tests = checkTestsWithCode({ config, stagedFiles: changedFiles, numstat, generated });
   if (tests.mode === "delete-only") console.log(`⚠ tests-with-code: exempt — ${tests.reason}`);
   if (tests.mode === "warn") console.log(`⚠ tests-with-code: ${tests.reason}`);
@@ -379,11 +380,11 @@ const atFile = (v) => (v.file ? ` (${v.file})` : "");
  * 0015); class=security cierra además sin arbitraje.
  * @returns {Promise<{rejection: object|null, gate: object, seal: Function}>} `seal` records the chokepoint's decisions
  */
-async function policyGate({ projectDir, diff, pol, changedFiles, std, range, check, generated }) {
+async function policyGate({ projectDir, diff, pol, changedFiles, std, range, check, generated, read }) {
   // KJC-BUG-0208: el mismo modulo que decide el presupuesto decide el metrico
   // del invariante. Sumar aqui el numstat entero daba dos cifras para la misma
   // regla en dos lineas seguidas del mismo comando.
-  const numstat = await rawDiff(range, ["-M", "--numstat", "-z"]);
+  const numstat = await read(["-M", "--numstat", "-z"]);
   const { net } = budgetedNet(numstat, await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated), generated);
   const gate = evaluatePolicyGate({
     policy: pol.policy, errors: pol.errors, files: changedFiles, netLinesAdded: net,
@@ -559,10 +560,10 @@ const listed = (items) => `${items.slice(0, 5).join(", ")}${items.length > 5 ? "
  * diff hash — a reviewed diff and a reviewed AND analysed diff must be
  * distinguishable by --check and by the method report.
  */
-async function sonarPregate({ config, logger, range, liveFiles, enabled, generated, layout }) {
+async function sonarPregate({ config, logger, read, liveFiles, enabled, generated, layout }) {
   if (!enabled) return { record: { ran: false, reason: "--no-sonar: the pre-gate was skipped by flag" } };
   // KJC-TSK-0795 AC3: only issues on lines this diff ADDS may veto.
-  const touchedLines = addedLinesByFile(await rawDiff(range, ["--unified=0"]));
+  const touchedLines = addedLinesByFile(await read(["--unified=0"]));
   const pre = await runSonarPregate({ config, stagedFiles: liveFiles, touchedLines, logger, generated, layout });
   if (!pre.available) {
     // KJC-BUG-0156 (issue #1543): a scan that FAILED must not read like one
@@ -764,24 +765,29 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // cuenta. El borrado danino lo cubre la review cruzada, que lee todo el diff.
   const liveFiles = (await rawDiff(flags.range, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
 
-  // KJC-BUG-0544: what the repo marks linguist-generated leaves Sonar and the budget (staged index when no range).
+  // KJC-BUG-0544: what the repo marks linguist-generated leaves Sonar and the budget.
+  // HU-5201: the attributes are the base's (the range's, when given), so the diff cannot exempt or hide its
+  // own files: `read` and `rendered` are what the gates read; `diff` stays what the verdict hash binds to.
+  const baseRef = `origin/${baseBranchFrom({ config, projectDir, announce: false })}`;
+  const attrBase = flags.range ? (await sealBase(rawGit, flags.range)) ?? "" : baseRef;
+  const read = await baseDiffReader({ base: attrBase, range: flags.range, git: rawGit });
+  const rendered = await read();
   // KJC-BUG-0612: the configs kj harden writes are generated too.
-  const generated = await generatedFiles(changedFiles, { cwd: projectDir, cached: !flags.range, textOf: (file) => resultingContent(flags.range, file, projectDir) });
+  const generated = await generatedFiles(changedFiles, { cwd: projectDir, source: attrBase, textOf: (file) => resultingContent(flags.range, file, projectDir) });
   const pol = loadPolicy({ projectDir });
   // KJC-TSK-1257: the pre-gates in their order; the first rejection ends the review.
-  const preRejection = await prSizeGate({ projectDir, config, range: flags.range, generated })
-    ?? privacyGate({ diff, config })
-    ?? await testsWithCodeGate({ config, projectDir, range: flags.range, changedFiles, generated });
+  const preRejection = await prSizeGate({ projectDir, config, range: flags.range, generated, read })
+    ?? privacyGate({ diff: rendered, config })
+    ?? await testsWithCodeGate({ config, projectDir, range: flags.range, changedFiles, generated, read });
   if (preRejection) return preRejection;
 
   // GOV-B (KJC-TSK-0746): las permanentes concedidas (kj policy grant)
   // eximen su regla mientras viven; el descarte de líneas corruptas se dice.
   const std = loadStandingExceptions(projectDir);
   if (std.discarded > 0) console.log(`⚠ policy: ${std.discarded} línea(s) corruptas descartadas en policy-exceptions.jsonl — revísalo`);
-  const { rejection: policyRejection, gate, seal } = await policyGate({ projectDir, diff, pol, changedFiles, std, range: flags.range, check: flags.check, generated });
+  const { rejection: policyRejection, gate, seal } = await policyGate({ projectDir, diff, pol, changedFiles, std, range: flags.range, check: flags.check, generated, read });
   if (policyRejection) return policyRejection;
   // HU-4746: the Sonar layout of the BASE branch, read once (never the staged or working copy).
-  const baseRef = `origin/${baseBranchFrom({ config, projectDir, announce: false })}`;
   const layout = await readBaseSonarLayout({ cwd: projectDir, base: baseRef });
   if (flags.check) return checkPath({ projectDir, config, diff, range: flags.range, liveFiles, std, gate, seal, generated, layout });
 
@@ -789,7 +795,7 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // that does not reject travels to the reviewer inside the task. KJC-BUG-0423 (#2665): --check
   // does not run these, so their rejection is recorded for the diff, replacing an earlier APPROVED.
   const recorded = (rejection) => saveVerdict(projectDir, diff, rejection).then(() => rejection);
-  const sonar = await sonarPregate({ config, logger, range: flags.range, liveFiles, enabled: flags.sonar !== false, generated, layout });
+  const sonar = await sonarPregate({ config, logger, read, liveFiles, enabled: flags.sonar !== false, generated, layout });
   if (sonar.rejection) return recorded(sonar.rejection);
   const sonarRejection = sonarRequirementGate({ config, liveFiles, std, record: sonar.record, generated, layout });
   if (sonarRejection) return recorded(sonarRejection);
@@ -809,12 +815,12 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   if (flags.staged && !flags.range) {
     for (const line of formatOverlaps(await branchOverlaps({ projectDir, stagedFiles: changedFiles, base: baseBranchFrom({ config, projectDir }) }))) console.log(line);
   }
-  const cooldown = await cooldownStep({ diff, config, std });
+  const cooldown = await cooldownStep({ diff: rendered, config, std });
   if (cooldown.rejection) return recorded(cooldown.rejection);
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note].reduce(withNote, flags.task);
 
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
-  const record = await runOneShotReview({ diff, task, config, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized });
+  const record = await runOneShotReview({ diff, rendered, task, config, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   process.exitCode = record.verdict === "approved" ? 0 : 1;
   return record;

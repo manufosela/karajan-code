@@ -12,18 +12,21 @@ import { AI_RULES } from "./loc-budget.js";
 
 const run = (cwd, args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
 
+const said = new Set(); // once per process and message: several gates ask about the same base
+const warnOnce = (msg) => { if (!said.has(msg)) { said.add(msg); process.stderr.write(`${msg}\n`); } };
+
 /**
  * @param {string[]} files repo-relative paths
  * @param {{cwd?: string, cached?: boolean, source?: string, runner?: (cwd: string, args: string[]) => string, warn?: (msg: string) => void}} [opts]
- *   `cached` reads the staged index's attributes (the pre-commit path); `source`
- *   reads those of that tree (git >= 2.40; an older git fails and exempts nothing).
+ *   `cached` reads the staged index's attributes; `source` those of that tree (git >= 2.40;
+ *   an older git, or a tree that does not resolve, "" included, exempts nothing).
  * @returns {Set<string>} the files whose linguist-generated is set or true
  */
-export function linguistGenerated(files, { cwd = process.cwd(), cached = false, source, runner = run, warn = (msg) => process.stderr.write(`${msg}\n`) } = {}) {
+export function linguistGenerated(files, { cwd = process.cwd(), cached = false, source, runner = run, warn = warnOnce } = {}) {
   const generated = new Set();
   if (!files?.length) return generated;
   const cachedFlag = cached ? ["--cached"] : [];
-  const from = source ? ["--source", source] : cachedFlag;
+  const from = source === undefined ? cachedFlag : ["--source", source];
   try {
     const out = runner(cwd, ["check-attr", ...from, "-z", "linguist-generated", "--", ...files]);
     const parts = out.split("\0");
@@ -32,7 +35,7 @@ export function linguistGenerated(files, { cwd = process.cwd(), cached = false, 
       if (parts[i + 2] === "set" || parts[i + 2] === "true") generated.add(parts[i]);
     }
   } catch (err) {
-    warn(`⚠ linguist-generated: git check-attr failed (${String(err.message).split("\n")[0]}); no file is treated as generated`);
+    warn(`⚠ linguist-generated: git check-attr failed (${String(err.stderr || err.message).split("\n")[0]}); no file is treated as generated`);
     return new Set();
   }
   return generated;

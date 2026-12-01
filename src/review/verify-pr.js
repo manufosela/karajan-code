@@ -7,7 +7,7 @@
  */
 import { runCommand } from "../utils/process.js";
 import { diffHash } from "./verdict-store.js";
-import { commitFiles, MARKER, SONAR_MARKS, prBaseLayout } from "./publish-pr.js";
+import { commitFiles, MARKER, SONAR_MARKS, prBaseLayout, prBaseRef } from "./publish-pr.js";
 import { trustedReviews, canWriteRepo } from "./trusted-review.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { judgeAutomaticReview, BOT } from "./automatic-review.js";
@@ -42,8 +42,8 @@ function listedCommits(kjReviews) {
 }
 
 /** Whether a commit touches code, by the extension rule and config the commit gate uses. */
-export async function touchesCode(projectDir, sha, run, config, layout) {
-  const { files, generated } = await commitFiles(projectDir, sha, run);
+export async function touchesCode(projectDir, sha, run, config, layout, base) {
+  const { files, generated } = await commitFiles(projectDir, sha, run, base);
   return sonarSourcesOf({ config, files, generated, layout }).length > 0;
 }
 
@@ -177,7 +177,7 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
     if (await isCleanMerge(projectDir, c.oid, run)) continue;
     const entry = listed.get(c.oid.slice(0, 7));
     if (entry && (await hashesOf(projectDir, c.oid, run)).has(entry.hash)) {
-      if (!entry.proved && (await touchesCode(projectDir, c.oid, run, config, layout))) problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): ${NO_SONAR}`);
+      if (!entry.proved && (await touchesCode(projectDir, c.oid, run, config, layout, prBaseRef(info)))) problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): ${NO_SONAR}`);
       continue;
     }
     seal ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true });

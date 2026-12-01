@@ -19,6 +19,7 @@ import { adrNumberViolation } from "../policy/adr-number-check.js";
 import { loadExceptionRecords, loadGlobalExceptionRecords, loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
 import { buildPolicyReport } from "../policy/report.js";
 import { budgetedNet, movedLines, showSpec } from "../review/loc-budget.js";
+import { baseDiffArgs } from "../review/base-diff.js";
 import { sealPanel } from "../environment/panel.js";
 import { policyFileHash, recordGateDecision } from "../policy/decisions.js";
 import { readIdentity } from "../identity/store.js";
@@ -37,7 +38,7 @@ const gitRunner = (projectDir, gitFn) =>
 const diffArgs = (range) => {
   if (!range) return ["diff", "--cached"];
   const baseRef = range.split(/\.{2,3}/)[0] || "HEAD";
-  return [`--attr-source=${baseRef}`, "diff", "--no-ext-diff", "--no-textconv", range];
+  return [...baseDiffArgs(baseRef), range];
 };
 
 async function stagedFacts(projectDir, gitFn, range = null) {
