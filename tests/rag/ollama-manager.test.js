@@ -39,7 +39,7 @@ describe("ollama-manager — KJC-TSK-0435", () => {
   it("buildComposeTemplate + ensureComposeFile produce a usable yaml", async () => {
     const yml = buildComposeTemplate(normalizeOllamaConfig({ port: 11500 }));
     expect(yml).toContain("ollama/ollama:latest");
-    expect(yml).toContain("- \"11500:11434\"");
+    expect(yml).toContain("- \"127.0.0.1:11500:11434\"");
     const p = await ensureComposeFile({});
     expect(existsSync(p) && readFileSync(p, "utf8")).toContain("ollama/ollama:latest");
   });
@@ -82,6 +82,24 @@ describe("ollama-manager — KJC-TSK-0435", () => {
     expect(runCommand).toHaveBeenLastCalledWith("docker", expect.arrayContaining(["compose", "up", "-d"]), expect.any(Object));
   });
 
+  // HU-5199
+  it("ollamaUp says when compose recreated the container", async () => {
+    runCommand
+      .mockResolvedValueOnce({ exitCode: 7, stdout: "", stderr: "" })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: "", stderr: " Container kj-ollama  Recreated" });
+    expect((await ollamaUp({ cpus: 0 })).stdout).toMatch(/^kj-ollama recreated.*127\.0\.0\.1.*volumes kept$/);
+  });
+
+  it("ollamaUp recreates its own exposed container only when asked", async () => {
+    const exposed = JSON.stringify({ Ports: { "11434/tcp": [{ HostIp: "::", HostPort: "11434" }] } });
+    runCommand.mockImplementation(async (cmd) => ({ exitCode: 0, stdout: cmd === "curl" ? "200" : exposed, stderr: "" }));
+    const composed = () => runCommand.mock.calls.some(([, args]) => args.includes("up"));
+    expect((await ollamaUp({ cpus: 0 })).stdout).toMatch(/already reachable/);
+    expect(composed()).toBe(false);
+    await ollamaUp({ cpus: 0 }, { recreateExposed: true });
+    expect(composed()).toBe(true);
+  });
+
   it("ollamaDown skips when external, otherwise invokes docker compose stop", async () => {
     const skipped = await ollamaDown({ external: true });
     expect(skipped.stdout).toMatch(/skipping Docker stop/);
@@ -95,7 +113,8 @@ describe("ollama-manager — KJC-TSK-0435", () => {
     const half = Math.max(1, Math.floor(os.availableParallelism() / 2));
     const ok = (stdout = "") => ({ exitCode: 0, stdout, stderr: "" });
     const nano = (cpus) => String(cpus * 1e9); // docker inspect HostConfig.NanoCpus
-    const dockerArgs = () => runCommand.mock.calls.filter((c) => c[0] === "docker").map((c) => c[1]);
+    const dockerArgs = () => runCommand.mock.calls.filter((c) => c[0] === "docker" && !c[1].includes("{{json .NetworkSettings}}")).map((c) => c[1]);
+    beforeEach(() => runCommand.mockResolvedValue({ exitCode: 1, stdout: "", stderr: "" })); // any other call: no container
 
     it("defaults to half the host cores (min 1); 0 means no limit; rejects bad values", () => {
       expect(normalizeOllamaConfig({})).toMatchObject({ cpus: half, cpusExplicit: false });

@@ -8,6 +8,8 @@ import os from "node:os";
 import { ensureDir } from "../utils/fs.js";
 import { runCommand } from "../utils/process.js";
 import { getKarajanHome, getOllamaComposePath } from "../utils/paths.js";
+import { withRecreationNote } from "../utils/compose-note.js";
+import { isExposedOwnContainer, warnExposed } from "../sonar/own-container.js";
 
 const DEFAULTS = { port: 11434, hcS: 5, upMs: 300000, ctrlMs: 120000, readyMs: 90000 };
 const pos = (v, d) => (Number(v) > 0 ? Number(v) : d);
@@ -50,7 +52,7 @@ export function buildComposeTemplate(cfg) {
     image: ollama/ollama:latest
     container_name: ${cfg.containerName}
     ports:
-      - "${cfg.port}:11434"
+      - "127.0.0.1:${cfg.port}:11434"
     volumes:
       - ${cfg.volume}:/root/.ollama
     restart: unless-stopped
@@ -124,11 +126,17 @@ async function reachableResult(cfg, res) {
   }
 }
 
-export async function ollamaUp(ollama = null) {
+export async function ollamaUp(ollama = null, { recreateExposed = false } = {}) {
   const cfg = normalizeOllamaConfig(ollama || {});
   if (await isOllamaReachable(cfg.host, cfg.timeouts.healthcheckSeconds)) {
     const res = { exitCode: 0, stdout: `Ollama already reachable at ${cfg.host}, skipping container start.`, stderr: "", reusedHost: cfg.host };
-    return reachableResult(cfg, res);
+    const running = await reachableResult(cfg, res);
+    const exposed = !cfg.external && await isExposedOwnContainer({ host: cfg.host, name: cfg.containerName, containerPort: 11434 });
+    if (!exposed) return running;
+    if (!recreateExposed) {
+      warnExposed(cfg.containerName, "kj ollama stop && kj ollama start");
+      return running;
+    }
   }
   if (cfg.external) return { exitCode: 1, stdout: "", stderr: `Configured external Ollama is not reachable at ${cfg.host}.` };
   // A stopped container with a hand-set limit keeps it when compose recreates it.
@@ -136,7 +144,7 @@ export async function ollamaUp(ollama = null) {
   if (current > 0) cfg.cpus = current;
   const compose = await ensureComposeFile(ollama, cfg);
   const res = await runCommand("docker", ["compose", "-f", compose, "up", "-d"], { timeout: cfg.timeouts.composeUpMs });
-  return withNote(res, res.exitCode === 0 && cfg.cpus > 0 ? `${cfg.containerName}: CPU limit ${cfg.cpus}.` : "");
+  return withNote(withRecreationNote(res, cfg.containerName), res.exitCode === 0 && cfg.cpus > 0 ? `${cfg.containerName}: CPU limit ${cfg.cpus}.` : "");
 }
 
 export async function ollamaDown(ollama = null) {

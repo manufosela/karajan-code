@@ -9,6 +9,7 @@ import { resolveSonarProjectKey } from "./project-key.js";
 import { resolveSonarHost, serverAddress, resolveSonarTokenAsync } from "./config-resolver.js";
 import { checkSonarLogin, renewSonarToken } from "./token-renewal.js";
 import { planExtraSources } from "./extra-sources.js";
+import { kjContainerUrl } from "./own-container.js";
 
 async function findNativeSonarScanner() {
   const which = await runCommand("sh", ["-c", "command -v sonar-scanner"]);
@@ -315,7 +316,18 @@ function scanProjectKey(config, projectKey, cwd, repoProps) {
   return resolveSonarProjectKey(config, { projectKey });
 }
 
-function scannerCommand(pick, { scanCwd, isLocalHost, isExternalSonar, sonarNetwork }) {
+// HU-5199: a local Sonar listens on 127.0.0.1 only, which the bridge gateway does not reach on Linux.
+// How the scanner container gets to it: { url: its SONAR_HOST_URL, networkArgs: its docker run flags }.
+async function dockerRoute({ rawHost, isExternalSonar, sonarNetwork, isLocalHost, host }, containerName) {
+  const gateway = ["--add-host", "host.docker.internal:host-gateway"];
+  if (!isLocalHost && !rawHost.includes("host.docker.internal")) return { url: host, networkArgs: isExternalSonar ? [] : ["--network", sonarNetwork] };
+  const own = isExternalSonar ? null : await kjContainerUrl({ host: rawHost, name: containerName, network: sonarNetwork });
+  if (own) return { url: own, networkArgs: ["--network", sonarNetwork] };
+  if (["darwin", "win32"].includes(os.platform())) return { url: host, networkArgs: gateway };
+  return { url: resolveSonarHost(rawHost), networkArgs: ["--network", "host"] };
+}
+
+function scannerCommand(pick, scanCwd, networkArgs) {
   if (pick.type === "native") return { cmd: pick.bin, args: [] };
   return {
     cmd: "docker",
@@ -324,8 +336,7 @@ function scannerCommand(pick, { scanCwd, isLocalHost, isExternalSonar, sonarNetw
       "--rm",
       "-v",
       `${scanCwd}:/usr/src`,
-      ...(isLocalHost ? ["--add-host", "host.docker.internal:host-gateway"] : []),
-      ...(isLocalHost || isExternalSonar ? [] : ["--network", sonarNetwork]),
+      ...networkArgs,
       "-e", "SONAR_HOST_URL",
       "-e", "SONAR_TOKEN",
       "-e", "SONAR_SCANNER_OPTS",
@@ -428,7 +439,8 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
   if (prepared.failure) return prepared.failure;
   const { token, coverage, apiHost, readyHost } = prepared;
   // HU-5156: the host that is UP (maybe a reused one) serves the whole scan.
-  const { rawHost, isExternalSonar, scannerTimeout, sonarNetwork, isLocalHost, host } = scanSettings({ ...sonarConfig, host: readyHost });
+  const settings = scanSettings({ ...sonarConfig, host: readyHost });
+  const { rawHost, scannerTimeout } = settings;
   // KJC-BUG-0156: kj's -Dsonar.projectKey stays (scan and query must use the
   // SAME key), but the repo's properties own the LAYOUT from here on.
   const scannerConfig = respectRepoProperties(
@@ -449,13 +461,16 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
   // literal del error y no necesita proceso: en un worktree enlazado (y en un
   // submodulo, que JGit trata igual) `.git` es un FICHERO, no un directorio.
   const linkedWorktree = isLinkedWorktree(scanCwd);
+  const route = pick.type === "native"
+    ? { url: rawHost, networkArgs: [] }
+    : await dockerRoute(settings, sonarConfig.container_name || "karajan-sonarqube");
   const env = {
     ...process.env,
-    SONAR_HOST_URL: pick.type === "native" ? rawHost : host,
+    SONAR_HOST_URL: route.url,
     SONAR_SCANNER_OPTS: buildScannerOpts(effectiveProjectKey, scannerConfig, { linkedWorktree })
   };
 
-  const { cmd, args } = scannerCommand(pick, { scanCwd, isLocalHost, isExternalSonar, sonarNetwork });
+  const { cmd, args } = scannerCommand(pick, scanCwd, route.networkArgs);
   const scan = (sonarToken) => runCommand(cmd, args, { timeout: scannerTimeout, env: { ...env, SONAR_TOKEN: sonarToken }, cwd: scanCwd });
   const apiConfig = { ...config, sonarqube: { ...sonarConfig, host: apiHost } };
   const { result, ok, analysisNote } = await analysedScan(scan, { config, apiHost, token }, { apiConfig, scanCwd, projectKey: effectiveProjectKey });

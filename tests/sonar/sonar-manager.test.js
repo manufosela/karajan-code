@@ -59,7 +59,23 @@ describe("[opt-in: sonar] sonarUp", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("already reachable");
     const dockerCalls = runCommand.mock.calls.filter(([cmd]) => cmd === "docker");
-    expect(dockerCalls).toHaveLength(0);
+    expect(dockerCalls.map(([, args]) => args[0])).toEqual(["inspect"]);
+  });
+
+  // HU-5199: a running container of kj's on every interface is only recreated by a person's start.
+  it("warns once about its exposed container, and recreates it only when asked", async () => {
+    mockConfig();
+    const exposed = JSON.stringify({ Ports: { "9000/tcp": [{ HostIp: "0.0.0.0", HostPort: "9000" }] } });
+    runCommand.mockImplementation(async (cmd) => ({ exitCode: 0, stdout: cmd === "curl" ? "200" : exposed, stderr: "" }));
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const composed = () => runCommand.mock.calls.some(([, args]) => args.includes("up"));
+    await sonarUp();
+    await sonarUp();
+    expect(composed()).toBe(false);
+    expect(stderr.mock.calls).toEqual([[expect.stringContaining("kj sonar stop && kj sonar start")]]);
+    await sonarUp(null, { recreateExposed: true });
+    expect(composed()).toBe(true);
+    stderr.mockRestore();
   });
 
   it("starts docker when SonarQube is not reachable AND no other sonar container is discovered", async () => {
@@ -75,6 +91,19 @@ describe("[opt-in: sonar] sonarUp", () => {
     expect(dockerCalls.length).toBeGreaterThanOrEqual(2);
     const composeUp = dockerCalls.find(([, args]) => args.includes("up"));
     expect(composeUp).toBeDefined();
+  });
+
+  // HU-5199: one line when compose recreated the container, none when it only started it.
+  it.each([
+    ["Recreated", /^karajan-sonarqube recreated.*127\.0\.0\.1.*volumes kept$/],
+    ["Started", /^$/],
+  ])("compose says %s", async (verb, said) => {
+    mockConfig();
+    runCommand.mockImplementation(async (cmd, args) => {
+      if (cmd === "curl") return { exitCode: 7, stdout: "", stderr: "" };
+      return { exitCode: 0, stdout: "", stderr: args.includes("up") ? ` Container karajan-sonarqube  ${verb}` : "" };
+    });
+    expect((await sonarUp()).stdout).toMatch(said);
   });
 
   it("uses host from config", async () => {
@@ -200,5 +229,6 @@ describe("ensureComposeFile", () => {
     expect(content).toContain("- sonar_custom_net");
     expect(content).toContain("sonar_custom_net:");
     expect(content).toContain("name: sonar_custom_net");
+    expect(content).toContain('- "127.0.0.1:9000:9000"');
   });
 });

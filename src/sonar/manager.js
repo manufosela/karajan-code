@@ -3,6 +3,8 @@ import { ensureDir } from "../utils/fs.js";
 import { runCommand } from "../utils/process.js";
 import { getKarajanHome, getSonarComposePath } from "../utils/paths.js";
 import { loadConfig } from "../config.js";
+import { withRecreationNote } from "../utils/compose-note.js";
+import { isExposedOwnContainer, warnExposed } from "./own-container.js";
 
 const KARAJAN_HOME = getKarajanHome();
 const COMPOSE_PATH = getSonarComposePath();
@@ -34,7 +36,7 @@ function buildComposeTemplate(sonarConfig) {
     image: sonarqube:community
     container_name: ${sonarConfig.containerName}
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
     volumes:
       - ${sonarConfig.volumes.data}:/opt/sonarqube/data
       - ${sonarConfig.volumes.logs}:/opt/sonarqube/logs
@@ -70,12 +72,22 @@ export async function isSonarReachable(host, healthcheckSeconds = 5) {
   return res.exitCode === 0 && res.stdout.trim().startsWith("2");
 }
 
-export async function sonarUp(hostOverride = null) {
+async function composeUp(sonarqube, sonarConfig) {
+  const compose = await ensureComposeFile(sonarqube);
+  const res = await runCommand("docker", ["compose", "-f", compose, "up", "-d"], { timeout: sonarConfig.timeouts.composeUpMs });
+  return withRecreationNote(res, sonarConfig.containerName);
+}
+
+// recreateExposed: only a person's `kj sonar start`; elsewhere another session's scan may be running.
+export async function sonarUp(hostOverride = null, { recreateExposed = false } = {}) {
   const { config } = await loadConfig();
   const sonarConfig = normalizeSonarConfig(config.sonarqube);
   const host = hostOverride || sonarConfig.host;
 
   if (await isSonarReachable(host, sonarConfig.timeouts.healthcheckSeconds)) {
+    const exposed = !sonarConfig.external && await isExposedOwnContainer({ host, name: sonarConfig.containerName, containerPort: 9000 });
+    if (exposed && recreateExposed) return composeUp(config.sonarqube, sonarConfig);
+    if (exposed) warnExposed(sonarConfig.containerName, "kj sonar stop && kj sonar start");
     return { exitCode: 0, stdout: `SonarQube already reachable at ${host}, skipping container start.`, stderr: "" };
   }
 
@@ -105,8 +117,7 @@ export async function sonarUp(hostOverride = null) {
     };
   }
 
-  const compose = await ensureComposeFile(config.sonarqube);
-  return runCommand("docker", ["compose", "-f", compose, "up", "-d"], { timeout: sonarConfig.timeouts.composeUpMs });
+  return composeUp(config.sonarqube, sonarConfig);
 }
 
 export async function sonarDown() {

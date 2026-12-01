@@ -43,6 +43,9 @@ vi.mock("../../src/sonar/ready.js", () => ({
   }
 }));
 
+// The docker inspect behind it is tested in sonar-own-container: here a test says whether the Sonar is kj's.
+vi.mock("../../src/sonar/own-container.js", () => ({ kjContainerUrl: vi.fn() }));
+
 vi.mock("../../src/sonar/credentials.js", () => ({
   loadSonarCredentials: vi.fn().mockResolvedValue({ user: null, password: null }),
   saveSonarToken: vi.fn()
@@ -58,6 +61,7 @@ const loginOf = (call) => Buffer.from(call[1].headers.Authorization.slice(6), "b
 const { runCommand } = await import("../../src/utils/process.js");
 const { sonarUp } = await import("../../src/sonar/manager.js");
 const { loadSonarCredentials } = await import("../../src/sonar/credentials.js");
+const { kjContainerUrl } = await import("../../src/sonar/own-container.js");
 const { bareProjectSources, runSonarScan } = await import("../../src/sonar/scanner.js");
 const { __resetRenewedSonarTokensForTests } = await import("../../src/sonar/config-resolver.js");
 
@@ -84,6 +88,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
     // On arm64 the scanner probes for a native sonar-scanner before docker;
     // pin x64 so these tests describe the docker path on every host.
     vi.spyOn(os, "arch").mockReturnValue("x64");
+    vi.spyOn(os, "platform").mockReturnValue("linux");
   });
 
   afterEach(() => {
@@ -116,7 +121,33 @@ describe("[opt-in: sonar] runSonarScan", () => {
     runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
     const result = await runSonarScan(baseConfig, "my-key");
     expect(result.host).toBe("http://localhost:9001");
-    expect(runCommand.mock.calls[0][2].env.SONAR_HOST_URL).toBe("http://host.docker.internal:9001");
+    expect(runCommand.mock.calls[0][2].env.SONAR_HOST_URL).toBe("http://localhost:9001");
+  });
+
+  // HU-5199: kj's services listen on 127.0.0.1 only. [case, own URL, platform, host, external, scanner URL, network args]
+  const gateway = ["--add-host", "host.docker.internal:host-gateway"];
+  const OWN = "http://karajan-sonarqube:9000";
+  const LOCAL = "http://127.0.0.1:9000";
+  const INTERNAL = "http://host.docker.internal:9000";
+  it.each([
+    ["kj's own container", OWN, "linux", LOCAL, false, OWN, ["--network", "karajan_sonar_net"]],
+    ["kj's own container on darwin", OWN, "darwin", LOCAL, false, OWN, ["--network", "karajan_sonar_net"]],
+    ["another local server on linux", null, "linux", LOCAL, false, LOCAL, ["--network", "host"]],
+    ["a host.docker.internal host on linux", null, "linux", INTERNAL, false, "http://localhost:9000", ["--network", "host"]],
+    ["another local server on darwin", null, "darwin", LOCAL, false, INTERNAL, gateway],
+    ["another local server on win32", null, "win32", LOCAL, false, INTERNAL, gateway],
+    ["a local external server on linux", OWN, "linux", LOCAL, true, LOCAL, ["--network", "host"]],
+    ["a local external server on darwin", OWN, "darwin", LOCAL, true, INTERNAL, gateway],
+    ["a remote external server", null, "linux", "https://sonar.example.com", true, "https://sonar.example.com", []],
+  ])("reaches %s", async (_, own, platform, host, external, scannerUrl, network) => {
+    os.platform.mockReturnValue(platform);
+    kjContainerUrl.mockResolvedValue(own);
+    sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: SCANNED, stderr: "" });
+    await runSonarScan({ sonarqube: { ...baseConfig.sonarqube, host, external } }, "my-key");
+    const [, args, opts] = runCommand.mock.calls[0];
+    expect(opts.env.SONAR_HOST_URL).toBe(scannerUrl);
+    expect(args.slice(4, args.indexOf("-e"))).toEqual(network);
   });
 
   // KJC-BUG-0263: the upload returns before the server processes it.

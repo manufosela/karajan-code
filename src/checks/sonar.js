@@ -8,6 +8,7 @@
  */
 
 import { isSonarReachable } from "../sonar/manager.js";
+import { isExposedOwnContainer } from "../sonar/own-container.js";
 import { getProjectQualityProfiles } from "../sonar/api.js";
 import { STRATEGY } from "./types.js";
 import { withDocLink } from "../utils/doc-links.js";
@@ -77,6 +78,9 @@ function createSonarStatusCheck() {
           ? `The team's SonarQube at ${host} is not answering (sonarqube.external: kj does not start a local one): check the network or VPN, or ask whoever runs it.`
           : withDocLink("Run 'kj sonar start' or 'docker start karajan-sonarqube'. Use --no-sonar to skip.", "sonar_docker");
         return { ok: false, severity: "fail", detail: `Not reachable at ${host}`, fix, extra: { host, reachable } };
+      }
+      if (!external && await isExposedOwnContainer({ host, name: config.sonarqube?.container_name || "karajan-sonarqube", containerPort: 9000 })) {
+        return { ok: false, severity: "warn", detail: `Reachable at ${host}, but its port is published beyond 127.0.0.1`, fix: "Run 'kj sonar stop && kj sonar start' (volumes kept).", extra: { host, reachable } };
       }
       const profile = config.sonarqube?.quality_profile;
       if (!profile) return { ok: true, severity: "fail", detail: `Reachable at ${host}`, extra: { host, reachable } };
