@@ -259,6 +259,8 @@ export function registerMeta(program, { pkgVersion }) {
     .command("go")
     .description("Arranca Karajan sin saber nada: detecta tu agente, prepara el proyecto, abre el tablero y te deja en la conversación")
     .option("--window", "La ventana única (ADR 0008): la conversación vive DENTRO del tablero del navegador")
+    .option("--ai-trash", "Instala en este proyecto el hook de ai-trash, que guarda copia de lo que borra un comando destructivo (por defecto, no)")
+    .option("--no-ai-trash", "No instala el hook de ai-trash (es lo normal)")
     .action(async (flags) => {
       await withConfig(pkgVersion, "go", flags, async ({ config, logger }) => {
         await goCommand({ config, logger, flags });

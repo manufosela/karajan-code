@@ -1,6 +1,6 @@
 // Claude Code PreToolUse hook (KJC-TSK-0390 commit 2). Reads the JSON
 // payload from stdin, classifies the Bash command, snapshots target
-// paths, prints the decision JSON on stdout. Fail-closed: if snapshot
+// paths, prints its answer, if any, as JSON. Fail-closed: if snapshot
 // throws, deny the op so Claude never destroys without a recovery copy.
 
 import { promises as fs } from "node:fs";
@@ -14,12 +14,16 @@ import { snapshotGitBundle } from "./git-snapshot.js";
 import { ensureSecureDir, assertOwnedByCurrentUser } from "./permissions.js";
 import { appendLogEntry } from "./logger.js";
 
-function reply(decision, reason) {
+// HU-5206: never "allow", which would skip the user's permission prompt. With
+// nothing against a command there is no decision: null, or a message only.
+const note = (text) => ({ systemMessage: `ai-trash: ${text}` });
+
+function deny(reason) {
   return {
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
-      permissionDecision: decision,
-      permissionDecisionReason: reason,
+      permissionDecision: "deny",
+      permissionDecisionReason: `ai-trash: ${reason}`,
     },
   };
 }
@@ -90,20 +94,13 @@ async function snapshotGitRepo(root, cwd, command, kind) {
 
 export async function handleHookPayload(payload, { root, stdin }) {
   const data = payload ?? (await readJsonStdin(stdin));
-  if (!data) return reply("allow", "ai-trash: empty payload, deferring");
-  if (data.hook_event_name !== "PreToolUse") {
-    return reply("allow", `ai-trash: not PreToolUse (${data.hook_event_name})`);
-  }
-  if (data.tool_name !== "Bash")
-    return reply("allow", `ai-trash: tool '${data.tool_name}' not handled`);
+  if (data?.hook_event_name !== "PreToolUse" || data.tool_name !== "Bash") return null;
 
   const command = data.tool_input?.command;
-  if (typeof command !== "string" || !command.trim()) {
-    return reply("allow", "ai-trash: empty Bash command");
-  }
+  if (typeof command !== "string" || !command.trim()) return null;
 
   const verdict = classifyCommand(command);
-  if (!verdict.destructive) return reply("allow", `ai-trash: ${verdict.kind} (${verdict.reason})`);
+  if (!verdict.destructive) return null;
 
   try {
     await ensureSecureDir(root);
@@ -126,17 +123,11 @@ export async function handleHookPayload(payload, { root, stdin }) {
       sessionId: data.session_id ?? null,
     });
     if (snapshots.length) {
-      return reply(
-        "allow",
-        `ai-trash: snapshotted ${snapshots.length} ${snapshots.some((s) => s.type === "git-bundle") ? "item(s), git bundle included," : "path(s)"} before ${verdict.kind}`
+      return note(
+        `snapshotted ${snapshots.length} ${snapshots.some((s) => s.type === "git-bundle") ? "item(s), git bundle included," : "path(s)"} before ${verdict.kind}`
       );
     }
-    return reply(
-      "allow",
-      skipped
-        ? `ai-trash: ${verdict.kind} (${skipped})`
-        : `ai-trash: ${verdict.kind} (no existing paths to snapshot)`
-    );
+    return skipped ? note(`${verdict.kind} (${skipped})`) : null;
   } catch (err) {
     try {
       await appendLogEntry(root, "hook.deny", {
@@ -148,12 +139,12 @@ export async function handleHookPayload(payload, { root, stdin }) {
     } catch {
       /* root unwritable; deny is still the right answer */
     }
-    return reply("deny", `ai-trash: snapshot failed (${err.message}); blocking ${verdict.kind}`);
+    return deny(`snapshot failed (${err.message}); blocking ${verdict.kind}`);
   }
 }
 
 export async function runHook({ root, stdin = process.stdin, stdout = process.stdout }) {
   const response = await handleHookPayload(null, { root, stdin, stdout });
-  stdout.write(JSON.stringify(response) + "\n");
+  if (response) stdout.write(JSON.stringify(response) + "\n");
   return 0;
 }

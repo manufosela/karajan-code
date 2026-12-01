@@ -251,6 +251,7 @@ describe("initCommand", () => {
     // default. 2 (agents) + 3 (methodology/pipelineLang/huLang) = 5
     expect(mockWizard.select).toHaveBeenCalledTimes(5);
     expect(mockWizard.confirm).toHaveBeenCalledWith(expect.stringMatching(/^Adopt rulesync\?/), false);
+    expect(mockWizard.confirm).toHaveBeenCalledWith(expect.stringMatching(/^Install ai-trash/), false);
     // per-role providers stay null (inherit) when advanced routing is declined
     expect(writeConfig.mock.calls[0][1].roles.tester.provider).toBeNull();
     expect(writeConfig).toHaveBeenCalled();

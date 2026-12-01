@@ -12,6 +12,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { checkBinary } from "../utils/agent-detect.js";
 import { agentAuthFiles } from "../utils/agent-home.js";
+import { installAiTrashHook } from "../utils/ai-trash.js";
 import { createCliAskQuestion } from "../utils/cli-ask-question.js";
 import { bootstrapCommand } from "./bootstrap.js";
 import { boardCommand } from "./board.js";
@@ -96,14 +97,14 @@ async function chooseAgent(ready, { flags, deps }) {
 
 // Prepare ONCE: decisions already taken are never re-asked. Resolves false
 // when something is left for the person's hands (already said above).
-async function prepareOnce({ projectDir, config, logger, deps }) {
+async function prepareOnce({ projectDir, config, logger, flags, deps }) {
   if (existsSync(path.join(projectDir, ".karajan", "review-gate"))) return true;
   logger.info?.("Preparando tu proyecto (solo la primera vez)…");
   // BOOT-A paso 3 (KJC-TSK-0857): el orden vive en UN sitio, kj bootstrap.
   // Antes esta puerta cableaba su propia secuencia (git init y env install),
   // así que la puerta del maggle y la técnica podían separarse sin que nadie
   // se diera cuenta. Ahora las dos hacen lo mismo.
-  const booted = await (deps.bootstrap ?? bootstrapCommand)({ config, logger, flags: {}, deps: {} });
+  const booted = await (deps.bootstrap ?? bootstrapCommand)({ config, logger, flags: { aiTrash: flags.aiTrash }, deps: {} });
   if (!booted.ok) {
     logger.error?.(`Falta una cosa que solo puedes hacer tú, la tienes justo arriba (${booted.pending}). Cuando la hagas, vuelve a escribir: kj go`);
     return false;
@@ -143,7 +144,8 @@ export async function goCommand({ config = {}, logger = console, flags = {}, dep
   }
   const chosen = await chooseAgent(ready, { flags, deps });
   logger.info?.(`Trabajarás con ${chosen.label}.`);
-  if (!(await prepareOnce({ projectDir, config, logger, deps }))) return failed();
+  if (!(await prepareOnce({ projectDir, config, logger, flags, deps }))) return failed();
+  if (flags.aiTrash) await (deps.installAiTrash ?? installAiTrashHook)(logger, projectDir);
   const prompt = (deps.prompt ?? buildGoPrompt)();
   // --window (MGL-E, ADR 0008): la conversación vive DENTRO del board — el
   // daemon hereda por env (HU_BOARD_TERMINAL_CWD/AGENT/PROMPT) el cwd, el
