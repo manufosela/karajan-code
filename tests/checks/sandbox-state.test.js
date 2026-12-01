@@ -16,7 +16,8 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 const settings = (body) => fs.writeFileSync(path.join(dir, ".claude", "settings.local.json"), typeof body === "string" ? body : JSON.stringify(body));
 const deps = (over = {}) => ({ detectHost: () => "claude", sentinelWired: () => true, probe: () => ({ ok: true }), ...over });
 const detect = (over) => createSandboxStateCheck({ projectDir: dir, deps: deps(over) }).detect();
-const off = { ok: true, severity: "info", detail: SANDBOX_OFF };
+// Plain kj doctor prints only the detail of an ok check: the remedy has to be in it.
+const offWith = (fix) => ({ ok: true, severity: "info", detail: `${SANDBOX_OFF}; turn it on: ${fix}`, fix });
 
 describe("kj doctor: Host sandbox", () => {
   it("says the exact limit, and what still holds", () => {
@@ -40,19 +41,19 @@ describe("kj doctor: Host sandbox", () => {
     ["a malformed denyWrite", { sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: "x" } } }],
   ])("%s: off, with kj harden --sandbox where it can start", async (_name, body) => {
     if (body) settings(body);
-    expect(await detect()).toEqual({ ...off, fix: "kj harden --sandbox" });
+    expect(await detect()).toEqual(offWith("kj harden --sandbox"));
   });
 
   it("settings that cannot be read (a directory in their place) are off", async () => {
     fs.mkdirSync(path.join(dir, ".claude", "settings.local.json"));
-    expect(await detect()).toEqual({ ...off, fix: "kj harden --sandbox" });
+    expect(await detect()).toEqual(offWith("kj harden --sandbox"));
   });
 
   it.each([
     [{ ok: false, reason: "socat is not installed", remedy: "install socat" }, "socat is not installed; install socat"],
     [{ ok: false, reason: "the host sandbox does not run on win32" }, "the host sandbox does not run on win32"],
-  ])("off where it cannot start: the fix is the reason and its remedy", async (probed, fix) => {
-    expect(await detect({ probe: () => probed })).toEqual({ ...off, fix });
+  ])("off where it cannot start: the detail and the fix say the reason and its remedy", async (probed, fix) => {
+    expect(await detect({ probe: () => probed })).toEqual(offWith(fix));
   });
 
   it.each([
@@ -71,11 +72,11 @@ describe("kj doctor: Host sandbox", () => {
   it.each(["detectHost", "sentinelWired", "probe"])("never throws when %s does, and says it", async (name) => {
     const res = await detect({ [name]: () => { throw new Error("boom"); } });
     expect(res).toMatchObject({ ok: true, severity: "info" });
-    expect(`${res.detail} ${res.fix ?? ""}`).toContain("boom");
+    expect(res.detail).toContain("boom");
   });
 
   it("never fails the doctor", async () => {
     const report = await runChecks([createSandboxStateCheck({ projectDir: dir, deps: deps() })], { config: {} }, { mode: "check-only" });
-    expect(report.checks[0]).toMatchObject({ name: "sandbox-state", label: "Host sandbox", status: "OK", fix: "kj harden --sandbox" });
+    expect(report.checks[0]).toMatchObject({ name: "sandbox-state", label: "Host sandbox", status: "OK", detail: `${SANDBOX_OFF}; turn it on: kj harden --sandbox`, fix: "kj harden --sandbox" });
   });
 });

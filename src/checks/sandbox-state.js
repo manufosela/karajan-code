@@ -45,7 +45,10 @@ export function createSandboxStateCheck({ projectDir = process.cwd(), deps = {} 
       try {
         const { detectHost = detectHostAgent, sentinelWired = wired, probe } = deps;
         if (detectHost() !== "claude" || !sentinelWired()) return { ok: true, hidden: true, detail: "not Claude Code with the Sentinel wired" };
-        return { ok: true, severity: "info", ...(sandboxNotice({ projectDir, probe }) ?? { detail: "on: it also limits what a script writes" }) };
+        const notice = sandboxNotice({ projectDir, probe });
+        if (!notice) return { ok: true, severity: "info", detail: "on: it also limits what a script writes" };
+        // Plain kj doctor prints the fix of a warn or fail only: an ok check says it in its detail.
+        return { ok: true, severity: "info", detail: `${notice.detail}; turn it on: ${notice.fix}`, fix: notice.fix };
       } catch (err) {
         return { ok: true, severity: "info", detail: `could not be checked: ${err.message}` };
       }

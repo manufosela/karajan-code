@@ -391,7 +391,9 @@ function printHardenSummary({ out, result, profile, dryRun, logger }) {
 /** HU-5234: what the Sentinel does not see while the sandbox is off; asked for with --sandbox, its reason was already said. */
 function printSandboxNotice({ projectDir, asked, logger }) {
   const notice = sandboxNotice({ projectDir });
-  if (notice) logger.info?.(`  • host sandbox ${notice.detail}${asked ? "" : ` (${notice.fix})`}`);
+  if (!notice) return;
+  const remedy = asked ? "" : ` (${notice.fix})`;
+  logger.info?.(`  • host sandbox ${notice.detail}${remedy}`);
 }
 
 function printHook({ hook, action, judgeVersion }, logger) {
