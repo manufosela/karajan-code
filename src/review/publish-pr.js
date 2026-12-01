@@ -15,6 +15,7 @@ import { readBaseSonarLayout } from "./sonar-layout.js";
 import { generatedFiles } from "./linguist-generated.js";
 import { loadStandingExceptions } from "../policy/exceptions.js";
 import { trustedReviews } from "./trusted-review.js";
+import { askCodex } from "./ask-codex.js";
 
 export const MARKER = (head) => `<!-- kj-review head=${head} -->`;
 
@@ -61,7 +62,7 @@ async function sonarMarkOf({ projectDir, c, v, run, config, std, layout, base })
 }
 
 /**
- * @returns {Promise<{published: boolean, commits?: number, reason?: string}>}
+ * @returns {Promise<{published: boolean, commits?: number, reason?: string, codex?: {asked?: string, warning?: string}}>}
  */
 export async function publishPrReview({ projectDir, pr, run = runCommand, sealed = null, config = {} }) {
   const info = await json(run, "gh", ["pr", "view", String(pr), "--json", "headRefOid,commits,baseRefName"], projectDir);
@@ -102,7 +103,8 @@ export async function publishPrReview({ projectDir, pr, run = runCommand, sealed
   // HU-4270: the same judge of the author as verify-pr (trusted-review.js).
   const forHead = (reviews ?? []).filter((r) => String(r.body ?? "").includes(MARKER(info.headRefOid)) && listsAll(String(r.body)));
   if ((await trustedReviews(forHead, { projectDir, run })).trusted.length > 0) {
-    return { published: false, reason: `a kj review for head ${info.headRefOid.slice(0, 7)} is already published` };
+    // HU-5247: publishing again retries a request to Codex that failed.
+    return { published: false, reason: `a kj review for head ${info.headRefOid.slice(0, 7)} is already published`, codex: await askCodex({ projectDir, pr, info, run }) };
   }
   const body = [
     `Cross-AI review by Karajan, one verdict per commit, each bound to the exact diff it brought.`,
@@ -117,5 +119,5 @@ export async function publishPrReview({ projectDir, pr, run = runCommand, sealed
     MARKER(info.headRefOid),
   ].join("\n");
   await json(run, "gh", ["api", "-X", "POST", `repos/{owner}/{repo}/pulls/${pr}/reviews`, "-f", "event=COMMENT", "-f", `commit_id=${info.headRefOid}`, "-f", `body=${body}`], projectDir);
-  return { published: true, commits: rows.length };
+  return { published: true, commits: rows.length, codex: await askCodex({ projectDir, pr, info, run }) };
 }

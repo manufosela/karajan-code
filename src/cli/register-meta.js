@@ -994,9 +994,10 @@ export function registerMeta(program, { pkgVersion }) {
     .option("--approve", "Approve the values shown (a human act)")
     .option("--revoke", "Stop trusting this repo's config")
     .action(async (flags) => {
-      await withConfig(pkgVersion, "trust", flags, async ({ config }) => {
+      await withConfig(pkgVersion, "trust", flags, async () => {
         const { trustCommand } = await import("../commands/trust.js");
-        await trustCommand({ flags, kjVersion: pkgVersion, projectDir: config?.projectDir || process.cwd() });
+        // No projectDir from the config: the config under judgement must not pick what is judged (it is cwd).
+        await trustCommand({ flags, kjVersion: pkgVersion });
       });
     });
 

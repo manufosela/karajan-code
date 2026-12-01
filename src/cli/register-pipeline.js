@@ -15,6 +15,7 @@ import { reportCommand } from "../commands/report.js";
 import { withConfig } from "./_shared.js";
 import { publishPrReview } from "../review/publish-pr.js";
 import { verifyPrReview } from "../review/verify-pr.js";
+import { footprintLine } from "../review/codex-footprint.js";
 import { thirdPartyReviewCommand } from "../review/third-party-review.js";
 import { panelOverrideNotice } from "../review/reviewer-fallback.js";
 import { pinnedRoleNotice } from "../checks/panel-pin.js";
@@ -183,6 +184,8 @@ export function registerPipeline(program, { pkgVersion }) {
         if (flags.publishPr) {
           const r = await publishPrReview({ projectDir: config.projectDir || process.cwd(), pr: flags.publishPr, config });
           logger.info(r.published ? `✓ PR #${flags.publishPr}: review published (${r.commits} commit(s))` : `PR #${flags.publishPr}: ${r.reason}`);
+          if (r.codex?.asked) logger.info(`asked Codex on GitHub to review ${r.codex.asked}`);
+          if (r.codex?.warning) logger.warn(r.codex.warning);
           return;
         }
         // KJC-TSK-1088: the CI side of the same review; a commit without its verdict fails the check.
@@ -191,6 +194,7 @@ export function registerPipeline(program, { pkgVersion }) {
           if (r.ok && r.automaticReview) logger.info(`✓ PR #${flags.verifyPr}: ${r.commits} commit(s), covered by the automatic AI review (${flags.automaticReview})`);
           else if (r.ok) logger.info(`✓ PR #${flags.verifyPr}: ${r.commits} commit(s), each with its cross-AI verdict`);
           else logger.error(`✗ PR #${flags.verifyPr}:\n  - ${r.problems.join("\n  - ")}`);
+          if (r.footprint) logger[r.footprint.ok ? "info" : "warn"](footprintLine(r.footprint));
           if (r.sealCommits) logger.info(`  seal commit(s) signed by the roster, a human act with no AI verdict: ${r.sealCommits.join(", ")}`);
           process.exitCode = r.ok ? 0 : 1;
           return;

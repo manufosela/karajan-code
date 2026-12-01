@@ -48,6 +48,6 @@ describe("verify-pr and unresolved review threads (HU-4930)", () => {
 
   it("the PR author's own thread does not count", async () => {
     const r = await verifyPrReview({ projectDir: dir, pr: 7, run: fakeRun({ reviews: [await kjReview()], threads: [open("alice")] }) });
-    expect(r).toEqual({ ok: true, commits: 1, problems: [] });
+    expect(r).toEqual({ ok: true, commits: 1, problems: [], footprint: expect.objectContaining({ ok: false }) });
   });
 });

@@ -58,7 +58,7 @@ describe("verify-pr and the reviews that request changes (HU-4920)", () => {
 
   it("a later approval by the same reviewer resolves it", async () => {
     const reviews = [await kjReview(), review("alice", "CHANGES_REQUESTED"), review("alice", "APPROVED")];
-    expect(await verifyPrReview({ projectDir: dir, pr: 7, run: fakeRun({ reviews }) })).toEqual({ ok: true, commits: 1, problems: [] });
+    expect(await verifyPrReview({ projectDir: dir, pr: 7, run: fakeRun({ reviews }) })).toEqual({ ok: true, commits: 1, problems: [], footprint: expect.objectContaining({ ok: false }) });
   });
 
   it("a dismissed review no longer counts", async () => {
