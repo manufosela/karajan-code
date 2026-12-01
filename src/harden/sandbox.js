@@ -63,10 +63,11 @@ const METHOD_SANDBOX = {
   // KJC-TSK-1114: with these denied, the Sentinel's Bash-text guards step aside (plan KJC-TSK-1081);
   // kj worktree runs outside, it is the sanctioned way to create and remove lanes. The lanes are
   // not denied (KJC-BUG-0625): the cross-lane guard keeps confining Bash there.
-  excludedCommands: ["gh *", "kj review *", "kj worktree *"],
+  // HU-5196: the verdict store is denied; the kj commands that save a verdict run outside.
+  excludedCommands: ["gh *", "kj review *", "kj solomon *", "kj rules review *", "kj worktree *"],
   denyWrite: [
     ".karajan/harness", ".karajan/hooks", ".claude/settings.json", ".claude/settings.local.json", ".karajan/supervisor-provenance.json", "~/.karajan/supervisor-phone.json",
-    "kj.config.yml", ".ragignore",
+    "kj.config.yml", ".ragignore", ".karajan/reviews",
   ],
   allowWrite: ["~/.karajan", "~/.npm/_cacache", "~/.npm/_logs", "~/.npm/_npx", "~/.cache", "~/.config/configstore"],
   allowedDomains: [
