@@ -3,7 +3,7 @@ import { runCommand } from "../utils/process.js";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "host.docker.internal"]);
 
-function parseSettings(stdout) {
+export function parseInspect(stdout) {
   try {
     return JSON.parse(stdout);
   } catch {
@@ -16,7 +16,7 @@ async function publishedBy({ host, name, containerPort, run = runCommand }) {
   const url = URL.canParse(host) ? new URL(host) : null;
   if (!url || !LOCAL_HOSTS.has(url.hostname)) return null;
   const res = await run("docker", ["inspect", "-f", "{{json .NetworkSettings}}", name]);
-  const settings = res.exitCode === 0 ? parseSettings(res.stdout) : null;
+  const settings = res.exitCode === 0 ? parseInspect(res.stdout) : null;
   const bindings = settings?.Ports?.[`${containerPort}/tcp`];
   return bindings?.some((binding) => binding.HostPort === (url.port || "80")) ? { url, settings, bindings } : null;
 }
