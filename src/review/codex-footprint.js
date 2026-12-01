@@ -48,12 +48,17 @@ export function judgeFootprint(comments, head) {
   return judgeReview(codeReviewOf(last.body), head);
 }
 
+/** Every comment of the PR; throws when gh fails. */
+export async function readComments({ projectDir, pr, run = runCommand }) {
+  const res = await run("gh", ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}", "-F", `number=${pr}`, "-f", `query=${QUERY}`, "--jq", JQ], { cwd: projectDir });
+  if (res.exitCode !== 0) throw new Error(res.stderr || res.stdout || "gh failed");
+  return (res.stdout || "").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+}
+
 /** judgeFootprint over the PR's comments; a gh that fails is unreadable, never an error. */
 export async function readFootprint({ projectDir, pr, head, run = runCommand }) {
   try {
-    const res = await run("gh", ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}", "-F", `number=${pr}`, "-f", `query=${QUERY}`, "--jq", JQ], { cwd: projectDir });
-    if (res.exitCode !== 0) throw new Error(res.stderr || res.stdout || "gh failed");
-    return judgeFootprint((res.stdout || "").split("\n").filter(Boolean).map((line) => JSON.parse(line)), head);
+    return judgeFootprint(await readComments({ projectDir, pr, run }), head);
   } catch (err) {
     return unreadable(`its comment could not be read: ${err.message.replaceAll(/\s+/g, " ").trim()}`);
   }
