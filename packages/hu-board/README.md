@@ -33,6 +33,7 @@ npm run dev
 |----------|---------|-------------|
 | `PORT` | `4000` | Server port (auto-detects next available if busy) |
 | `KJ_HOME` | `~/.karajan` | Path to Karajan data directory |
+| `HU_BOARD_ALLOWED_HOSTS` | empty | Extra host names the board answers to, comma separated. By default: localhost, `*.localhost`, loopback, the address reached, the bind host, the machine name and, for tailnet peers, `*.ts.net`. Needed behind a proxy (`tailscale serve`), a LAN DNS alias or a Docker port mapping reached by the host's IP |
 
 You can also use `--port` flag:
 
