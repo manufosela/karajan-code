@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hardenCommand } from "../../src/commands/harden.js";
 import { hookTestCommands, tolerantTest } from "../../src/harden/hook-test-commands.js";
+import { approveTrust } from "../../src/trust/store.js";
 import { bareToolsPath } from "./_fake-kj.js";
 
 let repo;
@@ -96,6 +97,7 @@ describe("the pre-push kj harden renders", () => {
   it("a pinned test goes in as pinned", async () => {
     write("pyproject.toml");
     write(".karajan/kj.config.yml", "harden:\n  commands:\n    test: my-tests\n");
+    await approveTrust({ projectDir: repo, projectConfig: { harden: { commands: { test: "my-tests" } } } });
     expect(await harden()).toContain("\nmy-tests || { echo 'kj harden: tests failed'; exit 1; }");
   });
 });

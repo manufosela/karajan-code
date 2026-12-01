@@ -14,6 +14,7 @@ export const SENSITIVE = {
   "base_branch": REF, // harden/hook-templates.js baseBranchGuard
   "board.verify_cmd": ANY, "start_script": ANY, // review/card-verify.js, start/project-script.js
   "harden.commands.*": ANY, // harden/pinned-commands.js: the git hooks
+  "projectDir": ANY, // cli/register-*.js, checks/, sonar/api.js: the schema is loose, so a repo could move kj to another directory
   "release_check.items.*.command": ANY, "session.worktree_setup": ANY, // checks/release-check.js, hu/worktree-bootstrap.js: sh -c
   "sonarqube.coverage.command": ANY, // sonar/scanner.js: bash -c
   "sonarqube.coverage.jacoco_xml_report_paths": OPTION, "sonarqube.coverage.lcov_report_path": OPTION,
@@ -44,10 +45,14 @@ const isHarmless = (value, allowed) => {
   return Array.isArray(value) ? value.every((v) => typeof v === "string" && isHarmless(v, allowed)) : typeof value === "string" && allowed.test(value);
 };
 const isDefault = ({ path, value }) => entriesAt(DEFAULTS, path).some((own) => isDeepStrictEqual(own.value, value));
+/** @returns {Array<{path: string[], value: unknown}>} where each one is: a name may hold a dot itself */
+export const sensitiveEntries = (projectConfig) => Object.entries(SENSITIVE).flatMap(([pattern, allowed]) =>
+  entriesAt(projectConfig, pattern.split(".")).filter((entry) => !isHarmless(entry.value, allowed) && !isDefault(entry)));
+// The repo writes these: JSON.stringify leaves DEL, C1 and bidi controls raw, which can repaint the terminal.
+export const printable = (text) => text.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => String.raw`\u` + c.codePointAt(0).toString(16).padStart(4, "0"));
+export const printableKey = (key) => printable(JSON.stringify(key).slice(1, -1));
 /** @returns {Array<{key: string, value: unknown}>} sorted by key */
 export function sensitiveOf(projectConfig) {
-  const entries = Object.entries(SENSITIVE).flatMap(([pattern, allowed]) =>
-    entriesAt(projectConfig, pattern.split(".")).filter((entry) => !isHarmless(entry.value, allowed) && !isDefault(entry)));
-  const found = new Map(entries.map(({ path, value }) => [path.join("."), value]));
+  const found = new Map(sensitiveEntries(projectConfig).map(({ path, value }) => [path.join("."), value]));
   return [...found.keys()].toSorted().map((key) => ({ key, value: found.get(key) }));
 }
