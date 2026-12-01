@@ -8,8 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hardenCommand, resolveCmds, resolveHookCmds } from "../../src/commands/harden.js";
 import { detectStackRoots } from "../../src/harden/stack-roots.js";
 import { installSandbox } from "../../src/harden/sandbox.js";
+import { SANDBOX_OFF } from "../../src/checks/sandbox-state.js";
 
-vi.mock("../../src/harden/sandbox.js", () => ({ installSandbox: vi.fn(() => ({ state: "on" })) }));
+vi.mock("../../src/harden/sandbox.js", () => ({ installSandbox: vi.fn(() => ({ state: "on" })), probeSandbox: () => ({ ok: true }) }));
 
 let repo;
 const logger = { info: vi.fn(), error: vi.fn() };
@@ -265,6 +266,32 @@ describe("hardenCommand", () => {
     const res = await hardenCommand({ projectDir: repo, profile: "standard", ci: false, guidelines: false, sandbox: true, logger });
     expect(installSandbox).toHaveBeenCalledWith(expect.objectContaining({ projectDir: repo }));
     expect(res.sandbox).toBe("on");
+  });
+
+  // HU-5234: a script run by its path is not seen by the Sentinel; kj harden says it, once.
+  const sandboxLines = async (opts = {}) => {
+    const info = vi.fn();
+    await hardenCommand({ projectDir: repo, ci: false, guidelines: false, logger: { ...logger, info }, ...opts });
+    return info.mock.calls.flat().filter((l) => l.includes("host sandbox"));
+  };
+
+  it("says once what the Sentinel does not see while the sandbox is off, and how to turn it on", async () => {
+    expect(await sandboxLines()).toEqual([`  • host sandbox ${SANDBOX_OFF} (kj harden --sandbox)`]);
+  });
+
+  it("asked for and still off: the same text, without sending back to --sandbox", async () => {
+    expect(await sandboxLines({ sandbox: true })).toEqual([`  • host sandbox ${SANDBOX_OFF}`]);
+  });
+
+  it("says nothing with the sandbox on, in a dry run, in minimal, or when the Sentinel is not wired", async () => {
+    expect(await sandboxLines({ dryRun: true })).toEqual([]);
+    expect(await sandboxLines({ profile: "minimal" })).toEqual([]);
+    const local = join(repo, ".claude", "settings.local.json");
+    mkdirSync(join(repo, ".claude"), { recursive: true });
+    writeFileSync(local, "{ not json");
+    expect(await sandboxLines()).toEqual([]);
+    writeFileSync(local, JSON.stringify({ sandbox: { enabled: true, allowUnsandboxedCommands: false } }));
+    expect(await sandboxLines()).toEqual([]);
   });
 
   // KJC-BUG-0420 (#2664): consumer CI installs kj from npm; an unpublished pin killed policy-check.

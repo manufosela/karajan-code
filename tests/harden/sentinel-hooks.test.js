@@ -580,15 +580,12 @@ describe("pretooluse-sentinel lane boundary (MONO-0)", () => {
 
   it("expansion hiding a destructive target is denied; benign $ usage passes (solomon ruling)", () => {
     const bash = (command, env = {}) => run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command } }, env);
-    expect(bash("rm -rf $LANE").status).toBe(2);
-    expect(bash("echo hi > $OUT").status).toBe(2);
-    expect(bash("tee `cat target`").status).toBe(2);
+    // Incluida la expansion en herramienta generica (chmod/touch/interprete); el motivo nombra el carril retenido (ADR 0071).
+    const says = expect.stringContaining(`tenga otro carril de este repo: ${fs.realpathSync(lane)} (ADR 0071)`);
+    for (const cmd of ["rm -rf $LANE", "echo hi > $OUT", "tee `cat target`", "chmod 755 $F", 'python -c "open(\'$F\')"']) expect(bash(cmd), cmd).toMatchObject({ status: 2, stderr: says });
     expect(bash("rm -rf $LANE", { KJ_ALLOW_CROSS_LANE: "1" }).status).toBe(2);
     // Multilinea nunca es "lectura simple" (reviewer catch): la 2a linea muta.
     expect(bash(`git status\nsed -i s/a/b/ ${path.join(lane, "src", "x.js")}`).status).toBe(2);
-    // Expansion en herramienta generica (chmod/touch/interprete): deny.
-    expect(bash("chmod 755 $F").status).toBe(2);
-    expect(bash('python -c "open(\'$F\')"').status).toBe(2);
     // find muta con -delete/-exec: no es read-only y sus paths se escanean.
     expect(bash(`find ${path.join(lane, "src")} -delete`).status).toBe(2);
     // A "read-only" verb with substitution is NOT read-only (reviewer catch).
@@ -596,8 +593,7 @@ describe("pretooluse-sentinel lane boundary (MONO-0)", () => {
     // Command substitution EXECUTES anywhere — denied even in runner args;
     // plain $VARs in toolchain-runner segments stay allowed.
     expect(bash('git commit -m "release $(date +%F)"').status).toBe(2);
-    expect(bash("FOO=$BAR npm test").status).toBe(0);
-    expect(bash("git commit -m $MSG").status).toBe(0);
+    for (const cmd of ["FOO=$BAR npm test", "git commit -m $MSG"]) expect(bash(cmd), cmd).toMatchObject({ status: 0, stdout: "" });
   });
 
   it("bare relative paths into an in-tree lane (.kj/worktrees/…) are denied; sed patterns never false-positive (reviewer catch)", () => {
@@ -615,13 +611,8 @@ describe("pretooluse-sentinel lane boundary (MONO-0)", () => {
     expect(bare.stderr).toContain("carril");
     const sedOnly = spawn("sed -i s/a/b/ /tmp/notas.txt"); // outside the repo: KJC-BUG-0237 keeps repo writes on Edit/Write
     expect(sedOnly.status).toBe(0);
-    // cd/pushd en comando mutador: deny conservador SIEMPRE — bare, con $,
-    // o relativas post-cd, todas las variantes de la carrera de bypasses.
-    for (const evil of ["cd .kj/worktrees/wt2 && rm x.js", "cd $L && rm x.js", "cd .kj/worktrees && rm -rf wt2"]) {
-      const res = spawn(evil);
-      expect(res.status).toBe(2);
-      expect(res.stderr).toContain("cd");
-    }
+    // A cd is not followed: with a lane held, any cd in a mutating command is denied (ADR 0071).
+    for (const evil of ["cd .kj/worktrees/wt2 && rm x.js", "cd $L && rm x.js", "cd .kj/worktrees && rm -rf wt2"]) expect(spawn(evil), evil).toMatchObject({ status: 2, stderr: expect.stringContaining("carril") });
     execSync(`git worktree remove --force ${inTree}`, { cwd: dir });
   });
 
@@ -636,36 +627,21 @@ describe("pretooluse-sentinel lane boundary (MONO-0)", () => {
     const standard = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: {
       command: 'git commit -m "feat(x): mensaje con espacios" > /tmp/kj-log.txt 2>&1 && echo "ok" && git push -u origin rama',
     } });
-    expect(standard.status).toBe(0);
-    const realQuoted = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: {
-      command: 'cp "/otro carril/con espacios/x.js" destino.js',
-    } });
-    expect(realQuoted.status).toBe(2);
-    const afterEq = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: {
-      command: 'rsync --exclude="/un dir/con espacios" a b',
-    } });
-    expect(afterEq.status).toBe(2);
-    // Pares reales, no contexto (catch de codex): la comilla a mitad de
-    // token (scp host:"...") o pegada a un redirect sigue siendo ruta real.
-    for (const evil of ['tee >"/un dir/con espacios/x.log" archivo', 'scp host:"/path with spaces/file" .', 'touch foo"/path with spaces"', 'touch "dir with"" spaces/file"']) {
-      const res = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command: evil } });
-      expect(res.status).toBe(2);
-    }
-    // Escapes que tocan comilla o blanco son opacos (catch de codex): la
-    // comilla escapada moveria el cierre y esconderia el espacio.
-    const escaped = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command: 'cp "dir\\" with spaces/file" dest' } });
-    expect(escaped.status).toBe(2);
+    expect(standard).toMatchObject({ status: 0, stdout: "" });
+    // Pares reales, no contexto (catch de codex): la comilla a mitad de token (scp host:"...") o pegada a
+    // un redirect sigue siendo ruta real. Una comilla o un blanco escapados, y la comilla sin cerrar, son opacos.
+    ['rsync --exclude="/un dir/con espacios" a b', 'scp host:"/path with spaces/file" .', 'rm >"/un dir/con espacios/x.log" archivo', 'rm foo"/path with spaces"',
+      'rm "dir with"" spaces/file"', 'rm "dir\\" with spaces/file"', 'git commit -m "a medias'].forEach((command) => {
+      const res = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command } });
+      expect(res, command).toMatchObject({ status: 2, stderr: expect.stringContaining("entrecomillada con espacios") });
+    });
     const sedFree = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command: "sed -i s/a\\.b/c/ /tmp/notas.txt" } });
-    expect(sedFree.status).toBe(0);
-    // Comilla sin cerrar en mutador = no verificable.
-    const unclosed = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command: 'git commit -m "a medias' } });
-    expect(unclosed.status).toBe(2);
+    expect(sedFree).toMatchObject({ status: 0, stdout: "" });
   });
 
   it("cd/pushd in any mutating command is denied conservatively; mutating without cd in own tree passes", () => {
     const res = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command: "cd /tmp && rm -rf ../whatever" } });
-    expect(res.status).toBe(2);
-    expect(res.stderr).toContain("cd");
+    expect(res).toMatchObject({ status: 2, stderr: expect.stringContaining("cd/pushd") });
     const own = run(gate, { session_id: "s1", tool_name: "Bash", tool_input: { command: `rm -f ${path.join(dir, "notas.txt")}` } });
     expect(own.status).toBe(0);
   });
@@ -688,8 +664,7 @@ describe("pretooluse-sentinel lane boundary (MONO-0)", () => {
     }
     // One mutating segment and the whole command is judged as before.
     expect(bash(`grep foo src | tee ${path.join(lane, "src", "x.js")}`).status).toBe(2);
-    expect(bash("cd /tmp && git status && rm -rf x").status).toBe(2);
-    expect(bash("git show HEAD | grep $(rm -rf x)").status).toBe(2);
+    for (const cmd of ["cd /tmp && git status && rm -rf x", "git show HEAD | grep $(rm -rf x)"]) expect(bash(cmd).status, cmd).toBe(2);
     expect(bash("git commit -n -m x | cat").status).toBe(2);
   });
 

@@ -9,9 +9,10 @@ import process from "node:process";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { doc, CODE, TESTS, ROOT, BASE_BRANCHES, CARD, STATE, branchOf, cardOf, enterLane, holdLane, laneFor, laneRefusal, laneTop, load, save, session, shellDir, boardGate, pendingMoves, pendingText, stagedVerdict } from "./sentinel-lib.mjs";
+import { doc, CODE, TESTS, ROOT, BASE_BRANCHES, CARD, STATE, branchOf, cardOf, enterLane, holdLane, laneFor, laneRefusal, lanesHeldByOthers, laneTop, load, save, session, shellDir, boardGate, pendingMoves, pendingText, stagedVerdict } from "./sentinel-lib.mjs";
 // KJC-TSK-0915 (ADR 0014): the shell reader is a real, unit-tested module copied here as is.
 import { commitStaging, isGhIssueCreate, isPublishCommand, isReadOnlyCommand, onlyReads, optionValues, pathTokens, shellSegments, stripInertQuotes, stripTextOptionValues, stripTextOnlyCommandValues } from "./sentinel-shell.mjs";
 import { DISCARD_VERBS, discardOf, foreignLost, removedFiles } from "./sentinel-discard.mjs";
@@ -37,6 +38,33 @@ process.stdin.on("end", () => {
     lang = sentinelLang({ projectDir: ROOT });
     const { session_id: sid = "default", tool_name: tool, tool_input: input = {}, transcript_path: transcript = null, cwd = null } = JSON.parse(raw);
     enterLane(load(), sid, cwd);
+    // KJC-BUG-0527: the record goes to .karajan/traces (the sandbox leaves it writable), next to the harness folder STATE lives in.
+    const trace = (file, entry) => {
+      try {
+        const traces = join(dirname(dirname(STATE)), "traces");
+        mkdirSync(traces, { recursive: true });
+        appendFileSync(join(traces, file), JSON.stringify({ at: new Date().toISOString(), sid, tool, ...entry }) + "\n");
+      } catch { /* the decision stands without its record */ }
+    };
+    // HU-5235 (ADR 0071): what the lane guard could not read and let through (i18n keys), and the one JSON a run prints.
+    const unread = [];
+    const out = {};
+    const warnUnread = () => {
+      // No text of the command (it may carry secrets): a short hash tells repeats apart.
+      const sha = createHash("sha256").update(String(input.command)).digest("hex").slice(0, 12);
+      for (const kind of unread) trace("warnings.jsonl", { kind, sha });
+      const st = load();
+      const told = (session(st, sid).lane_warned ||= {});
+      const fresh = unread.filter((kind) => !told[kind]);
+      if (fresh.length === 0) return;
+      for (const kind of fresh) told[kind] = true;
+      out.hookSpecificOutput = { hookEventName: "PreToolUse", additionalContext: fresh.map((kind) => t(kind + "_warn", lang) + doc("cross-lane")).join("\n") };
+      try { save(st); } catch { /* unsaved: it is said again */ }
+    };
+    process.on("exit", (code) => {
+      if (code === 0 && unread.length > 0) warnUnread();
+      if (Object.keys(out).length > 0) console.log(JSON.stringify(out));
+    });
     // KJC-TSK-0920 (SNT-E): every deny ends with the same line, whatever gate it was.
     // KJC-TSK-0968 (HUM-E, ADR 0018): and leaves a record next to the state, with the
     // gate's own words: kj handoff takes the why from here, never from the agent.
@@ -48,8 +76,7 @@ process.stdin.on("end", () => {
       errOrig(t("governs", lang));
       // Only what a handoff needs: the exact Bash command, or the path an edit aimed at; never file contents.
       const what = tool === "Bash" ? { command: input.command } : { file_path: input.file_path || input.notebook_path || null };
-      // KJC-BUG-0527: the record goes to .karajan/traces (the sandbox leaves it writable), next to the harness folder STATE lives in.
-      try { const traces = join(dirname(dirname(STATE)), "traces"); mkdirSync(traces, { recursive: true }); appendFileSync(join(traces, "denials.jsonl"), JSON.stringify({ at: new Date().toISOString(), sid, tool, input: what, why: said.join("\n") }) + "\n"); } catch { /* the deny stands without its record */ }
+      trace("denials.jsonl", { input: what, why: said.join("\n") });
     });
     // KJC-BUG-0238 (#1886): de quien es cada cambio. La primera vez que la
     // sesion toca un fichero se anota si estaba limpio: solo entonces un
@@ -313,6 +340,15 @@ process.stdin.on("end", () => {
       console.error(t("cross_lane", lang, { what, lane, why, refusal: laneRefusal() ? " " + laneRefusal() : "" }) + doc("cross-lane"));
       return true;
     };
+    // ADR 0071: a command it cannot read might write in any lane: with one held by another live session it is denied.
+    const denyUnread = () => {
+      const held = lanesHeldByOthers();
+      if (held?.length === 0) return;
+      const lanes = held?.slice(0, 2).join(", ") + (held?.length > 2 ? " (+" + (held.length - 2) + ")" : "");
+      for (const kind of unread) console.error(t(kind, lang) + doc("cross-lane"));
+      console.error(held ? t("lanes_held", lang, { lanes }) : t("lanes_unreadable", lang));
+      process.exit(2);
+    };
     if (EDIT_TOOLS.includes(tool)) {
       const target = input.file_path || input.notebook_path;
       const lane = target ? laneOf(target) : null;
@@ -355,49 +391,35 @@ process.stdin.on("end", () => {
       // KJC-BUG-0243: operators inside inert quotes (grep -e "a|b") do not chain anything.
       // HU-5241: or every part is proven to read, loops and substitutions included. Either one is enough.
       if (!readsOnly(stripInertQuotes(cmd)) && !onlyReads(cmd)) {
-        // cd/pushd invalida TODO razonamiento textual de rutas posteriores
-        // (carrera de bypasses confirmada en review: destino bare, con $,
-        // relativas post-cd...): en un comando NO-read-only, cambiar de
-        // directorio se deniega conservadoramente — el remedio es no
-        // necesitarlo (git -C, npm --prefix, rutas absolutas).
-        if (/(^|[;&|(\s])(cd|pushd)([ \t]|$)/.test(cmd)) {
-          console.error(t("cd_mutator", lang) + doc("cross-lane"));
-          process.exit(2);
+        // EVERY literal path (a cap would be a bypass), dedup to spare git, from the session's dir; first, its
+        // message is the precise one. A false token (s/a/b/) lands in the own tree: only what FALLS in a held lane is denied.
+        const seen = new Set();
+        for (const { token, path } of pathTokens(cmd, process.env.HOME)) {
+          const abs = resolve(shellDir(cwd) ?? process.cwd(), path);
+          if (seen.has(abs)) continue;
+          seen.add(abs);
+          const lane = laneOf(abs);
+          if (lane && laneDeny(token, lane)) process.exit(2);
         }
-        // Absolute AND dot-relative tokens (../lane escapaba al primer scan —
-        // reviewer catch); relative se resuelve contra el cwd de la sesion.
-        // EVERY token (un tope seria un bypass); dedup acota el coste git.
-        // Fallo de solomon (seguridad no arbitrable) + carrera de bypasses:
-        // la expansion ($, backtick) solo se tolera en segmentos que son
-        // asignaciones puras o runners del toolchain propio (npm/pnpm/yarn/
-        // vitest/jest/kj/gh/echo/printf, git sin -C/--git-dir/--work-tree) —
-        // sus argumentos son datos. En herramientas genericas de fichero o
-        // interpretes el objetivo queda oculto al texto => deny. Los paths
-        // LITERALES (tambien dentro de sustituciones) los escanea el bucle
-        // de tokens de abajo; el residuo (expansion anidada en segmentos
-        // runner) queda documentado como en la regla de ficheros PROTECTED.
-        if (/>{1,2}[ \t]*["']?[$`]/.test(cmd)) {
-          console.error(t("redirect_variable", lang) + doc("cross-lane"));
-          process.exit(2);
-        }
-        // Sustitucion de comandos ($(...) o backticks) EJECUTA su contenido
-        // en cualquier posicion, y una ruta entrecomillada con espacios es
-        // invisible al tokenizador: ambas => deny conservador (endpoint
-        // pedido por el reviewer; friccion asumida, el remedio es literal).
+        // ADR 0071: what the text does not show (the paths after a cd, which is not followed, a target behind an expansion
+        // or a substitution, a quoted path with spaces) passes with a warning only while no other live session holds
+        // another lane. A quote may come before the cd: sh -c 'cd x; rm y'.
+        if (/(^|[;&|(\s"'])(cd|pushd)([ \t]|$)/.test(cmd)) unread.push("cd_mutator");
+        if (/>{1,2}[ \t]*["']?[$`]/.test(cmd)) unread.push("redirect_variable");
         // KJC-BUG-0140: pares de comillas REALES, no regex sobre el texto —
         // la comilla de CIERRE de un string + un redirect literal + la de
         // apertura del siguiente creaban la ilusion de ruta con espacios y
         // denegaban el flujo estandar commit -m "..." > log && echo "ok".
         // Se recorre alternando estado (doctrina del parseCommand del motor):
         // solo el CONTENIDO realmente entrecomillado con slash y espacio
-        // deniega — incluidas comillas a mitad de token (scp host:"/a b/x")
+        // cuenta — incluidas comillas a mitad de token (scp host:"/a b/x")
         // y la comilla sin cerrar (no verificable).
         // ...y por TOKEN completo, no por span: spans adyacentes concatenan
         // ("dir with"" spaces/file" es UNA ruta) — catch de codex.
         const quotedPathWithSpaces = (s) => {
           // Un backslash pegado a comilla o blanco (comilla escapada,
           // espacio escapado) altera donde CIERRA el string o esconde
-          // espacios: opaco => deny (doctrina del motor) — catch de codex.
+          // espacios: opaco => no legible (doctrina del motor) — catch de codex.
           // Caracteres construidos con fromCharCode: CERO escaping en este
           // template — fuente y artefacto identicos, nada que malinterpretar
           // (el doble-escaping confundio cuatro reviews; solomon desestimo
@@ -441,27 +463,12 @@ process.stdin.on("end", () => {
         };
         // KJC-BUG-0243: inert quoted text is not a substitution, and the prose value
         // of a text option (--title, -m...) is not a path.
-        if (/\$\(|`/.test(stripInertQuotes(cmd)) || quotedPathWithSpaces(stripTextOptionValues(cmd))) {
-          console.error(t("command_substitution", lang) + doc("cross-lane"));
-          process.exit(2);
-        }
+        if (/\$\(|`/.test(stripInertQuotes(cmd)) || quotedPathWithSpaces(stripTextOptionValues(cmd))) unread.push("command_substitution");
+        // An expansion counts as read only in pure assignments and the toolchain's own runners: their arguments are data.
         const SAFE_EXP_SEG = /^([A-Za-z_][A-Za-z0-9_]*=[^ \t]*[ \t]*)*((npm|pnpm|yarn|vitest|jest|kj|gh|echo|printf|true|test)\b|git[ \t](?![^\n]*(-C[ \t]|--git-dir|--work-tree)))[^;|&\n]*$|^[A-Za-z_][A-Za-z0-9_]*=[^;|&\n]*$/;
         const segs = cmd.split(/&&|\|\||[;|\n]/).map((s) => s.trim()).filter(Boolean);
-        if (!segs.every((s) => !/[$]/.test(s) || SAFE_EXP_SEG.test(s))) {
-          console.error(t("shell_expansion_tool", lang) + doc("cross-lane"));
-          process.exit(2);
-        }
-        // ...incluidas relativas A PELO (los carriles kj viven en
-        // .kj/worktrees/). Un falso token (s/a/b/) resuelve al arbol propio
-        // y foreignLane da null — solo deniega lo que CAE en otro carril.
-        const seen = new Set();
-        for (const { token, path: t } of pathTokens(cmd, process.env.HOME)) {
-          const abs = resolve(shellDir(cwd) ?? process.cwd(), t);
-          if (seen.has(abs)) continue;
-          seen.add(abs);
-          const lane = laneOf(abs);
-          if (lane && laneDeny(token, lane)) process.exit(2);
-        }
+        if (!segs.every((s) => !/[$]/.test(s) || SAFE_EXP_SEG.test(s))) unread.push("shell_expansion_tool");
+        if (unread.length > 0) denyUnread();
       }
       }
     }
@@ -565,7 +572,7 @@ process.stdin.on("end", () => {
             s.steward_informed = true;
             save(st);
             const lines = [...bad.map((r) => "ROTO " + r.id + ": " + (r.remedy || r.evidence || "")), ...stale.map((r) => "desconocido " + r.id + " (no se afirma lo que no se sabe) — refresca: " + (r.renew || "kj steward sweep"))];
-            console.log(JSON.stringify({ systemMessage: "kj steward (barrido " + rep.sweptAt + "): " + lines.join(" | ") + " — detalle: .karajan/steward/report.md" }));
+            out.systemMessage = "kj steward (barrido " + rep.sweptAt + "): " + lines.join(" | ") + " — detalle: .karajan/steward/report.md";
           }
         }
       } catch { /* no report or unreadable — the Steward is not adopted here */ }

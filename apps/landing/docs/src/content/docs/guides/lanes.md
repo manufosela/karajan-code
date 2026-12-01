@@ -35,7 +35,7 @@ The [Sentinel](/docs/guides/sentinel/#cross-lane) judges each write by the lane 
 - **One session can hold several lanes.** It carries several tasks in parallel, one mark per lane. Two sessions never write in the same lane.
 - **Each write is judged with its own lane.** Its branch, its card and its supervisor are the lane's, not the session's start checkout.
 - **Reading is free.** Any session can read any lane.
-- **Mutations it cannot verify are refused.** That includes `cd` in a mutator chain, command substitution, shell expansion, and redirections whose target hides behind a variable. Use `git -C`, `npm --prefix` and literal paths (this applies where the host sandbox does not already confine the lanes).
+- **In Bash, what it sees is blocked, and what it cannot read depends on who else is working.** A literal path into a lane another live session holds is refused. A `cd` is not followed: in a mutating command, `cd`, command substitution, shell expansion, quoted paths with spaces and redirections to a variable are refused while another live session holds any other lane of the repo, and the message names those lanes; with none held they pass with a warning, said once per session and recorded (ADR 0071). If the lanes cannot be read, they are refused. Prefer `git -C`, `npm --prefix` and literal paths (this applies where the host sandbox does not already confine the lanes).
 
 ## What a person can still do
 

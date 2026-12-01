@@ -36,7 +36,7 @@ describe("kj handoff add under the PreToolUse Bash hook", () => {
   it("registers a command with spaces and one that names a human act", () => {
     for (const cmd of [`kj handoff add 'bash /tmp/a b/p.sh' --why 'publish kj'`, `kj handoff add '${HC}' --why 'seal the harness'`]) {
       const r = bash(cmd);
-      expect(r.stderr, cmd).not.toMatch(/MONO-0|acto humano/);
+      expect(r.stderr + r.stdout, cmd).not.toMatch(/MONO-0|acto humano/);
     }
   });
 });
