@@ -99,6 +99,9 @@ export const WORKFLOWS = [
   { file: "kj-no-ai-attribution.yml", blockId: "wf-no-ai", body: NO_AI_ATTRIBUTION_WORKFLOW },
 ];
 
+// HU-5144: the pin may be behind the kj that sealed the file (published-pin.js), so the file says why.
+const KJ_PIN_NOTE = "# the newest kj on npm when kj harden wrote this, never newer than that kj; run kj harden again to move it";
+
 // The judge: a repo that ships kj itself (bin/kj.js on the base branch) judges with the
 // base's kj, checked out apart; any other with the pinned published kj, installed apart.
 const judgeLines = (kjVersion, kjName) => [
@@ -108,6 +111,7 @@ const judgeLines = (kjVersion, kjName) => [
   '            KJ="node $JUDGE/bin/kj.js"',
   "          else",
   '            mkdir -p "$JUDGE"',
+  `            ${KJ_PIN_NOTE}`,
   `            (cd "$JUDGE" && echo '{"private":true}' > package.json && npm install --no-save --ignore-scripts --no-audit --no-fund ${kjName}@${kjVersion})`,
   `            KJ="node $JUDGE/node_modules/${kjName}/bin/kj.js"`,
   "          fi",
@@ -475,6 +479,7 @@ export const shrinkBudgetWorkflowFor = (kjVersion, kjName = "karajan-code") => [
   // The counter is installed apart and never from the PR: the PR is only the tree it measures.
   '          JUDGE="$RUNNER_TEMP/kj-size"',
   '          mkdir -p "$JUDGE"',
+  `          ${KJ_PIN_NOTE}`,
   `          (cd "$JUDGE" && echo '{"private":true}' > package.json && npm install --no-save --ignore-scripts --no-audit --no-fund ${kjName}@${kjVersion})`,
   `          node "$JUDGE/node_modules/${kjName}/bin/kj.js" pr-size --base "$BASE_REF" --limit "$LOC_LIMIT"`,
 ].join("\n");
@@ -582,6 +587,7 @@ export function stewardWorkflowFor(kjVersion, pkgName = "karajan-code") {
     "        with:",
     '          node-version: "22"',
     NO_AUTO_CACHE,
+    `      ${KJ_PIN_NOTE}`,
     `      - run: npm install -g ${pkgName}@${kjVersion}`,
     "      - name: Sweep (a broken invariant must not stop the report)",
     "        env:",
