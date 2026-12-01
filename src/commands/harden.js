@@ -21,6 +21,7 @@ import { readSecurityLevel } from "../harden/security-level.js";
 import { installConfigsForRoots } from "../harden/config-engine.js";
 import { readHardenConfig } from "../harden/harden-scope.js";
 import { installGuidelines } from "../harden/guidelines-engine.js";
+import { migrationLine } from "../environment/agents-md.js";
 import { commitConventionOf } from "../gates/summary.js";
 import { detectRulesync, maybeRulesyncGenerate } from "../utils/rulesync.js";
 import { installGeminiContext } from "../harden/gemini-context.js";
@@ -381,7 +382,7 @@ function printHardenSummary({ out, result, profile, dryRun, logger }) {
   }
   for (const g of out.guidelines) printGuideline(g, logger);
   // KJC-TSK-1504: an old agent file is gone; say where its words went.
-  for (const m of out.migrated ?? []) logger.info?.(`  • ${m.file}: ${dryRun ? "would move" : "moved"} into AGENTS.md (${m.moved} paragraph(s) written by hand)`);
+  for (const m of out.migrated ?? []) logger.info?.(`  • ${migrationLine(m, dryRun)}`);
   if (!dryRun) logger.info?.("core.hooksPath set. Verify later with `kj check`.");
 }
 

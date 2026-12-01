@@ -23,6 +23,8 @@ import { join } from "node:path";
 import { openProjectStore, projectDbPath } from "../rag/project-store.js";
 import { maybeRulesyncGenerate } from "../utils/rulesync.js";
 import { commitContract, contractChanges } from "../environment/contract-commit.js";
+import { migrationLine } from "../environment/agents-md.js";
+import { isPersonalMode, PERSONAL_ENV_NOTICE } from "../harden/personal-mode.js";
 
 function hasRagIndex(config, projectDir) {
   // KJC-BUG-0128: probing must never CREATE the store — openVecStore runs
@@ -207,12 +209,8 @@ async function ensureRagIndex({ result, config, projectDir, logger }) {
   }
 }
 
-export async function envInstallCommand({ config = null, logger = null, flags = {} }) {
-  const projectDir = config?.projectDir || process.cwd();
-  // KJC-BUG-0273: what is dirty NOW is the person's; kj commits only what it generates below.
-  const dirtyBefore = contractChanges(projectDir);
-  config = await withChosenBoard(config, projectDir);
-
+/** The playbook in the team's agent file, the migration of the old ones and, if opted in, rulesync's spread. */
+async function writeTeamFiles({ config, projectDir, flags }) {
   const result = await installPlaybook({
     projectDir, target: flags.target || "all",
     stateBackend: config?.state_backend || "hu-board",
@@ -220,27 +218,44 @@ export async function envInstallCommand({ config = null, logger = null, flags = 
     config, // KJC-TSK-0865: the panel travels with the method
   });
   console.log(`✓ Karajan playbook installed in: ${result.files.join(", ")}`);
-  for (const m of result.migrated ?? []) console.log(`✓ ${m.file} moved into AGENTS.md (${m.moved} paragraph(s) written by hand) and removed`);
+  for (const m of result.migrated ?? []) console.log(`${m.kept ? "⚠" : "✓"} ${migrationLine(m)}`);
   // KJC-TSK-0879: in a Rulesync repo, spread the rules only if the project opted in.
   maybeRulesyncGenerate({ projectDir, config, logger: console });
+  return result;
+}
+
+export async function envInstallCommand({ config = null, logger = null, flags = {} }) {
+  const projectDir = config?.projectDir || process.cwd();
+  const personal = await isPersonalMode(projectDir); // HU-5202: read before anything is written
+  // KJC-BUG-0273: what is dirty NOW is the person's; kj commits only what it generates below.
+  const dirtyBefore = contractChanges(projectDir);
+  config = await withChosenBoard(config, projectDir);
+
+  const result = personal ? { files: [], target: flags.target || "all", migrated: [] } : await writeTeamFiles({ config, projectDir, flags });
+  await completeInstall({ result, config, projectDir, logger, flags, dirtyBefore, personal });
+  return result;
+}
+
+/** Every step after the agent files; the first one that blocks ends it. */
+async function completeInstall({ result, config, projectDir, logger, flags, dirtyBefore, personal }) {
+  if (personal) console.log(PERSONAL_ENV_NOTICE);
 
   // KJC-TSK-0711 — RAG as a native tool: agents use what is in their
   // toolbox, so the official path must be cheaper than the grep shortcut.
   try {
-    installProjectMcp({ projectDir, logger: console });
+    installProjectMcp({ projectDir, logger: console, personal });
   } catch (err) {
     console.log(`⚠ could not wire kj-rag-mcp: ${err.message}`);
   }
 
-  if (boardBlocked(result, config, projectDir)) return result;
-  if (flags.enforce !== false && await enforcementBlocked(result, config, projectDir)) return result;
+  if (boardBlocked(result, config, projectDir)) return;
+  if (flags.enforce !== false && await enforcementBlocked(result, config, projectDir)) return;
   if (flags.rag !== false) await ensureRagIndex({ result, config, projectDir, logger });
-  if (result.exitCode !== PENDING_EXIT_CODE) await finishInstall({ config, projectDir, dirtyBefore });
-  return result;
+  if (result.exitCode !== PENDING_EXIT_CODE) await finishInstall({ config, projectDir, dirtyBefore, personal });
 }
 
 /** Privacy onboarding, the contract commit and the method printed into the running session. */
-async function finishInstall({ config, projectDir, dirtyBefore }) {
+async function finishInstall({ config, projectDir, dirtyBefore, personal }) {
   // KJC-TSK-0707 (PV-D) — privacy onboarding rides the install: kj asks,
   // kj writes the denylist. Best-effort (stubbed in the SEA binary).
   try {
@@ -251,9 +266,9 @@ async function finishInstall({ config, projectDir, dirtyBefore }) {
   console.log("  The host agent now follows the method: RAG first, TDD, cross-AI review before commit.");
   // KJC-BUG-0273: the contract is kj's to commit. Left to the agent, its own
   // PR-size rules forbid a 1200-line commit of generated files and it stops.
-  const contract = commitContract({ projectDir, before: dirtyBefore, baseBranch: baseBranchFrom({ config, projectDir, label: "kj env" }) });
+  const contract = commitContract({ projectDir, before: dirtyBefore, baseBranch: baseBranchFrom({ config, projectDir, label: "kj env" }), personal });
   if (contract.committed) console.log(`✓ contract committed by kj: ${contract.files.length} generated file(s), nothing for the agent to commit`);
-  else if (!contract.reason.startsWith("nothing")) console.log(`⚠ the contract kj generated is NOT committed (${contract.reason}): run \`kj env install\` again once that is fixed`);
+  else if (!personal && !contract.reason.startsWith("nothing")) console.log(`⚠ the contract kj generated is NOT committed (${contract.reason}): run \`kj env install\` again once that is fixed`);
   // KJC-BUG-0133 (part 2): a mid-session install lands the playbook in
   // CLAUDE.md, but the running session loaded its context BEFORE — nobody
   // re-reads it. Print the method so it enters THIS conversation now.

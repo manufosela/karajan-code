@@ -83,6 +83,7 @@ vi.mock("../src/commands/harden.js", () => ({
 vi.mock("../src/utils/rulesync.js", async (importOriginal) => ({ ...(await importOriginal()), defaultRun: vi.fn(), detectRulesync: vi.fn(() => false) }));
 // init runs in the repo cwd: atril writes with the real fs, so its install never runs here.
 vi.mock("../src/commands/init-atril.js", () => ({ installKarajanCommands: vi.fn(() => ({ installed: 0, synced: false })) }));
+vi.mock("../src/harden/personal-mode.js", async (importOriginal) => ({ ...(await importOriginal()), assertNothingTracked: vi.fn() })); // this repo tracks .karajan/
 // HU-4999: tested with the real fs in tests/commands/init-coder-rules.test.js; the fs mock here has no template.
 vi.mock("../src/commands/init-coder-rules.js", () => ({ ensureCoderRules: vi.fn() }));
 
@@ -208,6 +209,16 @@ describe("initCommand", () => {
       expect(defaultRun.mock.calls.length > 0).toBe(ran);
       const { installKarajanCommands } = await import("../src/commands/init-atril.js");
       expect(installKarajanCommands).toHaveBeenLastCalledWith(expect.objectContaining({ offerRulesync: flags.rulesync !== false }));
+    });
+
+    it("in personal mode adopts nothing and writes neither .gitignore nor a workflow (HU-5202)", async () => {
+      isTTY.mockReturnValue(false);
+      loadConfig.mockResolvedValue({ config: { ...structuredClone(config), harden: { personal: true }, ci: { enabled: true } }, exists: false });
+      const { defaultRun } = await import("../src/utils/rulesync.js");
+      const { default: fs } = await import("node:fs/promises");
+      await initCommand({ logger, flags: { noInteractive: true, harden: false, sonar: false, rulesync: true } });
+      expect(defaultRun).not.toHaveBeenCalled();
+      expect([...fs.writeFile.mock.calls, ...fs.appendFile.mock.calls].join("\n")).not.toMatch(/\.gitignore|workflows/);
     });
   });
 

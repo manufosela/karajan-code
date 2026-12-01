@@ -64,7 +64,8 @@ function wireRagLocally({ projectDir, logger }) {
   return "ok";
 }
 
-export function installProjectMcp({ projectDir = process.cwd(), logger = console, qmd = defaultQmd } = {}) {
+/** `personal` (HU-5202): .mcp.json is the team's, read and never written. */
+export function installProjectMcp({ projectDir = process.cwd(), logger = console, qmd = defaultQmd, personal = false } = {}) {
   const mcpPath = join(projectDir, ".mcp.json");
   let cfg = {};
   let rawText = null;
@@ -85,7 +86,7 @@ export function installProjectMcp({ projectDir = process.cwd(), logger = console
   // HU-3529: kj's own wiring is personal. A `kj-rag` entry an older kj wrote
   // into the shared file is removed (only that entry); the server is wired at
   // Claude Code's local scope instead.
-  const strippedLegacy = launchesRagMcp(cfg.mcpServers["kj-rag"]);
+  const strippedLegacy = !personal && launchesRagMcp(cfg.mcpServers["kj-rag"]);
   const serialize = () => writeFileSync(mcpPath, `${JSON.stringify(cfg, null, 2)}\n`);
   if (strippedLegacy) {
     delete cfg.mcpServers["kj-rag"];
@@ -93,17 +94,17 @@ export function installProjectMcp({ projectDir = process.cwd(), logger = console
   }
   // A user's own entry that runs kj-rag-mcp counts as wired.
   if (!Object.values(cfg.mcpServers).some(launchesRagMcp)) {
-    const personal = wireRagLocally({ projectDir, logger });
-    if (personal !== "ok") {
+    const local = wireRagLocally({ projectDir, logger });
+    if (local !== "ok") {
       if (strippedLegacy) writeFileSync(mcpPath, rawText); // nothing wired: keep the file as it was
-      return { wired: false, reason: personal };
+      return { wired: false, reason: local };
     }
   }
   // KJC-TSK-1067: qmd answers about the project's documents with fewer tokens and a source.
   let qmdState = "absent";
   if (Object.values(cfg.mcpServers).some(launchesQmd)) qmdState = "present";
   else if (qmd.installed() && qmd.wiredGlobally()) qmdState = "global";
-  else if (qmd.installed()) {
+  else if (!personal && qmd.installed()) {
     cfg.mcpServers.qmd = { command: "qmd", args: ["mcp"] };
     qmdState = "added";
     logger.info?.("✓ qmd wired as a NATIVE tool (.mcp.json → qmd mcp): questions about docs, notes, ADRs and plans answer from the documents, with fewer tokens");
