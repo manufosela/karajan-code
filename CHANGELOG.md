@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.46.0] - 2026-12-01
+
+A repo you clone cannot make kj run its commands until you say so, CI reads Codex's own trace, and the lane guard stops blocking what only reads.
+
+### Added
+- **kj trust**: what a repo's versioned config makes kj run or contact, and a person approves it once (`kj trust --approve`); until then kj does not use those values. Repos kj already governed count as approved; CI and your own config do not change (#5198, #5244, #5245, #5254).
+- **CI reads the footprint of the Codex GitHub App** on the PR's last commit, besides the kj review, and `kj review --publish-pr` asks `@codex review` when it is missing. It never blocks: without it the check says the verdict is kj's only (#5197, #5247).
+- **kj says when the host sandbox is off**, in `kj doctor` and `kj harden`, and what the Sentinel does not see: a script run by its path (#5234).
+- **kj stage**: which Claude account each session runs on, with a filter per account (#5242, #5250).
+
+### Changed
+- **What the lane guard cannot read** (a `cd`, a substitution, a variable, a quoted path with spaces) passes with one warning per session, and is denied only while another live session holds a lane of the repo, naming it (#5235, ADR 0071).
+- **A Bash command proven to only read is never blocked** by the lane guard: plain readers, `cd`, `for` loops, substitutions that only read (#5241).
+- **The generated workflows run on Node 24 actions** (checkout v5, setup-node v6, setup-python v6, setup-go v6, setup-java v5) and say why their kj pin may be behind (#5187, #5144).
+
+### Fixed
+- **The rm guard catches `rm -R` and `rm --recursive`** and no longer backtracks quadratically, by @ofri-peretz (#5193).
+
 ## [5.45.0] - 2026-12-01
 
 A security release: agents run with less, review verdicts are harder to forge, and kj writes less outside your project.

@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.45.0: una release de seguridad: los agentes reciben solo su entorno, el revisor solo lee, los veredictos son más difíciles de falsificar (actual)
+### v5.46.0: confiar antes de ejecutar: la configuración de un repo clonado espera tu aprobación, CI lee la revisión de Codex, el guard de carriles deja pasar lo que solo lee (actual)
+
+kj trust muestra lo que la configuración versionada de un repo hace ejecutar o contactar a kj, y ninguno de esos valores se usa hasta que lo apruebas una vez con `kj trust --approve`. CI lee la huella de la app de GitHub de Codex en el último commit de la PR, junto a la revisión de kj. `kj doctor` y `kj harden` avisan cuando el sandbox del anfitrión está apagado. kj stage muestra qué cuenta de Claude usa cada sesión. El guard de carriles deja pasar lo que no puede leer con un aviso por sesión, y lo deniega solo mientras otra sesión viva tiene un carril. Nunca bloquea un comando que solo lee.
+
+### v5.45.0: una release de seguridad: los agentes reciben solo su entorno, el revisor solo lee, los veredictos son más difíciles de falsificar
 
 Una release de seguridad. Los agentes trabajan con el entorno que kj les construye y nada de tu shell; el revisor corre en solo lectura y sin servidores MCP; los veredictos de revisión viven donde una sesión de agente no puede escribirlos; un diff se lee con los atributos de git de su base, así que no puede ocultar ni eximir sus propios ficheros. `kj uninstall` muestra lo que kj escribió fuera de tus proyectos y, con `--yes` desde tu propia terminal, lo quita. ai-trash es ahora opcional y por proyecto.
 
