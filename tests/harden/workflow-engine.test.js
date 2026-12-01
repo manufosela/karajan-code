@@ -171,7 +171,7 @@ describe("installWorkflows", () => {
     const res = installWorkflows({ projectDir: dir, language: "go" });
     expect(res.workflows.map((w) => w.file)).toContain(join(".github", "workflows", "kj-quality.yml"));
     const text = read(join(".github", "workflows", "kj-quality.yml"));
-    expect(text).toContain("actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5");
+    expect(text).toContain("actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6");
     expect(text).toContain("go test ./...");
     expect(yaml.load(text).jobs.quality["runs-on"]).toBe("ubuntu-latest");
   });
@@ -433,6 +433,27 @@ describe("pinned actions — no mutable tags in generated workflows (KJC-BUG-013
     for (const line of uses) {
       expect(line).toMatch(/uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40} # v/);
       expect(line).not.toMatch(/@v\d/);
+    }
+  });
+
+  // HU-5187: setup-node v5+ caches on its own when package.json names npm; a generated step caches only if it asks.
+  it("no generated setup-node step caches unless it asks for it", async () => {
+    const t = await import("../../src/harden/workflow-templates.js");
+    const bodies = [
+      t.policyWorkflowFor("9.9.9"),
+      t.verdictsWorkflowFor("9.9.9"),
+      t.secretsWorkflowFor("9.9.9"),
+      t.shrinkBudgetWorkflowFor("9.9.9"),
+      t.stewardWorkflowFor("9.9.9"),
+      t.mutationWorkflowFor("javascript").body,
+      ...["npm", "pnpm", "yarn"].flatMap((pm) => [t.packSmokeWorkflow(pm), t.qualityWorkflowFor("javascript", pm).body]),
+      t.qualityWorkflowFor("typescript", "npm", true, ".", { nodeVersion: { file: ".nvmrc" } }).body,
+    ];
+    for (const body of bodies) {
+      const steps = Object.values(yaml.load(body).jobs).flatMap((job) => job.steps);
+      const setups = steps.filter((step) => step.uses?.startsWith("actions/setup-node@"));
+      expect(setups, body).toHaveLength(1);
+      if (!setups[0].with.cache) expect(setups[0].with["package-manager-cache"], body).toBe(false);
     }
   });
 

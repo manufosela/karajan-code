@@ -23,18 +23,19 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+// HU-5187 moved only the checkout and setup-node pins and added package-manager-cache: false.
 describe("kj-quality.yml with one stack root (golden: byte-identical to before HU-4049)", () => {
   it("a typescript root at the repo root", () => {
     pkg(".", { name: "x", private: true, scripts: { lint: "eslint .", test: "vitest run" } });
     installWorkflows({ projectDir: dir, roots: [{ dir: ".", language: "typescript" }] });
-    expect(sha(quality())).toBe("460f42904770c486ffc93edba56cc0c142e18235dbd563bf53225caa3193c82d");
+    expect(sha(quality())).toBe("a05d2e16555c768e8b419b3ccc412f5314c64281bf47e7a48768241c81589425");
   });
 
   it("one nested javascript root runs in its dir", () => {
     pkg("app", { name: "x", private: true, scripts: { lint: "eslint ." } });
     writeFileSync(join(dir, "app", "pnpm-lock.yaml"), "");
     installWorkflows({ projectDir: dir, roots: [{ dir: "app", language: "javascript" }] });
-    expect(sha(quality())).toBe("1aa15639adb3f8c429106aa9c7f4ab563fe2780acbd8c70d9e09ac3416dff879");
+    expect(sha(quality())).toBe("5d13ba203b219f6b502b024617955cb3ba5c1178fa2b7dd20e1afd18ff72e933");
   });
 });
 
