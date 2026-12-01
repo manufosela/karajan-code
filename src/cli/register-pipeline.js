@@ -184,6 +184,8 @@ export function registerPipeline(program, { pkgVersion }) {
         if (flags.publishPr) {
           const r = await publishPrReview({ projectDir: config.projectDir || process.cwd(), pr: flags.publishPr, config });
           logger.info(r.published ? `✓ PR #${flags.publishPr}: review published (${r.commits} commit(s))` : `PR #${flags.publishPr}: ${r.reason}`);
+          if (r.codex?.asked) logger.info(`asked Codex on GitHub to review ${r.codex.asked}`);
+          if (r.codex?.warning) logger.warn(r.codex.warning);
           return;
         }
         // KJC-TSK-1088: the CI side of the same review; a commit without its verdict fails the check.

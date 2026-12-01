@@ -148,6 +148,22 @@ describe("publishPrReview", () => {
     expect(posted).toHaveLength(0);
   });
 
+  // HU-5247: a request to Codex that failed is retried by publishing again, and it is made once.
+  it("already published for that head and Codex's review is of an earlier commit: it asks it, once", async () => {
+    for (const diff of Object.values(DIFFS)) await saveVerdict(dir, diff, { verdict: "approved", reviewer: "codex", sonar: SONAR });
+    const state = JSON.stringify({ code_review: { commit_sha: "a".repeat(40), status: "completed", has_unresolved_findings: false } });
+    const comments = [{ author: { __typename: "Bot", login: "chatgpt-codex-connector" }, editor: null, body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${state} -->` }];
+    const gh = fakeRun({ reviews: [{ body: PUBLISHED, author_association: "OWNER" }] });
+    const run = async (cmd, args, opts) => {
+      if (args[1] === "graphql") return { exitCode: 0, stdout: comments.map((c) => JSON.stringify(c)).join("\n") };
+      if (args[1] === "comment") { comments.push({ body: args.at(-1) }); return { exitCode: 0, stdout: "" }; }
+      return gh(cmd, args, opts);
+    };
+    expect(await publishPrReview({ projectDir: dir, pr: 42, run })).toMatchObject({ published: false, codex: { asked: "bbb2222" } });
+    expect(await publishPrReview({ projectDir: dir, pr: 42, run })).toMatchObject({ published: false, codex: {} });
+    expect(comments.map((c) => c.body).slice(1)).toEqual(["@codex review\n\n<!-- kj-head: bbb2222 -->"]);
+  });
+
   // KJC-BUG-0477 (#3127): a retargeted stacked PR gains its base's commit under the same head.
   it("a review for that head that misses a commit of the PR: it publishes again", async () => {
     for (const diff of Object.values(DIFFS)) await saveVerdict(dir, diff, { verdict: "approved", reviewer: "codex", sonar: SONAR });
