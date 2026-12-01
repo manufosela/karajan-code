@@ -460,4 +460,16 @@ describe("pinned actions — no mutable tags in generated workflows (KJC-BUG-013
     expect(body).toContain('LOC_LIMIT: "200"');
     expect(body).not.toMatch(/:!|exclude\)/);
   });
+
+  // HU-5144: a pin behind the kj that sealed the file is on purpose; the line above it says so.
+  it.each(["policyWorkflowFor", "verdictsWorkflowFor", "secretsWorkflowFor", "shrinkBudgetWorkflowFor", "stewardWorkflowFor"])("%s says why its pin may be behind, right above the install", async (render) => {
+    const t = await import("../../src/harden/workflow-templates.js");
+    const note = "# the newest kj on npm when kj harden wrote this, never newer than that kj; run kj harden again to move it";
+    const body = t[render]("9.9.9", "karajan-code");
+    const lines = body.split("\n");
+    const install = lines.findIndex((l) => l.includes("karajan-code@9.9.9"));
+    expect(lines[install - 1].trim()).toBe(note);
+    expect(lines.filter((l) => l.includes(note))).toHaveLength(1);
+    expect(() => yaml.load(body)).not.toThrow();
+  });
 });
