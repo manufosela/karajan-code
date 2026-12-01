@@ -20,7 +20,16 @@ function placeBlock(toml, marked) {
   const before = lines.slice(0, begins[0]);
   const after = lines.slice(ends[0] + 1);
   if ([...before, ...after].some((line) => MENTION.test(line))) return null;
-  return [...before, marked, ...after].join("\n");
+  if (marked !== null) return [...before, marked, ...after].join("\n");
+  // Taking the block out takes the blank line kj put before it.
+  return [...(before.at(-1) === "" ? before.slice(0, -1) : before), ...after].join("\n");
+}
+
+/** The config without kj's marked block, or null when that would not take out kj's entry alone. */
+export function removeCodexMcpBlock(toml, parse) {
+  if (!MENTION.test(toml)) return toml;
+  const updated = placeBlock(toml, null);
+  return updated !== null && onlyChangesTheEntry(toml, updated, "", parse) ? updated : null;
 }
 
 function parseToml(text, parse) {
