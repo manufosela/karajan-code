@@ -35,7 +35,7 @@ describe("secretsWorkflowFor", () => {
     expect(step.run).toContain("npm install --no-save --ignore-scripts --no-audit --no-fund karajan-code@9.9.9");
     expect(step.run).not.toMatch(/node bin\/kj\.js|@latest/);
     expect(job.steps[0].with).toEqual({ "fetch-depth": 0 });
-    expect(job.steps[1].with).toEqual({ "node-version": 22 });
+    expect(job.steps[1].with).toEqual({ "node-version": 22, "package-manager-cache": false });
   });
 
   it("fetches the base and the PR head, then scans the range up to the PR head", () => {
