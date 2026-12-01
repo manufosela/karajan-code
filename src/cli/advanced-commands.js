@@ -37,7 +37,7 @@ export const ADVANCED_GROUPS = [
   { title: "Calidad / auditoría", commands: ["audit", "check", "mutate", "webperf", "sonar", "privacy", "release", "policy", "rules", "rulesync", "claims", "continuation", "steward", "pr-size", "main-guard", "main-guard-except", "merge-gate", "gates", "hooks"] },
   { title: "Sesión / board", commands: ["report", "board", "stage", "adr", "worktree", "sentinel", "identity", "security", "handoff", "link"] },
   { title: "Infra / setup", commands: ["install-tools", "ollama", "skills", "atril", "roles", "agents", "account", "env"] },
-  { title: "Mantenimiento", commands: ["clean", "sync", "telemetry", "report-issue"] },
+  { title: "Mantenimiento", commands: ["clean", "sync", "telemetry", "report-issue", "uninstall"] },
 ];
 
 /** Flat set of every advanced command name (for fast lookup / filtering). */

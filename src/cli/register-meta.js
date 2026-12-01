@@ -1333,6 +1333,16 @@ export function registerMeta(program, { pkgVersion }) {
     });
 
   program
+    .command("uninstall")
+    .description("Show what kj wrote outside your projects (hooks, MCP entries, shell lines) and what stays; --yes removes it")
+    .option("--yes", "Remove it, from your own terminal (without this flag nothing changes)")
+    .action(async (flags) => {
+      const { uninstallCommand } = await import("../commands/uninstall.js");
+      const { failed } = await uninstallCommand({ yes: flags.yes === true });
+      if (failed > 0) process.exitCode = 1;
+    });
+
+  program
     .command("harden")
     .description("Install the quality harness (git hooks) into this repo — idempotent")
     .option("--profile <name>", "minimal | standard | strict", "standard")

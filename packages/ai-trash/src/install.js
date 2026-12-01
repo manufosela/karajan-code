@@ -28,7 +28,7 @@ export const USER_HOOK_COMMAND = hookLine({ settings: "~/.claude/settings.json",
 const MATCHER = "Bash";
 
 /** A line kj-trash installed, in any of the versions it has had. */
-const isOwn = (h) => h?.type === "command" && (h.command === LEGACY_HOOK_COMMAND || String(h.command).startsWith(GUARD));
+export const isOwn = (h) => h?.type === "command" && (h.command === LEGACY_HOOK_COMMAND || String(h.command).startsWith(GUARD));
 
 /** The entry with its kj-trash lines turned into a single `command`, in place. */
 function upgradeEntry(entry, command) {
