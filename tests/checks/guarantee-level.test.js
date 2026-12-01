@@ -10,6 +10,8 @@ describe("guaranteeLevel", () => {
   it("host claude con harness: los tres tiers activos (con policy y workflow)", () => {
     const g = guaranteeLevel({ host: "claude", harnessWired: true, policyDeclared: true, policyWorkflow: true });
     expect(g.tierA.active).toBe(true);
+    // HU-5234: what it does not cover is said, not implied.
+    expect(g.tierA.reason).toContain("lee el texto de un comando Bash, no lo que hace un script");
     expect(g.tierB.active).toBe(true);
     expect(g.tierC.active).toBe(true);
   });

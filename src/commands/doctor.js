@@ -36,6 +36,7 @@ import { getPortChecks } from "../checks/ports.js";
 import { getTokenChecks } from "../checks/tokens.js";
 import { getAgentTokenChecks } from "../checks/agent-token.js";
 import { createEventPolicyCheck } from "../checks/event-policy.js";
+import { createSandboxStateCheck } from "../checks/sandbox-state.js";
 import { getMcpHealthChecks } from "../checks/mcp-health.js";
 import { getSkillsChecks } from "../checks/skills.js";
 import { getDirSetupChecks } from "../checks/dir-setup.js";
@@ -87,6 +88,7 @@ function buildChecks(config, { projectOnly = false } = {}) {
     ...getHookGuardChecks(config),
     ...getAgentTokenChecks({ projectDir }),
     createEventPolicyCheck({ projectDir }),
+    createSandboxStateCheck({ projectDir }),
     ...getMcpHealthChecks(),
     ...getSkillsChecks(),
     ...getCiChecks(),

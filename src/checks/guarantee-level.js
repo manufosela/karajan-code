@@ -15,7 +15,7 @@ import { GOVERNING_WIRING } from "../harden/sentinel-hooks.js";
 /** Pure: computes the three tiers from observable facts. */
 export function guaranteeLevel({ host, harnessWired, policyDeclared, policyWorkflow }) {
   const tierA = host === "claude" && harnessWired
-    ? { active: true, reason: "Claude Code expone hooks síncronos bloqueantes y el harness del Sentinel está instalado (kj harden)" }
+    ? { active: true, reason: "Claude Code expone hooks síncronos bloqueantes y el harness del Sentinel está instalado (kj harden); lee el texto de un comando Bash, no lo que hace un script: eso solo lo para el sandbox del host" }
     : host === "claude"
       ? { active: false, reason: "host Claude sin harness instalado — corre kj harden para activar la supervisión en el turno" }
       : { active: false, reason: `el host ${host ?? "desconocido"} no expone hooks síncronos bloqueantes — no se finge la supervisión; el tier B sigue siendo el suelo de garantía` };

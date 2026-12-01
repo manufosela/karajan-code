@@ -16,6 +16,7 @@ import { ownTestWorkflow, resolveTestOnPush, runsTests } from "../harden/test-on
 import { compareHarden, formatAdvisoryReport } from "../harden/advisory.js";
 import { interactiveHarden } from "../harden/interactive.js";
 import { createWizard, isTTY } from "../utils/wizard.js";
+import { sandboxNotice } from "../checks/sandbox-state.js";
 import { commitSupervisorRegeneration } from "../harden/supervisor-commit.js";
 import { readSecurityLevel } from "../harden/security-level.js";
 import { installConfigsForRoots } from "../harden/config-engine.js";
@@ -256,6 +257,7 @@ export async function hardenCommand({
   }
 
   printHardenSummary({ out, result, profile, dryRun, logger });
+  if (result.sentinelHooks === "wired") printSandboxNotice({ projectDir, asked: sandbox, logger });
   if (!dryRun) await afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, personal, logger });
   return out;
 }
@@ -384,6 +386,12 @@ function printHardenSummary({ out, result, profile, dryRun, logger }) {
   // KJC-TSK-1504: an old agent file is gone; say where its words went.
   for (const m of out.migrated ?? []) logger.info?.(`  • ${migrationLine(m, dryRun)}`);
   if (!dryRun) logger.info?.("core.hooksPath set. Verify later with `kj check`.");
+}
+
+/** HU-5234: what the Sentinel does not see while the sandbox is off; asked for with --sandbox, its reason was already said. */
+function printSandboxNotice({ projectDir, asked, logger }) {
+  const notice = sandboxNotice({ projectDir });
+  if (notice) logger.info?.(`  • host sandbox ${notice.detail}${asked ? "" : ` (${notice.fix})`}`);
 }
 
 function printHook({ hook, action, judgeVersion }, logger) {
