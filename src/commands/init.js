@@ -7,11 +7,12 @@ import { sonarUp, checkVmMaxMapCount } from "../sonar/manager.js";
 import { ollamaUp, waitForOllamaReady, normalizeOllamaConfig } from "../rag/ollama-manager.js";
 import { checkOllamaCapability, pullOllamaModel } from "../rag/ollama-capability.js";
 import { exists, ensureDir } from "../utils/fs.js";
-import { ensureContractBlockPresent, ensureGateTrackable } from "../review/gate-gitignore.js";
+import { ensureContractBlockPresent, ensureGateTrackable, excludeLocalArtifacts, PERSONAL_EXCLUDES } from "../review/gate-gitignore.js";
 import { getKarajanHome } from "../utils/paths.js";
 import { getTemplatesRoot } from "../utils/templates-root.js";
 import { detectAvailableAgents } from "../utils/agent-detect.js";
 import { createWizard, isTTY } from "../utils/wizard.js";
+import { detectRulesync } from "../utils/rulesync.js";
 import { offerRulesyncAdoption } from "../utils/rulesync-adopt.js";
 import { runCommand } from "../utils/process.js";
 import { getInstallCommand } from "../utils/os-detect.js";
@@ -836,8 +837,11 @@ export async function initCommand({ logger, flags = {} }) {
   await handleConfigSetup({ config, configExists, interactive, configPath, logger });
   await ensureReviewRules(reviewRulesPath, logger);
   await ensureCoderRules(coderRulesPath, { config, projectDir: process.cwd(), logger });
-  await ensureGitignoreEntries(process.cwd(), logger);
-  await installSkills(logger, interactive, flags.rulesync !== false);
+  // HU-5202: kj go comes through here; in personal mode init writes no team file either.
+  const personal = config.harden?.personal === true;
+  if (personal) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES);
+  else await ensureGitignoreEntries(process.cwd(), logger);
+  if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive, flags.rulesync !== false);
   await bootstrapOllama({ flags, config, logger, interactive });
 
   // Auto-detect project stack and preconfigure
@@ -948,11 +952,11 @@ export async function initCommand({ logger, flags = {} }) {
   } else {
     await setupSonarQube(config, logger, { interactive });
   }
-  await scaffoldCiGateway(config, flags, logger);
+  if (!personal) await scaffoldCiGateway(config, flags, logger);
 
   // HU-0004 (ADR 0022): before the harness writes kj's rules, so they land in
   // rulesync's source when the project adopts it.
-  await offerRulesyncAdoption({ projectDir: process.cwd(), flags, interactive, logger, confirm: askOnce });
+  if (!personal) await offerRulesyncAdoption({ projectDir: process.cwd(), flags, interactive, logger, confirm: askOnce });
 
   // Install the quality harness (git hooks, lint/format/commit config, CI
   // quality gates, agent guidelines) through the SAME engine as `kj harden`,

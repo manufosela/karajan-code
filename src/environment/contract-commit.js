@@ -12,6 +12,7 @@ import { rmSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 import { GENERATED_CONFIG_FILES } from "../harden/config-templates.js";
+import { PERSONAL_REASON } from "../harden/personal-mode.js";
 import { isSealedConfig } from "../harden/supervisor-commit.js";
 import { sealedFilesOf } from "../policy/engine.js";
 import { formatWithRepoPrettier } from "./format-contract.js";
@@ -160,12 +161,13 @@ function commitPlan(git, plan) {
 }
 
 /**
- * @param {{projectDir: string, before?: Set<string>, baseBranch?: string, env?: object}} opts
- *   `before`: the contract files already dirty BEFORE kj generated anything,
- *   tracked or not. They may carry the person's words, so they stay out.
+ * @param {{projectDir: string, before?: Set<string>, baseBranch?: string, env?: object, personal?: boolean}} opts
+ *   `before`: the contract files already dirty BEFORE kj generated anything, tracked or not. They may
+ *   carry the person's words, so they stay out. `personal` (HU-5202): no team contract to commit.
  * @returns {{committed: boolean, files?: string[], reason?: string}}
  */
-export function commitContract({ projectDir, before = new Set(), baseBranch = "main", env = process.env }) {
+export function commitContract({ projectDir, before = new Set(), baseBranch = "main", env = process.env, personal = false }) {
+  if (personal) return { committed: false, reason: PERSONAL_REASON };
   const git = runner(projectDir, env);
   const plan = planFormatted({ git, before, baseBranch, projectDir, env });
   return plan.result ?? commitPlan(git, plan);

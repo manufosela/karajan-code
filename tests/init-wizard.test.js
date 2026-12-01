@@ -209,6 +209,16 @@ describe("initCommand", () => {
       const { installKarajanCommands } = await import("../src/commands/init-atril.js");
       expect(installKarajanCommands).toHaveBeenLastCalledWith(expect.objectContaining({ offerRulesync: flags.rulesync !== false }));
     });
+
+    it("in personal mode adopts nothing and writes neither .gitignore nor a workflow (HU-5202)", async () => {
+      isTTY.mockReturnValue(false);
+      loadConfig.mockResolvedValue({ config: { ...structuredClone(config), harden: { personal: true }, ci: { enabled: true } }, exists: false });
+      const { defaultRun } = await import("../src/utils/rulesync.js");
+      const { default: fs } = await import("node:fs/promises");
+      await initCommand({ logger, flags: { noInteractive: true, harden: false, sonar: false, rulesync: true } });
+      expect(defaultRun).not.toHaveBeenCalled();
+      expect([...fs.writeFile.mock.calls, ...fs.appendFile.mock.calls].join("\n")).not.toMatch(/\.gitignore|workflows/);
+    });
   });
 
   it("runs wizard when interactive and config does not exist", async () => {

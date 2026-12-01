@@ -42,6 +42,7 @@ import { correctionNote, reviewCorrectionRounds } from "../review/correction-rou
 import { cooldownAdvisories, cooldownGate, DEFAULT_COOLDOWN_HOURS, formatCooldown } from "../review/dep-cooldown.js";
 import { branchOverlaps, formatOverlaps } from "../review/branch-overlap.js";
 import { gateHookStatus } from "../review/gate-hook.js";
+import { isPersonalMode } from "../harden/personal-mode.js";
 import { baseBranchFrom } from "../config/base-branch.js";
 
 // KJC-TSK-0686 (MG-A): card-first is a gate, not a habit. Runs on --staged
@@ -236,7 +237,8 @@ async function installGateAction(projectDir) {
   }
   // KJC-TSK-0646: a `.karajan/` dir-exclude would silently keep the
   // contract out of git — rewrite it so the team actually inherits it.
-  const gi = await ensureGateTrackable(projectDir);
+  // HU-5202: in personal mode the .gitignore is the team's and nothing is inherited.
+  const gi = (await isPersonalMode(projectDir)) ? { changed: false } : await ensureGateTrackable(projectDir);
   if (gi.changed) {
     console.log("✓ .gitignore adjusted: the gate contract (.karajan/review-gate, hooks) is now trackable — commit it");
   }
