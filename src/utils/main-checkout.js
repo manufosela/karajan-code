@@ -7,7 +7,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 
 // null only for "not a git repository"; any other git failure is loud, never a silent nested lane.
-const gitOrNull = (args, cwd) => {
+export const gitOrNull = (args, cwd) => {
   // A git hook exports GIT_DIR & co: left in, they would override `cwd` and answer for the wrong repo.
   const env = { ...process.env };
   for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "LANGUAGE"]) delete env[name];
