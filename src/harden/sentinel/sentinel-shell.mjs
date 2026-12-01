@@ -324,10 +324,7 @@ const lex = (src, at = 0, nested = false) => {
   let quoted = false;
   let i = at;
   const add = (v, flags) => { word = { ...word, ...flags, v: (word?.v ?? "") + v }; };
-  const end = () => {
-    if (word) { tokens.push(word); }
-    word = null;
-  };
+  const end = () => { if (word) { tokens.push(word); } word = null; };
   while (i < src.length) {
     if (quoted && src[i] !== "$" && src[i] !== "`") {
       if (src[i] === '"') { quoted = false; }
@@ -371,7 +368,6 @@ const lex = (src, at = 0, nested = false) => {
 const PLAIN = new Set([...READERS, "tr", "cut", "basename", "dirname", "pwd", "true", "echo"]);
 const GIT_WRITES = ["--output", "--ext-diff", "--textconv"]; // git takes them abbreviated too
 const gitWrites = (v) => GIT_WRITES.some((o) => v.startsWith(o) || (v.length > 3 && o.startsWith(v.split("=")[0])));
-// The only commands whose arguments are checked: no expansion and no glob reaches them.
 const FORMS = {
   cd: (args) => args.length === 1 && !args[0].v.startsWith("-"),
   sed: ([flag, script, ...files]) => flag?.v === "-n" && /^[0-9$,;p ]+$/.test(script?.v) && files.every((w) => !w.v.startsWith("-")),
@@ -387,10 +383,7 @@ const proveForHeader = ([, name, keyword, ...items]) => need(/^[a-z]\w*$/.test(n
 const proveClause = (words, loops) => {
   if (!words.length) { return; }
   if (words[0].v !== "for" || words[0].q) { proveCommand(words); }
-  else {
-    proveForHeader(words);
-    loops.awaitsDo = true;
-  }
+  else { proveForHeader(words); loops.awaitsDo = true; }
 };
 
 /** "do" and "done" count only where a command starts; any other word joins the command. */
@@ -415,7 +408,6 @@ const proveRedirection = (op, target) => {
   else if (op !== "<") { need(target.v === "/dev/null"); }
 };
 
-/** Throws unless every command in the tokens is proven to read, and every loop closes. */
 const proveReads = (tokens) => {
   const loops = { open: 0, awaitsDo: false };
   let words = [];

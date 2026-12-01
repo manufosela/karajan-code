@@ -18,7 +18,7 @@ const NO = [
   "grep x > $OUT", "grep x f > out", "grep x f >> out", "grep x f &> out", "grep x f >& out", "grep x f >| out", "cat < $IN", "cat {PATH}>/dev/null; ls",
   "git diff --output=x", "git diff --outp=x", "git diff --ext-diff", "git log --textconv", "git log $REF", "git log $(pwd)", "git checkout -- f", "git -c core.pager=sh log",
   "for f in a; do rm $f; done", "for f in a; do cat $f; done; rm a", "for f in $(rm x); do cat f; done", "for f in $(ls); do ls; done", "for f in $x; do ls; done",
-  "for $x in a; do ls; done", "for F in a; do ls; done", "for PATH in .; do ls; done", "for RANDOM in 'a[$(touch x)]'; do ls; done", "for f in a; do ls",
+  "for $x in a; do ls; done", "for F in a; do ls; done", '"for" f in a; do ls; done', "for PATH in .; do ls; done", "for RANDOM in 'a[$(touch x)]'; do ls; done", "for f in a; do ls",
   "while true; do pwd; done", "until true; do pwd; done", "if true; then ls; fi", "{ cat a; }", "(ls)", "(ls", "ls() { rm a; }; ls", "function ls { rm a; }",
   "echo $(touch x)", 'echo "$(touch x)"', "echo `touch x`", "echo `basename /a/b`", 'echo "`pwd`"', "echo ${x:-$(touch x)}", "cat <<E\nx\nE", "cat <<< x",
   "echo $@", 'echo "$*"', "echo $#", "echo $?", "echo ${#x}", "cat ${f%.js}", "echo ${x[0]}", "echo ${x:-y}", "echo ${x:=y}", 'grep "x$" f',
