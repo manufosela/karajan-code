@@ -1,9 +1,7 @@
 /**
- * ai-trash safety net availability check (KJC-TSK-0391).
- * Surfaces a WARN in `kj doctor` when the `kj-trash` binary is missing,
- * since the PreToolUse hook cannot snapshot destructive ops without it.
- * The remediation is `kj-trash install --claude-code` once the binary is
- * on PATH (the workspace ships it with karajan-code).
+ * ai-trash safety net availability check (KJC-TSK-0391). Informational: the
+ * net is opt-in per project (HU-5206), so its absence is not a problem, and a
+ * project that installed it is told by its own hook when the binary is gone.
  */
 
 import { detectAiTrash } from "../utils/ai-trash.js";
@@ -13,18 +11,11 @@ function createAiTrashCheck() {
   return {
     name: "ai-trash",
     label: "ai-trash safety net",
-    strategy: STRATEGY.MANUAL,
+    strategy: STRATEGY.NONE,
     async detect() {
-      const res = await detectAiTrash();
-      if (res.available) {
-        return { ok: true, severity: "info", detail: "kj-trash present — preventive safety net active" };
-      }
-      return {
-        ok: false,
-        severity: "warn",
-        detail: "kj-trash not found — destructive ops unprotected",
-        fix: "Install karajan-code globally (npm i -g @karajan-family/code) so kj-trash is on PATH, then run `kj-trash install --claude-code`",
-      };
+      const { available } = await detectAiTrash();
+      const detail = available ? "kj-trash present; opt-in per project with `kj-trash install --claude-code`" : "kj-trash not found (opt-in)";
+      return { ok: true, severity: "info", detail };
     },
   };
 }

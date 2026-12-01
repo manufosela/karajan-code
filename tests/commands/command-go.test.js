@@ -93,6 +93,10 @@ describe("kj go", () => {
     const second = await run({ deps: { detect: async () => [agent("claude")] } });
     expect(second.deps.bootstrap).not.toHaveBeenCalled();
   });
+  it.each([[{}, 0], [{ aiTrash: false }, 0], [{ aiTrash: true }, 1]])("ai-trash is opt-in: with %o it is installed %i time(s) (HU-5206)", async (flags, times) => {
+    const { deps } = await run({ flags, deps: { installAiTrash: vi.fn() } });
+    expect(deps.installAiTrash).toHaveBeenCalledTimes(times);
+  });
   // KJC-BUG-0191 (an empty directory is a valid start) now lives where the
   // repository is actually created: tests/commands/bootstrap.test.js asserts it
   // against the real thing. Here what matters is that this door delegates.

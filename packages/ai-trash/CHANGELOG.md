@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The Claude Code hook is opt-in and per project: `kj-trash install --claude-code`
+  writes the project's local settings (untracked), `--global` the user's. It gives no
+  decision for what it does not guard; an old global hook now warns, never blocks (HU-5206).
+
 ### Added
 
 - Skeleton package (KJC-TSK-0388 commit 1): `package.json` (`@karajan/ai-trash`,

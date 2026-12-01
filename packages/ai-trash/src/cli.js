@@ -12,7 +12,7 @@ import { restoreSnapshot, purgeSnapshot } from "./snapshot.js";
 import { restoreGitBundle } from "./git-snapshot.js";
 import { ensureSecureDir, assertOwnedByCurrentUser } from "./permissions.js";
 import { runHook } from "./hook.js";
-import { installClaudeCodeHook, DEFAULT_SETTINGS_PATH } from "./install.js";
+import { installClaudeCodeHook, installInProject, migrateGlobalHook, userSettingsPath, USER_HOOK_COMMAND } from "./install.js";
 
 export const DEFAULT_ROOT = process.env.AI_TRASH_ROOT || join(homedir(), ".ai-trash");
 
@@ -134,6 +134,24 @@ async function cmdEmpty(root, flags, out) {
   return 0;
 }
 
+// HU-5206: the project's local settings by default; the user settings only with --global.
+async function cmdInstall(flags, cwd, out, err) {
+  if (!flags["claude-code"]) {
+    err.write("kj-trash: install requires --claude-code\n");
+    return 2;
+  }
+  const path = typeof flags.settings === "string" ? flags.settings : userSettingsPath();
+  const res = flags.global || flags.settings ? await installClaudeCodeHook({ path, command: USER_HOOK_COMMAND }) : await installInProject(cwd);
+  if (!res) {
+    err.write("kj-trash: not inside a git repository: run it in your project, or pass --global to install it for every project\n");
+    return 2;
+  }
+  out.write(`kj-trash: ${res.mutated ? "installed" : "already installed"} -> ${res.path}\n`);
+  const global = await migrateGlobalHook();
+  if (global.mutated) out.write(`kj-trash: migrated the existing global hook, it no longer blocks -> ${global.path}\n`);
+  return 0;
+}
+
 const HELP =
   "usage: kj-trash <command> [args]\n" +
   "  list                       list snapshots oldest-first\n" +
@@ -143,8 +161,11 @@ const HELP =
   "  empty [--older-than-days N | --max-bytes N]\n" +
   "                             drop all (or filtered) snapshots\n" +
   "  hook                       Claude Code PreToolUse handler (reads JSON\n" +
-  "                             on stdin, writes decision JSON on stdout)\n" +
-  "  install --claude-code      patch ~/.claude/settings.json (idempotent)\n" +
+  "                             on stdin; a JSON answer only when it has one)\n" +
+  "  install --claude-code [--global]\n" +
+  "                             add the hook to this project's\n" +
+  "                             .claude/settings.local.json; --global: to\n" +
+  "                             ~/.claude/settings.json (idempotent)\n" +
   "env: AI_TRASH_ROOT (default ~/.ai-trash)\n";
 
 export async function runCli(argv, io = {}) {
@@ -178,16 +199,8 @@ export async function runCli(argv, io = {}) {
       return cmdEmpty(root, flags, out);
     case "hook":
       return runHook({ root, stdin: io.stdin ?? process.stdin, stdout: out });
-    case "install": {
-      if (!flags["claude-code"]) {
-        err.write("kj-trash: install requires --claude-code\n");
-        return 2;
-      }
-      const path = typeof flags.settings === "string" ? flags.settings : DEFAULT_SETTINGS_PATH;
-      const res = await installClaudeCodeHook({ path });
-      out.write(`kj-trash: ${res.mutated ? "installed" : "already installed"} -> ${res.path}\n`);
-      return 0;
-    }
+    case "install":
+      return cmdInstall(flags, process.cwd(), out, err);
     case "help":
     case "--help":
     case undefined:

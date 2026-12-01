@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import process from "node:process";
 import { describe, it, expect } from "vitest";
 
-import { handleHookPayload } from "../src/hook.js";
+import { handleHookPayload, runHook } from "../src/hook.js";
 import { loadManifest } from "../src/manifest.js";
 import { readLog } from "../src/logger.js";
 
@@ -48,7 +48,7 @@ describe("PreToolUse hook — pass-through cases", () => {
     const res = await handleHookPayload(payload("rm a", { hook_event_name: "PostToolUse" }), {
       root,
     });
-    expect(res.hookSpecificOutput.permissionDecision).toBe("allow");
+    expect(res).toBeNull();
   });
 
   it("allows non-Bash tools untouched", async () => {
@@ -61,14 +61,13 @@ describe("PreToolUse hook — pass-through cases", () => {
       },
       { root }
     );
-    expect(res.hookSpecificOutput.permissionDecision).toBe("allow");
-    expect(res.hookSpecificOutput.permissionDecisionReason).toMatch(/not handled/);
+    expect(res).toBeNull();
   });
 
   it("allows safe Bash commands (ls, npm install)", async () => {
     const root = await makeRoot();
     const res = await handleHookPayload(payload("ls -la"), { root });
-    expect(res.hookSpecificOutput.permissionDecision).toBe("allow");
+    expect(res).toBeNull();
   });
 });
 
@@ -80,8 +79,7 @@ describe("PreToolUse hook — destructive snapshotting", () => {
     await writeFile(file, "irreplaceable");
 
     const res = await handleHookPayload(payload(`rm ${file}`, { cwd: dir }), { root });
-    expect(res.hookSpecificOutput.permissionDecision).toBe("allow");
-    expect(res.hookSpecificOutput.permissionDecisionReason).toMatch(/snapshotted 1 path/);
+    expect(res).toEqual({ systemMessage: expect.stringMatching(/snapshotted 1 path/) });
 
     const m = await loadManifest(root);
     expect(m.entries).toHaveLength(1);
@@ -95,8 +93,7 @@ describe("PreToolUse hook — destructive snapshotting", () => {
     const res = await handleHookPayload(payload("git reset --hard HEAD~3", { cwd: notRepo }), {
       root,
     });
-    expect(res.hookSpecificOutput.permissionDecision).toBe("allow");
-    expect(res.hookSpecificOutput.permissionDecisionReason).toMatch(/not a git repo/);
+    expect(res).toEqual({ systemMessage: expect.stringMatching(/not a git repo/) });
     const log = await readLog(root);
     expect(log.at(-1).event).toBe("hook.allow");
     expect(log.at(-1).kind).toBe("git-reset-hard");
@@ -109,8 +106,7 @@ describe("PreToolUse hook — destructive snapshotting", () => {
     const res = await handleHookPayload(payload("git reset --hard HEAD~1", { cwd: repo }), {
       root,
     });
-    expect(res.hookSpecificOutput.permissionDecision).toBe("allow");
-    expect(res.hookSpecificOutput.permissionDecisionReason).toMatch(/git bundle/);
+    expect(res).toEqual({ systemMessage: expect.stringMatching(/git bundle/) });
     const m = await loadManifest(root);
     expect(m.entries).toHaveLength(1);
     expect(m.entries[0].type).toBe("git-bundle");
@@ -126,7 +122,7 @@ describe("PreToolUse hook — destructive snapshotting", () => {
     const repo = await makeGitRepo();
     await writeFile(join(repo, "README"), "uncommitted work");
     const res = await handleHookPayload(payload("git checkout README", { cwd: repo }), { root });
-    expect(res.hookSpecificOutput.permissionDecision).toBe("allow");
+    expect(res).toEqual({ systemMessage: expect.stringMatching(/snapshotted 1 path/) });
     const m = await loadManifest(root);
     expect(m.entries.map((e) => e.type ?? "file")).toEqual(["file"]);
     expect(await readFile(m.entries[0].snapshotPath, "utf8")).toBe("uncommitted work");
@@ -158,9 +154,29 @@ describe("PreToolUse hook — destructive snapshotting", () => {
   it("skips non-existent paths without failing the hook", async () => {
     const root = await makeRoot();
     const res = await handleHookPayload(payload("rm -f /tmp/does/not/exist.txt"), { root });
-    expect(res.hookSpecificOutput.permissionDecision).toBe("allow");
+    expect(res).toBeNull();
     const m = await loadManifest(root);
     expect(m.entries).toHaveLength(0);
+  });
+});
+
+// HU-5206: an "allow" would skip the user's permission prompt; no decision leaves it in place.
+describe("PreToolUse hook output", () => {
+  const run = async (command, root, extras) => {
+    let text = "";
+    const stdout = { write: (chunk) => { text += chunk; } };
+    const code = await runHook({ root, stdin: [JSON.stringify(payload(command, extras))], stdout });
+    return { code, text };
+  };
+
+  it("prints nothing for a safe command, and no decision for a snapshotted one", async () => {
+    const root = await makeRoot();
+    expect(await run("ls -la", root)).toEqual({ code: 0, text: "" });
+    const dir = await mkdtemp(join(tmpdir(), "ai-trash-hook-src-"));
+    await writeFile(join(dir, "a.txt"), "a");
+    const { code, text } = await run("rm a.txt", root, { cwd: dir });
+    expect(code).toBe(0);
+    expect(Object.keys(JSON.parse(text))).toEqual(["systemMessage"]);
   });
 });
 
