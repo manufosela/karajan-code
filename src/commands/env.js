@@ -232,14 +232,12 @@ export async function envInstallCommand({ config = null, logger = null, flags = 
   config = await withChosenBoard(config, projectDir);
 
   const result = personal ? { files: [], target: flags.target || "all", migrated: [] } : await writeTeamFiles({ config, projectDir, flags });
+  if (personal) console.log(PERSONAL_ENV_NOTICE);
   await completeInstall({ result, config, projectDir, logger, flags, dirtyBefore, personal });
   return result;
 }
 
-/** Every step after the agent files; the first one that blocks ends it. */
 async function completeInstall({ result, config, projectDir, logger, flags, dirtyBefore, personal }) {
-  if (personal) console.log(PERSONAL_ENV_NOTICE);
-
   // KJC-TSK-0711 — RAG as a native tool: agents use what is in their
   // toolbox, so the official path must be cheaper than the grep shortcut.
   try {

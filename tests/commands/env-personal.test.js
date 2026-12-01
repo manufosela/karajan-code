@@ -8,8 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../src/environment/board-access.js", async (orig) => ({ ...(await orig()), verifyBoardAccess: () => ({ ok: true, backend: "hu-board" }) }));
 vi.mock("../../src/privacy/onboarding.js", () => ({ ensurePrivacyList: vi.fn() }));
 vi.mock("../../src/commands/init-coder-rules.js", () => ({ ensureCoderRules: () => { throw new Error("init went on"); } })); // never past its first writes
-// The real reads and writes, without `claude mcp add` nor the machine's qmd.
-vi.mock("node:child_process", async (orig) => {
+vi.mock("node:child_process", async (orig) => { // all real but `claude mcp add` and the machine's qmd
   const real = await orig();
   return { ...real, spawnSync: (bin, ...rest) => (["claude", "qmd"].includes(bin) ? { status: 0, stdout: "", stderr: "" } : real.spawnSync(bin, ...rest)) };
 });

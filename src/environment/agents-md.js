@@ -22,8 +22,7 @@ function withoutBlocks(source) {
     const block = id ? findManagedBlock(lines.join("\n"), id) : { found: false };
     if (!block.found) break;
     const after = lines.slice(block.endLine + 1);
-    // A block that ended the file leaves the line above it its own newline.
-    lines = [...lines.slice(0, block.startLine), ...(after.length > 0 ? after : [""])];
+    lines = [...lines.slice(0, block.startLine), ...(after.length > 0 ? after : [""])]; // the line above keeps its newline
   }
   return lines.join("\n");
 }
@@ -64,13 +63,12 @@ export const onlyBridgesToAgents = (source) => {
   return importsAgents(source) && rest.every(isBridgePart);
 };
 
-/** HU-5202: CLAUDE.md and AGENTS.md are one file through a link, in either direction. */
 export const linkedToAgents = (projectDir, file) => {
   const paths = [file, AGENTS_FILE].map((f) => join(projectDir, f));
   return paths.every((p) => existsSync(p)) && realpathSync(paths[0]) === realpathSync(paths[1]);
 };
 
-const BLOCK_MARKER = />>> kj:managed:|<<< kj:managed:/;
+const BLOCK_MARKER = />>> kj:managed:|<<< kj:managed:/; // left unbalanced, the next regeneration would swallow what follows it
 const linesOf = (text) => text.split(/\r?\n/).filter((line) => line.trim());
 
 /** AGENTS.md with the paragraphs of `source` it lacks; null when a line would be lost or altered. */
@@ -81,12 +79,10 @@ function mergeInto(agents, source) {
   const merged = moved.length > 0 ? `${prefix}${moved.join("\n\n")}\n` : agents;
   const own = handWritten(merged);
   const present = new Set(linesOf(own));
-  // An unbalanced marker would let the next regeneration swallow what moved after it.
   const lossless = !BLOCK_MARKER.test(own) && linesOf(withoutBlocks(source)).every((line) => present.has(line));
   return lossless ? { agents: merged, moved: moved.length } : null;
 }
 
-/** What kj says of one legacy file, moved or kept. */
 export const migrationLine = ({ file, moved, kept }, dryRun = false) => {
   if (kept) return `${file} kept: kj cannot move it into AGENTS.md without loss; move its lines by hand`;
   return `${file}: ${dryRun ? "would move" : "moved"} into AGENTS.md (${moved} paragraph(s) written by hand)`;

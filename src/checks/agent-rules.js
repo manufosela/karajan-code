@@ -33,8 +33,7 @@ async function versionOf(bin, run) {
 async function problemsIn(projectDir, run) {
   const problems = [];
   const left = LEGACY_AGENT_FILES.filter((f) => existsSync(join(projectDir, f)) && !linkedToAgents(projectDir, f) && !onlyBridgesToAgents(readFileSync(join(projectDir, f), "utf8")));
-  // HU-5202: kj never moves the rules of a file that imports AGENTS.md.
-  const { true: own = [], false: old = [] } = Object.groupBy(left, (f) => importsAgents(readFileSync(join(projectDir, f), "utf8")));
+  const { true: own = [], false: old = [] } = Object.groupBy(left, (f) => importsAgents(readFileSync(join(projectDir, f), "utf8"))); // HU-5202
   if (old.length > 0) problems.push({ detail: `${old.join(" and ")} still here, read instead of AGENTS.md`, fix: "kj harden moves what was written by hand into AGENTS.md" });
   if (own.length > 0) problems.push({ detail: `${own.join(" and ")} still here with rules besides its import of AGENTS.md`, fix: "kj leaves them; move by hand to AGENTS.md what every agent must follow" });
   const claude = await versionOf("claude", run);

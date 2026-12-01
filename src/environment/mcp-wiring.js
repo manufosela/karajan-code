@@ -64,8 +64,7 @@ function wireRagLocally({ projectDir, logger }) {
   return "ok";
 }
 
-/** `personal` (HU-5202): .mcp.json is the team's, read and never written. */
-export function installProjectMcp({ projectDir = process.cwd(), logger = console, qmd = defaultQmd, personal = false } = {}) {
+export function installProjectMcp({ projectDir = process.cwd(), logger = console, qmd = defaultQmd, personal = false } = {}) { // personal (HU-5202): .mcp.json is never written
   const mcpPath = join(projectDir, ".mcp.json");
   let cfg = {};
   let rawText = null;

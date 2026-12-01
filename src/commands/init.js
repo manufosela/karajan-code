@@ -818,9 +818,9 @@ export async function initCommand({ logger, flags = {} }) {
   const { configPath, scope } = await resolveConfigScope({ flags, interactive });
   logger.info(`Config scope: ${scope} → ${configPath}`);
   const { config } = await loadConfig();
-  // HU-5202: kj go comes through here; in personal mode init writes no team file: it refuses first, a subdirectory included.
-  const personal = config.harden?.personal === true;
-  if (personal && (isGitRepo(process.cwd()) || (await runCommand("git", ["-C", process.cwd(), "rev-parse"])).exitCode === 0)) assertNothingTracked(process.cwd());
+  const personal = config.harden?.personal === true; // HU-5202: no team file is written; it refuses first, a subdirectory included
+  const personalRepo = personal && (isGitRepo(process.cwd()) || (await runCommand("git", ["-C", process.cwd(), "rev-parse"])).exitCode === 0);
+  if (personalRepo) assertNothingTracked(process.cwd());
   const karajanDir = path.join(process.cwd(), ".karajan");
   await ensureDir(karajanDir);
   const reviewRulesPath = path.resolve(karajanDir, "review-rules.md");
@@ -841,8 +841,8 @@ export async function initCommand({ logger, flags = {} }) {
   await handleConfigSetup({ config, configExists, interactive, configPath, logger });
   await ensureReviewRules(reviewRulesPath, logger);
   await ensureCoderRules(coderRulesPath, { config, projectDir: process.cwd(), logger });
-  if (personal) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES);
-  else await ensureGitignoreEntries(process.cwd(), logger);
+  if (personalRepo) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES);
+  if (!personal) await ensureGitignoreEntries(process.cwd(), logger);
   if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive, flags.rulesync !== false);
   await bootstrapOllama({ flags, config, logger, interactive });
 
@@ -968,6 +968,7 @@ export async function initCommand({ logger, flags = {} }) {
   if (skipHarden) {
     logger.info("Quality harness skipped (--no-harden).");
   } else if (ensureGitRepo({ projectDir: process.cwd(), logger })) {
+    if (personal) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES); // a new repo: written earlier, it would leave half a .git
     logger.info("Installing quality harness (kj harden)...");
     await hardenCommand({ projectDir: process.cwd(), logger, contractBefore });
     hardened = true;
