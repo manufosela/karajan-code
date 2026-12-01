@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.45.0] - 2026-12-01
+
+A security release: agents run with less, review verdicts are harder to forge, and kj writes less outside your project.
+
+### Added
+- **kj uninstall**: shows what kj wrote outside your projects (hooks, MCP entries, shell lines), the containers and daemons it runs, and what stays with the reason; `--yes`, from your own terminal, removes it (#5200, #5223).
+
+### Security
+- **Agents get exactly the environment kj builds for them**: your shell's variables no longer reach them (#5194).
+- **The reviewer runs read only**, with no MCP servers (#5195).
+- **Review verdicts live where an agent session cannot write them** (#5196).
+- **A diff is read with the git attributes of its base**, so it cannot hide or exempt its own files (#5201).
+- **The HU Board answers only requests addressed to it** and the Docker services kj starts listen on 127.0.0.1 only. A container kj created before this keeps its old ports: `kj sonar stop && kj sonar start` (#5204, #5199).
+- **kj report-issue runs the privacy scan before it publishes** (#5205).
+- **cross-spawn 7.1.2** (GHSA-ghv9-86vm-4v8m) (#5212).
+
+### Changed
+- **ai-trash is opt-in and per project**: kj init and kj go install it only with `--ai-trash`, and its hook never answers "allow" to a command; an old global hook no longer blocks when kj-trash is missing (#5206).
+
+### Fixed
+- **A CLAUDE.md that imports AGENTS.md is never moved nor deleted**, and kj env install, kj init and kj go honour personal mode (#5202).
+- **Your user config files are written atomically**, never over a file kj could not read (#5207).
+- **SECURITY.md** states the supported versions, the reporting channel and the scope (#5203).
+
 ## [5.44.0] - 2026-11-30
 
 Sonar stays mandatory and kj now makes it work by itself; a battery of real stacks runs on every PR; a team's own hooks keep running after kj harden.

@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.44.0: Sonar se repara solo, una batería de repos reales, los hooks del equipo se conservan (actual)
+### v5.45.0: una release de seguridad: los agentes reciben solo su entorno, el revisor solo lee, los veredictos son más difíciles de falsificar (actual)
+
+Una release de seguridad. Los agentes trabajan con el entorno que kj les construye y nada de tu shell; el revisor corre en solo lectura y sin servidores MCP; los veredictos de revisión viven donde una sesión de agente no puede escribirlos; un diff se lee con los atributos de git de su base, así que no puede ocultar ni eximir sus propios ficheros. `kj uninstall` muestra lo que kj escribió fuera de tus proyectos y, con `--yes` desde tu propia terminal, lo quita. ai-trash es ahora opcional y por proyecto.
+
+### v5.44.0: Sonar se repara solo, una batería de repos reales, los hooks del equipo se conservan
 
 Sonar sigue siendo obligatorio, y kj ahora hace que funcione solo: espera a que arranque un servidor que se está levantando, reinicia una vez su propio contenedor atascado, renueva un token rechazado con la contraseña guardada y aguanta hasta diez minutos un análisis lento, y dice el paso exacto cuando no puede repararlo. Una batería de repos reales (PHP en Docker, Python, un monorepo con vitest y Playwright, el modo personal) se ejecuta en cada PR. `kj harden` encadena los hooks propios del equipo, de husky o de `.githooks`, a través de `.git/hooks`, así que siguen funcionando.
 
