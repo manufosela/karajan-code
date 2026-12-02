@@ -19,6 +19,11 @@
       "source": "cloudflare/security-audit-skill/skills",
       "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
       "note": "security audit in six phases with isolated agents and independently verified findings (MIT); source-first, it runs target code only inside an OS sandbox and writes its report outside the repo; picked per task"
+    },
+    {
+      "source": "unclebob/ub-mode",
+      "commit": "3da62bf3fcfd2034de41f30d920d2739e566171f",
+      "note": "one skill of reduced engineering principles (MIT, Robert C. Martin); installed on demand only, never loaded by default; it tells the agent to push to the main line and remove worktrees, and in a kj repo the card's PR and kj worktree done win; it names crapper, dryer and mutator, which are never installed"
     }
   ]
 }
