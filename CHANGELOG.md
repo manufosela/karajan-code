@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.47.0] - 2026-12-02
+
+kj go stops when you say stop, and every human act leaves a trace of its run.
+
+### Added
+- **kj acts**: every run of a human act (`kj release approve`, `kj harden --commit`, `kj trust --approve`...) leaves one local line: refused, confirmation typed wrong (never the code nor what was typed), signature asked, signed, timed out or rejected, done or failed. `kj acts` shows the last 20 (#5262).
+- **atril offers the ub-mode skill** from a pinned third-party source (#4890).
+
+### Fixed
+- **kj go shows the agents it offers and stops when you answer stop**: it showed no options and started the first agent anyway (#5267).
+
 ## [5.46.0] - 2026-12-01
 
 A repo you clone cannot make kj run its commands until you say so, CI reads Codex's own trace, and the lane guard stops blocking what only reads.
