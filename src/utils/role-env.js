@@ -12,6 +12,8 @@
 // Non-secret locator and identity vars (HU-5194): the project's own tests, git and
 // the Sentinel hooks (which run kj) need them. Directories, names and flags only,
 // never a credential.
+import { agentFamily } from "../config/role-resolver.js";
+
 export const LOCATOR_VARS = [
   // kj and gh locations (a config DIRECTORY, never GH_TOKEN/GITHUB_TOKEN).
   "KARAJAN_HOME", "KJ_HOME", "GH_CONFIG_DIR",
@@ -32,6 +34,9 @@ export const LOCATOR_VARS = [
   "DISPLAY", "WAYLAND_DISPLAY", "HOSTNAME", "PWD",
   // TLS trust: certificate files and directories, not keys.
   "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+  // HU-5272: session bus (the keyring holding CLI logins), X auth cookie file,
+  // gpg agent socket, kj's squeezr proxy port and the git editor: local handles.
+  "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY", "GPG_AGENT_INFO", "SQUEEZR_PORT", "GIT_EDITOR",
 ];
 
 const EXACT = new Set([
@@ -50,18 +55,35 @@ const EXACT = new Set([
 
 // Per-CLI auth/config families. GOOGLE_ covers GOOGLE_APPLICATION_CREDENTIALS
 // (gemini via Vertex); npm_ covers npm_config_* that Node tooling reads.
-const PREFIXES = [
-  "LC_", "XDG_", "KJ_", "NODE_", "npm_",
+// System families match case-sensitively (npm_ must never catch NPM_TOKEN).
+const PREFIXES = ["LC_", "XDG_", "KJ_", "NODE_", "npm_"];
+
+// Provider families match case-insensitively (HU-5272: openai_base_url).
+const PROVIDER_PREFIXES = [
   "ANTHROPIC_", "CLAUDE", "OPENAI_", "CODEX", "GEMINI", "GOOGLE_",
   "QWEN", "DASHSCOPE_", "OPENCODE", "AIDER_", "OPENROUTER_",
 ];
 
 // Vars only ONE agent authenticates with — granting them globally would
 // defeat the point (the coder does not need your GitHub token; copilot does).
+// HU-5272: provider families a multi-model host can be configured with.
+export const MULTI_PROVIDER_PREFIXES = [
+  "AWS_", "AZURE_", "GROQ_", "DEEPSEEK_", "MISTRAL_", "XAI_", "TOGETHER_", "FIREWORKS_",
+  "CEREBRAS_", "ZHIPU_", "MOONSHOT_", "KIMI_", "OLLAMA_", "LMSTUDIO_", "HF_", "HUGGINGFACE_", "VERTEX",
+];
+
 export const AGENT_EXTRAS = {
   copilot: ["GITHUB_", "GH_"],
   kimi: ["KIMI_", "MOONSHOT_"],
+  // opencode's GitHub Copilot provider.
+  opencode: ["GITHUB_TOKEN", "COPILOT_"],
 };
+
+/** Case-insensitive provider prefixes the given agent may receive. */
+export function providerPrefixesFor(agent) {
+  const multi = agent && agentFamily(agent) === null ? MULTI_PROVIDER_PREFIXES : [];
+  return [...PROVIDER_PREFIXES, ...multi, ...(AGENT_EXTRAS[agent] || [])].map((p) => p.toUpperCase());
+}
 
 const matches = (pattern, key) =>
   pattern.endsWith("*") ? key.startsWith(pattern.slice(0, -1)) : key === pattern;
@@ -73,10 +95,12 @@ const matches = (pattern, key) =>
  * @returns {Record<string,string|undefined>}
  */
 export function buildAgentEnv(base = process.env, { agent = null, passthrough = [] } = {}) {
-  const prefixes = [...PREFIXES, ...(AGENT_EXTRAS[agent] || [])];
+  const providers = providerPrefixesFor(agent);
   const out = {};
   for (const [key, value] of Object.entries(base)) {
-    if (EXACT.has(key) || prefixes.some((p) => key.startsWith(p)) || passthrough.some((p) => matches(p, key))) {
+    const upper = key.toUpperCase();
+    if (EXACT.has(key) || PREFIXES.some((p) => key.startsWith(p))
+      || providers.some((p) => upper.startsWith(p)) || passthrough.some((p) => matches(p, key))) {
       out[key] = value;
     }
   }
