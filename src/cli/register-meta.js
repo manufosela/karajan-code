@@ -202,6 +202,10 @@ export function registerMeta(program, { pkgVersion }) {
   handoffCmd.command("watch").description("Your task window: the pending handoffs, then each new one as it lands, with date and why (Ctrl+C to leave)")
     .action((flags) => handoff("watch", flags));
 
+  // HU-5262: the local log of the runs of human acts.
+  program.command("acts").description("The last 20 runs of human acts (local log, so a failure can be told apart)")
+    .action(async () => { process.exitCode = (await import("../commands/acts.js")).actsCommand(); });
+
   // HU-3804 (ADR 0043): agents of different people talk through the board's message adapter. Pull only.
   const linkCmd = program.command("link").description("Agent link: send a message to a thread, or read what arrived (on demand, never pushed)");
   const link = (action, flags) => withConfig(pkgVersion, `link-${action}`, flags, async ({ config }) => { process.exitCode = await linkCommand({ action, config, flags }); });
