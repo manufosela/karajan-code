@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.47.0: kj go stops when you say stop, and every human act leaves a trace of its run (current)
+### v5.47.1: agents started by kj keep their login and their providers (current)
+
+Since 5.45.0 an agent started by kj received only an allowlisted environment, and some looked logged out: it left out the session bus that reaches the keyring, lowercase provider names and the provider keys of multi-model hosts like opencode. They pass now; secrets no agent uses stay out, and `kj doctor` names, per agent, what it would not receive.
+
+### v5.47.0: kj go stops when you say stop, and every human act leaves a trace of its run
 
 Every run of a human act (`kj release approve`, `kj harden --commit`, `kj trust --approve`...) leaves one local line: refused, confirmation typed wrong (never the code nor what was typed), signature asked, signed, timed out or rejected, done or failed. `kj acts` shows the last 20. atril offers the ub-mode skill from a pinned third-party source. kj go shows the agents it offers and stops when you answer stop.
 

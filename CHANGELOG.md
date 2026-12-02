@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.47.1] - 2026-12-02
+
+Agents started by kj keep their login and their providers.
+
+### Fixed
+- **Agents started by kj keep their keyring, their providers and kj's proxy**: since 5.45.0 an agent received only an allowlisted environment that left out the session bus (through which several CLIs reach the keyring holding their login), lowercase provider names such as `openai_base_url`, the provider keys of multi-model hosts like opencode and kj's own squeezr port, so an agent could look logged out. Local handles pass now, provider names match whatever their case, and opencode and aider get the families of their providers. Secrets no agent uses stay out. `kj doctor` names, per configured agent, the variables it would not receive (#5272).
+- **The Claude Code contract is recorded with 2.1.334** (#5275).
+
 ## [5.47.0] - 2026-12-02
 
 kj go stops when you say stop, and every human act leaves a trace of its run.
