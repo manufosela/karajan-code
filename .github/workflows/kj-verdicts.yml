@@ -16,12 +16,13 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Every commit has its published cross-AI verdict
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -36,7 +37,8 @@ jobs:
             KJ="node $JUDGE/bin/kj.js"
           else
             mkdir -p "$JUDGE"
-            (cd "$JUDGE" && echo '{"private":true}' > package.json && npm install --no-save --ignore-scripts --no-audit --no-fund karajan-code@5.45.0)
+            # the newest kj on npm when kj harden wrote this, never newer than that kj; run kj harden again to move it
+            (cd "$JUDGE" && echo '{"private":true}' > package.json && npm install --no-save --ignore-scripts --no-audit --no-fund karajan-code@5.46.0)
             KJ="node $JUDGE/node_modules/karajan-code/bin/kj.js"
           fi
           $KJ review --verify-pr "$PR"
