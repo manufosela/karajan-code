@@ -24,7 +24,7 @@
     "node-datachannel": "^0.33.6",
     "node-pty": "^1.1.0",
     "sqlite-vec": "^0.1.9",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "supertest": "^7.1.0",

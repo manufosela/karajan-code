@@ -129,7 +129,7 @@
     "sqlite-vec": "^0.1.9",
     "valibot": "^1.4.1",
     "web-tree-sitter": "^0.26.9",
-    "ws": "^8.21.3",
+    "ws": "^8.23.1",
     "yaml": "^2.9.0"
   },
   "optionalDependencies": {
