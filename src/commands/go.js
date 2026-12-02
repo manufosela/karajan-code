@@ -87,12 +87,40 @@ function explainNoAgent(agents, logger) {
   logger.error?.("Después, vuelve a escribir: kj go");
 }
 
-// At most one question, and only when more than one agent is ready.
-async function chooseAgent(ready, { flags, deps }) {
+const MAX_AGENT_ASKS = 3;
+const NOTHING_STARTED = "No se ha arrancado nada. Cuando quieras, vuelve a escribir: kj go";
+
+// HU-5267: the number shown, the name or the label (any case); Enter alone
+// takes the default. Anything else matches nothing: never a silent fallback.
+function matchAgent(ready, answer) {
+  const text = answer.trim().toLowerCase();
+  if (text === "") return ready[0];
+  const byNumber = /^\d+$/.test(text) ? ready[Number(text) - 1] : undefined;
+  return byNumber ?? ready.find((a) => a.name.toLowerCase() === text || a.label.toLowerCase() === text);
+}
+
+// At most one question, and only when more than one agent is ready. The
+// options travel in the question itself (the board bridge never sees the
+// logger) and in its context; null (stop) or three answers that are not an
+// option resolve null: nothing starts.
+async function chooseAgent(ready, { flags, deps, logger }) {
   if (ready.length === 1) return ready[0];
   const ask = deps.ask ?? createCliAskQuestion({ flags });
-  const answer = await ask("¿Con cuál de tus agentes quieres trabajar?", { options: ready.map((a) => a.name), default: ready[0].name });
-  return ready.find((a) => a.name === String(answer).trim()) ?? ready[0];
+  const options = ready.map((a, i) => `${i + 1}. ${a.label}`);
+  const question = [
+    "¿Con cuál de tus agentes quieres trabajar?",
+    ...options,
+    `Escribe el número o el nombre (Enter para ${ready[0].label}).`,
+  ].join("\n");
+  const context = { defaultAnswer: ready[0].name, options, detail: { options } };
+  for (let attempt = 0; attempt < MAX_AGENT_ASKS; attempt += 1) {
+    const answer = await ask(question, context);
+    if (answer === null || answer === undefined) return null;
+    const chosen = matchAgent(ready, String(answer));
+    if (chosen) return chosen;
+    logger.warn?.(`"${String(answer).trim()}" no es ninguna de las opciones. Escribe un número del 1 al ${ready.length}.`);
+  }
+  return null;
 }
 
 // Prepare ONCE: decisions already taken are never re-asked. Resolves false
@@ -142,7 +170,12 @@ export async function goCommand({ config = {}, logger = console, flags = {}, dep
     explainNoAgent(agents, logger);
     return failed();
   }
-  const chosen = await chooseAgent(ready, { flags, deps });
+  const chosen = await chooseAgent(ready, { flags, deps, logger });
+  if (!chosen) {
+    logger.info?.(NOTHING_STARTED);
+    process.exitCode = 0;
+    return 0;
+  }
   logger.info?.(`Trabajarás con ${chosen.label}.`);
   if (!(await prepareOnce({ projectDir, config, logger, flags, deps }))) return failed();
   if (flags.aiTrash) await (deps.installAiTrash ?? installAiTrashHook)(logger, projectDir);

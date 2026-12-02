@@ -177,3 +177,50 @@ describe("kj go", () => {
     expect(open.path).toBe("/?maggle=1&window=1");
   });
 });
+
+// HU-5267: stop really stops, the options are shown, and nothing falls back in silence.
+describe("kj go agent question", () => {
+  const answers = (...list) => vi.fn(async () => list.shift() ?? null);
+  const twoAgents = async () => [agent("claude", { label: "Claude Code" }), agent("codex", { label: "Codex" })];
+  it("stop ends with exit 0, no board and no agent started", async () => {
+    const log = logger();
+    const { code, deps } = await run({ logger: log, deps: { detect: twoAgents, ask: answers(null) } });
+    expect(code).toBe(0);
+    expect(deps.board).not.toHaveBeenCalled();
+    expect(deps.launch).not.toHaveBeenCalled();
+    expect(deps.bootstrap).not.toHaveBeenCalled();
+    expect(log.all()).toMatch(/No se ha arrancado nada\. Cuando quieras, vuelve a escribir: kj go/);
+  });
+  it("a number or a name in any case chooses", async () => {
+    const byNumber = await run({ deps: { detect: twoAgents, ask: answers("2") } });
+    expect(byNumber.deps.launch.mock.calls[0][0].name).toBe("codex");
+    const byName = await run({ deps: { detect: twoAgents, ask: answers(" CODEX ") } });
+    expect(byName.deps.launch.mock.calls[0][0].name).toBe("codex");
+  });
+  it("garbage then a number asks again and chooses", async () => {
+    const { deps } = await run({ deps: { detect: twoAgents, ask: answers("banana", "2") } });
+    expect(deps.ask).toHaveBeenCalledTimes(2);
+    expect(deps.launch.mock.calls[0][0].name).toBe("codex");
+  });
+  it("three garbage answers end as with stop", async () => {
+    const { code, deps } = await run({ deps: { detect: twoAgents, ask: answers("a", "b", "c", "1") } });
+    expect(code).toBe(0);
+    expect(deps.ask).toHaveBeenCalledTimes(3);
+    expect(deps.launch).not.toHaveBeenCalled();
+  });
+  it("Enter alone takes the first ready agent, and the prompt says so", async () => {
+    const { deps } = await run({ deps: { detect: twoAgents, ask: answers("") } });
+    expect(deps.launch.mock.calls[0][0].name).toBe("claude");
+    const [question, context] = deps.ask.mock.calls[0];
+    expect(question).toMatch(/Enter.*Claude Code/);
+    expect(context.defaultAnswer).toBe("claude");
+  });
+  it("the asked question and its context carry the numbered options", async () => {
+    const { deps } = await run({ deps: { detect: twoAgents, ask: answers("1") } });
+    const [question, context] = deps.ask.mock.calls[0];
+    expect(question).toMatch(/^1\. Claude Code$/m);
+    expect(question).toMatch(/^2\. Codex$/m);
+    expect(context.options).toEqual(["1. Claude Code", "2. Codex"]);
+    expect(context.detail).toEqual({ options: ["1. Claude Code", "2. Codex"] });
+  });
+});
