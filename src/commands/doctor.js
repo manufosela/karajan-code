@@ -25,6 +25,7 @@ import { getHarnessScorecardChecks } from "../checks/harness-scorecard.js";
 import { getPhoneChecks } from "../harden/phone-invite.js";
 import { getCiChecks } from "../checks/ci.js";
 import { getRtkChecks } from "../checks/rtk.js";
+import { getAgentEnvChecks } from "../checks/agent-env.js";
 import { getSqueezrChecks } from "../checks/squeezr.js";
 import { getAiTrashChecks } from "../checks/ai-trash.js";
 import { getQmdChecks } from "../checks/qmd.js";
@@ -87,6 +88,7 @@ function buildChecks(config, { projectOnly = false } = {}) {
     ...getDanglingHookChecks(config),
     ...getHookGuardChecks(config),
     ...getAgentTokenChecks({ projectDir }),
+    ...getAgentEnvChecks(),
     createEventPolicyCheck({ projectDir }),
     createSandboxStateCheck({ projectDir }),
     ...getMcpHealthChecks(),
