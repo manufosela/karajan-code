@@ -135,7 +135,6 @@ export function readTty(what, nonce, { platform = process.platform, fs = TTY_FS 
 export function confirmHuman(what, confirm = null) {
   const nonce = randomBytes(3).toString("hex");
   const answer = confirm ? confirm(nonce) : readTty(what, nonce);
-  // HU-5262: `typed` (how the text was, never what it said) goes to the acts log.
   if (answer !== nonce) throw Object.assign(new Error(`${what}: confirmación humana fallida (esperaba "${nonce}") — ADR 0009`), { typed: describeTyped(answer, nonce) });
 }
 
@@ -175,13 +174,11 @@ export const HUMAN_ACTS = Object.freeze({
  */
 export const CRITICAL_ACTS = Object.freeze(new Set(["phone-enroll", "security-level-down", "gates-loosen", "main-guard-except", "policy-grant", "agents-set"]));
 
-/** HU-5262: runs `fn`, logging its failure (and its success if asked); the error goes on. */
 function traced(act, step, outcome, projectDir, fn, logOk = false) {
   try { fn(); } catch (err) { logAct({ act, step, outcome, reason: err.typed ? typedReason(err.typed) : err.message, projectDir }); throw err; }
   if (logOk) logAct({ act, step, outcome: "ok", projectDir });
 }
 
-/** HU-5262: the catalog id of a label, for the acts log. */
 export const actIdOf = (label) => Object.keys(HUMAN_ACTS).find((id) => HUMAN_ACTS[id].label === label) ?? label;
 
 /** HU-4306: labels of the acts this process got past the refusal of; read once the command ends. */

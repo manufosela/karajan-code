@@ -1,29 +1,25 @@
 /** HU-5262: one JSON line per human-act decision in <KARAJAN_HOME>/acts.jsonl (0600, last 500). Never the code nor the typed text. */
-import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { getKarajanHome } from "../utils/paths.js";
 import { scanText } from "../privacy/scan.js";
 
 export const ACTS_LOG_MAX_LINES = 500;
-const NO_LIST = { personal: [], allow: [] };
 const KJ_VERSION = (() => { try { return JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version; } catch { return "unknown"; } })();
 
 export const actsLogPath = (home = getKarajanHome()) => join(home, "acts.jsonl");
-
-/** What the typed confirmation was like, never what it said. */
 export const describeTyped = (typed, nonce) => {
   const text = typeof typed === "string" ? typed : "";
   return { length: text.length, nonPrintable: /[^\x20-\x7e]/.test(text), extra: text.length > nonce.length };
 };
-
 export const typedReason = ({ length, nonPrintable, extra }) =>
   `typed text differs (length ${length}${extra ? ", longer than the code" : ""}${nonPrintable ? ", held non-printable characters" : ""})`;
 
 /** One line, no quoted 6-hex code, nothing secret-shaped (a message that holds one is cut whole). */
 export function oneLine(message) {
   const text = String(message ?? "").split("\n")[0].slice(0, 300).replace(/"[0-9a-f]{6}"/gi, '"(code cut)"');
-  return scanText(text, { list: NO_LIST }).some((f) => f.severity === "block") ? "(message cut: it held something secret-shaped)" : text;
+  return scanText(text, { list: { personal: [], allow: [] } }).some((f) => f.severity === "block") ? "(message cut: it held something secret-shaped)" : text;
 }
 
 function trim(file) {
@@ -39,6 +35,7 @@ export function logAct({ act, step, outcome, reason = null, projectDir = null, h
   try {
     const file = actsLogPath(home);
     const record = { at: new Date().toISOString(), act, kjVersion: KJ_VERSION, projectDir: projectDir ?? process.cwd(), step, outcome, reason: reason === null ? null : oneLine(reason) };
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); // a fresh install has no home yet
     appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
     chmodSync(file, 0o600);
     trim(file);
@@ -47,7 +44,6 @@ export function logAct({ act, step, outcome, reason = null, projectDir = null, h
 
 export const logActsEnd = (acts, code) => acts.forEach((act) => logAct(code ? { act, step: "exit", outcome: "failed", reason: `exit code ${code}` } : { act, step: "done", outcome: "ok" }));
 
-/** The last `count` records, oldest first; a torn line is skipped. */
 export function readActs({ home, count = 20 } = {}) {
   const file = actsLogPath(home);
   if (!existsSync(file)) return [];

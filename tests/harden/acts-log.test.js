@@ -2,14 +2,11 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { signAct } from "../../src/harden/act-sign.js";
 import { ACTS_LOG_MAX_LINES, actsLogPath, logAct, logActsEnd, oneLine, readActs } from "../../src/harden/acts-log.js";
 import { humanAct } from "../../src/harden/human-act.js";
 import { actsCommand } from "../../src/commands/acts.js";
-
 const HUMAN = { env: {}, tty: true, ancestry: { readProc: () => ({ ppid: 1, cmd: "bash" }) } };
 let home, repo, previous;
 const lines = () => readFileSync(actsLogPath(home), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
@@ -33,8 +30,7 @@ describe("the acts log of humanAct", () => {
 
   it("writes a confirmation that passed", () => {
     humanAct("rules-approve", { ...HUMAN, confirm: (nonce) => nonce, projectDir: repo });
-    expect(lines().at(-1)).toMatchObject({ step: "confirmation typed", outcome: "ok", reason: null });
-    expect(typeof lines().at(-1).kjVersion).toBe("string");
+    expect(lines().at(-1)).toMatchObject({ step: "confirmation typed", outcome: "ok", reason: null, kjVersion: expect.any(String) });
   });
 
   it("a failed confirmation says only how the typed text differs, never the code nor the text", () => {
@@ -80,6 +76,12 @@ describe("the file itself", () => {
     expect(oneLine('failed (esperaba "a1B2c3") x "abc" "abcdefg"')).toBe('failed (esperaba "(code cut)") x "abc" "abcdefg"');
   });
 
+  it("a home that does not exist yet is created (0700) and the line is written", () => {
+    const fresh = join(home, "fresh", "kj");
+    logAct({ act: "x", step: "s", outcome: "ok", home: fresh });
+    expect([readActs({ home: fresh }).length, statSync(fresh).mode & 0o777]).toEqual([1, 0o700]);
+  });
+
   it("an unwritable home does not break the act", () => {
     writeFileSync(join(home, "file"), "x");
     process.env.KARAJAN_HOME = join(home, "file", "inside");
@@ -96,7 +98,6 @@ describe("kj acts", () => {
     for (let i = 0; i < 25; i += 1) logAct({ act: "x", step: `s${i}`, outcome: "ok", home, projectDir: repo });
     const out = [];
     expect(actsCommand({ home, log: (l) => out.push(l) })).toBe(0);
-    expect([out.length, readActs({ home }).length]).toEqual([20, 20]);
-    expect(out[0]).toContain("s5");
+    expect([out.length, readActs({ home }).length, out[0].includes("s5")]).toEqual([20, 20, true]);
   });
 });

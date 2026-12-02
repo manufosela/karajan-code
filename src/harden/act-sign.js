@@ -17,7 +17,6 @@ import { readSecurityLevel } from "./security-level.js";
 import { sealRepoOf } from "./seal-repo.js";
 
 const TIMED_OUT = /timeout|timed out|caduc|expir/i;
-
 const EXPLAIN = {
   "supervisor-seal": [
     "Se sella el supervisor regenerado por kj harden: los hooks y guardias listados quedan como los bytes que firmas.",
