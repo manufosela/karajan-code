@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.46.0: trust before running: a cloned repo's config waits for your approval, CI reads the Codex review, the lane guard lets what only reads pass (current)
+### v5.47.0: kj go stops when you say stop, and every human act leaves a trace of its run (current)
+
+Every run of a human act (`kj release approve`, `kj harden --commit`, `kj trust --approve`...) leaves one local line: refused, confirmation typed wrong (never the code nor what was typed), signature asked, signed, timed out or rejected, done or failed. `kj acts` shows the last 20. atril offers the ub-mode skill from a pinned third-party source. kj go shows the agents it offers and stops when you answer stop.
+
+### v5.46.0: trust before running: a cloned repo's config waits for your approval, CI reads the Codex review, the lane guard lets what only reads pass
 
 kj trust shows what a repo's versioned config makes kj run or contact, and none of those values is used until you approve it once with `kj trust --approve`. CI reads the footprint of the Codex GitHub App on the PR's last commit, next to the kj review. `kj doctor` and `kj harden` say when the host sandbox is off. kj stage shows which Claude account each session runs on. The lane guard passes what it cannot read with one warning per session, and denies it only while another live session holds a lane. It never blocks a command that only reads.
 

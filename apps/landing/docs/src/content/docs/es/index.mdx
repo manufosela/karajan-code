@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.46.0: confiar antes de ejecutar: la configuración de un repo clonado espera tu aprobación, CI lee la revisión de Codex, el guard de carriles deja pasar lo que solo lee (actual)
+### v5.47.0: kj go se para cuando dices stop, y cada acto humano deja rastro de su ejecución (actual)
+
+Cada ejecución de un acto humano (`kj release approve`, `kj harden --commit`, `kj trust --approve`...) deja una línea local: rechazado, confirmación escrita mal (nunca el código ni lo escrito), firma pedida, firmado, caducado o rechazado, hecho o fallido. `kj acts` muestra las últimas 20. atril ofrece la skill ub-mode desde una fuente de terceros fijada. kj go muestra los agentes que ofrece y se para cuando respondes stop.
+
+### v5.46.0: confiar antes de ejecutar: la configuración de un repo clonado espera tu aprobación, CI lee la revisión de Codex, el guard de carriles deja pasar lo que solo lee
 
 kj trust muestra lo que la configuración versionada de un repo hace ejecutar o contactar a kj, y ninguno de esos valores se usa hasta que lo apruebas una vez con `kj trust --approve`. CI lee la huella de la app de GitHub de Codex en el último commit de la PR, junto a la revisión de kj. `kj doctor` y `kj harden` avisan cuando el sandbox del anfitrión está apagado. kj stage muestra qué cuenta de Claude usa cada sesión. El guard de carriles deja pasar lo que no puede leer con un aviso por sesión, y lo deniega solo mientras otra sesión viva tiene un carril. Nunca bloquea un comando que solo lee.
 
