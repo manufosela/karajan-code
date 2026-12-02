@@ -28,6 +28,13 @@ describe("third-party catalogs", () => {
     expect(entry.commit).toBe("c1c8a8c1471069fb0e188eeaff69b8e8db6564a8");
     expect(entry.note).toContain("MIT");
   });
+  it("pins ub-mode (HU-4890) to the reviewed commit, with its licence and its clash with kj's rules in the note", () => {
+    const entry = sources.find(({ source }) => source === "unclebob/ub-mode");
+    expect(entry).toBeDefined();
+    expect(entry.commit).toBe("3da62bf3fcfd2034de41f30d920d2739e566171f");
+    expect(entry.note).toContain("MIT");
+    expect(entry.note).toContain("kj worktree done");
+  });
   it("declares nothing that collides with Karajan's method", () => {
     const declared = sources.map(({ source }) => source.toLowerCase());
     for (const banned of OUT_FOR_GOOD) expect(declared.some((s) => s.includes(banned)), banned).toBe(false);
