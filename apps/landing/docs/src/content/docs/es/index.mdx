@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.47.0: kj go se para cuando dices stop, y cada acto humano deja rastro de su ejecución (actual)
+### v5.47.1: los agentes que lanza kj conservan su sesión y sus proveedores (actual)
+
+Desde la 5.45.0 un agente lanzado por kj recibía solo una lista cerrada de variables, y alguno parecía desconectado: se quedaban fuera el bus de sesión que llega al llavero, los nombres de proveedor en minúsculas y las claves de los proveedores de anfitriones multimodelo como opencode. Ahora pasan; los secretos que ningún agente usa siguen fuera, y `kj doctor` dice, por agente, lo que no recibiría.
+
+### v5.47.0: kj go se para cuando dices stop, y cada acto humano deja rastro de su ejecución
 
 Cada ejecución de un acto humano (`kj release approve`, `kj harden --commit`, `kj trust --approve`...) deja una línea local: rechazado, confirmación escrita mal (nunca el código ni lo escrito), firma pedida, firmado, caducado o rechazado, hecho o fallido. `kj acts` muestra las últimas 20. atril ofrece la skill ub-mode desde una fuente de terceros fijada. kj go muestra los agentes que ofrece y se para cuando respondes stop.
 
