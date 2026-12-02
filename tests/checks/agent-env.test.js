@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { createAgentEnvCheck, droppedAgentVars, panelAgents } from "../../src/checks/agent-env.js";
 
-const ENV = { PATH: "/bin", NPM_TOKEN: "s3cr3t-value", LINEAR_API_KEY: "other-value" };
+const ENV = { PATH: "/bin", NPM_TOKEN: "first-value", LINEAR_API_KEY: "other-value" };
 const PANEL = { roles: { coder: { provider: "claude" }, reviewer: { provider: "codex" }, solomon: { provider: "agy" } } };
 
 describe("agent-env doctor check", () => {
@@ -22,7 +22,7 @@ describe("agent-env doctor check", () => {
     expect(res).toMatchObject({ ok: true, severity: "info" });
     expect(res.detail).toContain("NPM_TOKEN");
     expect(res.detail).toContain("security.env_passthrough");
-    expect(res.detail).not.toContain("s3cr3t-value");
+    expect(res.detail).not.toContain("first-value");
     expect(res.detail).not.toContain("other-value");
   });
 
