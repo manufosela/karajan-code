@@ -6,7 +6,8 @@ import { Command, Help } from "commander";
 import { isAtrilRun } from "./commands/atril.js";
 import { loadConfig } from "./config.js";
 import { closeHandoffsOfAct } from "./harden/handoff.js";
-import { attempted } from "./harden/human-act.js";
+import { attempted, actIdOf } from "./harden/human-act.js";
+import { logAct, logActsEnd, typedReason } from "./harden/acts-log.js";
 import { isAdvancedCommand } from "./cli/advanced-commands.js";
 import { registerPipeline } from "./cli/register-pipeline.js";
 import { registerPlan } from "./cli/register-plan.js";
@@ -181,12 +182,14 @@ try {
   // HU-4306: the one place every human act passes through once it has succeeded.
   if (!process.exitCode) {
     try {
+      logActsEnd([...attempted].map(actIdOf), process.exitCode);
       for (const label of attempted) closeHandoffsOfAct({ projectDir: process.cwd(), label, args: process.argv.slice(2) });
     } catch (err) {
       console.warn(`\x1b[33m[warn]\x1b[0m the act succeeded but its handoff was not closed: ${err.message}`);
     }
-  }
+  } else logActsEnd([...attempted].map(actIdOf), process.exitCode); // HU-5262: a non-zero exit code without a throw is a failed act too
 } catch (error) {
+  for (const label of attempted) logAct({ act: actIdOf(label), step: "error", outcome: "failed", reason: error.typed ? typedReason(error.typed) : error.message });
   console.error(error.message);
   process.exit(1);
 }

@@ -9,12 +9,14 @@
  */
 import { basename } from "node:path";
 
+import { logAct } from "./acts-log.js";
 import { CRITICAL_ACTS, humanActOf } from "./human-act.js";
 import { PHONE_ENROLL, PHONE_INVITE } from "./phone-texts.js";
 import { anyAuthorizedPhone, isPhoneEnrolled, readPasskeyCredentials, requestPhoneSignature } from "./phone-sign.js";
 import { readSecurityLevel } from "./security-level.js";
 import { sealRepoOf } from "./seal-repo.js";
 
+const TIMED_OUT = /timeout|timed out|caduc|expir/i;
 const EXPLAIN = {
   "supervisor-seal": [
     "Se sella el supervisor regenerado por kj harden: los hooks y guardias listados quedan como los bytes que firmas.",
@@ -106,6 +108,8 @@ export async function signAct(id, { projectDir, home, kjVersion, files, changes 
     return { level, signature: null };
   }
   if (level.level === "normal") logger.warn?.(`${act.label}: seguridad normal, la garantía es menor que con la máxima; kj security max la sube`);
+  const note = (step, outcome, reason = null) => logAct({ act: id, step, outcome, reason, projectDir, home });
+  note("signature asked", "ok");
   const signed = await phone.request({
     // KJC-BUG-0506: the repo, which the verifier checks; the folder only where there is no origin.
     project: sealRepoOf(projectDir) ?? basename(projectDir), files, kjVersion, changes, branch, why: explainAct(id),
@@ -113,7 +117,10 @@ export async function signAct(id, { projectDir, home, kjVersion, files, changes 
     // HU-3912: the link of a new phone travels to another signer; give it 10 minutes.
     ...(id === "phone-enroll" ? { ttlMs: 600000 } : {}), deps: { projectDir, home },
   });
+  if (!signed.ok) note(TIMED_OUT.test(String(signed.reason)) ? "signature timed out" : "signature rejected", "failed", signed.reason);
   if (!signed.ok) throw new Error(`${act.label}: firma del móvil rechazada (${signed.reason}); con móvil enrolado el acto exige su firma (ADR 0018)`);
+  if (!signed.block) note("signature not returned", "failed", "the relay returned no block");
   if (!signed.block) throw new Error(`${act.label}: el relé no devolvió una firma que kj pueda grabar; el acto no se aplica`);
+  note("signed", "ok");
   return { level, signature: signed.block };
 }
