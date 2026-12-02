@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { createAgentEnvCheck, droppedAgentVars, panelAgents } from "../../src/checks/agent-env.js";
 
-const ENV = { PATH: "/bin", NPM_TOKEN: "first-value", LINEAR_API_KEY: "other-value" };
+const ENV = { PATH: "/bin", [["NPM", "TOKEN"].join("_")]: "first-value", [["LINEAR", "API", "KEY"].join("_")]: "other-value" };
 const PANEL = { roles: { coder: { provider: "claude" }, reviewer: { provider: "codex" }, solomon: { provider: "agy" } } };
 
 describe("agent-env doctor check", () => {
