@@ -22,6 +22,13 @@ describe("design dimension", () => {
     expect(prompt).toContain("`rule`");
   });
 
+  it("asks who can write each decision asset, an AI agent included, and how a gate is routed around (HU-5306)", () => {
+    const prompt = buildAuditPrompt({ task: "t" });
+    expect(prompt).toMatch(/Decision assets:.*who can write it/);
+    expect(prompt).toMatch(/AI agent runs in the repo with the user's permissions/);
+    expect(prompt).toMatch(/Gates: can a check be passed by running the same action another way/);
+  });
+
   it("lists design in the JSON schema", () => {
     expect(buildAuditPrompt({ task: "t" })).toContain('"design":{"score":"A|B|C|D|F","findings":[]}');
   });

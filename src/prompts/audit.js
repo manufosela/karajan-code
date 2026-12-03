@@ -143,6 +143,8 @@ const DIMENSION_CHECKS = {
     "- What the code does with it, and the attack scenario if that party is hostile",
     "- Least privilege: secrets or env reaching processes that do not need them, listeners bound beyond localhost, config from a versioned file that runs commands or contacts endpoints without a person approving it",
     "- Failure modes: fail-open guards, silent fallbacks, checks that a command or script can route around",
+    "- Decision assets: for every file, store or setting that decides something (a verdict, an approval, a seal, an allowlist, a policy, a hook config), who can write it. Assume an AI agent runs in the repo with the user's permissions: can it write the asset that judges its own work, or start a process that does?",
+    "- Gates: can a check be passed by running the same action another way (a script by its path, a different command, an environment variable, a config file in the repo) rather than by satisfying it?",
     "- Each finding names the boundary in `rule` and the attacker and scenario in `description`",
   ] },
   testing: { title: "## Testing Analysis", checks: [

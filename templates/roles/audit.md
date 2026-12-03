@@ -58,6 +58,8 @@ ONLY use: Read, Grep, Glob, Bash (for analysis commands only — `wc`, `find`, `
 - Least privilege: secrets or env reaching processes that do not need them
 - Listeners bound beyond localhost; versioned config that runs commands or contacts endpoints without a person approving it
 - Failure modes: fail-open guards, silent fallbacks, checks a command or script can route around
+- Decision assets (verdicts, approvals, seals, allowlists, policies, hook configs): who can write them; can an AI agent with the user's permissions write the one judging its own work?
+- Gates: can a check be passed by running the action another way (a script by path, another command, an env var, a repo config)?
 - Each finding names the boundary in `rule` and the attacker and scenario in `description`
 
 ## Task
