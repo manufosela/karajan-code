@@ -22,20 +22,12 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 
 import { admitToRoom, githubTokenOf } from "./room.js";
+import { isValidPayload, pickTelemetryFields } from "./telemetry-fields.js";
 
 initializeApp();
 const db = getFirestore();
 
 const MAX_BODY_BYTES = 10_000;
-const ALLOWED_EVENTS = new Set(["install", "cli_command", "pipeline_complete"]);
-
-function isValidPayload(payload) {
-  if (!payload || typeof payload !== "object") return false;
-  if (!ALLOWED_EVENTS.has(payload.event)) return false;
-  if (typeof payload.v !== "string" || payload.v.length > 32) return false;
-  if (typeof payload.ts !== "number" || !Number.isFinite(payload.ts)) return false;
-  return true;
-}
 
 export const telemetry = onRequest(
   { region: "us-central1", cors: false, maxInstances: 10 },
@@ -59,7 +51,7 @@ export const telemetry = onRequest(
 
     try {
       await db.collection("telemetry").add({
-        ...payload,
+        ...pickTelemetryFields(payload),
         received_at: FieldValue.serverTimestamp(),
       });
       res.status(204).end();
