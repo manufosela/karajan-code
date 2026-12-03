@@ -35,7 +35,7 @@ Validated fail-loud at start: every principal must belong to an allowed domain, 
 
 ## The page
 
-`karajan-console serve` also serves the console page at `/` (plain HTML + JS, no build; `createConsoleApp({ ui: false })` for an API-only process). Sign-in uses Google Identity Services with the OAuth client id in `auth.audience` — create a "Web application" OAuth client in the instance's Google Cloud project and add the console's origin (the Hosting domain, `http://localhost:8080` locally) to its authorised JavaScript origins. With Firebase Hosting, rewrite `/api/**` to the function and let Hosting serve the page from the same origin: no CORS to open.
+`karajan-console serve` also serves the console page at `/` (plain HTML + JS, no build; `createConsoleApp({ ui: false })` for an API-only process). Sign-in uses Google Identity Services with the OAuth client id in `auth.audience` — create a "Web application" OAuth client in the instance's Google Cloud project and add the console's origin (the Hosting domain, or `http://127.0.0.1:8080` locally) to its authorised JavaScript origins. `127.0.0.1` is the default local address: the console binds to loopback, so `karajan-console serve` prints the address it really listens on. Use `127.0.0.1`, not `localhost`, because `localhost` can resolve to `::1` and be refused. With Firebase Hosting, rewrite `/api/**` to the function and let Hosting serve the page from the same origin: no CORS to open.
 
 ## Auth
 
