@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.47.2: ninguna dependencia de kj tiene avisos conocidos (actual)
+### v5.48.0: kj audit revisa el diseño y las fronteras de confianza (actual)
+
+kj audit hace inventario de las fronteras de confianza del código (servidores que escuchan, subprocesos y su entorno, configuración que se ejecuta, escrituras fuera del repo, hooks, entrada de usuario y los ficheros que deciden algo) y una dimensión de diseño pregunta, para cada una, quién la controla, qué podría hacer alguien hostil, incluido un agente de IA con tus permisos, y si un control se puede pasar por otro camino. También señala el código que contradice un ADR aceptado. Un proyecto sin cuentas disponibles puede usar su clave de rescate cuando sus reglas lo permiten.
+
+### v5.47.2: ninguna dependencia de kj tiene avisos conocidos
 
 ws pasa a la 8.23, por encima de un aviso alto que podía agotar la memoria del HU Board, y hono, @hono/node-server y minimatch dejan atrás sus avisos moderados. `npm audit` no informa de ninguno.
 

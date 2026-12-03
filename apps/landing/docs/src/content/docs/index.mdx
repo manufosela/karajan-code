@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.47.2: no dependency of kj carries a known advisory (current)
+### v5.48.0: kj audit reviews the design and the trust boundaries (current)
+
+kj audit lists the trust boundaries of the code (listeners, subprocesses and their env, executed config, writes outside the repo, hooks, user input, and the files that decide something) and a design dimension asks, for each, who controls it, what a hostile party could do, an AI agent with your permissions included, and whether a check can be passed another way. It also flags code that contradicts an accepted ADR. A project out of accounts can run on its rescue key when its rules allow.
+
+### v5.47.2: no dependency of kj carries a known advisory
 
 ws moves to 8.23, past a high advisory that could exhaust the HU Board's memory, and hono, @hono/node-server and minimatch move past their moderate ones. `npm audit` reports none.
 
