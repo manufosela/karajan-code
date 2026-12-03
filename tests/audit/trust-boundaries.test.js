@@ -59,9 +59,9 @@ describe("collectTrustBoundaries", () => {
     await put("a.ts", "class A { #start() { app.listen(3000); } }\n/* note */ app.listen(3000);\n/* a\nend of note */ app.listen(3000)\nconst x = 1; /*\napp.listen(3000);\n*/\n");
     expect((await collectTrustBoundaries(dir)).boundaries.filter((b) => b.file === "a.ts").map((b) => b.line)).toEqual([1, 2, 4]);
   });
-  it("keeps a call whose string holds `/*`: a parser, not a regex, finds the comments", async () => {
-    await put("api.js", "app.get(\"/api/*\", h);\napp.listen(3000);\nconst s = \"*/\";\n");
-    expect(find(await collectTrustBoundaries(dir), "network-listener").filter((b) => b.file === "api.js").map((b) => b.line)).toEqual([2]);
+  it("keeps a call whose string holds `/*`: a parser, not a regex, finds the comments, in every JS/TS extension", async () => {
+    const exts = [".js", ".jsx", ".mts", ".cts"]; for (const e of exts) await put(`api${e}`, "app.get(\"/api/*\", h);\napp.listen(3000);\nconst s = \"*/\";\n");
+    expect(find(await collectTrustBoundaries(dir), "network-listener").filter((b) => b.file.startsWith("api.")).map((b) => `${b.file}:${b.line}`).toSorted()).toEqual(exts.map((e) => `api${e}:2`).toSorted());
   });
   it("outside JS strips no block comment: a Go string with `/*` keeps the listener after it", async () => {
     await put("main.go", "p := \"/*\"\nhttp.ListenAndServe(\":80\", nil)\nq := \"*/\"\n  // http.ListenAndServe(\":81\", nil)\n"); await put("i.php", "  # exec($x);\n");

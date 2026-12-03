@@ -4,7 +4,7 @@ import path from "node:path";
 import { parse } from "@babel/parser";
 
 const MAX_FILE_BYTES = 256 * 1024, MAX_DEPTH = 8, MAX_SNIPPET = 160, MAX_UNREADABLE_KEPT = 20;
-const SOURCE_EXT = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".go", ".rb", ".php"]), HASH_COMMENT = new Set([".py", ".rb", ".php"]), JS_SOURCE = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx"]); // `#` elsewhere: a private field
+const JS_SOURCE = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"]), HASH_COMMENT = new Set([".py", ".rb", ".php"]), SOURCE_EXT = JS_SOURCE.union(new Set([".go", ...HASH_COMMENT])); // `#` elsewhere: a private field
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", "vendor", ".kj", "tests", "test", "__tests__"]);
 const TEST_FILE = /(\.(test|spec)\.[^.]+$)|(_test\.go$)|(^test_.*\.py$)/;
 const SUBPROCESS_CALL = /\b(spawn|spawnSync|execFile|execFileSync|execa|execSync)\(|(\b(child_process|childProcess|cp)\.|(?<![\w$.]))exec\(/; // `/x/.exec(s)` is RegExp
@@ -27,8 +27,7 @@ export async function collectTrustBoundaries(rootDir, logger = null) {
       const content = await safeRead(file, unreadable);
       if (content !== null) boundaries.push(...scanContent(content, path.relative(rootDir, file)));
     }
-    const kept = unreadable.slice(0, MAX_UNREADABLE_KEPT).map((p) => path.relative(rootDir, p));
-    return { available: true, scanned: files.length - (unreadable.length - unreadableDirs), boundaries, byKind: countByKind(boundaries), unreadable: kept, unreadableCount: unreadable.length };
+    return { available: true, scanned: files.length - (unreadable.length - unreadableDirs), boundaries, byKind: countByKind(boundaries), unreadable: unreadable.slice(0, MAX_UNREADABLE_KEPT).map((p) => path.relative(rootDir, p)), unreadableCount: unreadable.length };
   } catch (err) {
     logger?.warn?.(`trust-boundaries collector failed: ${err.message}`); return { available: false, reason: `collector failed: ${err.message}` };
   }
