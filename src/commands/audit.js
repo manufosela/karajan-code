@@ -75,6 +75,7 @@ const DIMENSION_LABELS = {
   codeQuality: "Code Quality",
   performance: "Performance",
   architecture: "Architecture",
+  design: "Design & Trust Boundaries",
   testing: "Testing",
   accessibility: "Accessibility (WCAG 2.x)"
 };

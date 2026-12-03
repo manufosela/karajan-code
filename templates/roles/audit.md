@@ -51,6 +51,14 @@ ONLY use: Read, Grep, Glob, Bash (for analysis commands only — `wc`, `find`, `
 - Test isolation (shared state between tests)
 - Flaky test indicators (timeouts, sleep, retries)
 
+### 6. Design & trust boundaries
+- Who controls what crosses each boundary: the user, a cloned repo's author, another local process, a remote client, an AI agent
+- What the code does with it, and the attack scenario if that party is hostile
+- Least privilege: secrets or env reaching processes that do not need them
+- Listeners bound beyond localhost; versioned config that runs commands or contacts endpoints without a person approving it
+- Failure modes: fail-open guards, silent fallbacks, checks a command or script can route around
+- Each finding names the boundary in `rule` and the attacker and scenario in `description`
+
 ## Task
 
 {{task}}
@@ -63,6 +71,6 @@ ONLY use: Read, Grep, Glob, Bash (for analysis commands only — `wc`, `find`, `
 
 Return a single valid JSON object and nothing else.
 
-JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
+JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"design":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
 
 Each finding: {"severity":"critical|high|medium|low","file":string,"line":number,"rule":string,"description":string,"recommendation":string}

@@ -35,6 +35,8 @@ const cases = {
     stack: { language: "javascript", frameworks: ["astro", "express"], isFrontend: true, isBackend: true, isFullstack: true },
     basalCost, growthDelta: { lines: 10, files: -1, deps: 0, since: "2026-10-01" },
     sonarFindings, osvFindings, semgrepFindings, deadExports, circularDeps, webperf: cwv,
+    // HU-5297: deliberate snapshot change, the design dimension and its inventory section.
+    trustBoundaries: { available: true, unreadableCount: 1, boundaries: [{ kind: "subprocess", file: "src/run.js", line: 3, snippet: "spawn(cmd)" }, { kind: "network-listener", file: "src/server.js", line: 9, snippet: "listen(0)" }] },
   },
   backendOnly: { task: "t", stack: { language: "go", frameworks: [], isBackend: true }, basalCost: { totalLines: 1, totalFiles: 1, unusedDependencies: { note: "knip not available" } }, webperf: { available: true, mode: "static" } },
   frontendOnly: { task: "t", stack: { frameworks: ["react"], isFrontend: true }, sonarFindings: { available: true, total: 0, qualityGate: { status: "OK" } } },
