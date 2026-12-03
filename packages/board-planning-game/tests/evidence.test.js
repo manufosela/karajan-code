@@ -39,4 +39,17 @@ describe("gitEvidence", () => {
     await expect(gitEvidence({ run, projectDir: "/repo" })("KJC; rm -rf /")).rejects.toMatchObject({ name: "BoardRejectedError" });
     expect(calls).toHaveLength(0);
   });
+
+  it("passes the branch after --end-of-options, so it is a revision and never an option", async () => {
+    const { run, calls } = runOf({ gh: { exitCode: 0, stdout: "[]" } });
+    await gitEvidence({ run, projectDir: "/repo" })("KJC-TSK-0004");
+    expect(calls[0].args.slice(-2)).toEqual(["--end-of-options", "origin/main"]);
+  });
+
+  it("refuses a branch that starts with '-' or is empty, and runs nothing", async () => {
+    const { run, calls } = runOf({});
+    await expect(gitEvidence({ run, projectDir: "/repo", branch: "--output=/tmp/x" })("KJC-TSK-0005")).rejects.toMatchObject({ name: "BoardRejectedError" });
+    await expect(gitEvidence({ run, projectDir: "/repo", branch: "" })("KJC-TSK-0005")).rejects.toMatchObject({ name: "BoardRejectedError" });
+    expect(calls).toHaveLength(0);
+  });
 });
