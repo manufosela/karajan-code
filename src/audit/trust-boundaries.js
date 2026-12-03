@@ -15,6 +15,7 @@ const BOUNDARY_RULES = [ // `line` matches the line; `near`, if set, that line o
   { kind: "executed-config", line: /\.(ya?ml|json)['"`]/, near: /\b(command|cmd|script|hook|endpoint|url|webhook)s?\b/i, window: 3 },
   { kind: "write-outside-repo", line: /\b(writeFile|appendFile|mkdir|rename|rm|copyFile)(Sync)?\(/, near: /homedir\(|\bHOME\b|['"`]~|tmpdir\(|\/tmp\b|\/etc\b/, window: 0 },
   { kind: "hook-install", line: /core\.hooksPath|\.git\/hooks|settings\.json.*\bhooks\b|\bhooks\b.*settings\.json/ },
+  { kind: "decision-asset", line: /\b(readFile|writeFile)(Sync)?\(|\bexistsSync\(|JSON\.parse\(\s*read|\bopen(Sync)?\(/, near: /verdict|seal|trust|approv|allow(list)?|deny|policy|provenance|signature|token|secret|credential|hooks?|settings\.json|permission|lock/i, window: 2 }, // HU-5306: a file that gates decisions
   { kind: "user-input", line: /process\.argv|\breadline\b|process\.stdin|\breq\.(body|query|params)\b|\brequest\.form\b|\binput\(/ },
 ];
 

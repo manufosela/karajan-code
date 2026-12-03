@@ -59,6 +59,13 @@ describe("collectTrustBoundaries", () => {
     await put("a.ts", "class A { #start() { app.listen(3000); } }\n/* note */ app.listen(3000);\n/* a\nend of note */ app.listen(3000)\nconst x = 1; /*\napp.listen(3000);\n*/\n");
     expect((await collectTrustBoundaries(dir)).boundaries.filter((b) => b.file === "a.ts").map((b) => b.line)).toEqual([1, 2, 4]);
   });
+  it("lists a read or write of a decision asset (verdicts, trust stores), not an unrelated read (HU-5306)", async () => {
+    await put("src/verdicts.js", "const v = JSON.parse(readFileSync(\n  '.karajan/verdicts.json', 'utf8'));\n");
+    await put("src/trust.js", "await writeFile(path.join(dir, 'trusted-repos.json'), data);\n");
+    await put("src/readme.js", "const t = await readFile('README.md', 'utf8');\n");
+    const at = (res) => find(res, "decision-asset").map((b) => `${b.file}:${b.line}`).toSorted();
+    expect(at(await collectTrustBoundaries(dir))).toEqual([path.join("src", "trust.js:1"), path.join("src", "verdicts.js:1")]);
+  });
   it("keeps a call whose string holds `/*`: a parser, not a regex, finds the comments, in every JS/TS extension", async () => {
     const exts = [".js", ".jsx", ".mts", ".cts"]; for (const e of exts) await put(`api${e}`, "app.get(\"/api/*\", h);\napp.listen(3000);\nconst s = \"*/\";\n");
     expect(find(await collectTrustBoundaries(dir), "network-listener").filter((b) => b.file.startsWith("api.")).map((b) => `${b.file}:${b.line}`).toSorted()).toEqual(exts.map((e) => `api${e}:2`).toSorted());
