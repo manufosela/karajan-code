@@ -17,6 +17,8 @@ import { pacer } from "../accounts/pacer.js";
 import { markExhausted, limitHold } from "../accounts/exhausted.js";
 import { detectRateLimit } from "../utils/rate-limit-detector.js";
 import { projectKey } from "../accounts/project-key.js";
+import { callContext } from "../accounts/call-context.js";
+import { rescuePlan } from "../accounts/rescue-plan.js";
 import { isModelCompatible } from "../config/role-resolver.js";
 import { deadModelRecord } from "./dead-models.js";
 
@@ -89,10 +91,23 @@ export class BaseAgent {
 
   /** HU-4752: every account is out. The hook may hand back a rescue env to take over; otherwise stop, naming each. */
   async #allExhausted(all, command, args, options) {
-    const rescue = await this.onAllExhausted?.({ agent: this.name, accounts: all });
+    const rescue = await this.onAllExhausted({ agent: this.name, accounts: all });
     if (rescue?.env) return this.#runOn({ id: null, env: rescue.env }, command, args, options);
     const list = all.map(({ id, until }) => `${id} until ${until.toISOString()}`).join(", ");
-    throw new Error(`accounts: every ${this.name} account is out of its limit: ${list}`);
+    const why = rescue?.denied ? `; rescue key not used: ${rescue.denied}` : "";
+    throw new Error(`accounts: every ${this.name} account is out of its limit: ${list}${why}`);
+  }
+
+  /**
+   * HU-4623: every account is out; the rescue key serves the call only if its rules allow it (rescuePlan).
+   * The call's role and model come from the usage record's context; a rescued call is marked there.
+   * @returns {Promise<{env: object}|{denied: string}|null>}
+   */
+  async onAllExhausted({ agent }) {
+    const context = callContext.getStore();
+    const plan = rescuePlan(agent, { role: context?.role, model: context?.model });
+    if (plan.env && context) context.rescue = true;
+    return plan;
   }
 
   async #runOn(account, command, args, options) {

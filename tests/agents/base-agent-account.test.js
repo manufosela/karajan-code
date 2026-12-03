@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BaseAgent } from "../../src/agents/base-agent.js";
 import { addAccount, assignAccounts, setPace } from "../../src/accounts/store.js";
 import { projectKey } from "../../src/accounts/project-key.js";
+import { setRescue } from "../../src/accounts/rescue.js";
+import { callContext } from "../../src/accounts/call-context.js";
 import { withKarajanHome } from "../../src/utils/paths.js";
 import { createNoopLogger } from "../_fixtures/loggers.js";
 
@@ -101,6 +103,25 @@ describe("BaseAgent.runCommand and the default account (HU-4587)", () => {
       agent.onAllExhausted = async () => ({ env: { ANTHROPIC_API_KEY: "rescue" } });
       expect((await go(agent)).stdout).toBe("done");
       expect(run.mock.calls[2][2].env.ANTHROPIC_API_KEY).toBe("rescue");
+    });
+
+    // HU-4623: with no hook of its own, the agent asks the rescue rules.
+    it("runs on the rescue key when its rules allow, and marks the call as rescued", async () => {
+      const { run, agent } = setup([limited, limited, ok]);
+      setRescue("claude", { key: "sk-rescue", rules: { roles: ["coder"] } }, { home });
+      const context = { role: "coder" };
+      await callContext.run(context, () => go(agent));
+      expect(run.mock.calls[2][2].env.ANTHROPIC_API_KEY).toBe("sk-rescue");
+      expect(context.rescue).toBe(true);
+    });
+
+    it("stops saying why the key was not used, and never prints it", async () => {
+      const { run, agent } = setup([limited, limited]);
+      setRescue("claude", { key: "sk-rescue", rules: { roles: ["reviewer"] } }, { home });
+      const error = await callContext.run({ role: "coder" }, () => go(agent)).catch((e) => e);
+      expect(error.message).toMatch(/every claude account.*rescue key not used: role/);
+      expect(error.message).not.toContain("sk-rescue");
+      expect(run).toHaveBeenCalledTimes(2);
     });
 
     it("leaves a call with no account, or without a limit message, untouched", async () => {
