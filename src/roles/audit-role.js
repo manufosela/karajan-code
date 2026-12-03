@@ -18,6 +18,7 @@ import { collectCircularDeps } from "../audit/circular-deps.js";
 import { collectDeadExports } from "../audit/dead-exports.js";
 import { collectInjectionFindings } from "../audit/injection-findings.js";
 import { collectAiSlop } from "../audit/ai-slop-findings.js";
+import { collectAcceptedAdrs } from "../audit/adr-context.js";
 import { collectEnvKeyFindings } from "../audit/env-key-findings.js";
 import { collectTrustBoundaries } from "../audit/trust-boundaries.js";
 
@@ -180,8 +181,10 @@ export class AuditRole extends AgentRole {
     const envKeys = securityOnly ? null : await bestEffort(() => collectEnvKeyFindings(projectDir));
     // HU-5292: the trust-boundary inventory. Cheap and security surface, so it also runs in securityOnly.
     const trustBoundaries = await bestEffort(() => collectTrustBoundaries(projectDir, logger));
+    // HU-5299: the accepted ADRs, for the architecture dimension (not a security collector).
+    const adrs = securityOnly ? null : await bestEffort(() => collectAcceptedAdrs(projectDir));
     recordSecurityAudit(projectDir, securityOnly);
-    return { projectDir, basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, injectionFindings, infraFindings, npmSignatures, aiSlop, envKeys, trustBoundaries };
+    return { projectDir, basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, injectionFindings, infraFindings, npmSignatures, aiSlop, envKeys, trustBoundaries, adrs };
   }
 
   /**
@@ -192,11 +195,11 @@ export class AuditRole extends AgentRole {
    */
   async executeWithDeterministic(input, deterministicCtx) {
     const { task, onOutput, dimensions, context } = auditInput(input, this.context?.task || "");
-    const { projectDir, basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, trustBoundaries } = deterministicCtx;
+    const { projectDir, basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, trustBoundaries, adrs } = deterministicCtx;
 
     const provider = this.resolveProvider();
     const agent = this.createAgentInstance(provider);
-    const prompt = buildAuditPrompt({ task, instructions: this.instructions, dimensions, context, basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, trustBoundaries });
+    const prompt = buildAuditPrompt({ task, instructions: this.instructions, dimensions, context, basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, trustBoundaries, adrs });
     const runArgs = { prompt, role: "audit" };
     if (onOutput) runArgs.onOutput = onOutput;
     const startedAt = Date.now();

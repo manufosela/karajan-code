@@ -43,6 +43,7 @@ ONLY use: Read, Grep, Glob, Bash (for analysis commands only — `wc`, `find`, `
 - Inconsistent patterns across the codebase
 - Missing or outdated documentation
 - Configuration scattered vs centralized
+- Code that contradicts an accepted ADR listed below: cite the ADR number in `rule` and quote the decision it breaks
 
 ### 5. Testing
 - Test coverage gaps (source files without corresponding tests)
