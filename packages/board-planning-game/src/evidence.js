@@ -14,8 +14,10 @@ export function gitEvidence({ run, projectDir, branch = "origin/main" }) {
   };
   return async (cardId) => {
     if (!CARD_ID.test(String(cardId))) throw new BoardRejectedError(`"${cardId}" is not a card id`);
+    if (!branch || branch.startsWith("-")) throw new BoardRejectedError(`"${branch}" is not a branch`);
     // --no-merges: a PR's merge commit names the card in its message but is not work on it.
-    const log = await exec("git", ["log", branch, "--no-merges", `--grep=${cardId}`, "--fixed-strings", `--format=%H${SEP}%s${SEP}%aI${SEP}%an`]);
+    // --end-of-options: the branch is a revision, never an option, even if it starts with "-".
+    const log = await exec("git", ["log", "--no-merges", `--grep=${cardId}`, "--fixed-strings", `--format=%H${SEP}%s${SEP}%aI${SEP}%an`, "--end-of-options", branch]);
     const commits = log.split("\n").filter(Boolean).map((line) => {
       const [hash, message, date, author] = line.split(SEP);
       return { hash, message, date, author };
