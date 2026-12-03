@@ -17,7 +17,7 @@ describe("karajan-console serve", () => {
     const child = spawn(process.execPath, [BIN, "serve", "--config", file, "--port", "0"], { env: { ...process.env, KARAJAN_CONSOLE_ADAPTERS: "memory" } });
     let out = "";
     const url = await new Promise((resolve, reject) => {
-      child.stdout.on("data", (d) => { out += d; const m = /http:\/\/localhost:\d+/.exec(out); if (m) resolve(m[0]); });
+      child.stdout.on("data", (d) => { out += d; const m = /http:\/\/127\.0\.0\.1:\d+/.exec(out); if (m) resolve(m[0]); });
       child.stderr.on("data", (d) => reject(new Error(String(d))));
       child.on("exit", (code) => reject(new Error(`exited ${code}: ${out}`)));
     });

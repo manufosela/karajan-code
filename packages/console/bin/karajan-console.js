@@ -8,6 +8,7 @@ import { createGoogleVerifier } from "../src/google-verifier.js";
 import { createIapVerifier } from "../src/iap-verifier.js";
 import { createCloudRunAdapter, createGoogleCloudAuth } from "../src/adapters/gcp-cloud-run.js";
 import { createGithubWorkflowAdapter, githubKeyFromEnv } from "../src/adapters/github-workflow.js";
+import { reachabilityNotice, resolveBindHost } from "../src/bind-host.js";
 import { readFileSync } from "node:fs";
 
 const die = (message) => { console.error(`karajan-console: ${message}`); process.exit(1); };
@@ -19,7 +20,7 @@ const opt = (flag, fallback) => {
 };
 
 if (args[0] !== "serve") {
-  console.error(`karajan-console ${CONSOLE_VERSION}\nusage: karajan-console serve [--config console.config.json] [--port 8080]\n  env: CONSOLE_CONFIG, PORT`);
+  console.error(`karajan-console ${CONSOLE_VERSION}\nusage: karajan-console serve [--config console.config.json] [--port 8080] [--host 127.0.0.1]\n  env: CONSOLE_CONFIG, PORT, HOST (default 127.0.0.1; 0.0.0.0 on Cloud Run)`);
   process.exit(args[0] === "--help" || args[0] === "-h" ? 0 : 1);
 }
 
@@ -43,9 +44,14 @@ const verify = dryRun ? async () => { throw new Error("no verifier in dry run");
 const app = createConsoleApp({ config, verify, adapters, gcpAuth, ...(dryRun && config.audit.sink === "gcs-jsonl" ? { sink: (await import("../src/audit.js")).memorySink() } : {}) });
 const port = Number(opt("--port", process.env.PORT || 8080));
 const PHASE = { "gcp-secret-manager": "C3", "github-secret": "C3", "config-repo": "C4" };
-const server = app.listen(port, () => {
+const host = resolveBindHost({ argHost: opt("--host", undefined), env: process.env });
+const server = app.listen(port, host, () => {
   const { missing } = app.console;
-  console.log(`karajan-console ${CONSOLE_VERSION} · ${config.instance.name} · http://localhost:${server.address().port} · config ${configPath} · auth ${config.auth.provider} · audit ${config.audit.sink}`);
+  const bound = server.address();
+  const shownHost = bound.family === "IPv6" ? `[${bound.address}]` : bound.address;
+  console.log(`karajan-console ${CONSOLE_VERSION} · ${config.instance.name} · http://${shownHost}:${bound.port} · config ${configPath} · auth ${config.auth.provider} · audit ${config.audit.sink}`);
+  const notice = reachabilityNotice(bound.address);
+  if (notice) console.log(notice);
   console.log(`adapters: ${app.console.registry.names().join(", ")}${missing.length ? ` · not in this build yet: ${missing.map((m) => `${m} (${PHASE[m] || "later"})`).join(", ")} — those operations stay unavailable until that phase ships; the config is fine` : ""}`);
 });
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => server.close(() => process.exit(0)));
