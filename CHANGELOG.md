@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.47.2] - 2026-12-03
+
+No dependency of kj carries a known advisory.
+
+### Security
+- **ws moves to 8.23**, past a high advisory: unbounded automatic pong responses could exhaust the memory of the HU Board (GHSA-37g9-w4hg-h9qr, #5281).
+- **hono, @hono/node-server and minimatch** move past their moderate advisories (GHSA-jpvv-r467-5p4w, GHSA-qv5m-9pm6-hqp3, GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4; #5285). `npm audit` reports none.
+
 ## [5.47.1] - 2026-12-02
 
 Agents started by kj keep their login and their providers.

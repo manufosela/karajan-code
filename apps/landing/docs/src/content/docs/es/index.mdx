@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.47.1: los agentes que lanza kj conservan su sesión y sus proveedores (actual)
+### v5.47.2: ninguna dependencia de kj tiene avisos conocidos (actual)
+
+ws pasa a la 8.23, por encima de un aviso alto que podía agotar la memoria del HU Board, y hono, @hono/node-server y minimatch dejan atrás sus avisos moderados. `npm audit` no informa de ninguno.
+
+### v5.47.1: los agentes que lanza kj conservan su sesión y sus proveedores
 
 Desde la 5.45.0 un agente lanzado por kj recibía solo una lista cerrada de variables, y alguno parecía desconectado: se quedaban fuera el bus de sesión que llega al llavero, los nombres de proveedor en minúsculas y las claves de los proveedores de anfitriones multimodelo como opencode. Ahora pasan; los secretos que ningún agente usa siguen fuera, y `kj doctor` dice, por agente, lo que no recibiría.
 
