@@ -19,6 +19,7 @@ import { collectDeadExports } from "../audit/dead-exports.js";
 import { collectInjectionFindings } from "../audit/injection-findings.js";
 import { collectAiSlop } from "../audit/ai-slop-findings.js";
 import { collectEnvKeyFindings } from "../audit/env-key-findings.js";
+import { collectTrustBoundaries } from "../audit/trust-boundaries.js";
 
 function parseDimensions(dimensionsStr) {
   if (!dimensionsStr || dimensionsStr === "all") return null;
@@ -100,8 +101,8 @@ function auditInput(input, fallbackTask) {
 const ifAvailable = (section) => (section?.available ? section : undefined);
 
 /** The structured result: the parsed audit plus every deterministic section that ran. */
-function structuredResult(parsed, ctx, provider) {
-  const { basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, envKeys } = ctx;
+export function structuredResult(parsed, ctx, provider) {
+  const { basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, envKeys, trustBoundaries } = ctx;
   return {
     summary: parsed.summary, dimensions: parsed.dimensions,
     topRecommendations: parsed.topRecommendations,
@@ -115,6 +116,7 @@ function structuredResult(parsed, ctx, provider) {
     circularDeps: ifAvailable(circularDeps),
     deadExports: ifAvailable(deadExports),
     envKeys: ifAvailable(envKeys),
+    trustBoundaries: ifAvailable(trustBoundaries),
     provider,
   };
 }
@@ -176,8 +178,10 @@ export class AuditRole extends AgentRole {
     // KJC-TSK-0845: one key, two resolution rules = a migration left half-way
     // (KJ_HOME → KARAJAN_HOME). Deterministic, offline, best-effort.
     const envKeys = securityOnly ? null : await bestEffort(() => collectEnvKeyFindings(projectDir));
+    // HU-5292: the trust-boundary inventory. Cheap and security surface, so it also runs in securityOnly.
+    const trustBoundaries = await bestEffort(() => collectTrustBoundaries(projectDir, logger));
     recordSecurityAudit(projectDir, securityOnly);
-    return { projectDir, basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, injectionFindings, infraFindings, npmSignatures, aiSlop, envKeys };
+    return { projectDir, basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, injectionFindings, infraFindings, npmSignatures, aiSlop, envKeys, trustBoundaries };
   }
 
   /**

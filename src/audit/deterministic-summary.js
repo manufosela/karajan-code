@@ -24,6 +24,7 @@ const MAX_SAMPLE_SEMGREP_PER_SEVERITY = 5;
 const MAX_SAMPLE_CYCLES_PER_SEVERITY = 5;
 const MAX_SAMPLE_KNIP_PER_SEVERITY = 5;
 const MAX_SAMPLE_INJECTION_PER_SEVERITY = 5;
+const MAX_SAMPLE_BOUNDARIES_PER_KIND = 3;
 
 /**
  * @param {{basalCost?: object, growthDelta?: object, stack?: object, sonarFindings?: object, webperf?: object, osvFindings?: object}} ctx
@@ -45,6 +46,7 @@ export function formatDeterministicSummary(ctx) {
   if (ctx.circularDeps) lines.push(...formatCircularDepsBlock(ctx.circularDeps));
   if (ctx.deadExports) lines.push(...formatDeadExportsBlock(ctx.deadExports));
   if (ctx.injectionFindings) lines.push(...formatInjectionBlock(ctx.injectionFindings));
+  if (ctx.trustBoundaries) lines.push(...formatTrustBoundariesBlock(ctx.trustBoundaries));
   if (ctx.aiSlop) lines.push(...formatAiSlopBlock(ctx.aiSlop));
   if (ctx.envKeys) lines.push(...formatEnvKeysBlock(ctx.envKeys));
   if (ctx.webperf) lines.push(...formatWebperfBlock(ctx.webperf));
@@ -130,6 +132,17 @@ function formatInjectionBlock(inj) {
   }
   lines.push("");
   return lines;
+}
+
+function formatTrustBoundariesBlock(tb) { // HU-5292: counts per kind and a few locations, never the whole list
+  if (!tb.available) return ["### Trust boundaries", `- Status: not available — ${tb.reason || "scan failed"}`, ""];
+  const lines = ["### Trust boundaries", `- Files scanned: ${tb.scanned ?? 0}`, `- Boundaries: ${tb.boundaries.length}`];
+  for (const [kind, items] of Object.entries(Object.groupBy(tb.boundaries, (b) => b.kind))) {
+    const sample = items.slice(0, MAX_SAMPLE_BOUNDARIES_PER_KIND).map((b) => `${b.file}:${b.line}`).join(", ");
+    const more = items.length > MAX_SAMPLE_BOUNDARIES_PER_KIND ? ` ... and ${items.length - MAX_SAMPLE_BOUNDARIES_PER_KIND} more` : "";
+    lines.push(`  - ${kind} (${items.length}): ${sample}${more}`);
+  }
+  return [...lines, ...(tb.unreadableCount > 0 ? [`- Not read: ${tb.unreadableCount} (inventory incomplete)`] : []), ""];
 }
 
 function formatCircularDepsBlock(circularDeps) {
