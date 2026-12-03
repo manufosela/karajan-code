@@ -1,9 +1,10 @@
 // Trust-boundary inventory for `kj audit` (HU-5292): where the code meets the outside world. Deterministic, no LLM, never throws.
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { parse } from "@babel/parser";
 
 const MAX_FILE_BYTES = 256 * 1024, MAX_DEPTH = 8, MAX_SNIPPET = 160, MAX_UNREADABLE_KEPT = 20;
-const SOURCE_EXT = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".go", ".rb", ".php"]);
+const SOURCE_EXT = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".go", ".rb", ".php"]), HASH_COMMENT = new Set([".py", ".rb", ".php"]), JS_SOURCE = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx"]); // `#` elsewhere: a private field
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", "vendor", ".kj", "tests", "test", "__tests__"]);
 const TEST_FILE = /(\.(test|spec)\.[^.]+$)|(_test\.go$)|(^test_.*\.py$)/;
 const SUBPROCESS_CALL = /\b(spawn|spawnSync|execFile|execFileSync|execa|execSync)\(|(\b(child_process|childProcess|cp)\.|(?<![\w$.]))exec\(/; // `/x/.exec(s)` is RegExp
@@ -34,14 +35,23 @@ export async function collectTrustBoundaries(rootDir, logger = null) {
 }
 
 function scanContent(content, file) {
-  const lines = content.split("\n");
-  return lines.flatMap((text, i) => BOUNDARY_RULES.filter((rule) => matchesRule(rule, lines, i))
-    .map((rule) => ({ kind: rule.kind, file, line: i + 1, snippet: text.trim().slice(0, MAX_SNIPPET) })));
+  const raw = content.split("\n"), lines = blankComments(content, path.extname(file));
+  return lines.flatMap((_, i) => BOUNDARY_RULES.filter((rule) => matchesRule(rule, lines, i))
+    .map((rule) => ({ kind: rule.kind, file, line: i + 1, snippet: raw[i].trim().slice(0, MAX_SNIPPET) })));
 }
 
 const matchesRule = (rule, lines, i) => rule.line.test(lines[i]) && (!rule.near || lines.slice(i, i + rule.window + 1).some((l) => rule.near.test(l)));
+function blankComments(content, ext) { // may over-report a commented call, never drops real code: no block-comment regex
+  if (JS_SOURCE.has(ext)) return blankParsedComments(content).split("\n"); // a parser: `"/api/*"` in a string is no comment
+  const lead = [...(ext === ".go" || ext === ".php" ? ["//"] : []), ...(HASH_COMMENT.has(ext) ? ["#"] : [])];
+  return content.split("\n").map((text) => (lead.some((mark) => text.trimStart().startsWith(mark)) ? "" : text));
+}
+function blankParsedComments(content) { // unparseable: kept whole, over-reporting a commented call beats missing a real one
+  let comments;
+  try { comments = parse(content, { sourceType: "unambiguous", errorRecovery: true, plugins: ["typescript", "jsx"] }).comments; } catch { return content; }
+  return comments.reduce((text, c) => text.slice(0, c.start) + text.slice(c.start, c.end).replaceAll(/[^\n]/g, " ") + text.slice(c.end), content);
+}
 const countByKind = (boundaries) => Object.fromEntries(Object.entries(Object.groupBy(boundaries, (b) => b.kind)).map(([kind, list]) => [kind, list.length]));
-
 async function listSourceFiles(dir, depth, unreadable) {
   if (depth > MAX_DEPTH) { unreadable.push(`${dir} (depth limit)`); return []; } // dropped: the inventory is incomplete
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => { unreadable.push(dir); return []; }), out = [];
@@ -52,7 +62,6 @@ async function listSourceFiles(dir, depth, unreadable) {
   }
   return out;
 }
-
 async function safeRead(file, unreadable) { // too big or unreadable: null, counted in `unreadable`, never in `scanned`
   const text = await stat(file).then((s) => (s.size > MAX_FILE_BYTES ? null : readFile(file, "utf8"))).catch(() => null);
   if (text === null) unreadable.push(file);
