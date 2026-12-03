@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendUsage, readUsage, usageFile, withUsageRecord } from "../../src/usage/record.js";
 import { addAccount } from "../../src/accounts/store.js";
+import { callContext } from "../../src/accounts/call-context.js";
 
 let home;
 let cwd;
@@ -72,6 +73,21 @@ describe("withUsageRecord (HU-4592)", () => {
     const agent = withUsageRecord(fakeAgent("claude", async () => ({ ok: true, exitCode: 0 })), { home });
     await agent.runTask({ cwd, measureLines: () => ({ linesAdded: 7, linesRemoved: 3 }) });
     expect(readUsage(thisMonth(), { home })[0]).toMatchObject({ linesAdded: 7, linesRemoved: 3 });
+  });
+
+  it("marks a call that ran on the rescue key, with no account and its real cost (HU-4623)", async () => {
+    fs.mkdirSync(path.join(home, "work"));
+    addAccount({ id: "work", provider: "claude", dir: path.join(home, "work") }, { home });
+    const seen = [];
+    const rescued = async () => {
+      seen.push({ ...callContext.getStore() });
+      callContext.getStore().rescue = true;
+      return { ok: true, exitCode: 0, cost_usd: 0.4 };
+    };
+    const agent = withUsageRecord(fakeAgent("claude", rescued), { home, clock: ticking() });
+    await agent.runTask({ role: "tester", model: "sonnet", cwd });
+    expect(seen).toEqual([{ role: "tester", model: "sonnet" }]);
+    expect(readUsage(thisMonth(), { home })[0]).toMatchObject({ account: null, rescue: true, costUsd: 0.4 });
   });
 
   it("records a call that throws and lets the error through", async () => {

@@ -5,6 +5,7 @@ import path from "node:path";
 import { getKarajanHome } from "../utils/paths.js";
 import { accountFor } from "../accounts/store.js";
 import { projectKey } from "../accounts/project-key.js";
+import { callContext } from "../accounts/call-context.js";
 
 const MONTH = /^\d{4}-\d{2}$/;
 
@@ -37,11 +38,12 @@ export function readUsage(month, { home = getKarajanHome() } = {}) {
 
 const orNull = (value) => value ?? null;
 
-function entryFor(agent, task, role, result, durationMs, home) {
+function entryFor(agent, task, role, result, durationMs, home, rescue) {
   const project = projectKey(task.cwd);
   return {
     project,
-    account: accountFor(agent.name, { home, projectKey: project }).id,
+    // HU-4623: a call on the rescue key belongs to no account; its cost is the key's.
+    account: rescue ? null : accountFor(agent.name, { home, projectKey: project }).id,
     provider: agent.name,
     role,
     model: orNull(result?.model),
@@ -51,7 +53,7 @@ function entryFor(agent, task, role, result, durationMs, home) {
     tokensOut: orNull(result?.tokens_out),
     cachedTokens: orNull(result?.cached_tokens),
     costUsd: orNull(result?.cost_usd),
-    rescue: false,
+    rescue,
     // HU-4619: kj code passes a measure of its coder's diff; the other calls write no lines.
     linesAdded: null,
     linesRemoved: null,
@@ -65,13 +67,16 @@ export function withUsageRecord(agent, { logger, home = getKarajanHome(), clock 
     const call = agent[method].bind(agent);
     agent[method] = async (task = {}) => {
       const started = clock();
+      const role = task.role ?? defaultRole;
+      // HU-4623: the agent reads role and model from here to ask the rescue rules, and says if it rescued.
+      const context = { role, model: task.model ?? agent.getRoleModel?.(role) ?? undefined };
       let result;
       try {
-        result = await call(task);
+        result = await callContext.run(context, () => call(task));
         return result;
       } finally {
         try {
-          appendUsage(entryFor(agent, task, task.role ?? defaultRole, result, clock() - started, home), { home });
+          appendUsage(entryFor(agent, task, role, result, clock() - started, home, context.rescue === true), { home });
         } catch (error) {
           logger?.warn?.(`usage: could not record the ${agent.name} call: ${error.message}`);
         }
