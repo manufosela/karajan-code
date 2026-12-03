@@ -54,6 +54,7 @@ This project is backend-only. SKIP findings about bundle size, lazy loading, ren
 - Inconsistent patterns across the codebase
 - Missing or outdated documentation
 - Configuration scattered vs centralized
+- Code that contradicts an accepted ADR listed below: cite the ADR number in \`rule\` and quote the decision it breaks
 
 ## Design & Trust Boundaries Analysis
 
@@ -155,6 +156,7 @@ DO NOT modify any files. This is a READ-ONLY analysis.
 - Inconsistent patterns across the codebase
 - Missing or outdated documentation
 - Configuration scattered vs centralized
+- Code that contradicts an accepted ADR listed below: cite the ADR number in \`rule\` and quote the decision it breaks
 
 ## Design & Trust Boundaries Analysis
 
@@ -263,6 +265,7 @@ Apply BOTH backend heuristics (queries, sync I/O, caching) AND frontend heuristi
 - Inconsistent patterns across the codebase
 - Missing or outdated documentation
 - Configuration scattered vs centralized
+- Code that contradicts an accepted ADR listed below: cite the ADR number in \`rule\` and quote the decision it breaks
 
 ## Design & Trust Boundaries Analysis
 
@@ -584,6 +587,11 @@ These cycles are GROUND TRUTH (deterministic, no LLM guessing). Fold them into t
 
 Reason about each entry under the \`design\` dimension.
 
+## Accepted Architecture Decisions
+
+### ADR 0012: No ORM
+Plain SQL only.
+
 ## Context
 ctx
 
@@ -695,6 +703,7 @@ This project is frontend-only. SKIP findings about N+1 queries, sync file I/O in
 - Inconsistent patterns across the codebase
 - Missing or outdated documentation
 - Configuration scattered vs centralized
+- Code that contradicts an accepted ADR listed below: cite the ADR number in \`rule\` and quote the decision it breaks
 
 ## Design & Trust Boundaries Analysis
 
@@ -794,6 +803,7 @@ DO NOT modify any files. This is a READ-ONLY analysis.
 - Inconsistent patterns across the codebase
 - Missing or outdated documentation
 - Configuration scattered vs centralized
+- Code that contradicts an accepted ADR listed below: cite the ADR number in \`rule\` and quote the decision it breaks
 
 ## Design & Trust Boundaries Analysis
 

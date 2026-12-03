@@ -33,7 +33,7 @@ const VALID_IMPACT = new Set(["high", "medium", "low"]);
  * KJC-TSK-1257: one function per section; each returns its text, or null when it does not apply.
  * The order of the sections is the prompt's contract (tests/prompts/audit-prompt-snapshot.test.js).
  */
-export function buildAuditPrompt({ task, instructions, dimensions = null, context = null, basalCost = null, growthDelta = null, stack = null, sonarFindings = null, webperf = null, osvFindings = null, semgrepFindings = null, circularDeps = null, deadExports = null, trustBoundaries = null }) {
+export function buildAuditPrompt({ task, instructions, dimensions = null, context = null, basalCost = null, growthDelta = null, stack = null, sonarFindings = null, webperf = null, osvFindings = null, semgrepFindings = null, circularDeps = null, deadExports = null, trustBoundaries = null, adrs = null }) {
   const activeDimensions = activeDimensionsOf(dimensions, stack);
   return [
     SUBAGENT_PREAMBLE,
@@ -52,6 +52,7 @@ export function buildAuditPrompt({ task, instructions, dimensions = null, contex
     deadCodeSection(deadExports),
     circularSection(circularDeps),
     trustBoundariesSection(trustBoundaries),
+    adrSection(adrs),
     context ? `## Context\n${context}` : null,
     `## Task\n${task}`,
   ].filter(Boolean).join("\n\n");
@@ -134,6 +135,7 @@ const DIMENSION_CHECKS = {
     "- Inconsistent patterns across the codebase",
     "- Missing or outdated documentation",
     "- Configuration scattered vs centralized",
+    "- Code that contradicts an accepted ADR listed below: cite the ADR number in `rule` and quote the decision it breaks",
   ] },
   design: { title: "## Design & Trust Boundaries Analysis", checks: [
     "For every boundary in the Trust Boundaries Inventory below, and any you find on your own:",
@@ -376,6 +378,13 @@ function trustBoundariesSection(trustBoundaries) {
     "",
     "Reason about each entry under the `design` dimension.",
   ].join("\n");
+}
+
+// Accepted ADRs — HU-5299 (src/audit/adr-context.js): the architecture dimension checks the code against them.
+function adrSection(adrs) {
+  if (!adrs?.available || !adrs.adrs?.length) return null;
+  const entries = adrs.adrs.map((a) => `### ADR ${String(a.number).padStart(4, "0")}: ${a.title}\n${a.decision}`);
+  return ["## Accepted Architecture Decisions", ...entries].join("\n\n");
 }
 
 function parseFinding(raw) {
