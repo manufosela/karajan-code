@@ -56,6 +56,19 @@ describe("collectTrustBoundaries", () => {
     expect(hit.snippet.length).toBe(160);
   });
 
+  it("takes .exec( for a subprocess only on a child-process module or bare, never RegExp.exec", async () => {
+    const bodies = { "re.js": "const t = /x/.exec(s);\n", "fm.js": "FRONTMATTER.exec(text)\n", "cp.js": "child_process.exec(\"ls\");\n", "bare.js": "exec(\"ls\");\n" };
+    for (const [name, body] of Object.entries(bodies)) await writeFile(path.join(dir, name), body);
+    const files = find(await collectTrustBoundaries(dir), "subprocess").map((b) => b.file).filter((f) => f in bodies);
+    expect(files.toSorted()).toEqual(["bare.js", "cp.js"]);
+  });
+
+  it("counts a subtree past the depth limit as not read", async () => {
+    const deep = path.join(dir, ...Array(9).fill("d"));
+    await mkdir(deep, { recursive: true }); await writeFile(path.join(deep, "x.js"), "app.listen(1);\n");
+    expect((await collectTrustBoundaries(dir)).unreadableCount).toBeGreaterThan(0);
+  });
+
   it("returns available:false for a missing dir", async () => {
     expect(await collectTrustBoundaries(path.join(dir, "nope"))).toMatchObject({ available: false, reason: expect.any(String) });
   });

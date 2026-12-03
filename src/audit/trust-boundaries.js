@@ -1,8 +1,4 @@
-/**
- * Trust-boundary inventory for `kj audit` (HU-5292, slice 1 of HU-5282): a deterministic
- * list of where the code meets the outside world. No severity, no LLM. Never throws.
- */
-
+// Trust-boundary inventory for `kj audit` (HU-5292): where the code meets the outside world. Deterministic, no LLM, never throws.
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -10,12 +6,10 @@ const MAX_FILE_BYTES = 256 * 1024, MAX_DEPTH = 8, MAX_SNIPPET = 160, MAX_UNREADA
 const SOURCE_EXT = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".go", ".rb", ".php"]);
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", "vendor", ".kj", "tests", "test", "__tests__"]);
 const TEST_FILE = /(\.(test|spec)\.[^.]+$)|(_test\.go$)|(^test_.*\.py$)/;
-const SUBPROCESS_CALL = /\b(spawn|spawnSync|execFile|execFileSync|exec|execa|execSync)\(/;
-
-/** The kinds, as data: `line` matches the line; `near`, if set, that line or one of the next `window`. */
-const BOUNDARY_RULES = [
+const SUBPROCESS_CALL = /\b(spawn|spawnSync|execFile|execFileSync|execa|execSync)\(|(\b(child_process|childProcess|cp)\.|(?<![\w$.]))exec\(/; // `/x/.exec(s)` is RegExp
+const BOUNDARY_RULES = [ // `line` matches the line; `near`, if set, that line or one of the next `window`
   { kind: "network-listener", line: /\.listen\(|createServer\(|new WebSocketServer\(|http\.Server\(|\bapp\.run\(|http\.ListenAndServe\(/ },
-  { kind: "subprocess", line: /\b(spawn|spawnSync|execFile|execFileSync|exec|execa|execSync)\(|child_process|\bsubprocess\.|os\/exec/ },
+  { kind: "subprocess", line: /\b(spawn|spawnSync|execFile|execFileSync|execa|execSync)\(|(\b(child_process|childProcess|cp)\.|(?<![\w$.]))exec\(|child_process|\bsubprocess\.|os\/exec/ },
   { kind: "subprocess-env", line: SUBPROCESS_CALL, near: /\benv\s*:|extendEnv/, window: 3 },
   { kind: "executed-config", line: /\.(ya?ml|json)['"`]/, near: /\b(command|cmd|script|hook|endpoint|url|webhook)s?\b/i, window: 3 },
   { kind: "write-outside-repo", line: /\b(writeFile|appendFile|mkdir|rename|rm|copyFile)(Sync)?\(/, near: /homedir\(|\bHOME\b|['"`]~|tmpdir\(|\/tmp\b|\/etc\b/, window: 0 },
@@ -35,8 +29,7 @@ export async function collectTrustBoundaries(rootDir, logger = null) {
     const kept = unreadable.slice(0, MAX_UNREADABLE_KEPT).map((p) => path.relative(rootDir, p));
     return { available: true, scanned: files.length - (unreadable.length - unreadableDirs), boundaries, byKind: countByKind(boundaries), unreadable: kept, unreadableCount: unreadable.length };
   } catch (err) {
-    if (logger?.warn) logger.warn(`trust-boundaries collector failed: ${err.message}`);
-    return { available: false, reason: `collector failed: ${err.message}` };
+    logger?.warn?.(`trust-boundaries collector failed: ${err.message}`); return { available: false, reason: `collector failed: ${err.message}` };
   }
 }
 
@@ -47,11 +40,10 @@ function scanContent(content, file) {
 }
 
 const matchesRule = (rule, lines, i) => rule.line.test(lines[i]) && (!rule.near || lines.slice(i, i + rule.window + 1).some((l) => rule.near.test(l)));
-
 const countByKind = (boundaries) => Object.fromEntries(Object.entries(Object.groupBy(boundaries, (b) => b.kind)).map(([kind, list]) => [kind, list.length]));
 
 async function listSourceFiles(dir, depth, unreadable) {
-  if (depth > MAX_DEPTH) return [];
+  if (depth > MAX_DEPTH) { unreadable.push(`${dir} (depth limit)`); return []; } // dropped: the inventory is incomplete
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => { unreadable.push(dir); return []; }), out = [];
   for (const entry of entries) {
     const abs = path.join(dir, entry.name);
@@ -61,8 +53,7 @@ async function listSourceFiles(dir, depth, unreadable) {
   return out;
 }
 
-/** The file's text, or null when it is too big or cannot be read: either way it goes to `unreadable`, never to `scanned`. */
-async function safeRead(file, unreadable) {
+async function safeRead(file, unreadable) { // too big or unreadable: null, counted in `unreadable`, never in `scanned`
   const text = await stat(file).then((s) => (s.size > MAX_FILE_BYTES ? null : readFile(file, "utf8"))).catch(() => null);
   if (text === null) unreadable.push(file);
   return text;
