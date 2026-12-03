@@ -6,9 +6,13 @@ import { listAdrs } from "../environment/adr.js";
 
 const MAX_ADRS = 40, MAX_DECISION_CHARS = 600;
 
-/** The text of the "## Decision" section, up to the next heading, trimmed. */
+// A level-2 heading whose first word is Decision or Decisión (any case, anything after it),
+// its section running to the next level-2 heading or the end of the file.
+const DECISION_SECTION = /^## +decisi[oó]n(?![\p{L}\p{N}_])[^\n]*(?:\n|$)([\s\S]*?)(?=^## |(?![\s\S]))/imu;
+
+/** The text of the Decision section, trimmed; empty when the ADR has none. */
 function decisionOf(text) {
-  const match = /^## Decision[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(text);
+  const match = DECISION_SECTION.exec(text);
   return (match?.[1] ?? "").trim().slice(0, MAX_DECISION_CHARS);
 }
 

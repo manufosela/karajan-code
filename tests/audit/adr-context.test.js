@@ -27,6 +27,35 @@ describe("collectAcceptedAdrs", () => {
     expect(result).toEqual({ available: true, adrs: [{ number: 3, title: "Use SQLite", decision: "Decide 3." }, { number: 1, title: "T1", decision: "Decide 1." }] });
   });
 
+  async function writeRawAdr(n, body) {
+    await mkdir(adrDir(), { recursive: true });
+    await writeFile(path.join(adrDir(), `${String(n).padStart(4, "0")}-t.md`), `# T${n}\n\nStatus: accepted\n\n${body}`);
+  }
+
+  it("reads a qualified Decision heading up to the next level-2 heading", async () => {
+    await writeRawAdr(1, "## Decision (propuesta)\n\nUse a ledger.\n\n### Detail\n\nsub\n\n## Consequences\n\nmore\n");
+    await writeRawAdr(2, "## decision: split it\n\nTwo files.\n");
+    const { adrs } = await collectAcceptedAdrs(dir);
+    expect(adrs.map((a) => a.decision)).toEqual(["Two files.", "Use a ledger.\n\n### Detail\n\nsub"]);
+  });
+
+  it("reads the Spanish Decisión heading, in any case", async () => {
+    await writeRawAdr(1, "## DECISIÓN\n\nUsar SQLite.\n\n## Consecuencias\n\nx\n");
+    await writeRawAdr(2, "## Decisión tomada\n\nSin ORM.\n");
+    const { adrs } = await collectAcceptedAdrs(dir);
+    expect(adrs.map((a) => a.decision)).toEqual(["Sin ORM.", "Usar SQLite."]);
+  });
+
+  it("an accepted ADR with no decision section keeps its title and an empty decision", async () => {
+    await writeRawAdr(1, "## Decisions log\n\nnot it\n\n## Context\n\nctx\n");
+    expect((await collectAcceptedAdrs(dir)).adrs).toEqual([{ number: 1, title: "T1", decision: "" }]);
+  });
+
+  it("a Decision heading on the last line, with no newline, gives an empty decision", async () => {
+    await writeRawAdr(1, "## Context\n\nctx\n\n## Decision");
+    expect((await collectAcceptedAdrs(dir)).adrs).toEqual([{ number: 1, title: "T1", decision: "" }]);
+  });
+
   it("trims the decision to 600 chars", async () => {
     await writeAdr(1, { decision: "x".repeat(700) });
     const [adr] = (await collectAcceptedAdrs(dir)).adrs;
