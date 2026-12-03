@@ -7,6 +7,7 @@ import { formatCwvVerdict } from "../audit/webperf-input.js";
 const MAX_SONAR_ISSUES_IN_PROMPT = 50;
 const MAX_OSV_VULNS_IN_PROMPT = 50;
 const MAX_SEMGREP_FINDINGS_IN_PROMPT = 50;
+const MAX_TRUST_BOUNDARIES_IN_PROMPT = 80;
 
 const SUBAGENT_PREAMBLE = [
   "IMPORTANT: You are running as a Karajan sub-agent.",
@@ -15,7 +16,7 @@ const SUBAGENT_PREAMBLE = [
   "DO NOT modify any files — this is a read-only analysis. Only use: Read, Grep, Glob, Bash (for analysis commands like wc, find, git log, du, npm ls)."
 ].join(" ");
 
-export const AUDIT_DIMENSIONS = ["security", "codeQuality", "performance", "architecture", "testing", "accessibility"];
+export const AUDIT_DIMENSIONS = ["security", "codeQuality", "performance", "architecture", "design", "testing", "accessibility"];
 
 // Dimensions that only apply to frontend / fullstack projects. Auto-dropped
 // from the default dimension list when stack detection knows the project
@@ -32,7 +33,7 @@ const VALID_IMPACT = new Set(["high", "medium", "low"]);
  * KJC-TSK-1257: one function per section; each returns its text, or null when it does not apply.
  * The order of the sections is the prompt's contract (tests/prompts/audit-prompt-snapshot.test.js).
  */
-export function buildAuditPrompt({ task, instructions, dimensions = null, context = null, basalCost = null, growthDelta = null, stack = null, sonarFindings = null, webperf = null, osvFindings = null, semgrepFindings = null, circularDeps = null, deadExports = null }) {
+export function buildAuditPrompt({ task, instructions, dimensions = null, context = null, basalCost = null, growthDelta = null, stack = null, sonarFindings = null, webperf = null, osvFindings = null, semgrepFindings = null, circularDeps = null, deadExports = null, trustBoundaries = null }) {
   const activeDimensions = activeDimensionsOf(dimensions, stack);
   return [
     SUBAGENT_PREAMBLE,
@@ -50,6 +51,7 @@ export function buildAuditPrompt({ task, instructions, dimensions = null, contex
     semgrepSection(semgrepFindings),
     deadCodeSection(deadExports),
     circularSection(circularDeps),
+    trustBoundariesSection(trustBoundaries),
     context ? `## Context\n${context}` : null,
     `## Task\n${task}`,
   ].filter(Boolean).join("\n\n");
@@ -132,6 +134,14 @@ const DIMENSION_CHECKS = {
     "- Inconsistent patterns across the codebase",
     "- Missing or outdated documentation",
     "- Configuration scattered vs centralized",
+  ] },
+  design: { title: "## Design & Trust Boundaries Analysis", checks: [
+    "For every boundary in the Trust Boundaries Inventory below, and any you find on your own:",
+    "- Who controls what crosses it: the user, the author of a cloned repo, another local process, a remote client, an AI agent",
+    "- What the code does with it, and the attack scenario if that party is hostile",
+    "- Least privilege: secrets or env reaching processes that do not need them, listeners bound beyond localhost, config from a versioned file that runs commands or contacts endpoints without a person approving it",
+    "- Failure modes: fail-open guards, silent fallbacks, checks that a command or script can route around",
+    "- Each finding names the boundary in `rule` and the attacker and scenario in `description`",
   ] },
   testing: { title: "## Testing Analysis", checks: [
     "- Test coverage gaps (source files without corresponding tests)",
@@ -349,6 +359,23 @@ function circularSection(circularDeps) {
   if (cycles.length > slice.length) lines.push(`  - ... ${cycles.length - slice.length} more cycles`);
   lines.push("", "These cycles are GROUND TRUTH (deterministic, no LLM guessing). Fold them into the `architecture` dimension. Use `madge:circular-import` as the rule field. MAJOR severity = chain length ≥ 4 files; MINOR = shorter chains. Recommend the standard fix: extract a third module that both ends depend on, or break the cycle with a typeof/inline import.");
   return lines.join("\n");
+}
+
+// Trust boundaries inventory — HU-5297. Deterministic (src/audit/trust-boundaries.js);
+// the design dimension reasons about each entry. Capped at MAX_TRUST_BOUNDARIES_IN_PROMPT.
+function trustBoundariesSection(trustBoundaries) {
+  if (!trustBoundaries?.available) return null;
+  const boundaries = trustBoundaries.boundaries ?? [];
+  const counts = Object.entries(Object.groupBy(boundaries, (b) => b.kind)).map(([kind, items]) => `- ${kind}: ${items.length}`);
+  const shown = boundaries.slice(0, MAX_TRUST_BOUNDARIES_IN_PROMPT).map((b) => `  - ${b.kind} ${b.file}:${b.line} ${b.snippet ?? ""}`.trimEnd());
+  const more = boundaries.length > shown.length ? [`  - ... and ${boundaries.length - shown.length} more`] : [];
+  const unreadable = trustBoundaries.unreadableCount > 0 ? [`- ${trustBoundaries.unreadableCount} files or directories could not be read: the inventory is incomplete.`] : [];
+  return [
+    "## Trust Boundaries Inventory",
+    `- Total boundaries: ${boundaries.length}`, ...counts, ...unreadable, "", ...shown, ...more,
+    "",
+    "Reason about each entry under the `design` dimension.",
+  ].join("\n");
 }
 
 function parseFinding(raw) {

@@ -55,6 +55,15 @@ This project is backend-only. SKIP findings about bundle size, lazy loading, ren
 - Missing or outdated documentation
 - Configuration scattered vs centralized
 
+## Design & Trust Boundaries Analysis
+
+For every boundary in the Trust Boundaries Inventory below, and any you find on your own:
+- Who controls what crosses it: the user, the author of a cloned repo, another local process, a remote client, an AI agent
+- What the code does with it, and the attack scenario if that party is hostile
+- Least privilege: secrets or env reaching processes that do not need them, listeners bound beyond localhost, config from a versioned file that runs commands or contacts endpoints without a person approving it
+- Failure modes: fail-open guards, silent fallbacks, checks that a command or script can route around
+- Each finding names the boundary in \`rule\` and the attacker and scenario in \`description\`
+
 ## Testing Analysis
 
 - Test coverage gaps (source files without corresponding tests)
@@ -65,11 +74,11 @@ This project is backend-only. SKIP findings about bundle size, lazy loading, ren
 
 Return a single valid JSON object and nothing else.
 
-JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
+JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"design":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
 
 Each finding: {"severity":"critical|high|medium|low","file":string,"line":number,"rule":string,"description":string,"recommendation":string}
 
-Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, testing
+Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, design, testing
 
 ## Basal Cost
 - Total source lines: 1
@@ -147,6 +156,15 @@ DO NOT modify any files. This is a READ-ONLY analysis.
 - Missing or outdated documentation
 - Configuration scattered vs centralized
 
+## Design & Trust Boundaries Analysis
+
+For every boundary in the Trust Boundaries Inventory below, and any you find on your own:
+- Who controls what crosses it: the user, the author of a cloned repo, another local process, a remote client, an AI agent
+- What the code does with it, and the attack scenario if that party is hostile
+- Least privilege: secrets or env reaching processes that do not need them, listeners bound beyond localhost, config from a versioned file that runs commands or contacts endpoints without a person approving it
+- Failure modes: fail-open guards, silent fallbacks, checks that a command or script can route around
+- Each finding names the boundary in \`rule\` and the attacker and scenario in \`description\`
+
 ## Testing Analysis
 
 - Test coverage gaps (source files without corresponding tests)
@@ -172,11 +190,11 @@ Skip findings about colour contrast that require runtime rendering (e.g. compute
 
 Return a single valid JSON object and nothing else.
 
-JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
+JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"design":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
 
 Each finding: {"severity":"critical|high|medium|low","file":string,"line":number,"rule":string,"description":string,"recommendation":string}
 
-Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, testing, accessibility
+Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, design, testing, accessibility
 
 ## Circular Import Cycles
 - Total cycles: 1
@@ -246,6 +264,15 @@ Apply BOTH backend heuristics (queries, sync I/O, caching) AND frontend heuristi
 - Missing or outdated documentation
 - Configuration scattered vs centralized
 
+## Design & Trust Boundaries Analysis
+
+For every boundary in the Trust Boundaries Inventory below, and any you find on your own:
+- Who controls what crosses it: the user, the author of a cloned repo, another local process, a remote client, an AI agent
+- What the code does with it, and the attack scenario if that party is hostile
+- Least privilege: secrets or env reaching processes that do not need them, listeners bound beyond localhost, config from a versioned file that runs commands or contacts endpoints without a person approving it
+- Failure modes: fail-open guards, silent fallbacks, checks that a command or script can route around
+- Each finding names the boundary in \`rule\` and the attacker and scenario in \`description\`
+
 ## Testing Analysis
 
 - Test coverage gaps (source files without corresponding tests)
@@ -271,11 +298,11 @@ Skip findings about colour contrast that require runtime rendering (e.g. compute
 
 Return a single valid JSON object and nothing else.
 
-JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
+JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"design":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
 
 Each finding: {"severity":"critical|high|medium|low","file":string,"line":number,"rule":string,"description":string,"recommendation":string}
 
-Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, testing, accessibility
+Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, design, testing, accessibility
 
 ## Basal Cost
 - Total source lines: 1000
@@ -546,6 +573,17 @@ These dead-code findings are GROUND TRUTH (deterministic, no LLM guessing). Fold
 
 These cycles are GROUND TRUTH (deterministic, no LLM guessing). Fold them into the \`architecture\` dimension. Use \`madge:circular-import\` as the rule field. MAJOR severity = chain length ≥ 4 files; MINOR = shorter chains. Recommend the standard fix: extract a third module that both ends depend on, or break the cycle with a typeof/inline import.
 
+## Trust Boundaries Inventory
+- Total boundaries: 2
+- subprocess: 1
+- network-listener: 1
+- 1 files or directories could not be read: the inventory is incomplete.
+
+  - subprocess src/run.js:3 spawn(cmd)
+  - network-listener src/server.js:9 listen(0)
+
+Reason about each entry under the \`design\` dimension.
+
 ## Context
 ctx
 
@@ -593,7 +631,7 @@ Skip findings about colour contrast that require runtime rendering (e.g. compute
 
 Return a single valid JSON object and nothing else.
 
-JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
+JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"design":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
 
 Each finding: {"severity":"critical|high|medium|low","file":string,"line":number,"rule":string,"description":string,"recommendation":string}
 
@@ -658,6 +696,15 @@ This project is frontend-only. SKIP findings about N+1 queries, sync file I/O in
 - Missing or outdated documentation
 - Configuration scattered vs centralized
 
+## Design & Trust Boundaries Analysis
+
+For every boundary in the Trust Boundaries Inventory below, and any you find on your own:
+- Who controls what crosses it: the user, the author of a cloned repo, another local process, a remote client, an AI agent
+- What the code does with it, and the attack scenario if that party is hostile
+- Least privilege: secrets or env reaching processes that do not need them, listeners bound beyond localhost, config from a versioned file that runs commands or contacts endpoints without a person approving it
+- Failure modes: fail-open guards, silent fallbacks, checks that a command or script can route around
+- Each finding names the boundary in \`rule\` and the attacker and scenario in \`description\`
+
 ## Testing Analysis
 
 - Test coverage gaps (source files without corresponding tests)
@@ -683,11 +730,11 @@ Skip findings about colour contrast that require runtime rendering (e.g. compute
 
 Return a single valid JSON object and nothing else.
 
-JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
+JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"design":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
 
 Each finding: {"severity":"critical|high|medium|low","file":string,"line":number,"rule":string,"description":string,"recommendation":string}
 
-Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, testing, accessibility
+Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, design, testing, accessibility
 
 ## SonarQube Findings
 - Quality gate: OK
@@ -748,6 +795,15 @@ DO NOT modify any files. This is a READ-ONLY analysis.
 - Missing or outdated documentation
 - Configuration scattered vs centralized
 
+## Design & Trust Boundaries Analysis
+
+For every boundary in the Trust Boundaries Inventory below, and any you find on your own:
+- Who controls what crosses it: the user, the author of a cloned repo, another local process, a remote client, an AI agent
+- What the code does with it, and the attack scenario if that party is hostile
+- Least privilege: secrets or env reaching processes that do not need them, listeners bound beyond localhost, config from a versioned file that runs commands or contacts endpoints without a person approving it
+- Failure modes: fail-open guards, silent fallbacks, checks that a command or script can route around
+- Each finding names the boundary in \`rule\` and the attacker and scenario in \`description\`
+
 ## Testing Analysis
 
 - Test coverage gaps (source files without corresponding tests)
@@ -773,11 +829,11 @@ Skip findings about colour contrast that require runtime rendering (e.g. compute
 
 Return a single valid JSON object and nothing else.
 
-JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
+JSON schema: {"ok":true,"result":{"summary":{"overallHealth":"good|fair|poor|critical","totalFindings":number,"critical":number,"high":number,"medium":number,"low":number},"dimensions":{"security":{"score":"A|B|C|D|F","findings":[]},"codeQuality":{"score":"A|B|C|D|F","findings":[]},"performance":{"score":"A|B|C|D|F","findings":[]},"architecture":{"score":"A|B|C|D|F","findings":[]},"design":{"score":"A|B|C|D|F","findings":[]},"testing":{"score":"A|B|C|D|F","findings":[]},"accessibility":{"score":"A|B|C|D|F","findings":[]}},"topRecommendations":[{"priority":number,"dimension":string,"action":string,"impact":"high|medium|low","effort":"high|medium|low"}]},"summary":string}
 
 Each finding: {"severity":"critical|high|medium|low","file":string,"line":number,"rule":string,"description":string,"recommendation":string}
 
-Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, testing, accessibility
+Only include dimensions you were asked to analyze: security, codeQuality, performance, architecture, design, testing, accessibility
 
 ## Task
 audit it"
