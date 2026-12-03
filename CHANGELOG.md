@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.48.0] - 2026-12-03
+
+kj audit reviews the design and the trust boundaries, not only patterns; and a project out of accounts can run on its rescue key.
+
+### Added
+- **kj audit lists the trust boundaries of the code**: a deterministic inventory of listeners, subprocesses and the env they get, versioned config that is run or contacted, writes outside the repo, hook installs, user input and the files that decide something (verdicts, seals, approvals, allowlists, hook configs). The report shows it by kind with example locations, and says when it could not read part of the code (#5292, #5306).
+- **A design dimension in kj audit**: for each boundary, who controls it, the attack scenario if that party is hostile (an AI agent with the user's permissions included), least privilege, fail-open guards and checks that can be passed another way (#5297, #5306).
+- **kj audit checks the code against the accepted ADRs**, citing the number and the decision it breaks (#5299).
+- **The rescue key**: with every account of the project out of its limit, a call runs on the provider's rescue key if its rules allow it, and its cost is recorded; otherwise kj stops and says why (#4623).
+
+### Fixed
+- **The landing's telemetry stores only the fields it validates** (#5302).
+- **The Planning Game connector never reads the configured branch as a git option** (#5303).
+- **karajan-console listens on localhost by default** outside Cloud Run, with `--host` to choose; the local OAuth origin is `http://127.0.0.1:8080` (#5308).
+
 ## [5.47.2] - 2026-12-03
 
 No dependency of kj carries a known advisory.
