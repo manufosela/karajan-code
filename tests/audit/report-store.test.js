@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import path from "node:path";
+import { reportPaths, toStructured, prune } from "../../src/audit/report-store.js";
+
+describe("audit/report-store (HU-5363)", () => {
+  it("reportPaths names the md and json pair after the run timestamp", () => {
+    const p = reportPaths("/proj", "2026-12-04T10:20:30.123Z");
+    expect(p.dir).toBe(path.join("/proj", ".karajan", "audit-reports"));
+    expect(p.md).toBe(path.join(p.dir, "audit-2026-12-04T10-20-30-123Z.md"));
+    expect(p.json).toBe(path.join(p.dir, "audit-2026-12-04T10-20-30-123Z.json"));
+  });
+
+  it("toStructured flattens the parsed LLM audit into findings with their dimension", () => {
+    const parsed = {
+      summary: { overallHealth: "fair", totalFindings: 1, critical: 0, high: 1, medium: 0, low: 0 },
+      dimensions: { security: { score: "B", findings: [{ severity: "high", file: "a.js", line: 3, rule: "R1", description: "d", recommendation: "r" }] } },
+    };
+    const s = toStructured({ at: "T", gitSha: "abc", mode: "full", parsed });
+    expect(s).toEqual({
+      at: "T", gitSha: "abc", mode: "full",
+      summary: { overallHealth: "fair", critical: 0, high: 1, medium: 0, low: 0, unknown: 0 },
+      findings: [{ dimension: "security", severity: "high", file: "a.js", line: 3, rule: "R1", description: "d", recommendation: "r" }],
+    });
+  });
+
+  it("toStructured maps the deterministic sections with their severity and counts them", () => {
+    const deterministic = {
+      sonarFindings: { issues: [{ severity: "BLOCKER", component: "x.js", line: 1, rule: "S1", message: "m" }] },
+      osvFindings: { vulnerabilities: [{ id: "GHSA-1", severity: "HIGH", package: "lodash", version: "1", fixed: "2", summary: "proto" }] },
+      semgrepFindings: { findings: [{ severity: "WARNING", file: "y.js", line: 9, rule: "sg", message: "w" }] },
+      injectionFindings: { findings: [{ severity: "LOW", file: "AGENTS.md", line: 2, type: "t", pattern: "p" }] },
+    };
+    const s = toStructured({ at: "T", gitSha: null, mode: "security", deterministic });
+    expect(s.summary).toEqual({ overallHealth: null, critical: 1, high: 1, medium: 1, low: 1, unknown: 0 });
+    expect(s.findings.map((f) => [f.dimension, f.severity, f.file, f.rule])).toEqual([
+      ["sonar", "critical", "x.js", "S1"],
+      ["osv", "high", "lodash@1", "GHSA-1"],
+      ["semgrep", "medium", "y.js", "sg"],
+      ["injection", "low", "AGENTS.md", "t"],
+    ]);
+    expect(s.findings[1].recommendation).toBe("Upgrade to 2");
+  });
+
+  it("toStructured keeps a missing or unrecognized severity as unknown, never low", () => {
+    const deterministic = { osvFindings: { vulnerabilities: [{ severity: "UNKNOWN" }] }, semgrepFindings: { findings: [{}] } };
+    const s = toStructured({ at: "T", mode: "security", deterministic });
+    expect(s.summary).toEqual({ overallHealth: null, critical: 0, high: 0, medium: 0, low: 0, unknown: 2 });  });
+
+  it("toStructured normalizes LLM severities with the same aliases and counts each finding in one bucket", () => {
+    const findings = ["urgent", "BLOCKER", "UNKNOWN", "Minor", undefined].map((severity) => ({ severity }));
+    const s = toStructured({ at: "T", mode: "full", parsed: { summary: { overallHealth: "poor", critical: 9 }, dimensions: { code: { findings } } } });
+    expect(s.findings.map((f) => [f.severity, f.rawSeverity])).toEqual([["unknown", "urgent"], ["critical", "BLOCKER"], ["unknown", "UNKNOWN"], ["medium", "Minor"], ["unknown", undefined]]);
+    expect(s.summary).toEqual({ overallHealth: "poor", critical: 1, high: 0, medium: 1, low: 0, unknown: 3 });
+  });
+
+  it("toStructured keeps one finding per item of every section the markdown lists as findings", () => {
+    const one = [{ severity: "LOW" }];
+    const deterministic = { sonarFindings: { issues: one }, osvFindings: { vulnerabilities: one }, semgrepFindings: { findings: one }, infraFindings: { findings: one },
+      npmSignatures: { invalid: [{ name: "a", version: "1" }], missing: [{ name: "b", version: "2" }] }, circularDeps: { cycles: one },
+      deadExports: { exports: one, files: one }, injectionFindings: { findings: one }, aiSlop: { worst: [{ path: "s.js", category: "c" }] },
+      envKeys: { incomplete: [{ key: "K" }], divergent: [{ key: "D", kind: "env", rules: [] }] }, trustBoundaries: { boundaries: one }, basalCost: { deadExports: one } };
+    const s = toStructured({ at: "T", mode: "security", deterministic });
+    expect(Object.entries(Object.groupBy(s.findings, (f) => f.dimension)).map(([d, l]) => [d, l.length])).toEqual([["sonar", 1], ["osv", 1], ["semgrep", 1], ["infra", 1],
+      ["npmSignatures", 2], ["circularDeps", 1], ["deadExports", 2], ["injection", 1], ["aiSlop", 1], ["envKeys", 2]]);
+    expect(s.summary).toMatchObject({ high: 1, medium: 1, low: 8, unknown: 3 });
+  });
+
+  it("a full run keeps every deterministic finding beside the LLM ones, a repeated tool result once, as the tool said it", () => {
+    const sonar = { severity: "BLOCKER", component: "a.js", line: 3, rule: "S1", message: "m" };
+    const deterministic = { injectionFindings: { findings: [{ severity: "HIGH", file: "AGENTS.md", line: 2, type: "t", pattern: "p" }] }, sonarFindings: { issues: [sonar] } };
+    const parsed = { dimensions: { security: { findings: [] }, code: { findings: [{ severity: "low", file: "a.js", line: 3, rule: "S1", description: "llm" }] } } };
+    const s = toStructured({ at: "T", mode: "full", parsed, deterministic });
+    expect(s.findings.map((f) => [f.dimension, f.rule, f.severity, f.description])).toEqual([["sonar", "S1", "critical", "m"], ["injection", "t", "high", "p"]]);
+    expect(s.summary).toMatchObject({ critical: 1, high: 1, low: 0 });
+  });
+
+  it("a knip:unused-exports repeat and a line-0 repeat of a lineless OSV finding stay once, the tool's", () => {
+    const deterministic = { deadExports: { exports: [{ rule: "unused-exports", path: "c.js", line: 4, name: "foo" }] }, osvFindings: { vulnerabilities: [{ id: "GHSA-1", package: "lodash", version: "4.0.0", summary: "osv" }] } };
+    const parsed = { dimensions: { code: { findings: [{ severity: "minor", file: "c.js", line: 4, rule: "KNIP:Unused-Exports", description: "llm" }, { file: "lodash@4.0.0", line: 0, rule: "GHSA-1" }] } } };
+    expect(toStructured({ at: "T", mode: "full", parsed, deterministic }).findings.map((f) => [f.dimension, f.description])).toEqual([["osv", "osv"], ["deadExports", "foo"]]);
+  });
+
+  it("a cycle and a dead export keep their file and description", () => {
+    const deterministic = { circularDeps: { cycles: [{ cycle: ["a.js", "b.js"] }] }, deadExports: { exports: [{ path: "c.js", name: "foo" }] } };
+    expect(toStructured({ at: "T", mode: "full", deterministic }).findings.map((f) => [f.file, f.description])).toEqual([["a.js", "a.js -> b.js"], ["c.js", "foo"]]);
+  });
+
+  it("prune keeps the newest pairs and returns the older files to delete", () => {
+    const names = ["audit-1.md", "audit-1.json", "audit-3.md", "audit-3.json", "audit-2.json", "audit-2.md", "notes.txt"];
+    expect(prune(names, 2).toSorted()).toEqual(["audit-1.json", "audit-1.md"]);
+    expect(prune(names, 20)).toEqual([]);
+  });
+});
