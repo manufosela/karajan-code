@@ -6,6 +6,7 @@ import { methodEvent } from '../src/stage-feed.js';
 import { cueFor } from '../public/stage/director.js';
 import { marksAt, withMark } from '../public/stage/marks.js';
 import { restState } from '../public/stage/rest.js';
+import { withVisit } from '../public/stage/piece-visit.js';
 
 const at = '2026-12-04T20:00:00Z';
 
@@ -28,6 +29,7 @@ describe('a Sonar scan that starts', () => {
     const skipped = { type: 'method-check', piece: 'sonar', outcome: 'skipped', lane: 'a' };
     expect(cueFor(skipped)).toBeNull();
     expect(marksAt(withMark([], skipped, 0), 0)).toEqual([]);
+    expect(withVisit({}, skipped, 0)).toEqual({}); // PR #5368: nor a visit that ends shaking its head
     const rest = restState({ checks: { sonar: { outcome: 'skipped', at } } }, Date.parse(at));
     expect(rest.lights.sonar).toBeUndefined();
     expect(rest.lines).toContain('SonarQube: skipped, just now');

@@ -33,6 +33,8 @@ const spotOf = (visit, xOf, zOf) => {
   return { x: xOf(visit.lane) + dx, z: zOf(visit.lane) + dz };
 };
 
+const METHOD_TONES = { pass: 'approve', refuse: 'refuse' };
+
 /** KJC-TSK-1583: what the event says of the work the piece looked at; nothing when it says nothing yet. */
 function toneOf(event) {
   switch (event.type) {
@@ -41,10 +43,8 @@ function toneOf(event) {
       return event.verdict === 'approved' ? 'approve' : 'refuse';
     case 'commit-gate': return event.outcome === 'pass' ? 'approve' : 'refuse';
     case 'ledger-seal': return event.decision === 'deny' ? 'refuse' : 'approve';
-    // KJC-TSK-1853: a run that starts says nothing yet.
-    case 'method-check':
-      if (event.outcome === 'running') return undefined;
-      return event.outcome === 'pass' ? 'approve' : 'refuse';
+    // KJC-TSK-1853: a run that starts says nothing yet. KJC-TSK-1871: only pass and refuse answer.
+    case 'method-check': return METHOD_TONES[event.outcome];
     default: return undefined;
   }
 }
@@ -53,6 +53,8 @@ function toneOf(event) {
 export function withVisit(visits, event, now) {
   // KJC-TSK-1846: the reviewer is an agent at its own seat; only a verdict sends the piece.
   if (event?.type === 'agent-activity') return visits;
+  // KJC-TSK-1871: a check that could not run judged nothing, so nothing walks out.
+  if (event?.type === 'method-check' && event.outcome === 'skipped') return visits;
   const piece = pieceOf(event);
   if (!VISIT_SPOTS[piece]) return visits; // KJC-TSK-1854: no piece, or one that stays at its post
   const lane = event.lane ?? 'main';
