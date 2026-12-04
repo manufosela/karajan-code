@@ -7,7 +7,7 @@ import { plateName } from './lane-status.js';
 import { NAMEPLATE } from './hall-sizes.js';
 import { deskParts } from './desk-layout.js';
 import { createBelt } from './belt.js';
-import { leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
+import { gapDue, gapSince, leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
 import { CRANE, craneParkAt, hookAt, loadAt } from './crane.js';
 import { rackWidth } from './warehouse.js';
 import { createTrafficLightPost } from './traffic-light-post.js';
@@ -221,6 +221,7 @@ export function createHall(scene, lanes) {
   // KJC-TSK-1702: the slots of the hall, a lane or a gap; each workshop keeps its slot.
   let slots = [];
   const last = new Map(); // KJC-BUG-0633: the slot each lane stood in, to come back to it
+  let gapFrom = null; // KJC-TSK-1870: since when the row has had a gap
   // KJC-TSK-1488: in rows and columns once there are many.
   const at = (lane) => workshopAt(Math.max(0, slots.indexOf(lane)), slots.length);
   const order = () => slots.filter(Boolean);
@@ -348,6 +349,19 @@ export function createHall(scene, lanes) {
     }
     return false;
   };
+  /**
+   * KJC-TSK-1870: a gap that has stood GAP_MS closes once no workshop is on the move, the others
+   * sliding into it (relayout); true when the row got shorter.
+   */
+  const closeGap = (now) => {
+    gapFrom = gapSince(slots, gapFrom, now);
+    const moving = [...shops.values()].some((shop) => shop.crane || shop.move || shop.leaving);
+    if (!gapDue(gapFrom, now) || moving) return false;
+    slots = packSlots(slots, last);
+    gapFrom = null;
+    relayout(now);
+    return true;
+  };
   /** KJC-BUG-0623: fades and slides the workshops at `now`; one done fading out goes for good. */
   const frame = (now) => {
     // Deleting the entry being visited (drop) is safe while iterating a Map.
@@ -362,6 +376,7 @@ export function createHall(scene, lanes) {
     }
     // KJC-TSK-1844: the parked hook shows only while no trip's hook is out.
     parked.visible = ![...shops.values()].some((shop) => shop.crane);
+    return closeGap(now);
   };
   const standing = () => order().filter((lane) => !shops.get(lane).leaving);
   return {
