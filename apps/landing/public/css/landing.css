@@ -137,8 +137,8 @@ section.band { padding-block: clamp(4rem, 11vh, 8rem); border-top: 1px solid var
 /* The film's cast standing on its staff (KJL-TSK-0170): the method in steel, the tools in green. */
 .cast-head h2 { max-width: 26ch; }
 .cast { list-style: none; margin-top: clamp(2.5rem, 6vh, 4rem); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0 1.4rem; position: relative; }
-.cast::before { content: ''; position: absolute; left: -2vw; right: -2vw; top: 104px; height: 64px; pointer-events: none;
-  background: repeating-linear-gradient(180deg, var(--line) 0 1px, transparent 1px 16px); }
+/* The floor the seven stand on, as in kj stage's hall. */
+.cast::before { content: ''; position: absolute; left: -2vw; right: -2vw; top: 158px; height: 1px; background: var(--line); pointer-events: none; }
 .cast li { position: relative; display: grid; grid-template-rows: 160px auto auto 1fr; }
 .cast img { height: 160px; width: auto; max-width: 100%; object-fit: contain; object-position: bottom left; filter: drop-shadow(0 14px 18px rgb(0 0 0 / 0.35)); }
 .cast [data-kind="method"] { --kind: var(--steel-ink); }
