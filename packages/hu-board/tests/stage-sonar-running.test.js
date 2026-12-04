@@ -23,6 +23,16 @@ describe('a Sonar scan that starts', () => {
     expect(marksAt(withMark([], passed, 0), 0)).toHaveLength(1);
   });
 
+  it('reads a scan that could not run as skipped: no flash, no mark, no light, and the line says so', () => {
+    expect(methodEvent(JSON.stringify({ at, piece: 'sonar', outcome: 'skipped' }))).toEqual({ type: 'method-check', at, piece: 'sonar', outcome: 'skipped' });
+    const skipped = { type: 'method-check', piece: 'sonar', outcome: 'skipped', lane: 'a' };
+    expect(cueFor(skipped)).toBeNull();
+    expect(marksAt(withMark([], skipped, 0), 0)).toEqual([]);
+    const rest = restState({ checks: { sonar: { outcome: 'skipped', at } } }, Date.parse(at));
+    expect(rest.lights.sonar).toBeUndefined();
+    expect(rest.lines).toContain('SonarQube: skipped, just now');
+  });
+
   it('lights no piece as refused while it runs, and says it runs', () => {
     const now = Date.parse(at);
     const rest = restState({ checks: { sonar: { outcome: 'running', at } } }, now);

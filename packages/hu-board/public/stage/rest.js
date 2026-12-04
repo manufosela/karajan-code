@@ -137,11 +137,14 @@ function checkStates(given, now) {
   const done = CHECKED.filter(([piece]) => checks[piece]);
   const passed = (piece) => checks[piece].outcome === 'pass';
   const running = (piece) => checks[piece].outcome === 'running';
+  // KJC-TSK-1871: a check that could not run is told "skipped" and, like a running one, lights nothing.
+  const skipped = (piece) => checks[piece].outcome === 'skipped';
   const told = (piece) => {
     if (running(piece)) return 'running';
+    if (skipped(piece)) return 'skipped';
     return passed(piece) ? 'passed' : 'refused';
   };
-  const toneOf = (piece) => ({ running: 'info', passed: 'pass', refused: 'refuse' })[told(piece)];
+  const toneOf = (piece) => ({ running: 'info', skipped: 'info', passed: 'pass', refused: 'refuse' })[told(piece)];
   // KJC-TSK-1853: TDD's light is a lamp that goes off (null: the piece stays dark); the others keep theirs.
   const lamp = tddLamp(checks.tdd, now);
   const tddLight = { gold: lamp === 'green' ? 1 : 0, red: lamp === 'red' ? 1 : 0, amber: lamp === 'amber' ? 1 : 0 };
@@ -150,7 +153,7 @@ function checkStates(given, now) {
     return passed(piece) ? PASSED : REFUSED;
   };
   // KJC-TSK-1871: a check still running lights nothing (never the refused light), as TDD's dark lamp.
-  const lit = done.filter(([piece]) => (piece === 'tdd' ? lamp : !running(piece)));
+  const lit = done.filter(([piece]) => (piece === 'tdd' ? lamp : !running(piece) && !skipped(piece)));
   return {
     lights: Object.fromEntries(lit.map(([piece]) => [piece, lightOf(piece)])),
     entries: done.map(([piece, name]) => entry(`${name}: ${told(piece)}, ${ago(checks[piece].at, now)}`, checks[piece].at, toneOf(piece))),
