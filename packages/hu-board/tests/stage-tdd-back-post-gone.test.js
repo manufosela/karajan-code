@@ -20,7 +20,7 @@ describe('the back row has no TDD post', () => {
   });
 
   it('builds a piece only for the posts of the row', () => {
-    expect(crew).toMatch(/STATIONS\.filter\(\(id\) => ROW_POSTS\.includes\(id\)\)/);
+    expect(crew).toMatch(/STATIONS\.filter\(\(id\) => ROW_POSTS\.includes\(id\)/); // KJC-TSK-1873: and the lookout's
   });
 
   it('flashes no TDD piece on a check: the workshop lights do it', () => {

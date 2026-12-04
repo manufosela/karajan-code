@@ -2,7 +2,8 @@
 // their posts at the back; Karajan, kaRAGan and kaWATCHan at the ends of the
 // row, with atril by kaRAGan. Nothing here moves on its own.
 import * as THREE from 'three';
-import { CREW, POST, ROW_POSTS, SCALE, SENTINEL_POST, STAND, STATIONS, postX } from './layout.js';
+import { CREW, LOOKOUT_PIECES, LOOKOUT_SPOT, POST, ROW_POSTS, SCALE, STAND, STATIONS, lookoutAt, postX } from './layout.js';
+import { createLookout } from './lookout.js'; // KJC-TSK-1873
 import { robotFor } from './agents-floor.js';
 import { rowAgents } from './row-agents.js';
 import { createRobot } from './cast/robot.js';
@@ -96,18 +97,22 @@ export function populate(scene) {
   place(stand.group, STAND, SCALE.stand);
   // KJC-TSK-1850: the review post is the reviewer's agent figure; Solomon's stands right after it.
   const posts = { review: agentPost('review'), solomon: agentPost('solomon') };
-  // KJC-TSK-1869: only the pieces with a post in the row (TDD's light is in each workshop).
-  const pieces = Object.fromEntries(STATIONS.filter((id) => ROW_POSTS.includes(id)).map((id) => {
+  // KJC-TSK-1869: only the pieces with a post in the row (TDD's light is in each workshop) or on the lookout (KJC-TSK-1873).
+  const pieces = Object.fromEntries(STATIONS.filter((id) => ROW_POSTS.includes(id) || LOOKOUT_PIECES.includes(id)).map((id) => {
     if (posts[id]) return [id, posts[id]];
     const piece = pieceFor(id, STATIONS.indexOf(id));
-    // ADR 0048: each piece waits at its post; the Sentinel watches from its raised one.
-    if (id === 'sentinel') {
-      place(piece.group, SENTINEL_POST, SCALE.piece);
-      piece.group.position.y = SENTINEL_POST.height;
+    // ADR 0048: each piece waits at its post; KJC-TSK-1873: the Sentinel, the Ledger and the Steward on the lookout.
+    if (LOOKOUT_PIECES.includes(id)) {
+      const spot = lookoutAt(id);
+      place(piece.group, spot, SCALE.piece);
+      piece.group.position.y = spot.height;
     } else place(piece.group, { x: postX(id), z: POST.z }, SCALE.piece);
     piece.setLight(0);
     return [id, piece];
   }));
-  scene.add(stand.group, posts.solomon.group, ...Object.values(crew).map((r) => r.root), ...Object.values(pieces).map((p) => p.group));
+  // KJC-TSK-1873: the raised lookout itself, at its spot on the line.
+  const lookout = createLookout();
+  lookout.position.set(LOOKOUT_SPOT.x, 0, LOOKOUT_SPOT.z);
+  scene.add(lookout, stand.group, posts.solomon.group, ...Object.values(crew).map((r) => r.root), ...Object.values(pieces).map((p) => p.group));
   return { crew, pieces, stand, showRowAgents: rowAgentsAt(posts), rowPosts: posts };
 }

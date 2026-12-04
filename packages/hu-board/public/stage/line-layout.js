@@ -3,7 +3,7 @@
 // KJC-TSK-1842 (decision 4 revised, 2026-11-28): two rows. Behind, Karajan's side (booth, team, pieces,
 // wall, release, mailbox); in front, the workshops. Both start at the lanes' left edge. KJC-TSK-1861:
 // the warehouse is one wall of fixed size, running in depth, right of everything. Each group is placed from this module.
-import { ROW_POSTS, WORKSHOP } from './hall-sizes.js';
+import { LOOKOUT, ROW_POSTS, WORKSHOP } from './hall-sizes.js';
 
 /** The z the whole line stands on, and the aisle in front of it where robots walk. */
 export const LINE = { z: -1, aisleZ: 2.6 };
@@ -14,7 +14,7 @@ export const LINE_ORDER = ['booth', 'team', 'pieces', 'lanes', 'wall', 'release'
 const WIDTHS = Object.freeze({
   booth: 2.4, // the teleport booth
   team: 5, // kaRAGan, atril, Karajan and his console
-  pieces: ROW_POSTS.length * 1.1, // one post each, Solomon's too (KJC-TSK-1850)
+  pieces: LOOKOUT.width + ROW_POSTS.length * 1.1, // KJC-TSK-1873: the lookout, then a post each, Solomon's too (KJC-TSK-1850)
   wall: 3.6, // its board is 3.4
   release: 4.3, // table, counter, kaWATCHan
   mailbox: 1.4,

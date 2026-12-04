@@ -9,6 +9,9 @@ export const STATIONS = ['tdd', 'sentinel', 'review', 'gates', 'sonar', 'ledger'
 // KJC-TSK-1850: the row of posts, Solomon's agent figure right after the review; STATIONS keeps the seven pieces.
 // KJC-TSK-1869: TDD has no post in the row; each workshop has its own traffic light.
 // KJC-TSK-1875: nor Sonar, whose light is in each workshop too.
-const ROW_PIECES = STATIONS.filter((id) => id !== 'tdd' && id !== 'sonar');
+// KJC-TSK-1873: the Sentinel, the Ledger and the Steward watch from a raised lookout, out of the row.
+export const LOOKOUT_PIECES = ['sentinel', 'ledger', 'steward'];
+export const LOOKOUT = Object.freeze({ width: 3.3, depth: 1.3, height: 1.8, spacing: 1.1 });
+const ROW_PIECES = STATIONS.filter((id) => id !== 'tdd' && id !== 'sonar' && !LOOKOUT_PIECES.includes(id));
 const AFTER_REVIEW = ROW_PIECES.indexOf('review') + 1;
 export const ROW_POSTS = [...ROW_PIECES.slice(0, AFTER_REVIEW), 'solomon', ...ROW_PIECES.slice(AFTER_REVIEW)];
