@@ -10,6 +10,8 @@ import { createBelt } from './belt.js';
 import { leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
 import { CRANE, craneParkAt, hookAt, loadAt } from './crane.js';
 import { rackWidth } from './warehouse.js';
+import { createTrafficLightPost } from './traffic-light-post.js';
+import { LANE_LIGHT } from './traffic-light.js';
 
 const matte = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.1 });
 
@@ -215,6 +217,7 @@ export function createHall(scene, lanes) {
   const lines = new Map(); // KJC-TSK-1620: and that line, whole
   const lights = new Map();
   const belts = new Map(); // KJC-TSK-1639: each lane's pipeline belt
+  const tddLights = new Map(); // KJC-TSK-1868: each workshop's TDD light, its setLight
   // KJC-TSK-1702: the slots of the hall, a lane or a gap; each workshop keeps its slot.
   let slots = [];
   const last = new Map(); // KJC-BUG-0633: the slot each lane stood in, to come back to it
@@ -253,6 +256,7 @@ export function createHall(scene, lanes) {
     lines.delete(lane);
     lights.delete(lane);
     belts.delete(lane);
+    tddLights.delete(lane);
     slots = leaveSlot(slots, last, lane);
     relayout();
   };
@@ -293,6 +297,12 @@ export function createHall(scene, lanes) {
     const belt = createBelt();
     shop.group.add(belt.group);
     belts.set(lane, belt);
+    // KJC-TSK-1868: the workshop's own TDD traffic light, dark until its lane runs its tests.
+    const post = createTrafficLightPost();
+    post.group.position.set(LANE_LIGHT.x, 0, LANE_LIGHT.z);
+    post.group.scale.setScalar(LANE_LIGHT.scale);
+    shop.group.add(post.group);
+    tddLights.set(lane, post.setLight);
     shops.set(lane, shop);
     slots = takeSlot(slots, last, lane); // KJC-BUG-0633: back where it stood, if free
     scene.add(shop.group);
@@ -392,6 +402,10 @@ export function createHall(scene, lanes) {
     showPipeline: (lane, pipeline) => belts.get(lane)?.show(pipeline),
     /** KJC-TSK-1639: moves the boxes of every belt. */
     frameBelts: (now) => belts.forEach((belt) => belt.frame(now)),
+    /** KJC-TSK-1868: lights a lane's TDD light: lamp 'green' | 'red' | 'amber' | null (dark). */
+    lightTdd(lane, lamp) {
+      tddLights.get(lane)?.(lamp === 'green' ? 1 : 0, lamp === 'red' ? 1 : 0, lamp === 'amber' ? 1 : 0);
+    },
     /** Lights a lane's gates green (approve) or red (refuse) at `level` 0..1; 0 puts them out. */
     lightGates(lane, tone, level) {
       const light = lights.get(lane);

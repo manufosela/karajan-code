@@ -86,7 +86,11 @@ export function withEvent(state, event) {
     // KJC-TSK-1630: a query that starts, which kaRAGan works at until its answer.
     case 'rag-query': return { ...state, ragQuery: { lane: event.lane ?? 'main', at: event.at } };
     // KJC-TSK-1524: kj review checked TDD, Sonar or the Steward.
-    case 'method-check': return { ...state, checks: { ...state.checks, [event.piece]: { outcome: event.outcome, at: event.at } } };
+    // KJC-TSK-1868: and on its own lane, whose workshop light shows it.
+    case 'method-check': {
+      const check = { outcome: event.outcome, at: event.at };
+      return { ...state, checks: { ...state.checks, [event.piece]: check }, lanes: withLaneCheck(state.lanes ?? [], event.lane ?? 'main', event.piece, check) };
+    }
     // KJC-TSK-1458 (ADR 0050): a card pinned or moved; a queued move changes nothing yet.
     case 'card': {
       const cards = withCard(state.cards ?? [], event);
@@ -94,6 +98,12 @@ export function withEvent(state, event) {
     }
     default: return state;
   }
+}
+
+/** KJC-TSK-1868: `lanes` with `check` set on `lane`'s entry (a new one if it has none); the others untouched. */
+function withLaneCheck(lanes, lane, piece, check) {
+  if (!lanes.some((entry) => entry.lane === lane)) return [...lanes, { lane, checks: { [piece]: check } }];
+  return lanes.map((entry) => (entry.lane === lane ? { ...entry, checks: { ...entry.checks, [piece]: check } } : entry));
 }
 
 const DOING = { coder: 'coding', reviewer: 'reviewing', solomon: 'arbitrating' };

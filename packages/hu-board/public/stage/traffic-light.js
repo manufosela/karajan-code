@@ -1,5 +1,6 @@
 // KJC-TSK-1853: TDD's traffic light: red, amber and green, off at rest. Pure:
 // rest.js decides the lamp, traffic-light-post.js builds and lights it.
+import { WORKSHOP } from './hall-sizes.js';
 /** KJC-TSK-1854: its sizes in metres, about a crew robot's height; a lamp is its y from the housing's centre. */
 export const TRAFFIC_LIGHT_POST = Object.freeze({
   pole: Object.freeze({ height: 0.66, radius: 0.07 }),
@@ -24,4 +25,12 @@ export function tddLamp(check, now) {
 /** The three lamps, one of them 1 for the lit `lamp`. */
 export function lampLevels(lamp) {
   return { red: lamp === 'red' ? 1 : 0, amber: lamp === 'amber' ? 1 : 0, green: lamp === 'green' ? 1 : 0 };
+}
+
+/** KJC-TSK-1868: a workshop's own light, in its frame: the back right corner, clear of the belt and the gates strip. */
+export const LANE_LIGHT = Object.freeze({ x: WORKSHOP.width / 2 - 0.3, z: -WORKSHOP.depth / 2 + 0.45, scale: 0.6 });
+
+/** KJC-TSK-1868: each lane's lamp from its own last TDD check; {} for no lanes. */
+export function laneLamps(lanes, now) {
+  return Object.fromEntries((lanes ?? []).map((lane) => [lane.lane, tddLamp(lane.checks?.tdd, now)]));
 }
