@@ -84,11 +84,13 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.48.0: el HU Board ya no envía tu token de GitHub, y kj audit revisa el diseño (actual)
+### v5.48.1: el HU Board ya no envía tu token de GitHub (actual)
 
-De la 5.21.0 a la 5.47.2 el HU Board enviaba el token que usa `gh` al servicio de salas por cada repositorio de GitHub que conocía. Las salas quedan apagadas salvo que las enciendas, y el servicio ya no lee ningún token. Si usaste el HU Board con esas versiones, rota el token de GitHub que usa `gh`.
+De la 5.21.0 a la 5.48.0 el HU Board, cada vez que arrancaba (`kj board start`, y también `kj go`, `kj go --window` y `kj plan generate`, que lo arrancan por ti), enviaba el token que usa `gh` al servicio de salas por cada repositorio de GitHub que conocía. Las salas quedan apagadas salvo que las enciendas, y el servicio ya no lee ningún token. Si usaste alguno de esos comandos con esas versiones, rota el token de GitHub que usa `gh` y, hasta estar en la 5.48.1, pon `KJ_ROOM=off` donde arrancas kj.
 
-kj audit hace inventario de las fronteras de confianza del código (servidores que escuchan, subprocesos y su entorno, configuración que se ejecuta, escrituras fuera del repo, hooks, entrada de usuario y los ficheros que deciden algo) y una dimensión de diseño pregunta, para cada una, quién la controla, qué podría hacer alguien hostil, incluido un agente de IA con tus permisos, y si un control se puede pasar por otro camino. También señala el código que contradice un ADR aceptado. Un proyecto sin cuentas disponibles puede usar su clave de rescate cuando sus reglas lo permiten.
+### v5.48.0: kj audit revisa el diseño y las fronteras de confianza
+
+No se publicó en npm (aún tenía las salas encendidas): la 5.48.1 la incluye. kj audit hace inventario de las fronteras de confianza del código (servidores que escuchan, subprocesos y su entorno, configuración que se ejecuta, escrituras fuera del repo, hooks, entrada de usuario y los ficheros que deciden algo) y una dimensión de diseño pregunta, para cada una, quién la controla, qué podría hacer alguien hostil, incluido un agente de IA con tus permisos, y si un control se puede pasar por otro camino. También señala el código que contradice un ADR aceptado. Un proyecto sin cuentas disponibles puede usar su clave de rescate cuando sus reglas lo permiten.
 
 ### v5.47.2: ninguna dependencia de kj tiene avisos conocidos
 
