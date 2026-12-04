@@ -67,6 +67,7 @@
 </header>
 
 <main id="main">
+  <output class="visually-hidden" id="copy-status" aria-live="polite"></output>
   <section class="hero" id="hero" aria-label="Karajan Code">
     <canvas id="film" data-kinds="tool|method|method|method|tool|method|method" data-tools="TDD|Sentinel|Revisión IA|Guardas git|SonarQube|Ledger|Steward" data-new-tool="atril" role="img" aria-label="Película: el robot director de Karajan sube al podio, kaRAGan y kaWATCHan empujan las piezas del método y sus herramientas hasta un pentagrama, un diff sin revisar es rechazado y uno revisado se gana el veredicto verde. atril, la novedad de la 5.0, está junto al podio y pasa a cada skill cuando hace falta."></canvas>
     <img class="hero-still" src="/img/logo-480.webp" alt="" width="420" height="463">
@@ -80,9 +81,7 @@
           <p class="prompt-label">Pega esto en tu agente (Claude Code, Codex, Cursor, VS Code):</p>
           <div class="prompt-row">
             <code id="prompt-text">Instala Karajan y arráncalo: lee karajancode.com/go.md y haz todo lo que diga.</code>
-            <button class="copy-btn" type="button" id="copy" data-copy="prompt-text" data-done="Copiado" data-failed="Selecciona y copia">Copiar</button>
-            <output class="visually-hidden" id="copy-status" aria-live="polite"></output>
-          </div>
+            <button class="copy-btn" type="button" id="copy" data-copy="prompt-text" data-done="Copiado" data-failed="Selecciona y copia">Copiar</button>          </div>
         </div>
         <div class="hero-links">
           <a href="#refusal">Míralo rechazar un commit ↓</a>

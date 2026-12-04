@@ -67,6 +67,7 @@
 </header>
 
 <main id="main">
+  <output class="visually-hidden" id="copy-status" aria-live="polite"></output>
   <section class="hero" id="hero" aria-label="Karajan Code">
     <canvas id="film" data-kinds="tool|method|method|method|tool|method|method" data-tools="TDD|Sentinel|AI review|Git gates|SonarQube|Ledger|Steward" data-new-tool="atril" role="img" aria-label="Film: the Karajan conductor robot takes the podium, kaRAGan and kaWATCHan push the method's pieces and its tools onto a staff, an unreviewed diff is refused and a reviewed one earns the green verdict. atril, new in 5.0, stands by the podium and turns to each skill as it is needed."></canvas>
     <img class="hero-still" src="/img/logo-480.webp" alt="" width="420" height="463">
@@ -80,9 +81,7 @@
           <p class="prompt-label">Paste this into your agent (Claude Code, Codex, Cursor, VS Code):</p>
           <div class="prompt-row">
             <code id="prompt-text">Set up Karajan and start it for me: read karajancode.com/go.md and do everything it says.</code>
-            <button class="copy-btn" type="button" id="copy" data-copy="prompt-text" data-done="Copied" data-failed="Select and copy">Copy</button>
-            <output class="visually-hidden" id="copy-status" aria-live="polite"></output>
-          </div>
+            <button class="copy-btn" type="button" id="copy" data-copy="prompt-text" data-done="Copied" data-failed="Select and copy">Copy</button>          </div>
         </div>
         <div class="hero-links">
           <a href="#refusal">Watch it refuse a commit ↓</a>
