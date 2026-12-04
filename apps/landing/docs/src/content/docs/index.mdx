@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.48.1: the HU Board no longer sends your GitHub token (current)
+### v5.49.0: the tests of a card are written by a different model than its code (current)
+
+`kj test --card` has the tester (by default Solomon's agent and model, never the coder) write the failing tests of the card's criteria before the code exists; in vitest projects kj checks each one fails by an assertion. Then `kj code --card` must make them pass, and the coder may not change them.
+
+### v5.48.1: the HU Board no longer sends your GitHub token
 
 From 5.21.0 to 5.48.0 the HU Board, whenever it started (`kj board start`, and also `kj go`, `kj go --window` and `kj plan generate`, which start it for you), sent the token `gh` uses to the rooms service for every GitHub repository it knew. Rooms are now off unless you turn them on, and the service no longer reads any token. If you used any of those commands on those versions, rotate the GitHub token `gh` uses, and until you are on 5.48.1 set `KJ_ROOM=off` where you start kj.
 
