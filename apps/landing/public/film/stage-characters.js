@@ -15,8 +15,7 @@ const SPREAD = { down: 0.3, up: 2.6 };
 /** TDD: the stage's traffic light post; no arms to catch with, no head to shake. */
 function trafficLightCharacter(createTrafficLightPost) {
   const post = createTrafficLightPost();
-  const handsY = new THREE.Box3().setFromObject(post.group).max.y;
-  return { group: post.group, handsY, setLight: (gold, red = 0) => post.setLight(gold, red), catch() {}, shake() {} };
+  return { group: post.group, height: restHeight(post.group), setLight: (gold, red = 0) => post.setLight(gold, red), catch() {}, shake() {} };
 }
 
 /** The hand holding none of the costume's props drops its baton (as apps/landing/portraits/stage.html). */
@@ -26,14 +25,10 @@ function hideLooseBaton(robot, costume, HELD_PROPS) {
   for (const child of free.hand.children) child.visible = false;
 }
 
-/** The higher world y of the two hands with both arms fully up; leaves them down. */
-function measureHandsY(robot, catchAt) {
-  catchAt(1);
-  robot.root.updateMatrixWorld(true);
-  const y = (arm) => arm.hand.getWorldPosition(new THREE.Vector3()).y;
-  const top = Math.max(y(robot.armL), y(robot.armR));
-  catchAt(0);
-  return top;
+/** The top (world y) of a character at rest: where the diff comes to sit on it. */
+function restHeight(group) {
+  group.updateMatrixWorld(true);
+  return new THREE.Box3().setFromObject(group).max.y;
 }
 
 /** Karajan's robot dressed as the piece `id`, glowing like the stage's costumed-piece.js. */
@@ -49,9 +44,10 @@ function robotCharacter(id, { createRobot, dressPiece, PIECE_COSTUMES, HELD_PROP
     robot.pose('L', spread, 0);
     robot.pose('R', spread, 0);
   };
+  catchAt(0);
   return {
     group: robot.root,
-    handsY: measureHandsY(robot, catchAt),
+    height: restHeight(robot.root),
     /** gold: earned light (0..1); red: refusal flash (0..1). */
     setLight(gold, red = 0) {
       robot.setGlow(0.6 + 0.8 * Math.max(gold, red));

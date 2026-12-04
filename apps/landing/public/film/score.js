@@ -67,7 +67,10 @@ function cubesAt(t, cast) {
     const byRogue = i < REFUSING_PIECE ? easeOut(span(t, rogueLand, rogueLand + 0.2)) * (1 - span(t, T.refuse + 0.3, T.refuse + 0.8)) : 0;
     const land = T.honestHops + (i + 1) * T.honestHop;
     const byHonest = easeOut(span(t, land, land + 0.25));
-    const red = i === REFUSING_PIECE ? pulse(t, T.refuse, 0.95) : 0;
+    const refused = i === REFUSING_PIECE ? pulse(t, T.refuse, 0.95) : 0;
+    // TDD (slot 0): a landing diff first fails its test (red), then passes (the earned green).
+    const testFirst = i === 0 ? Math.max(pulse(t, rogueLand, 0.3), pulse(t, land, 0.3)) : 0;
+    const red = Math.max(refused, testFirst);
     piece.setLight(Math.max(byRogue, byHonest), red);
     if (t > T.end) piece.setLight(0.85 + 0.15 * Math.sin(t * 1.4 + i * 0.7));
     piece.catch(Math.max(near(rogueX, SLOTS[i]), near(honestX, SLOTS[i])));

@@ -28,6 +28,10 @@ const build = characterBuilder({
   createRobot: (options) => spies[spies.push(createRobot(options)) - 1],
   dressPiece, PIECE_COSTUMES, HELD_PROPS, createTrafficLightPost,
 });
+const restTop = (group) => {
+  group.updateMatrixWorld(true);
+  return new THREE.Box3().setFromObject(group).max.y;
+};
 const handsTop = (robot) => {
   robot.root.updateMatrixWorld(true);
   const y = (arm) => arm.hand.getWorldPosition(new THREE.Vector3()).y;
@@ -50,7 +54,9 @@ describe("film stage characters", () => {
     const character = build(id);
     const robot = spies.at(-1);
     const low = handsTop(robot);
-    expect(character.handsY).toBeGreaterThan(low);
+    expect(character).not.toHaveProperty("handsY");
+    expect(character.height).toBeGreaterThan(0);
+    expect(character.height).toBeCloseTo(restTop(character.group), 6);
     character.catch(1);
     expect(handsTop(robot)).toBeGreaterThan(low);
     const turns = [0.03, 0.07, 0.11].map((t) => { character.shake(1, t); return robot.head.rotation.y; });
@@ -78,7 +84,9 @@ describe("film stage characters", () => {
     character.setLight(0, 1);
     expect(lit().map((e) => e.r > e.g)).toEqual([true]);
     expect(() => { character.catch(1); character.shake(1, 0.1); }).not.toThrow();
-    expect(character.handsY).toBeGreaterThan(0);
+    expect(character).not.toHaveProperty("handsY");
+    expect(character.height).toBeGreaterThan(0);
+    expect(character.height).toBeCloseTo(restTop(character.group), 6);
   });
 
   it("refuses a piece it does not know", () => {
