@@ -38,9 +38,9 @@ describe("installSandbox", () => {
     expect(s.sandbox.filesystem.denyWrite).toEqual(expect.arrayContaining([".karajan/harness", "~/.karajan/supervisor-phone.json"]));
     // KJC-TSK-1114: what the Sentinel's Bash-text guards hand over to the sandbox.
     expect(s.sandbox.filesystem.denyWrite).toEqual(expect.arrayContaining([".karajan/hooks", ".claude/settings.json", "kj.config.yml", ".ragignore"]));
-    // HU-5196: the verdict store is written by the kj commands that review, which run outside.
+    // HU-5196, HU-5329: the verdict store and the test contract are written by kj commands that run outside.
     expect(s.sandbox.filesystem.denyWrite).toContain(".karajan/reviews");
-    expect(s.sandbox.excludedCommands).toEqual(expect.arrayContaining(["kj review *", "kj solomon *", "kj rules review *"]));
+    expect(s.sandbox.excludedCommands).toEqual(expect.arrayContaining(["kj review *", "kj solomon *", "kj rules review *", "kj test *"]));
     // KJC-BUG-0625 (#4494): never the lanes, or the session's own lane is read-only for Bash.
     expect(s.sandbox.filesystem.denyWrite).not.toContain(".kj/worktrees");
     // Outside the project, only state and caches: never a whole config directory.

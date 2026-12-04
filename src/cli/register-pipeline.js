@@ -3,6 +3,7 @@ import { ollamaStartCommand, ollamaStopCommand, ollamaStatusCommand, ollamaPullC
 import { configCommand } from "../commands/config.js";
 import { checkSecretsCommand } from "../config/secrets.js";
 import { codeCommand } from "../commands/code.js";
+import { testAuthorCommand } from "../commands/test-author.js";
 import { retire } from "./retired-commands.js";
 import { tournamentCommand } from "../commands/tournament.js";
 import { resolveTaskInput } from "../utils/task-file.js";
@@ -91,6 +92,12 @@ export function registerPipeline(program, { pkgVersion }) {
         await codeCommand({ task: resolvedTask, config, logger, flags });
       });
     });
+
+  program.command("test")
+    .description("Have the tester (roles.tester, else Solomon's agent; never the coder) write a card's failing tests")
+    .requiredOption("--card <ref>", "Card/HU whose acceptance criteria the tests encode")
+    .option("--brief", "For the agent that orchestrates: no live stream")
+    .action(async (flags) => withConfig(pkgVersion, "test", flags, ({ config, logger }) => testAuthorCommand({ config, logger, flags })));
 
   // AB-E (KJC-TSK-0651): third-AI arbitration for the v4 environment.
   program
