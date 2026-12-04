@@ -19,6 +19,7 @@ import { withCliRunLog } from "../utils/cli-run-log.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
 import { diffFacts } from "../review/diff-facts.js";
+import { contractDrift, contractSection, readContract } from "../test/contract.js";
 
 export async function codeCommand({ task, config, logger, flags = {} }) {
   // KJC-BUG-0512: a config without projectDir is the project kj runs in, as for every other command.
@@ -34,6 +35,8 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     else if (card) logger.info(`Card ${card.huId}: ${card.title}`);
     const effectiveTask = taskOrCardTitle(task, card);
     if (!effectiveTask) throw new Error("No task provided. Pass a task argument or --task-file <path>.");
+    const contract = card && !card.external ? testerContract(projectDir, card.huId, logger) : null;
+    if (contract?.error) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: contract.error, extra: { contractDrift: contract.drift } });
     // HU-3533: the card's tier picks the coder's model, as kj run's coder stage did.
     // HU-3533: a retry carries the review's findings and climbs to the most capable model.
     const review = flags.retry ? await rejectedReview({ projectDir }) : null;
@@ -52,7 +55,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // rule and the skills section) and the provider. `kj code` did not, so the
     // declared coder got a weaker prompt from the session than from `kj run`.
     const prompt = await buildCoderPrompt({
-      task: composeTask(effectiveTask, [card?.section, review?.section, rag?.section, mail]),
+      task: composeTask(effectiveTask, [card?.section, contract ? contractSection(contract) : null, review?.section, rag?.section, mail]),
       coderRules,
       methodology: config.development?.methodology || "tdd",
       projectDir,
@@ -99,6 +102,11 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
       process.exitCode = 1;
       return { ok: false, provider: coderRole.provider, card: card?.huId ?? null, weakened };
     }
+    const changedTests = contract ? contractDrift(projectDir, contract) : [];
+    if (changedTests.length > 0) {
+      const message = `The coder failed: the coder changed the tester's tests: ${changedTests.join(", ")}. Restore them and run: kj code --card ${card.huId} --retry`;
+      return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { contractDrift: changedTests } });
+    }
     // The work is in the tree, not committed: the gate is the next step and a
     // DIFFERENT AI runs it. Saying so here is what keeps the panel honest.
     logger.info(`The work is in the tree. Review it before committing: kj review --staged (a different AI than ${coderRole.provider}).`);
@@ -106,6 +114,27 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     const route = routed.route ? { model: routed.route.model, effort: routed.route.effort } : null;
     return { ok: true, provider: coderRole.provider, card: card?.huId ?? null, route, ragSources: rag?.sources ?? [] };
   });
+}
+
+/** HU-5339: the card's tester contract, unchanged since kj test wrote it; an error naming the drifted files otherwise. */
+function testerContract(projectDir, cardId, logger) {
+  const contract = readContract(projectDir, cardId);
+  if (!contract) {
+    logger.info(`no tester contract for ${cardId}: run kj test --card ${cardId} first to have another model write the tests`);
+    return null;
+  }
+  const drift = contractDrift(projectDir, contract);
+  if (drift.length) return { error: `the tests of ${cardId} changed since kj test wrote them: ${drift.join(", ")}; run kj test --card ${cardId} again`, drift };
+  const red = contract.red === "verified" ? "" : " (red was not verified: kj did not see them fail)";
+  logger.info(`Tester's contract for ${cardId}: ${contract.files.length} test file(s) the coder may not change${red}`);
+  return contract;
+}
+
+function failCoder({ logger, runLog, provider, card, message, extra }) {
+  logger.error(message);
+  runLog.logText(`[coder] ${message}`);
+  process.exitCode = 1;
+  return { ok: false, provider, card: card?.huId ?? null, ...extra };
 }
 
 /** A failed coder throws with its error; a finished one prints its answer (its end with --brief). */
