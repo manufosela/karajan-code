@@ -11,7 +11,8 @@ import { gapDue, gapSince, leaveSlot, opacityAt, packSlots, slideAt, takeSlot } 
 import { CRANE, craneParkAt, hookAt, loadAt } from './crane.js';
 import { rackWidth } from './warehouse.js';
 import { createTrafficLightPost } from './traffic-light-post.js';
-import { LANE_LIGHT } from './traffic-light.js';
+import { LANE_LIGHT, SONAR_LIGHT } from './traffic-light.js';
+import { createSonarLight } from './sonar-light.js'; // KJC-TSK-1872
 
 const matte = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.1 });
 
@@ -218,6 +219,7 @@ export function createHall(scene, lanes) {
   const lights = new Map();
   const belts = new Map(); // KJC-TSK-1639: each lane's pipeline belt
   const tddLights = new Map(); // KJC-TSK-1868: each workshop's TDD light, its setLight
+  const sonarLights = new Map(); // KJC-TSK-1872: each workshop's Sonar light, its setLamp
   // KJC-TSK-1702: the slots of the hall, a lane or a gap; each workshop keeps its slot.
   let slots = [];
   const last = new Map(); // KJC-BUG-0633: the slot each lane stood in, to come back to it
@@ -258,6 +260,7 @@ export function createHall(scene, lanes) {
     lights.delete(lane);
     belts.delete(lane);
     tddLights.delete(lane);
+    sonarLights.delete(lane); // KJC-TSK-1872
     slots = leaveSlot(slots, last, lane);
     relayout();
   };
@@ -304,6 +307,12 @@ export function createHall(scene, lanes) {
     post.group.scale.setScalar(LANE_LIGHT.scale);
     shop.group.add(post.group);
     tddLights.set(lane, post.setLight);
+    // KJC-TSK-1872: and its Sonar light beside it, dark until its lane is analysed.
+    const sonar = createSonarLight();
+    sonar.group.position.set(SONAR_LIGHT.x, 0, SONAR_LIGHT.z);
+    sonar.group.scale.setScalar(SONAR_LIGHT.scale);
+    shop.group.add(sonar.group);
+    sonarLights.set(lane, sonar.setLamp);
     shops.set(lane, shop);
     slots = takeSlot(slots, last, lane); // KJC-BUG-0633: back where it stood, if free
     scene.add(shop.group);
@@ -420,6 +429,10 @@ export function createHall(scene, lanes) {
     /** KJC-TSK-1868: lights a lane's TDD light: lamp 'green' | 'red' | 'amber' | null (dark). */
     lightTdd(lane, lamp) {
       tddLights.get(lane)?.(lamp === 'green' ? 1 : 0, lamp === 'red' ? 1 : 0, lamp === 'amber' ? 1 : 0);
+    },
+    /** KJC-TSK-1872: lights a lane's Sonar light: lamp 'blue' | 'green' | 'red' | null (dark); `now` pulses the blue. */
+    lightSonar(lane, lamp, now) {
+      sonarLights.get(lane)?.(lamp, now);
     },
     /** Lights a lane's gates green (approve) or red (refuse) at `level` 0..1; 0 puts them out. */
     lightGates(lane, tone, level) {

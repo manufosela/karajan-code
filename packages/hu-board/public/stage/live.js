@@ -37,7 +37,7 @@ import { finishedLanes, foldedNow, stackOf } from './finished-stack.js';
 import { createStack } from './stack-mesh.js';
 import { activityOf, rackSpot, shelfNow, storedNow } from './warehouse.js';
 import { createRack } from './warehouse-rack.js';
-import { laneLamps } from './traffic-light.js';
+import { laneLamps, laneSonarLamps } from './traffic-light.js';
 import { Vector3 } from 'three';
 
 // The marks stack over the workshop so two of one lane never sit on each other (tagAt adds OVER_PIECE).
@@ -166,6 +166,8 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     for (const [id, piece] of Object.entries(pieces)) piece.setLight((rest.lights[id] ?? DARK).gold, (rest.lights[id] ?? DARK).red, (rest.lights[id] ?? DARK).amber ?? 0);
     // KJC-TSK-1868: each workshop's TDD light, from its own lane's tests.
     for (const [lane, lamp] of Object.entries(laneLamps(state.lanes, Date.now()))) hall.lightTdd(lane, lamp);
+    // KJC-TSK-1872: and its Sonar light, from its own lane's scan.
+    for (const [lane, lamp] of Object.entries(laneSonarLamps(state.lanes, Date.now()))) hall.lightSonar(lane, lamp, performance.now());
     wall.show(state.cards); // KJC-TSK-1459: repainted only when a card moved
     // KJC-TSK-1526: the cards done since the last release, piled on their table; KJC-TSK-1547:
     // the old pile stays until the drone takes it, and the counter until kaWATCHan switches it.

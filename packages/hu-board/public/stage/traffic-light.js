@@ -34,3 +34,20 @@ export const LANE_LIGHT = Object.freeze({ x: WORKSHOP.width / 2 - 0.3, z: -WORKS
 export function laneLamps(lanes, now) {
   return Object.fromEntries((lanes ?? []).map((lane) => [lane.lane, tddLamp(lane.checks?.tdd, now)]));
 }
+
+/** KJC-TSK-1872: the lamp a Sonar check means at `now`: 'blue' while it runs, 'green' or 'red' after, else null. */
+export function sonarLamp(check, now) {
+  if (!check?.at) return null;
+  const age = now - Date.parse(check.at);
+  if (check.outcome === 'running') return age < RUNNING_MS ? 'blue' : null;
+  if (age >= LIT_MS) return null;
+  return { pass: 'green', refuse: 'red' }[check.outcome] ?? null;
+}
+
+/** KJC-TSK-1872: each lane's Sonar lamp from its own last Sonar check; {} for no lanes. */
+export function laneSonarLamps(lanes, now) {
+  return Object.fromEntries((lanes ?? []).map((lane) => [lane.lane, sonarLamp(lane.checks?.sonar, now)]));
+}
+
+/** KJC-TSK-1872: a workshop's Sonar light, beside its TDD light. */
+export const SONAR_LIGHT = Object.freeze({ x: LANE_LIGHT.x - 0.6, z: LANE_LIGHT.z, scale: LANE_LIGHT.scale });
