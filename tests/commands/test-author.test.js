@@ -22,7 +22,7 @@ const run = (d, cfg = config()) => testAuthorCommand({ config: cfg, logger, flag
 const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
 const commit = () => { git("add", "-A"); git("commit", "-qm", "c"); };
 const reportedTo = (args, report) => { const file = args.find((a) => a.startsWith("--outputFile=")).slice(13); writeFileSync(file, JSON.stringify(report)); return file; };
-const failing = () => ({ testResults: [{ name: join(repo, "tests/s.test.js"), status: "failed", message: "", assertionResults: [{ status: "failed" }] }] });
+const failing = () => ({ testResults: [{ name: join(repo, "tests/s.test.js"), status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["AssertionError: x"] }] }] });
 
 beforeEach(() => {
   [repo, logger] = [mkdtempSync(join(tmpdir(), "kj-test-author-")), createNoopLoggerWithContext()];

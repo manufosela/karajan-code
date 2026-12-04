@@ -15,9 +15,8 @@ describe("chooseRunner", () => {
   });
 });
 describe("classify", () => {
-  const [a, b] = ["/p/tests/a.test.js", "/p/tests/b.test.js"];
-  const entry = (name, over = {}) => ({ name, status: "failed", message: "", assertionResults: [{ status: "failed" }, { status: "passed" }], ...over });
-  const report = (...testResults) => ({ testResults });
+  const [a, b] = ["/p/tests/a.test.js", "/p/tests/b.test.js"]; const report = (...testResults) => ({ testResults });
+  const entry = (name, over = {}) => ({ name, status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["AssertionError: expected 1 to be 2"] }, { status: "passed" }], ...over });
   const only = (status) => entry(b, { status: "passed", assertionResults: status ? [{ status }] : [] });
   const tc = (classname, child) => `<testcase classname="${classname}" name="t"${child ? `>${child}</testcase>` : "/>"}`;
   const junit = (...cases) => `<?xml version="1.0"?><testsuites><testsuite name="pytest" tests="${cases.length}">${cases.join("")}</testsuite></testsuites>`;
@@ -39,6 +38,7 @@ describe("classify", () => {
       { verdict: "unverified", reason: "pytest's report does not say which file each test is in" }]),
     ["vitest", 1, report(entry(a), entry(b, { message: "Failed to load url ./x\nstack", assertionResults: [] })), [a, b], { verdict: "error", reason: `${b} failed to run: Failed to load url ./x` }],
     ["vitest", 1, null, [a], { reason: "vitest wrote no report (exit 1)" }],
+    ...["vitest", "jest"].map((r) => [r, 1, report(entry(a), entry(b, { assertionResults: [{ status: "failed", failureMessages: ["Error: beforeEach boom\n at x"] }] })), [a, b], { verdict: "unverified", reason: `${b}: the report could not tell an assertion from a hook error` }]), // a throwing hook fails tests, never red
     ["vitest", null, report(entry(a)), [a], { verdict: "error", reason: "the runner did not finish (killed, timed out or not started)" }],
     ...[[{ message: "Hook beforeAll failed" }, "Hook beforeAll failed"], [{ failureMessage: "afterAll: boom" }, "afterAll: boom"]].map(([over, m]) => ["vitest", 1, report(entry(a, over)), [a], { reason: `${a} failed to run: ${m}` }]),
     ...["vitest", "jest"].map((r) => [r, 1, report(entry(a)), [a, b], { reason: `${b} is not in the report` }]),

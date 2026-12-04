@@ -28,22 +28,25 @@ function brokenReason(runner, f) {
 /** One file's verdict: red with a failed test, green with only passing ones, an error when none ran (empty or skipped-only). */
 const judge = (name, failed, passed) => (failed ? { verdict: "red", failed }
   : (passed && { verdict: "green", reason: `${name} has no failing test` }) || error(`${name}: no test ran`));
-/** Red only when every file is: else the first file in error, then the first green one, says why. */
-const worst = (verdicts) => verdicts.find((v) => v.verdict === "error") ?? verdicts.find((v) => v.verdict === "green")
-  ?? { verdict: "red", reason: `${verdicts.reduce((n, v) => n + v.failed, 0)} test(s) failed` };
-const count = (items, test) => items.filter(test).length;
+/** Red only when every file is: else the first file in error, then green, then unverified, says why. */
+const worst = (verdicts) => ["error", "green", "unverified"].map((k) => verdicts.find((v) => v.verdict === k)).find(Boolean) ?? { verdict: "red", reason: `${verdicts.reduce((n, v) => n + v.failed, 0)} test(s) failed` };
+const count = (items, test) => items.filter(test).length; const asserted = (a) => /AssertionError/.test(a.failureMessages?.[0] ?? ""); // a hook that throws fails the test too
+/** A vitest or jest file: only a test failed by an assertion is red evidence; failures with none cannot be told from a hook error. */
+function judgeNode({ name, assertionResults: tests = [] }) {
+  const failed = tests.filter((a) => a.status === "failed");
+  return failed.length && !failed.some(asserted) ? { verdict: "unverified", reason: `${name}: the report could not tell an assertion from a hook error` }
+    : judge(name, count(failed, asserted), count(tests, (a) => a.status === "passed"));
+}
 /** Judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
 export function classify({ runner, exitCode, report, files, root = "/" }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
   if (runner === "pytest") return classifyPytest(exitCode, report, files);
   if (exitCode === 0) return GREEN;
   if (!report) return error(`${runner} wrote no report (exit ${exitCode})`);
-  return worst(ownEntries(report, files, root).map((f) => (brokenReason(runner, f) ? error(brokenReason(runner, f))
-    : judge(f.name, count(f.assertionResults ?? [], (a) => a.status === "failed"), count(f.assertionResults ?? [], (a) => a.status === "passed")))));
+  return worst(ownEntries(report, files, root).map((f) => (brokenReason(runner, f) ? error(brokenReason(runner, f)) : judgeNode(f))));
 }
 /** The <testcase>s of a junit report: classname (pytest's node id, dotted: module, then class) and body. */
-const testcases = (xml) => [...xml.matchAll(/<testcase\s([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)]
-  .map(([, attrs, body = ""]) => ({ classname: /\bclassname="([^"]*)"/.exec(attrs)?.[1] ?? "", body }));
+const testcases = (xml) => [...xml.matchAll(/<testcase\s([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)].map(([, attrs, body = ""]) => ({ classname: /\bclassname="([^"]*)"/.exec(attrs)?.[1] ?? "", body }));
 /** A file's own testcases, by module; null when the report attributes none to it: it cannot be judged per file. */
 function pytestFile(cases, file) {
   const mod = file.replace(/\.py$/, "").replaceAll("/", ".");
@@ -55,8 +58,7 @@ function classifyPytest(exitCode, xml, files) {
   if (exitCode !== 0 && exitCode !== 1) return error(`pytest: ${pytestError(exitCode)}`);
   if (!/<testsuite\s/.test(String(xml ?? ""))) return error("pytest wrote no readable report");
   const cases = testcases(xml);
-  const errors = count(cases, (c) => c.body.includes("<error"));
-  if (errors) return error(`pytest: ${errors} error(s) in collection, setup or teardown`);
+  const errors = count(cases, (c) => c.body.includes("<error")); if (errors) return error(`pytest: ${errors} error(s) in collection, setup or teardown`);
   if (!cases.length) return error("no test ran");
   const verdicts = files.map((file) => pytestFile(cases, file));
   return verdicts.includes(null) ? { verdict: "unverified", reason: "pytest's report does not say which file each test is in" } : worst(verdicts);
