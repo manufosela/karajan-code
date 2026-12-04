@@ -35,12 +35,14 @@ export function acrossLanes(lanes) {
 }
 
 /** The agent in an activity event, as the state keeps it. */
-function workerOf(event, lane) {
+function workerOf(event, lane, before = {}) {
   // KJC-TSK-1536: and the model and effort it was launched with, when its start said them.
   const launched = Object.fromEntries(['model', 'effort'].filter((k) => event[k]).map((k) => [k, event[k]]));
   // KJC-BUG-0577: a teammate's keeps whose it is and its avatar.
   const whose = event.owner ? { owner: event.owner, avatar: event.avatar ?? { emblem: null, color: null } } : {};
-  return { agent: event.agent, role: event.role, lane, at: event.at, skills: event.skills ?? [], id: event.id ?? null, tool: event.tool ?? null, kind: event.kind ?? null, ...launched, ...whose };
+  // KJC-TSK-1865: a session's name and Claude account, for its lane's plate; its item `before` says those its event lacks.
+  const session = Object.fromEntries(['name', 'account'].map((k) => [k, event[k] ?? before[k]]).filter(([, v]) => v));
+  return { agent: event.agent, role: event.role, lane, at: event.at, skills: event.skills ?? [], id: event.id ?? null, tool: event.tool ?? null, kind: event.kind ?? null, ...launched, ...whose, ...session };
 }
 
 /** A worker without its wait: KJC-TSK-1607, a host that waited is at work again. */
@@ -56,7 +58,7 @@ function workingAfter(working, event) {
   // KJC-BUG-0581: a session works in one lane; its start in another takes it out of the first.
   const moved = (w) => event.phase === 'start' && event.id && w.id === event.id;
   const others = working.filter((w) => !same(w) && !moved(w));
-  const now = workerOf(event, lane);
+  const now = workerOf(event, lane, working.find((w) => event.id && w.id === event.id));
   // KJC-TSK-1715: a session that opens is there, unless it already was; KJC-TSK-1805: resting.
   if (event.phase === 'open') return working.some(same) ? working : [...working, { ...now, waiting: 'rest' }];
   if (event.phase === 'start') {

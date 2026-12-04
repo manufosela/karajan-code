@@ -50,3 +50,21 @@ export function sessionAccounts({ home = homedir(), accounts = registeredAccount
   }
   return new Map([...newest].map(([id, { account }]) => [id, account]));
 }
+
+/** KJC-TSK-1865: `accountOf(id)`, a session's Claude account or null, from `read` done again at most every `ttlMs`. */
+export function createSessionAccount({ read = sessionAccounts, now = Date.now, ttlMs = 30_000 } = {}) {
+  let cache = { at: -Infinity, accounts: new Map() };
+  return (id) => {
+    if (now() - cache.at >= ttlMs) cache = { at: now(), accounts: read() };
+    return cache.accounts.get(id) ?? null;
+  };
+}
+
+/** KJC-TSK-1865: the live feed's, so a burst of tool events does not read the sessions folders each time. */
+export const sessionAccount = createSessionAccount();
+
+/** KJC-TSK-1865: each lane's sessions at work with their Claude account, when `accounts` knows it. Pure. */
+export function withAccounts(lanes, accounts) {
+  const withAccount = (w) => (w.role === 'host' && accounts.has(w.id) ? { ...w, account: accounts.get(w.id) } : w);
+  return lanes.map((lane) => (lane.working ? { ...lane, working: lane.working.map(withAccount) } : lane));
+}

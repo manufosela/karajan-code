@@ -6,6 +6,7 @@ import { lanePipelines } from '../../lane-pipeline.js';
 import { laneUnreads } from '../../lane-unread.js';
 import { readAvatar, saveAvatar } from '../../stage-avatar.js';
 import { requestProjectDir } from '../../project-dir.js';
+import { sessionAccounts, withAccounts } from '../../session-accounts.js';
 import { ownLogin } from '../../room/rooms.js';
 import { stageMap, stageSummary } from '../../stage-map.js';
 import { laneStates } from '../../stage-state.js';
@@ -31,7 +32,9 @@ router.get('/stage/state', async (req, res) => {
   // KJC-TSK-1564 (ADR 0056): and the teammates' cards in progress, lanes of the same factory.
   // HU-4211: and the unread link messages that wait for each lane.
   const unread = await laneUnreads(dir);
-  const lanes = withTeam(dir, laneStates(dir, { readers: { pipeline: ({ dir: laneDir }) => pipelines.get(laneDir) ?? null, unread: ({ dir: laneDir }) => unread.get(laneDir) ?? null } }));
+  const states = laneStates(dir, { readers: { pipeline: ({ dir: laneDir }) => pipelines.get(laneDir) ?? null, unread: ({ dir: laneDir }) => unread.get(laneDir) ?? null } });
+  // KJC-TSK-1865: each session at work carries its Claude account, for the lane's plate.
+  const lanes = withTeam(dir, withAccounts(states, sessionAccounts()));
   const main = Object.fromEntries(Object.entries(lanes[0]).filter(([key]) => key !== 'lane'));
   res.json({ ...main, lanes });
 });
