@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.49.0] - 2026-12-04
+
+The tests of a card are written by a different model than its code.
+
+### Added
+- **kj test --card**: the tester writes the failing tests of the card's acceptance criteria before the code exists. The tester is `roles.tester`, or by default Solomon's agent and model, and never the coder (kj refuses). It needs a clean tree, gets no fallback, may change only test files, and kj records the files it wrote with their hash in a contract the coder cannot reach (#5327, #5329).
+- **The tests must fail first**: in vitest projects kj runs exactly the tester's files and records them only when each one fails by an assertion, with no errors, and the tree is the same before and after; a pass or an error records nothing. jest and pytest projects record them as unverified for now (#5332).
+- **kj code keeps the contract**: before the coder runs the recorded tests must be unchanged, the prompt tells it to make them pass and never edit them, and any change to them fails the run like a weakened test (#5339). The method now reads: `kj hu add`, `kj test --card`, `kj code --card` (#5342).
+- **kj stage**: each block names its sessions and their Claude account, a session is drawn only in its last lane, idle sessions leave their block off, and a pending handoff is never hidden (#5324, #5328, #5333).
+- **The HU Board starts in the background** when a session starts (#5335).
+
 ## [5.48.1] - 2026-12-04
 
 The HU Board no longer sends your GitHub token anywhere.
