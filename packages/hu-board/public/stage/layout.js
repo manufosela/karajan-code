@@ -5,14 +5,15 @@
 // KJC-TSK-1612: wider still, for the room each agent's backpack takes.
 // KJC-TSK-1826, room for the belt beside the desks.
 import { LINE, lineEnds, lineGroups } from './line-layout.js';
-import { ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
+import { LOOKOUT, LOOKOUT_PIECES, ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
 
 // WORKSHOP and STATIONS live in hall-sizes.js so line-layout.js can use them without an import cycle.
-export { ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
-/** The pieces that wait in the row of posts: the Sentinel has its raised post. */
+export { LOOKOUT, LOOKOUT_PIECES, ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
+/** The pieces that wait in the row of posts. */
 // KJC-TSK-1869: nor TDD, whose light is now in each workshop.
 // KJC-TSK-1875: nor Sonar, whose light is in each workshop too.
-export const POSTS = STATIONS.filter((id) => id !== 'sentinel' && id !== 'tdd' && id !== 'sonar');
+// KJC-TSK-1873: nor the Sentinel, the Ledger and the Steward, on the lookout: the STATIONS with a post in the row.
+export const POSTS = STATIONS.filter((id) => ROW_POSTS.includes(id));
 // KJC-TSK-1827: the posts stand on the line, left of the lanes, the Sentinel's too.
 // KJC-TSK-1837: tighter posts (a plinth is 1 m) and a shorter team stretch.
 export const POST = { z: LINE.z, spacing: 1.1 };
@@ -74,9 +75,22 @@ const lineGroup = (id) => lineGroups(1).find((g) => g.id === id);
 const pieces = lineGroup('pieces');
 const team = lineGroup('team');
 const booth = lineGroup('booth');
-/** The x of each post in ROW_POSTS (KJC-TSK-1850: Solomon's too), centred in the pieces' stretch of the line. */
-export const postX = (id) => (pieces.from + pieces.to) / 2 + (ROW_POSTS.indexOf(id) - (ROW_POSTS.length - 1) / 2) * POST.spacing;
-export const SENTINEL_POST = { x: postX('sentinel'), z: LINE.z, height: 1.8 };
+// KJC-TSK-1873: the raised lookout stands at the left of the pieces' stretch.
+const LOOKOUT_X = pieces.from + LOOKOUT.width / 2;
+/** KJC-TSK-1873: where the lookout stands, for the scene to place it. */
+export const LOOKOUT_SPOT = { x: LOOKOUT_X, z: LINE.z };
+/** KJC-TSK-1873: the spot of a piece on the lookout, the Sentinel in the middle. */
+export const lookoutAt = (id) => ({
+  x: LOOKOUT_X + (LOOKOUT_PIECES.indexOf(id) - 1) * LOOKOUT.spacing,
+  z: LINE.z,
+  height: LOOKOUT.height,
+});
+// KJC-TSK-1873: the posts are centred in the rest of the stretch, right of the lookout.
+const ROW_CENTRE = (pieces.from + LOOKOUT.width + pieces.to) / 2;
+/** The x of each post in ROW_POSTS (KJC-TSK-1850: Solomon's too). */
+export const postX = (id) => ROW_CENTRE + (ROW_POSTS.indexOf(id) - (ROW_POSTS.length - 1) / 2) * POST.spacing;
+// KJC-TSK-1873: the Sentinel's post is its spot on the lookout, so its watch and its beam start there.
+export const SENTINEL_POST = lookoutAt('sentinel');
 // The camera's fit stays as it was (the maintainer, 2026-11-28: fit about 45 m at most, drag for the rest).
 const MAX_FIT_WIDTH = 45;
 /** What the camera fits (KJC-TSK-1861): from the booth to the warehouse's end, 45 m at most; not the lanes' count. */

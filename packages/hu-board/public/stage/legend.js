@@ -143,7 +143,8 @@ export const CARDS = [
   {
     id: 'sentinel', kind: 'piece', name: 'Sentinel',
     does: 'Checks every tool call of the host against the method, and stops the ones that break it.',
-    when: 'On its raised post, it shines a gold watch beam from its eyes to the host whose call it checks; its light blinks on each call it lets through.',
+    // KJC-TSK-1873: the Sentinel, the Ledger and the Steward watch from the lookout.
+    when: 'From the lookout, it shines a gold watch beam from its eyes to the host whose call it checks; its light blinks on each call it lets through.',
     calledBy: 'Every tool call. While it answers a denial, its beam turns red.',
     marks: [{ mark: 'Trench coat and magnifier', means: 'Karajan as a detective: he watches every move.' }],
   },
@@ -156,8 +157,8 @@ export const CARDS = [
   },
   { id: 'gates', kind: 'piece', name: 'Git gates', does: 'Let a commit in only with a verdict from another AI; main moves only by PR.', when: 'At its post; the back edge of the lane\'s workshop lights with each commit, and it lights (gold) or flashes red at its post.', calledBy: 'Every commit and push.', marks: [{ mark: 'Doorman with a barrier', means: 'Karajan as a doorman: no commit gets in without a verdict.' }] },
   { id: 'sonar', kind: 'tool', name: 'SonarQube', does: 'Static analysis and a quality gate on the code you change.', when: 'In each workshop: a light beside the TDD traffic light shows that lane\'s analysis.', calledBy: 'The method, before a commit.', marks: [{ mark: 'Light in each workshop', means: 'Blue and pulsing while the scan runs, then green when the gate passes or red when it fails; off at rest.' }] }, // KJC-TSK-1875
-  { id: 'ledger', kind: 'piece', name: 'Ledger', does: 'Seals every command, verdict and exception in a hash chain: the past cannot be rewritten unseen.', when: 'At its post; it lights (gold) with each seal on a lane\'s work.', calledBy: 'Each sealed event.', marks: [{ mark: 'Accountant with a book', means: 'Karajan as an accountant, eyeshade on: he seals every entry in his book.' }] },
-  { id: 'steward', kind: 'piece', name: 'Steward', does: 'Re-verifies the guarantees on a schedule; stale evidence stops counting.', when: 'At its post; it lights (gold) when it checks a lane\'s work.', calledBy: 'Its schedule.', marks: [{ mark: 'Butler with a tray', means: 'Karajan as a butler: he keeps the house in order on schedule.' }] },
+  { id: 'ledger', kind: 'piece', name: 'Ledger', does: 'Seals every command, verdict and exception in a hash chain: the past cannot be rewritten unseen.', when: 'On the lookout; it lights (gold) with each seal on a lane\'s work.', calledBy: 'Each sealed event.', marks: [{ mark: 'Accountant with a book', means: 'Karajan as an accountant, eyeshade on: he seals every entry in his book.' }] }, // KJC-TSK-1873
+  { id: 'steward', kind: 'piece', name: 'Steward', does: 'Re-verifies the guarantees on a schedule; stale evidence stops counting.', when: 'On the lookout; it lights (gold) when it checks a lane\'s work.', calledBy: 'Its schedule.', marks: [{ mark: 'Butler with a tray', means: 'Karajan as a butler: he keeps the house in order on schedule.' }] }, // KJC-TSK-1873
   {
     id: 'atril', kind: 'tool', name: 'atril',
     does: 'The music stand: skills, commands and subagents, loaded when a task needs them.',

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { lineGroups, lineWidth } from '../public/stage/line-layout.js';
-import { CONSOLE, CREW, PLINTH_WIDTH, POST, ROW_POSTS, STAND, postX } from '../public/stage/layout.js';
+import { CONSOLE, CREW, LOOKOUT, PLINTH_WIDTH, POST, ROW_POSTS, STAND, postX } from '../public/stage/layout.js';
 
 const group = (id) => lineGroups(1).find((g) => g.id === id);
 
@@ -31,7 +31,7 @@ describe('a more compact line', () => {
     // KJC-TSK-1850: every post of the row, Solomon's beside the review's.
     const xs = ROW_POSTS.map(postX);
     for (const [a, b] of xs.slice(1).map((x, i) => [xs[i], x])) expect(b - a).toBeCloseTo(1.1);
-    expect(group('pieces').to - group('pieces').from).toBeCloseTo(ROW_POSTS.length * 1.1);
+    expect(group('pieces').to - group('pieces').from).toBeCloseTo(LOOKOUT.width + ROW_POSTS.length * 1.1); // KJC-TSK-1873: and the lookout
   });
 
   it('fits Karajan\'s team in 5 m, each a robot from the next', () => {

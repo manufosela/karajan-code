@@ -25,7 +25,7 @@ import { PIECE_WALK_MS, gestureAt, withVisit } from './piece-visit.js';
 import { DRONE_TINT } from './drone-tint.js';
 import { reviewsAt, withReviews } from './review-crew.js';
 import { rowBusy } from './row-agents.js';
-import { POST, WORKSHOP, boothAt, postX } from './layout.js';
+import { LOOKOUT, LOOKOUT_PIECES, POST, WORKSHOP, boothAt, lookoutAt, postX } from './layout.js';
 import { tagAt } from './screen.js';
 import { newRelease, readyToRelease, versionLine } from './release.js';
 import { counterRelease, droneAt, releaseFlight, tableCards, watcherAt } from './drone.js';
@@ -236,7 +236,8 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
    */
   const place = (group, pose, act, by, now) => {
     const hop = act?.kind === 'approve' ? 0.25 * Math.sin(Math.PI * act.k) : 0;
-    group.position.set(pose.x, (pose.walking ? 0.08 * Math.abs(Math.sin(now / 110)) : 0) + hop, pose.z);
+    // KJC-TSK-1873: a pose may stand raised (the lookout); its bob and hop go on top.
+    group.position.set(pose.x, (pose.y ?? 0) + (pose.walking ? 0.08 * Math.abs(Math.sin(now / 110)) : 0) + hop, pose.z);
     group.rotation.y = pose.yaw + (act?.kind === 'refuse' ? 0.5 * Math.sin(6 * Math.PI * act.k) * (1 - act.k) : 0);
     group.rotation.x = act?.kind === 'inspect' ? 0.18 + 0.06 * Math.sin(2 * Math.PI * act.k) : 0;
     return pose.away && by ? [overPiece(by, group.position, camera, origin, 'stage-worker')] : [];
@@ -247,8 +248,10 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
    * KJC-TSK-1595: AI review goes out as one copy per review (moveReviews).
    */
   // KJC-TSK-1869: a tint with no piece (TDD) is skipped.
+  // KJC-TSK-1873: a lookout piece's home is its spot up on the lookout; the others, their post in the row.
+  const homeOf = (id) => (LOOKOUT_PIECES.includes(id) ? { ...lookoutAt(id), y: LOOKOUT.height } : { x: postX(id), z: POST.z });
   const movePieces = (now) => Object.keys(DRONE_TINT).filter((id) => pieces[id]).flatMap((id) => {
-    const home = { x: postX(id), z: POST.z };
+    const home = homeOf(id);
     return place(pieces[id].group, { ...home, yaw: 0, walking: false, away: false }, gestureAt(visits[id], now), null, now);
   });
   /**

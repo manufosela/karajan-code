@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { LINE, lineGroups } from '../public/stage/line-layout.js';
-import { BOOTH, CONSOLE, CREW, POST, SENTINEL_POST, STAND, STATIONS, WORKSHOP, postX, workshopX } from '../public/stage/layout.js';
+import { BOOTH, CONSOLE, CREW, LOOKOUT_PIECES, POST, ROW_POSTS, SENTINEL_POST, STAND, WORKSHOP, lookoutAt, postX, workshopX } from '../public/stage/layout.js';
 
 const groups = lineGroups(4);
 const group = (id) => groups.find((g) => g.id === id);
@@ -34,11 +34,12 @@ describe('the left of the line', () => {
   });
 
   it('puts every piece, the Sentinel too, in the pieces\' stretch, in the film\'s order, a post apart, on the line', () => {
-    const xs = STATIONS.filter((id) => !['tdd', 'sonar'].includes(id)).map(postX); // KJC-TSK-1869, 1875: their lights are in each workshop
+    // KJC-TSK-1869, 1875: TDD's and Sonar's lights are in each workshop; KJC-TSK-1873: the lookout's three, then the posts.
+    const xs = [...LOOKOUT_PIECES.map((id) => lookoutAt(id).x), ...ROW_POSTS.map(postX)];
     for (const x of xs) inside(x, 'pieces');
     for (const [a, b] of xs.slice(1).map((x, i) => [xs[i], x])) expect(b - a).toBeGreaterThan(1);
     expect(POST.z).toBe(LINE.z);
-    expect(SENTINEL_POST.x).toBe(postX('sentinel'));
+    expect(SENTINEL_POST.x).toBe(lookoutAt('sentinel').x);
     expect(SENTINEL_POST.z).toBe(LINE.z);
   });
 
