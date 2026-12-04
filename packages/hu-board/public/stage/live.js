@@ -244,7 +244,8 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
    * and gestures from there; KJC-TSK-1854: TDD's traffic light never gets a visit.
    * KJC-TSK-1595: AI review goes out as one copy per review (moveReviews).
    */
-  const movePieces = (now) => Object.keys(DRONE_TINT).flatMap((id) => {
+  // KJC-TSK-1869: a tint with no piece (TDD) is skipped.
+  const movePieces = (now) => Object.keys(DRONE_TINT).filter((id) => pieces[id]).flatMap((id) => {
     const home = { x: postX(id), z: POST.z };
     return place(pieces[id].group, { ...home, yaw: 0, walking: false, away: false }, gestureAt(visits[id], now), null, now);
   });

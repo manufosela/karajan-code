@@ -2,7 +2,7 @@
 // their posts at the back; Karajan, kaRAGan and kaWATCHan at the ends of the
 // row, with atril by kaRAGan. Nothing here moves on its own.
 import * as THREE from 'three';
-import { CREW, POST, SCALE, SENTINEL_POST, STAND, STATIONS, postX } from './layout.js';
+import { CREW, POST, ROW_POSTS, SCALE, SENTINEL_POST, STAND, STATIONS, postX } from './layout.js';
 import { robotFor } from './agents-floor.js';
 import { rowAgents } from './row-agents.js';
 import { createRobot } from './cast/robot.js';
@@ -93,9 +93,10 @@ export function populate(scene) {
   place(stand.group, STAND, SCALE.stand);
   // KJC-TSK-1850: the review post is the reviewer's agent figure; Solomon's stands right after it.
   const posts = { review: agentPost('review'), solomon: agentPost('solomon') };
-  const pieces = Object.fromEntries(STATIONS.map((id, i) => {
+  // KJC-TSK-1869: only the pieces with a post in the row (TDD's light is in each workshop).
+  const pieces = Object.fromEntries(STATIONS.filter((id) => ROW_POSTS.includes(id)).map((id) => {
     if (posts[id]) return [id, posts[id]];
-    const piece = pieceFor(id, i);
+    const piece = pieceFor(id, STATIONS.indexOf(id));
     // ADR 0048: each piece waits at its post; the Sentinel watches from its raised one.
     if (id === 'sentinel') {
       place(piece.group, SENTINEL_POST, SCALE.piece);
