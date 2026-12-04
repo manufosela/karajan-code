@@ -9,6 +9,12 @@ const NOTHING = [
   /no (?:me )?qued(?:an?|ar(?:me)?) (?:trabajo|nada|tareas)/i,
   /sin trabajo|no (?:tengo|tener|hay) (?:m[aá]s )?(?:trabajo|tareas)/i,
 ];
+// KJC-TSK-1866: the work is finished ("tarea terminada", "he terminado", "haber completado"); never the
+// subjunctive of what it waits for ("a que termine…").
+const FINISHED = [
+  /\b(?:tareas?|trabajos?) (?:terminad|acabad|completad|hech)[oa]s?\b/i,
+  /\b(?:haber|he|hemos) (?:terminado|acabado|completado)\b/i,
+];
 // Words that ask the person: "your…" and "you", and the verbs a stop line asks them with.
 const YOU = /(?:^|[\s(,])(?:tus?|t[uú]|ti)(?=[\s,.;:)]|$)/i;
 const ASKS = /apruebes|decidas|elijas|confirmes|teclees|firmes|respondas|\bOTP\b/i;
@@ -49,6 +55,6 @@ export function stopLine(text) {
 export function waitOf(text) {
   const line = stopLine(text);
   if (!line) return null;
-  if (NOTHING.some((said) => said.test(line))) return 'done';
+  if ([...NOTHING, ...FINISHED].some((said) => said.test(line))) return 'done';
   return asksPerson(line) ? 'person' : 'process';
 }
