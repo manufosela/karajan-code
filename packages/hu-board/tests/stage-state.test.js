@@ -242,4 +242,20 @@ describe('GET /api/stage/state', () => {
     expect(answered).toEqual(['ping', 'stage']);
     expect(body.lanes[1]).toMatchObject({ lane: 'pay', pipeline: 'running', status: { state: 'waiting-merge', why: 'pipeline running' } });
   });
+
+  // KJC-TSK-1865: each session at work carries the Claude account whose home holds its record.
+  it('gives each session at work its Claude account', async () => {
+    writeFileSync(kj('harness', 'agent-activity.jsonl'), jsonl({ at: new Date().toISOString(), agent: 'claude', role: 'host', phase: 'start', id: 's1', tool: 'Bash' }));
+    mkdirSync(join(tmp, 'user', '.claude-tribbu', 'sessions'), { recursive: true });
+    writeFileSync(join(tmp, 'user', '.claude-tribbu', 'sessions', '1.json'), JSON.stringify({ sessionId: 's1', updatedAt: 1 }));
+    const home = process.env.HOME;
+    process.env.HOME = join(tmp, 'user');
+    try {
+      const { slug, app } = await serve();
+      const { body } = await request(app).get(`/api/stage/state?project=${slug}`).expect(200);
+      expect(body.lanes[0].working).toMatchObject([{ id: 's1', account: 'claude-tribbu' }]);
+    } finally {
+      process.env.HOME = home;
+    }
+  });
 });

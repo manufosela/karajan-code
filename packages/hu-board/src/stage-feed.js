@@ -11,6 +11,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import { watch as chokidarWatch } from 'chokidar';
 
 import { isLaneDir, LANE_HOMES, listLanes } from './lanes.js';
+import { sessionAccount } from './session-accounts.js';
 import { withSessionName } from './session-names.js';
 import { HANDOFFS_DIR, pendingHandoffs, pendingMail } from './stage-mail.js';
 
@@ -164,7 +165,7 @@ export function createTail(file) {
  * Watches one project and sends its stage events, tagged with `project`, to
  * `send`. Returns the function that stops the watch.
  */
-export function watchStageFeed(projectDir, send, { project, watch = chokidarWatch, warn = console.warn } = {}) {
+export function watchStageFeed(projectDir, send, { project, watch = chokidarWatch, warn = console.warn, accountOf = sessionAccount } = {}) {
   const root = join(projectDir, '.karajan');
   const reviews = join(root, 'reviews');
   const traceEvents = [['denials.jsonl', denialEvent], ['commit-gate.jsonl', gateEvent], ['agent-activity.jsonl', activityEvent], ['cards.jsonl', cardEvent], ['method.jsonl', methodEvent], ['tests.jsonl', testRunEvent]];
@@ -174,8 +175,9 @@ export function watchStageFeed(projectDir, send, { project, watch = chokidarWatc
   ]);
   const tails = new Map([...logs.keys()].map((file) => [file, createTail(file)]));
   const emit = (event, raw, file) => {
-    // KJC-TSK-1483: a host's robot says its session's name.
-    if (event) send({ ...withSessionName(event), project });
+    // KJC-TSK-1483: a host's robot says its session's name; KJC-TSK-1865: its lane's plate, its Claude account.
+    const account = event?.role === 'host' && event.id ? accountOf(event.id) : null;
+    if (event) send({ ...withSessionName(event), ...(account ? { account } : {}), project });
     else warn(`[stage-feed] skipped an unreadable record in ${file}`);
   };
   const onFile = (file) => {

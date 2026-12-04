@@ -85,34 +85,63 @@ export function laneStatuses(names, { lanes = [], working: listed = [], cards = 
   return new Map(names.map((lane) => {
     // KJC-TSK-1577: a teammate's lane that came live, before the board lists it, is theirs too.
     const { remote, owner, title, remoteWorking } = byLane.get(lane) ?? (lane.includes('@') ? { remote: true, owner: lane.split('@')[1], title: plateName(lane) } : {});
+    const mine = working.filter((w) => (w.lane ?? MAIN_LANE) === lane);
     const status = laneStatus({
       lane,
       remote, owner, title, remoteWorking,
       branch: byLane.get(lane)?.branch,
       pipeline: byLane.get(lane)?.pipeline,
-      working: working.filter((w) => (w.lane ?? MAIN_LANE) === lane),
+      working: mine,
       mail: box.get(lane) ?? 0,
     }, homed);
+    // KJC-TSK-1865: the sessions in the lane, for its plate (kj code and subagents are no session).
+    const sessions = onceById(mine.filter((w) => w.role === 'host'));
     // KJC-TSK-1546: what someone wrote it waits for (kj worktree note), kept as text.
     const note = byLane.get(lane)?.note;
     // HU-4211: and how many unread link messages wait for it.
     const unread = byLane.get(lane)?.unread;
-    return [lane, { ...status, ...(note ? { note } : {}), ...(unread === undefined ? {} : { unread }) }];
+    return [lane, { ...status, ...(note ? { note } : {}), ...(unread === undefined ? {} : { unread }), ...(sessions.length ? { sessions } : {}) }];
   }));
+}
+
+/** KJC-TSK-1865: each session once by id, the first seen kept (the board's, with name and account); no id, kept. */
+function onceById(hosts) {
+  const seen = new Set();
+  return hosts.filter((h) => {
+    if (h.id === undefined) return true;
+    if (seen.has(h.id)) return false;
+    seen.add(h.id);
+    return true;
+  });
 }
 
 /**
  * The line under a lane's name: nothing while it works; its note, quoted, when it has one;
  * what it waits for; else its state and why.
  */
-export function statusLine({ state, why, note, owner, unread = 0 }) {
+export function statusLine({ state, why, note, owner, unread = 0, sessions = [] }) {
   // HU-4211: the unread link messages that wait for the lane close the line.
   const mail = unread > 0 ? `${unread} unread` : '';
-  return [baseLine({ state, why, note, owner }), mail].filter(Boolean).join(' · ');
+  return [baseLine({ state, why, note, owner, sessions }), mail].filter(Boolean).join(' · ');
 }
 
-function baseLine({ state, why, note, owner }) {
-  if (state === 'working') return owner ? `@${owner}` : '';
+/** KJC-TSK-1865: what the first session waits for, said after its name only when the lane's state agrees. */
+const SESSION_WAITS = { person: ['waiting-person', 'waits for you'], rest: ['idle', 'rests'], done: ['idle', 'is done'] };
+
+/** KJC-TSK-1865: the first session's name and how many more; each account once, in order. */
+function sessionParts(sessions) {
+  const [first] = sessions;
+  const more = sessions.length > 1 ? ` +${sessions.length - 1}` : '';
+  const who = first?.name ? `${first.name}${more}` : '';
+  const accounts = [...new Set(sessions.map((s) => s.account).filter(Boolean))].join(', ');
+  return { who, accounts };
+}
+
+function baseLine({ state, why, note, owner, sessions }) {
+  const { who, accounts } = sessionParts(sessions);
+  if (state === 'working') return owner ? `@${owner}` : [who, accounts].filter(Boolean).join(' · ');
   if (note) return `“${note}”`;
+  const [agrees, waits] = SESSION_WAITS[sessions[0]?.waiting] ?? [];
+  if (who && state === agrees && (state === 'idle' || why === 'its host waits for you')) return `${who} ${waits}`;
   return state.startsWith('waiting-') ? why : `${state}: ${why}`;
 }
