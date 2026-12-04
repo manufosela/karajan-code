@@ -1,4 +1,7 @@
 /**
+ * HU-5314: not wired while rooms are closed. roomJoin answers 410 (room-closed.js) and never
+ * calls admitToRoom; this file stays for the next design, which reuses roomKey.
+ *
  * KJC-TSK-1566 (ADR 0056, point 4): who may enter a repository's room. A board proves who it is
  * with its GitHub token: GitHub tells its login and its permission on the repository, and only
  * write, maintain or admin get in. The token is used for those two reads and never kept.
