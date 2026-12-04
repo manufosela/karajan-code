@@ -12,8 +12,8 @@ describe("film pieces", () => {
   it("stands a stage character on the plinth, keeping the light, the catch and the shake", () => {
     // KJC-TSK-1713: an optional tint paints the plinth; the film leaves it out.
     expect(frame).toContain("export function createPiece(index, name, { kind, character, tint = null })");
-    for (const api of ["setLight(gold, red = 0)", "catch(level)", "shake(amount, t)"]) expect(frame).toContain(api);
-    for (const call of ["character.setLight(gold, red)", "character.catch(level)", "character.shake(amount, t)"]) {
+    for (const api of ["setLight(gold, red = 0, busy = 0)", "catch(level)", "shake(amount, t)"]) expect(frame).toContain(api);
+    for (const call of ["character.setLight(gold, red, busy)", "character.catch(level)", "character.shake(amount, t)"]) {
       expect(frame).toContain(call);
     }
   });
@@ -69,6 +69,14 @@ describe("film cast", () => {
   it("flashes the TDD light red as a diff lands, then green", () => {
     expect(score).toContain("Math.max(pulse(t, rogueLand, 0.3), pulse(t, land, 0.3))");
     expect(score).toMatch(/i === 0/);
+  });
+
+  it("turns the Sonar light blue for an instant as the diff lands, then green; only on its slot", () => {
+    expect(score).toContain("import { CHARACTER_IDS } from './stage-characters.js'");
+    expect(score).toContain("CHARACTER_IDS.indexOf('sonar')");
+    expect(score).toMatch(/i === SONAR_SLOT \? pulse\(t, land, 0\.3\) : 0/);
+    expect(score).toContain("piece.setLight(Math.max(byRogue, byHonest), red, scanning)");
+    expect(score).not.toMatch(/i === 4\b/);
   });
 
   it("passes the diff between raised hands, and lets AI review shake its head before the throw", () => {

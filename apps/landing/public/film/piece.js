@@ -35,11 +35,11 @@ export function createPiece(index, name, { kind, character, tint = null }) {
   group.add(plinth, plate, character.group);
   return {
     group,
-    /** gold: earned light (0..1), in the piece's own colour; red: refusal flash (0..1). */
-    setLight(gold, red = 0) {
+    /** gold: earned light (0..1), in the piece's own colour; red: refusal flash (0..1); busy: work under way (0..1). */
+    setLight(gold, red = 0, busy = 0) {
       stone.emissive.copy(look.glow).multiplyScalar(gold * 0.16).lerp(RED.clone().multiplyScalar(0.55), red);
       plateMaterial.color.setScalar(0.55 + 0.45 * Math.max(gold, red));
-      character.setLight(gold, red);
+      character.setLight(gold, red, busy);
     },
     /** Raises the character's hands (0..1) to catch or hold the diff. */
     catch(level) { character.catch(level); },

@@ -3,10 +3,12 @@ import { DIFF_SIZE } from './props.js';
 import { PIECE } from './piece.js';
 import { STAFF } from './stage.js';
 import { conductorAt, walkerAt } from './cast.js';
+import { CHARACTER_IDS } from './stage-characters.js';
 import { T, SLOTS, REFUSING_PIECE, VERDICT_X, SPAWN_X, span, easeInOut, easeOut, easeIn, lerp, pulse, hops, blinkAt } from './timeline.js';
 
 const Z = STAFF.z;
 const REST = DIFF_SIZE / 2;
+const SONAR_SLOT = CHARACTER_IDS.indexOf('sonar');
 // The diff travels between the pieces' raised hands.
 const HANDS = PIECE.catchY;
 const PEDESTAL_TOP = 0.6 + REST;
@@ -71,7 +73,9 @@ function cubesAt(t, cast) {
     // TDD (slot 0): a landing diff first fails its test (red), then passes (the earned green).
     const testFirst = i === 0 ? Math.max(pulse(t, rogueLand, 0.3), pulse(t, land, 0.3)) : 0;
     const red = Math.max(refused, testFirst);
-    piece.setLight(Math.max(byRogue, byHonest), red);
+    // SonarQube: blue for an instant while the landed diff is scanned, then green when the gate passes.
+    const scanning = i === SONAR_SLOT ? pulse(t, land, 0.3) : 0;
+    piece.setLight(Math.max(byRogue, byHonest), red, scanning);
     if (t > T.end) piece.setLight(0.85 + 0.15 * Math.sin(t * 1.4 + i * 0.7));
     piece.catch(Math.max(near(rogueX, SLOTS[i]), near(honestX, SLOTS[i])));
   });
