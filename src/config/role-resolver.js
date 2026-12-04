@@ -61,7 +61,7 @@ export function isModelCompatible(agent, model) {
 
 // Roles that inherit provider/model from the coder when not explicitly configured
 const CODER_INHERITED_ROLES = new Set([
-  "planner", "refactorer", "solomon", "researcher", "tester", "security",
+  "planner", "refactorer", "solomon", "researcher", "security",
   "impeccable", "triage", "discover", "architect", "audit",
   "hu_reviewer", "hu-reviewer",
   "spec_reviewer", "spec-reviewer",
@@ -100,7 +100,8 @@ function resolveModel(roleConfig, role, config) {
   return { model: null, inherited: false };
 }
 
-export function resolveRole(config, role) {
+/** The generic path: declared role, else the legacy key or the coder it inherits. resolveTester builds on it. */
+function resolveDeclaredRole(config, role) {
   const roles = config?.roles || {};
   const roleConfig = roles[role] || {};
   const legacyCoder = config?.coder || null;
@@ -117,11 +118,29 @@ export function resolveRole(config, role) {
   return { provider, model };
 }
 
+/** HU-5327: one source of truth, the tester resolves through resolveTester (Solomon default, refused when it is the coder). */
+export function resolveRole(config, role) {
+  return role === "tester" ? resolveTester(config) : resolveDeclaredRole(config, role);
+}
+
+/** HU-5327: who writes a card's tests: roles.tester, else Solomon's agent and model; never the coder (ADR 2026-11-27).
+ * @returns {{provider: string, model: string|null, source: "tester"|"solomon"}|{provider: null, refused: string}}
+ */
+export function resolveTester(config) {
+  const declared = resolveDeclaredRole(config, "tester");
+  const source = declared.provider ? "tester" : "solomon";
+  const { provider, model } = declared.provider ? declared : resolveDeclaredRole(config, "solomon");
+  if (!provider) return { provider: null, refused: "no agent resolves for the tester (roles.tester nor roles.solomon)" };
+  if (provider === resolveDeclaredRole(config, "coder").provider) return { provider: null, refused: `the tester (${source}: ${provider}) is the coder's agent` };
+  return { provider, model, source };
+}
+
 // Pipeline roles checked when commandName is "run": [pipelineKey, roleName]
+// HU-5327: no tester here; kj run is retired (5.0) and a refused tester is enforced where tests are written, kj test (HU-5329).
 const RUN_PIPELINE_ROLES = [
   ["reviewer", "reviewer"], ["triage", "triage"], ["planner", "planner"],
   ["refactorer", "refactorer"], ["researcher", "researcher"],
-  ["tester", "tester"], ["security", "security"], ["impeccable", "impeccable"]
+  ["security", "security"], ["impeccable", "impeccable"]
 ];
 
 // Direct command-to-role mapping for non-"run" commands
