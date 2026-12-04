@@ -41,10 +41,26 @@ function network({ joinStatus = 200 } = {}) {
 }
 const run = async (cmd, args) => ({ exitCode: 0, stdout: cmd === 'git' ? 'https://github.com/manufosela/karajan-code.git' : `gh-token-${args.join('-')}` });
 
+// HU-5313: the gh token only goes to the rooms of the repositories listed in KJ_ROOM_REPOS.
+const ALLOW = { KJ_ROOM: 'on', KJ_ROOM_REPOS: 'manufosela/karajan-code' };
+
 describe('openSession', () => {
+  it('runs no gh and calls no fetch for a repository missing from KJ_ROOM_REPOS, and says why (HU-5313)', async () => {
+    const said = [];
+    const ran = [];
+    const { fetch, calls } = network();
+    const spy = async (cmd, args) => { ran.push(cmd); return run(cmd, args); };
+    for (const env of [{}, { KJ_ROOM: 'on' }, { KJ_ROOM: 'on', KJ_ROOM_REPOS: 'other/repo, x/y' }]) {
+      expect(await openSession('/w/kc', { fetch, run: spy, now: () => 0, log: { warn: (m) => said.push(m) }, env })).toBeNull();
+    }
+    expect(ran).toEqual(['git', 'git', 'git']);
+    expect(calls).toEqual([]);
+    expect(said[0]).toBe('[room] /w/kc: manufosela/karajan-code is not in KJ_ROOM_REPOS, no token is sent');
+  });
+
   it('joins the room of the repository with the gh token in X-GitHub-Token and signs in', async () => {
     const { fetch, calls } = network();
-    const session = await openSession('/w/kc', { fetch, run, now: () => 0 });
+    const session = await openSession('/w/kc', { fetch, run, now: () => 0, env: ALLOW });
     expect(session).toMatchObject({ login: 'manufosela', room: 'manufosela~karajan-code', repo: 'manufosela/karajan-code' });
     const join = calls.find((c) => c.url.endsWith('/roomJoin'));
     expect(join.init.headers['X-GitHub-Token']).toBe('gh-token-auth-token');
@@ -56,7 +72,7 @@ describe('openSession', () => {
   it('refreshes the id token a while before it expires, and only then', async () => {
     const { fetch, calls } = network();
     let t = 0;
-    const session = await openSession('/w/kc', { fetch, run, now: () => t });
+    const session = await openSession('/w/kc', { fetch, run, now: () => t, env: ALLOW });
     t = 50 * 60 * 1000;
     expect(await session.idToken()).toBe('id-1');
     t = 56 * 60 * 1000;
@@ -68,8 +84,8 @@ describe('openSession', () => {
     const said = [];
     const log = { warn: (m) => said.push(m) };
     const gitlab = async (cmd) => ({ exitCode: 0, stdout: cmd === 'git' ? 'https://gitlab.com/a/b.git' : 'tok' });
-    expect(await openSession('/w/x', { fetch: network().fetch, run: gitlab, now: () => 0, log })).toBeNull();
-    expect(await openSession('/w/kc', { fetch: network({ joinStatus: 403 }).fetch, run, now: () => 0, log })).toBeNull();
+    expect(await openSession('/w/x', { fetch: network().fetch, run: gitlab, now: () => 0, log, env: ALLOW })).toBeNull();
+    expect(await openSession('/w/kc', { fetch: network({ joinStatus: 403 }).fetch, run, now: () => 0, log, env: ALLOW })).toBeNull();
     expect(said).toEqual([
       '[room] /w/x: its origin is not a GitHub repository',
       '[room] /w/kc: the room of manufosela/karajan-code refused it (HTTP 403)',
@@ -78,7 +94,7 @@ describe('openSession', () => {
 
   it('fails, to be tried again, for a passing reason (KJC-TSK-1579)', async () => {
     const noGh = async (cmd) => (cmd === 'git' ? run(cmd, []) : { exitCode: 1, stdout: '' });
-    await expect(openSession('/w/kc', { fetch: network().fetch, run: noGh, now: () => 0 })).rejects.toThrow('gh gives no token');
-    await expect(openSession('/w/kc', { fetch: network({ joinStatus: 503 }).fetch, run, now: () => 0 })).rejects.toThrow('HTTP 503');
+    await expect(openSession('/w/kc', { fetch: network().fetch, run: noGh, now: () => 0, env: ALLOW })).rejects.toThrow('gh gives no token');
+    await expect(openSession('/w/kc', { fetch: network({ joinStatus: 503 }).fetch, run, now: () => 0, env: ALLOW })).rejects.toThrow('HTTP 503');
   });
 });
