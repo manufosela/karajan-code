@@ -1,18 +1,19 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// KJL-TSK-0160: each home shows the still of the Factory, lazily, and links to its article.
+// KJL-TSK-0160: each home links to the Factory article. KJL-TSK-0170: from the cast
+// block, without the still, whose Play and Restart buttons could not be pressed.
 const read = (path) => readFileSync(new URL(`../../apps/landing/public/${path}`, import.meta.url), "utf8");
-const block = (html) => html.match(/<section class="band" id="factory">[\s\S]*?<\/section>/)?.[0] ?? "";
+const block = (html) => html.match(/<section class="band cast-band" id="cast">[\s\S]*?<\/section>/)?.[0] ?? "";
 
 describe.each([
   ["index.html", "/factory/"],
   ["es/index.html", "/es/factory/"],
-])("the Factory block of %s", (home, article) => {
+])("the Factory link of %s", (home, article) => {
   const html = read(home);
 
-  it("shows the still without weighing on the first paint", () => {
-    expect(block(html)).toMatch(/<img src="\/img\/factory-hu-3870\.jpg" width="1568" height="684" loading="lazy" decoding="async" alt="[^"]+">/);
+  it("no longer shows the still of the Factory", () => {
+    expect(html).not.toContain("factory-hu-3870.jpg");
   });
 
   it("links to the article in its own language", () => {

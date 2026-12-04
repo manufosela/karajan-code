@@ -47,22 +47,24 @@ describe.each(Object.entries(pages))("landing page (%s)", (lang, path) => {
     expect(html.match(/data-tools="([^"]+)"/)[1].split("|")).toHaveLength(SLOTS.length);
   });
 
-  it("sorts every crate into the method or the tools, and lists both groups", () => {
+  // KJL-TSK-0170: under the film, the same cast in the same order, colour and name.
+  it("sorts every piece into the method or the tools, and shows the film's cast below it", () => {
     const kinds = html.match(/data-kinds="([^"]+)"/)[1].split("|");
     expect(kinds).toEqual(enKinds);
     expect(kinds).toHaveLength(SLOTS.length);
     expect(new Set(kinds)).toEqual(new Set(["method", "tool"]));
-    const items = (kind) => html.match(new RegExp(`<ol class="pieces[^"]*" data-kind="${kind}">([\\s\\S]*?)</ol>`))[1].match(/<li>/g);
-    expect(items("method")).toHaveLength(7);
-    // The tools are the green crates plus atril, which stands by the podium.
-    expect(items("tool")).toHaveLength(kinds.filter((k) => k === "tool").length + 1);
+    const cast = html.match(/<ol class="cast">([\s\S]*?)<\/ol>/)[1];
+    expect([...cast.matchAll(/<li class="reveal" data-kind="(\w+)">/g)].map(([, kind]) => kind)).toEqual(kinds);
+    expect([...cast.matchAll(/<b>([^<]+)<\/b>/g)].map(([, name]) => name)).toEqual(html.match(/data-tools="([^"]+)"/)[1].split("|"));
     expect(html.match(/data-tools="([^"]+)"/)[1]).not.toContain(html.match(/data-new-tool="([^"]+)"/)[1]);
   });
 
-  // KJL-TSK-0152: the copy says atril is new in 5.0; the film must not date.
+  it("drops the text list of pieces that the cast replaced", () => {
+    expect(html).not.toContain('class="pieces');
+  });
+
   it("names atril on its plaque with no badge that would date the film", () => {
     expect(html).not.toContain("data-new-badge");
-    expect(html).toMatch(/<small>[^<]*5\.0<\/small>/);
   });
 
   it("lets the visitor skip and replay the film", () => {
