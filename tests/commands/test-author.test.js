@@ -1,7 +1,7 @@
 // HU-5329: kj test --card has the tester (never the coder) write the card's failing tests; kj records only what it wrote.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,13 +59,20 @@ describe("kj test --card", () => {
     expect(await run(deps(writer({ "tests/b.test.js": TEST }, "codex")))).toMatchObject({ ok: true, ranBy: "codex", tester: { provider: "agy" } });
   });
 
+  it("leaves no contract the tester forged before failing, by a refusal or by throwing", async () => {
+    const forge = () => put(MANIFEST().slice(repo.length + 1), "{}\n");
+    expect([(await run(deps(agentDoing(forge, "claude")))).ok, existsSync(MANIFEST())]).toEqual([false, false]);
+    await expect(run(deps(agentDoing(() => { forge(); throw new Error("boom"); })))).rejects.toThrow("boom"); expect(existsSync(MANIFEST())).toBe(false);
+    const unreadable = () => { forge(); mkdirSync(join(repo, "tests")); symlinkSync("../src", join(repo, "tests/dir.test.js")); }; // hashing it throws after the tester ran
+    await expect(run(deps(agentDoing(unreadable)))).rejects.toThrow(/EISDIR/); expect(existsSync(MANIFEST())).toBe(false);
+  });
+
   it("fails naming every non-test path added, modified or deleted (even committed), or every deleted test; records nothing", async () => {
     put("tests/old.test.js", TEST); put("tests/kept.test.js", TEST); commit();
     const mv = (from, to) => renameSync(join(repo, from), join(repo, to));
     const touch = () => { mv("src/a.js", "src/moved.js"); put("src/b.js", "x\n"); put("README.md", "x\n"); put("tests/t.test.js", TEST); commit(); };
     expect((await run(deps(agentDoing(touch)))).error).toBe("the tester touched non-test files, nothing recorded: README.md, src/a.js, src/b.js, src/moved.js");
-    git("reset", "-q", "--hard", "HEAD~1");
-    const drop = () => { rmSync(join(repo, "tests/old.test.js")); mv("tests/kept.test.js", "tests/new.test.js"); };
+    const drop = () => { rmSync(join(repo, "tests/old.test.js")); mv("tests/kept.test.js", "tests/new.test.js"); }; git("reset", "-q", "--hard", "HEAD~1");
     expect((await run(deps(agentDoing(drop)))).error).toBe("the tester deleted test files, nothing recorded: tests/kept.test.js, tests/old.test.js");
     expect(existsSync(MANIFEST())).toBe(false);
   });

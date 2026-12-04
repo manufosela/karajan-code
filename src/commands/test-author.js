@@ -26,28 +26,29 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   const tester = resolveTester(config);
   if (tester.refused) return refuse(logger, `${tester.refused}: set roles.tester.provider (and model) to an agent other than the coder`);
   await d.assertAgentsAvailable([tester.provider]);
-  fs.rmSync(contractFile(projectDir, card.huId), { force: true }); // the tester is about to run: written again only if it succeeds
-  const base = headCommit(projectDir); // the tree is clean: every change from here on is the tester's, even one it commits
-  const result = await runTester({ config, flags, card, tester, logger, deps: d });
-  if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`);
-  const ranBy = result.provider ?? tester.provider;
-  if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`);
-  const changes = treeChanges(projectDir, base);
-  const notTests = changes.filter((c) => !isTestFile(c.path)).map((c) => c.path);
-  if (notTests.length) return refuse(logger, `the tester touched non-test files, nothing recorded: ${notTests.join(", ")}`);
-  const deleted = changes.filter((c) => c.status === "D").map((c) => c.path);
-  if (deleted.length) return refuse(logger, `the tester deleted test files, nothing recorded: ${deleted.join(", ")}`);
-  const files = changes.map(({ path }) => ({ path, sha256: sha256Of(join(projectDir, path)) }));
-  if (!files.length) return refuse(logger, "the tester wrote no test, nothing recorded");
-  return record({ projectDir, logger, manifest: { card: card.huId, tester, ranBy, files, red: "unverified", at: new Date().toISOString() } });
+  let recorded = null; // the tester runs outside the sandbox (kj test *): from here on only a contract kj writes survives
+  try {
+    const base = headCommit(projectDir); // the tree is clean: every change from here on is the tester's, even one it commits
+    const result = await runTester({ config, flags, card, tester, logger, deps: d });
+    if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`);
+    const ranBy = result.provider ?? tester.provider;
+    if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`);
+    const changes = treeChanges(projectDir, base);
+    const notTests = changes.filter((c) => !isTestFile(c.path)).map((c) => c.path);
+    if (notTests.length) return refuse(logger, `the tester touched non-test files, nothing recorded: ${notTests.join(", ")}`);
+    const deleted = changes.filter((c) => c.status === "D").map((c) => c.path);
+    if (deleted.length) return refuse(logger, `the tester deleted test files, nothing recorded: ${deleted.join(", ")}`);
+    if (!changes.length) return refuse(logger, "the tester wrote no test, nothing recorded");
+    const files = changes.map(({ path }) => ({ path, sha256: sha256Of(join(projectDir, path)) }));
+    recorded = record({ projectDir, logger, manifest: { card: card.huId, tester, ranBy, files, red: "unverified", at: new Date().toISOString() } });
+    return recorded;
+  } finally { if (!recorded) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); }
 }
 
-async function runTester({ config, flags, card, tester, logger, deps }) {
-  const rag = await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger });
-  const prompt = buildTesterPrompt({ card, rag: rag?.section ?? null });
+async function runTester({ config, flags, card, tester, logger, deps }) { // one attempt, no fallback chain: a fallback could hand the tests to the coder's agent
+  const prompt = buildTesterPrompt({ card, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
   const agent = deps.createAgent(tester.provider, withRoleModel(config, "tester", tester.provider, tester.model), logger);
   const progress = createCliProgressReporter({ role: "tester", quiet: Boolean(flags.brief) });
-  // One attempt with the resolved tester, no fallback chain: a fallback could hand the tests to the coder's agent.
   const result = await agent.runTask({ prompt, onOutput: progress.onOutput, role: "tester" }).catch((err) => { progress.finish("failed"); throw err; });
   progress.finish(result.ok ? "done" : "failed");
   return result;

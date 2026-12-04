@@ -54,19 +54,15 @@ describe("linesSince (HU-4619)", () => {
     expect(measure()).toEqual({ linesAdded: 0, linesRemoved: 0 });
   });
 });
-
 it("treeChanges lists what changed against a commit, a rename as delete plus add, untracked as added, never kj's own state (HU-5329)", () => {
   fs.mkdirSync(path.join(repo, ".kj")); fs.writeFileSync(path.join(repo, ".kj", "run.log"), "a\n");
   const [clean, base] = [treeIsClean(repo), headCommit(repo)];
   git("mv", "a.js", "renamed.js"); fs.writeFileSync(path.join(repo, "new.js"), "x\n"); expect([clean, treeIsClean(repo)]).toEqual([true, false]);
-  git("commit", "-qm", "moved");
-  expect(treeChanges(repo, base).map((c) => `${c.status} ${c.path}`).toSorted()).toEqual(["A new.js", "A renamed.js", "D a.js"]);
+  git("commit", "-qm", "moved"); expect(treeChanges(repo, base).map((c) => `${c.status} ${c.path}`).toSorted()).toEqual(["A new.js", "A renamed.js", "D a.js"]);
 });
-it("treeChanges counts a non-test change staged and then restored in the working tree, once (HU-5329)", () => {
+it("treeChanges counts a change staged then restored in the tree once, and a file staged as new then deleted (AD) as a deletion (HU-5329)", () => {
   fs.writeFileSync(path.join(repo, "a.js"), "staged\n"); git("add", "a.js"); git("restore", "--source=HEAD", "a.js");
   expect([treeIsClean(repo), treeChanges(repo, headCommit(repo))]).toEqual([false, [{ status: "M", path: "a.js" }]]);
-});
-it("treeChanges reports a file staged as new and then deleted from the working tree (AD) as a deletion (HU-5329)", () => {
   fs.writeFileSync(path.join(repo, "t.test.js"), "x\n"); git("add", "t.test.js"); fs.rmSync(path.join(repo, "t.test.js"));
-  expect(treeChanges(repo, headCommit(repo))).toEqual([{ status: "D", path: "t.test.js" }]);
+  expect(treeChanges(repo, headCommit(repo))).toEqual([{ status: "M", path: "a.js" }, { status: "D", path: "t.test.js" }]);
 });
