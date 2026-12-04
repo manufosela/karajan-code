@@ -17,10 +17,12 @@ const agentDoing = (act, provider) => ({ runTask: vi.fn(async () => { act(); ret
 const writer = (files, provider) => agentDoing(() => Object.entries(files).forEach(([p, t]) => put(p, t)), provider);
 const MANIFEST = () => join(repo, ".karajan/harness/test-contract/HU-7.json");
 const deps = (agent, cardValue = card) => ({ resolveCardContext: vi.fn(async () => cardValue), assertAgentsAvailable: vi.fn(),
-  createAgent: vi.fn(() => agent), resolveRagContext: vi.fn(async () => null) });
+  createAgent: vi.fn(() => agent), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), runTestFiles: vi.fn() });
 const run = (d, cfg = config()) => testAuthorCommand({ config: cfg, logger, flags: { card: "HU-7" }, deps: d });
 const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
 const commit = () => { git("add", "-A"); git("commit", "-qm", "c"); };
+const reportedTo = (args, report) => { const file = args.find((a) => a.startsWith("--outputFile=")).slice(13); writeFileSync(file, JSON.stringify(report)); return file; };
+const failing = () => ({ testResults: [{ name: join(repo, "tests/s.test.js"), status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["AssertionError: x"] }] }] });
 
 beforeEach(() => {
   [repo, logger] = [mkdtempSync(join(tmpdir(), "kj-test-author-")), createNoopLoggerWithContext()];
@@ -78,5 +80,38 @@ describe("kj test --card", () => {
     const paths = ["tests/edited.test.js", "pkg/__tests__/a.js", "test_x.py", "src/a.spec.ts", "go/a_test.go"];
     const { files } = await run(deps(writer({ "tests/old.test.js": TEST, ...Object.fromEntries(paths.map((p) => [p, `${TEST}// new\n`])) })));
     expect(files.map((f) => f.path).toSorted()).toEqual(paths.toSorted());
+  });
+  // HU-5332: the tester's files run with the project's runner; only tests that fail before the code exists are recorded.
+  it("runs only the new tests, records them verified red from the runner's report (removed), hashed before; a run that changes files records nothing", async () => {
+    put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } })); commit();
+    const d = deps(writer({ "tests/s.test.js": TEST })); let reportFile;
+    const runWriting = (files) => ({ args }) => { reportFile = reportedTo(args, failing()); Object.entries(files).forEach(([p, t]) => put(p, t)); return { exitCode: 1, output: "" }; };
+    d.runTestFiles.mockImplementation(runWriting({}));
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified", files: [{ path: "tests/s.test.js", sha256: createHash("sha256").update(TEST).digest("hex") }] });
+    expect(d.runTestFiles).toHaveBeenCalledWith({ command: "npx", args: ["vitest", "run", "--reporter=json", `--outputFile=${reportFile}`, "tests/s.test.js"], cwd: repo });
+    expect([reportFile.startsWith(tmpdir()), existsSync(reportFile), JSON.parse(readFileSync(MANIFEST(), "utf8")).red]).toEqual([true, false, "verified"]);
+    git("clean", "-qfd"); d.runTestFiles.mockImplementation(runWriting({ "tests/s.test.js": "1\n", "src/x.js": "x\n" }));
+    expect([(await run(d)).error, existsSync(MANIFEST())]).toEqual(["the tests changed files while running: src/x.js, tests/s.test.js", false]);
+  });
+  it("fails and records nothing when the new tests already pass or do not run, logging only the output's tail", async () => {
+    put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } })); commit();
+    const output = Array.from({ length: 25 }, (_, i) => `line${i}`).join("\n");
+    const d = deps(writer({ "tests/s.test.js": TEST })); d.runTestFiles.mockReturnValue({ exitCode: 0, output });
+    expect((await run(d)).error).toBe("the tester's tests already pass, they encode nothing new: the run passed");
+    expect([...["line4\n", "line5\n", "line24"].map((l) => logger.error.mock.calls.flat().join("\n").includes(l)), existsSync(MANIFEST())]).toEqual([false, true, true, false]);
+    git("clean", "-qfd"); d.runTestFiles.mockImplementation(({ args }) => { reportedTo(args, { testResults: [] }); return { exitCode: 1, output }; });
+    expect([(await run(d)).error, existsSync(MANIFEST())]).toEqual([`the tester's tests do not run: ${join(repo, "tests/s.test.js")} is not in the report`, false]);
+  });
+  it.each([["jest", "package.json", JSON.stringify({ devDependencies: { jest: "^29" } })], ["pytest", "requirements.txt", "pytest\n"]])("keeps %s tests unverified without running them (HU-5340)", async (runner, file, text) => {
+    put(file, text); commit(); const d = deps(writer({ "tests/s.test.js": TEST }));
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" }); expect(d.runTestFiles).not.toHaveBeenCalled();
+    expect(logger.warn.mock.calls.flat().join("\n")).toContain(`red is verified for vitest projects; ${runner} comes in HU-5340`);
+  });
+  it("keeps the tests unverified, saying why, with a pinned command or no runner kj can read", async () => {
+    const d = deps(writer({ "tests/s.test.js": TEST }));
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" });
+    git("clean", "-qfd"); put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } })); commit(); d.pinnedCommands.mockResolvedValue({ test: "make test" });
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" }); expect(d.runTestFiles).not.toHaveBeenCalled();
+    expect(logger.warn.mock.calls.flat().join("\n")).toMatch(/no test runner kj can read[\s\S]*pinned test command's output cannot be read reliably/);
   });
 });
