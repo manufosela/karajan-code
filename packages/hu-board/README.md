@@ -41,6 +41,14 @@ You can also use `--port` flag:
 node src/server.js --port 5000
 ```
 
+## Rooms
+
+Rooms (seeing who else works on the same GitHub repository) are **off by default**. At start the board logs one line saying so, and no GitHub credential leaves the machine: it reads no `gh` token and calls no remote service.
+
+They turn on only for the board process you start with `KJ_ROOM=on` (any case; any other value keeps them off) **and** `KJ_ROOM_REPOS=owner/name,owner/name`. No project file can turn them on. Turned on, for each listed repository the board sends the output of `gh auth token` to the `roomJoin` Cloud Function of the karajan-code Firebase project (europe-west1), which answers with a Firebase token for that room. Repositories not listed get nothing; with `KJ_ROOM=on` and no `KJ_ROOM_REPOS`, nothing is sent and the log says why.
+
+The rooms are closed server-side (`roomJoin` answers 410) until they get a sign-in that never forwards a user's GitHub token.
+
 ## Architecture
 
 - **Backend**: Node.js + Express serving REST API + static files

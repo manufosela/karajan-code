@@ -23,6 +23,15 @@ export function repoFromRemote(remote) {
   return match ? `${match[1]}/${match[2]}` : null;
 }
 
+/**
+ * HU-5313: the repositories whose rooms may receive the gh token, from KJ_ROOM_REPOS
+ * (comma-separated owner/name, lowercased). Never all the discovered ones.
+ * @returns {Set<string>}
+ */
+export function allowedRepos(env = process.env) {
+  return new Set(String(env.KJ_ROOM_REPOS ?? '').split(',').map((r) => r.trim().toLowerCase()).filter(Boolean));
+}
+
 const post = (fetch, url, body, headers = {}) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
@@ -32,11 +41,12 @@ const post = (fetch, url, body, headers = {}) =>
  * passing reason: no gh token yet, the room or Firebase down (KJC-TSK-1579). Never says the token.
  * @returns {Promise<{login: string, room: string, repo: string, idToken: () => Promise<string>}|null>}
  */
-export async function openSession(dir, { fetch = globalThis.fetch, run = runCommand, now = Date.now, log = console } = {}) {
+export async function openSession(dir, { fetch = globalThis.fetch, run = runCommand, now = Date.now, log = console, env = process.env } = {}) {
   const out = (why) => { log.warn(`[room] ${dir}: ${why}`); return null; };
   const remote = await run('git', ['-C', dir, 'remote', 'get-url', 'origin'], { timeout: 5000 });
   const repo = remote.exitCode === 0 ? repoFromRemote(remote.stdout) : null;
   if (!repo) return out('its origin is not a GitHub repository');
+  if (!allowedRepos(env).has(repo.toLowerCase())) return out(`${repo} is not in KJ_ROOM_REPOS, no token is sent`);
   const gh = await run('gh', ['auth', 'token'], { timeout: 5000 });
   if (gh.exitCode !== 0 || !gh.stdout.trim()) throw new Error('gh gives no token');
   const joined = await post(fetch, ROOM_JOIN, { repo }, { 'X-GitHub-Token': gh.stdout.trim() });
