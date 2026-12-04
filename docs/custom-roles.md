@@ -30,7 +30,7 @@ Karajan looks for role instructions in this order (first found wins):
 | sonar | `sonar.md` | SonarQube analysis interpretation |
 | impeccable | `impeccable.md` | UI/UX design audit (a11y, performance, theming) |
 | reviewer | `reviewer.md` | Code review and approval |
-| tester | `tester.md` | Test quality evaluation |
+| tester | `tester.md` | Writes the card's failing tests (`kj test`; `roles.tester`, default Solomon's agent, never the coder) and evaluates test quality |
 | security | `security.md` | Security audit |
 | solomon | `solomon.md` | Conflict resolution between roles (Pipeline Boss) |
 | commiter | `commiter.md` | Git commit, push and PR automation |

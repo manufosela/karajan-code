@@ -25,6 +25,7 @@ Un **acto humano** lo teclea una persona en su propia terminal; kj lo rechaza si
 | Comando | Hace |
 |---|---|
 | `kj hu add\|move\|list` | El [HU Board](/docs/es/guides/hu-board/) desde cualquier agente anfitrión, primero la card. `add "<título>"` pone el trabajo en el tablero (`--tier trivial\|standard\|deep`, `--ac`, `--ref`), `move <id> <estado>` lo mueve (pending, running, done, failed, skipped), `list` lo muestra. |
+| `kj test --card <id> --brief` | Hace que el tester escriba los tests en rojo de la card según sus criterios: `roles.tester` si lo configuras, si no el agente y modelo de Solomon, nunca el coder. kj los registra, y `kj code` no puede cambiarlos. |
 | `kj code --card <id> --brief` | Hace que escriba la card el coder declarado en tu panel, con contexto limpio. `--brief` devuelve solo el final de la respuesta del coder; `--retry`, tras una revisión rechazada, le da sus hallazgos y usa el modelo más capaz. Si el coder quitó una aserción de un test existente, falla, lista cada aserción quitada y pide restaurarla y `--retry`. |
 | `kj handoff` | Lo que un gate le negó al agente, o lo que solo puede hacer el humano, registrado para que el humano lo ejecute por id: `add`, `list`, `show`, `done`, `wait`, `watch`. |
 | `kj rag query "<q>"` | Búsqueda semántica sobre el proyecto (se refresca sola con el drift). |

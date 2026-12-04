@@ -60,6 +60,10 @@ describe("renderPlaybook", () => {
       // HU-3533 (KJC-TSK-1445): the agent plans each card's tier and kj code writes it, as kj run did.
       expect(text).toMatch(/--tier trivial\|standard\|deep/);
       expect(text).toMatch(/kj code --card <id> --brief[\s\S]*--retry/);
+      // HU-5342: another model writes the failing tests with kj test; the coder may not change them.
+      expect(text).toMatch(/kj test --card <id> --brief[\s\S]*kj code --card <id> --brief/);
+      expect(text).toMatch(/failing tests come from `kj test`/);
+      expect(text).toMatch(/may not change them/);
       expect(text.split("\n").length).toBeLessThanOrEqual(60);
     });
   }
