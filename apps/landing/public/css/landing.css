@@ -134,20 +134,23 @@ section.band { padding-block: clamp(4rem, 11vh, 8rem); border-top: 1px solid var
 .moment h3 { font-size: 1.25rem; font-weight: 600; margin-block: 0.4rem 0.6rem; letter-spacing: -0.01em; }
 .moment p { color: var(--text-muted); }
 
-.pieces-layout { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: clamp(2rem, 5vw, 5rem); }
-.pieces { list-style: none; counter-reset: piece; }
-.pieces li { counter-increment: piece; display: grid; grid-template-columns: 3rem 1fr; gap: 0.2rem 1rem; padding-block: 1.05rem; border-bottom: 1px solid var(--line); }
-.pieces li::before { content: counter(piece, decimal-leading-zero); font: 0.85rem var(--mono); color: var(--gold-ink); padding-top: 0.2rem; grid-row: span 2; }
-/* Same colours as the crates in the film: the method in steel, the tools in green. */
-.pieces[data-kind="method"] { --kind: var(--steel-ink); }
-.pieces[data-kind="tool"] { --kind: var(--verdict-ink); }
-.pieces[data-kind] li { border-left: 3px solid var(--kind); padding-left: 1rem; }
-.pieces[data-kind] li::before { color: var(--kind); }
-.pieces small { font: 0.72rem var(--mono); color: var(--verdict-ink); margin-left: 0.4rem; text-transform: uppercase; letter-spacing: 0.06em; }
-.pieces-sub { margin-top: 2.5rem; margin-bottom: 0.4rem; }
-.pieces b { font-weight: 600; }
-.pieces span { color: var(--text-muted); }
-.motto { font: italic 1.5rem/1.3 var(--serif); margin-top: 2rem; max-width: 20ch; }
+/* The film's cast standing on its staff (KJL-TSK-0170): the method in steel, the tools in green. */
+.cast-head h2 { max-width: 26ch; }
+.cast { list-style: none; margin-top: clamp(2.5rem, 6vh, 4rem); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0 1.4rem; position: relative; }
+.cast::before { content: ''; position: absolute; left: -2vw; right: -2vw; top: 104px; height: 64px; pointer-events: none;
+  background: repeating-linear-gradient(180deg, var(--line) 0 1px, transparent 1px 16px); }
+.cast li { position: relative; display: grid; grid-template-rows: 160px auto auto 1fr; }
+.cast img { height: 160px; width: auto; max-width: 100%; object-fit: contain; object-position: bottom left; filter: drop-shadow(0 14px 18px rgb(0 0 0 / 0.35)); }
+.cast [data-kind="method"] { --kind: var(--steel-ink); }
+.cast [data-kind="tool"] { --kind: var(--verdict-ink); }
+.cast .n { font: 0.78rem var(--mono); color: var(--kind); margin-top: 1.2rem; letter-spacing: 0.06em; }
+.cast b { font-size: 1.1rem; font-weight: 600; letter-spacing: -0.01em; margin-top: 0.1rem; }
+.cast p { color: var(--text-muted); font-size: 0.92rem; line-height: 1.5; margin-top: 0.45rem; }
+.cast-foot { margin-top: 3rem; padding-top: 1.6rem; border-top: 1px dashed var(--line); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.4rem; align-items: center; }
+.cast-foot img { width: 56px; height: auto; }
+.cast-foot p { color: var(--text-muted); max-width: 46rem; }
+.cast-foot b { color: var(--text); font-weight: 600; }
+.cast-foot a { color: var(--gold-ink); text-underline-offset: 4px; white-space: nowrap; font-weight: 500; }
 
 .agents { margin-top: 2.5rem; display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; font: clamp(1.1rem, 2vw, 1.6rem) var(--serif); }
 .agents span { color: var(--text-muted); }
@@ -164,9 +167,6 @@ section.band { padding-block: clamp(4rem, 11vh, 8rem); border-top: 1px solid var
 .ensemble { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px dashed var(--line); display: flex; flex-wrap: wrap; gap: 0.5rem 2.2rem; color: var(--text-muted); }
 .ensemble b { color: var(--text); font-weight: 600; }
 .ensemble small { font: 0.72rem var(--mono); color: var(--gold-ink); margin-left: 0.4rem; text-transform: uppercase; letter-spacing: 0.06em; }
-
-.factory-still { margin-top: 2.5rem; }
-.factory-still img { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 12px; }
 
 .five { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: clamp(2rem, 5vw, 5rem); align-items: end; }
 .shrink { font-family: var(--mono); }
@@ -194,9 +194,21 @@ footer nav { display: flex; gap: 1.4rem; }
   .top nav a:not(.keep) { display: none; }
   .hero h1 { font-size: clamp(2.4rem, 10vw, 3.2rem); }
   .prompt { display: none; }
-  .refusal, .pieces-layout, .five { grid-template-columns: 1fr; }
+  .refusal, .five { grid-template-columns: 1fr; }
   .moments, .roles, .family { grid-template-columns: 1fr; gap: 2.2rem; }
   .moments::before { display: none; }
+  .cast { grid-template-columns: 1fr; gap: 1.6rem; }
+  .cast::before { display: none; }
+  .cast li { grid-template-columns: 76px minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 1.1rem; }
+  .cast img { grid-row: 1 / span 3; height: 84px; }
+  .cast .n { margin-top: 0; }
+  .cast-foot { grid-template-columns: 48px minmax(0, 1fr); }
+  .cast-foot a { grid-column: 1 / -1; }
+}
+/* Seven across needs room: four per row in between, without the staff. */
+@media (min-width: 881px) and (max-width: 1100px) {
+  .cast { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.5rem 1.4rem; }
+  .cast::before { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .reveal { opacity: 1; transform: none; transition: none; }

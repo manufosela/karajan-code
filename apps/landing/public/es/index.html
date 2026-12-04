@@ -34,7 +34,7 @@
     if (!reduced && !seen && !frozen) root.classList.add('film-pending');
   })();
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.5">
+<link rel="stylesheet" href="/css/landing.css?v=5.0.6">
 <noscript><style>.reveal { opacity: 1; transform: none; }</style></noscript>
 </head>
 <body>
@@ -128,43 +128,27 @@
     </div>
   </section>
 
-  <section class="band">
-    <div class="wrap pieces-layout">
-      <div class="reveal">
-        <p class="kicker">El método</p>
-        <h2>Siete piezas, <em>ninguna opinión.</em></h2>
-        <p class="motto">Mecanismo donde había opinión. Evidencia donde había una afirmación.</p>
-      </div>
-      <div>
-      <ol class="pieces reveal" data-kind="method">
-        <li><b>Revisión cruzada obligatoria</b><span>Otra IA revisa cada cambio, atada al hash del diff.</span></li>
-        <li><b>Reglas como mecanismo</b><span>Las normas viven en las guardas de git y en la política, no en el prompt. La seguridad nunca se puede saltar.</span></li>
-        <li><b>El Sentinel</b><span>Bloquea la acción prohibida dentro de la sesión, en el momento en que ocurre.</span></li>
-        <li><b>Afirmaciones con fuente</b><span>Lo que afirma el agente se contrasta con lo que ejecutó su propia sesión.</span></li>
-        <li><b>Ledger encadenado por hash</b><span>Cada comando, veredicto y excepción queda sellado. Nadie reescribe el pasado sin que se note.</span></li>
-        <li><b>La confianza caduca</b><span>El Steward vuelve a verificar las garantías de forma periódica; la evidencia caducada deja de contar.</span></li>
-        <li><b>Memoria del proyecto</b><span>El agente consulta el código indexado antes de suponer nada, sin que entren los secretos.</span></li>
-      </ol>
-      <p class="kicker pieces-sub reveal">Y tres herramientas que incorpora</p>
-      <ol class="pieces reveal" data-kind="tool">
-        <li><b>atril <small>nuevo en la 5.0</small></b><span>Skills, comandos y subagentes para cualquier CLI de IA, cargados cuando una tarea los necesita en lugar de llenar el contexto inicial.</span></li>
-        <li><b>TDD</b><span>Primero el test que falla, y la suite nunca se queda en rojo.</span></li>
-        <li><b>SonarQube</b><span>Análisis estático y quality gate sobre el código que cambias.</span></li>
-      </ol>
-      </div>
-    </div>
-  </section>
-
-  <section class="band" id="factory">
+  <section class="band cast-band" id="cast">
     <div class="wrap">
-      <div class="reveal">
-        <p class="kicker">La Factory</p>
-        <h2>El método, <em>trabajando.</em></h2>
-        <p class="sub"><code>kj stage</code> dibuja tu proyecto como una fábrica: un taller por carril, y cada pieza del método se mueve cuando actúa. Esta es una tarea real, la HU-3870, desde la primera edición hasta el commit sellado. <a href="/es/factory/">Qué hace cada pieza →</a></p>
+      <div class="cast-head reveal">
+        <p class="kicker">Cómo lo hace</p>
+        <h2>El reparto que acabas de ver, <em>cada uno con su trabajo.</em></h2>
+        <p class="sub">Cinco piezas de método y dos herramientas. Ninguna es un prompt: cada una es un hook, una guarda o una comprobación que se ejecuta esté de acuerdo el agente o no.</p>
       </div>
-      <figure class="factory-still reveal">
-        <img src="/img/factory-hu-3870.jpg" width="1568" height="684" loading="lazy" decoding="async" alt="La fábrica a las 11:05 UTC durante la HU-3870: los talleres main y kj-stage, las piezas del método en fila detrás, la pared de tareas y una lista de estado que dice que codex acaba de rechazar la revisión.">
-      </figure>
+      <ol class="cast">
+        <li class="reveal" data-kind="tool"><img src="/img/tdd-320.webp" alt="" width="158" height="160"><span class="n">01</span><b>TDD</b><p>Primero el test que falla, y la suite nunca se queda en rojo.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/sentinel-320.webp" alt="" width="138" height="160"><span class="n">02</span><b>Sentinel</b><p>Vigila dentro de la sesión y deniega la acción prohibida en el momento, con un enlace a la regla que incumple.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/review-320.webp" alt="" width="134" height="160"><span class="n">03</span><b>Revisión IA</b><p>Otra IA revisa cada diff. El veredicto va atado a su hash: cambia una línea y deja de valer.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/gates-320.webp" alt="" width="144" height="160"><span class="n">04</span><b>Guardas git</b><p>Las reglas viven en los hooks y en la CI, no en el prompt. Sin veredicto no hay commit, y el servidor lo vuelve a comprobar al mergear.</p></li>
+        <li class="reveal" data-kind="tool"><img src="/img/sonar-320.webp" alt="" width="146" height="160"><span class="n">05</span><b>SonarQube</b><p>Análisis estático y quality gate sobre el código que cambias.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/ledger-320.webp" alt="" width="142" height="160"><span class="n">06</span><b>Ledger</b><p>Cada comando, veredicto y excepción queda sellado en una cadena de hashes, y lo que afirma el agente se contrasta con lo que ejecutó.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/steward-320.webp" alt="" width="128" height="160"><span class="n">07</span><b>Steward</b><p>La confianza caduca: vuelve a verificar las garantías de forma periódica, y la evidencia caducada deja de contar.</p></li>
+      </ol>
+      <div class="cast-foot reveal">
+        <img src="/img/atril-320.webp" alt="" width="56" height="63">
+        <p><b>Y el atril, junto al podio.</b> Skills, comandos y subagentes para cualquier CLI de IA, cargados cuando un paso los necesita en lugar de llenar el contexto desde el principio.</p>
+        <a href="/es/factory/">Míralos trabajar en una tarea real →</a>
+      </div>
     </div>
   </section>
 
@@ -224,29 +208,29 @@
 <script type="importmap">
 { "imports": {
   "three": "/lib/three.min.js?v=0.187.0",
-  "/film/timeline.js": "/film/timeline.js?v=5.0.5",
-  "/film/stage.js": "/film/stage.js?v=5.0.5",
-  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.5",
-  "/film/robot.js": "/film/robot.js?v=5.0.5",
-  "/film/robot-head.js": "/film/robot-head.js?v=5.0.5",
-  "/film/props.js": "/film/props.js?v=5.0.5",
-  "/film/stand.js": "/film/stand.js?v=5.0.5",
-  "/film/parts.js": "/film/parts.js?v=5.0.5",
-  "/film/cast.js": "/film/cast.js?v=5.0.5",
-  "/film/score.js": "/film/score.js?v=5.0.5",
-  "/film/camera.js": "/film/camera.js?v=5.0.5",
-  "/film/framing.js": "/film/framing.js?v=5.0.5",
-  "/film/piece.js": "/film/piece.js?v=5.0.5",
-  "/film/pieces/tdd.js": "/film/pieces/tdd.js?v=5.0.5",
-  "/film/pieces/sentinel.js": "/film/pieces/sentinel.js?v=5.0.5",
-  "/film/pieces/review.js": "/film/pieces/review.js?v=5.0.5",
-  "/film/pieces/gates.js": "/film/pieces/gates.js?v=5.0.5",
-  "/film/pieces/sonar.js": "/film/pieces/sonar.js?v=5.0.5",
-  "/film/pieces/ledger.js": "/film/pieces/ledger.js?v=5.0.5",
-  "/film/pieces/steward.js": "/film/pieces/steward.js?v=5.0.5"
+  "/film/timeline.js": "/film/timeline.js?v=5.0.6",
+  "/film/stage.js": "/film/stage.js?v=5.0.6",
+  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.6",
+  "/film/robot.js": "/film/robot.js?v=5.0.6",
+  "/film/robot-head.js": "/film/robot-head.js?v=5.0.6",
+  "/film/props.js": "/film/props.js?v=5.0.6",
+  "/film/stand.js": "/film/stand.js?v=5.0.6",
+  "/film/parts.js": "/film/parts.js?v=5.0.6",
+  "/film/cast.js": "/film/cast.js?v=5.0.6",
+  "/film/score.js": "/film/score.js?v=5.0.6",
+  "/film/camera.js": "/film/camera.js?v=5.0.6",
+  "/film/framing.js": "/film/framing.js?v=5.0.6",
+  "/film/piece.js": "/film/piece.js?v=5.0.6",
+  "/film/pieces/tdd.js": "/film/pieces/tdd.js?v=5.0.6",
+  "/film/pieces/sentinel.js": "/film/pieces/sentinel.js?v=5.0.6",
+  "/film/pieces/review.js": "/film/pieces/review.js?v=5.0.6",
+  "/film/pieces/gates.js": "/film/pieces/gates.js?v=5.0.6",
+  "/film/pieces/sonar.js": "/film/pieces/sonar.js?v=5.0.6",
+  "/film/pieces/ledger.js": "/film/pieces/ledger.js?v=5.0.6",
+  "/film/pieces/steward.js": "/film/pieces/steward.js?v=5.0.6"
 } }
 </script>
-<script type="module" src="/film/main.js?v=5.0.5"></script>
-<script type="module" src="/js/page.js?v=5.0.5"></script>
+<script type="module" src="/film/main.js?v=5.0.6"></script>
+<script type="module" src="/js/page.js?v=5.0.6"></script>
 </body>
 </html>

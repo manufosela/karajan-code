@@ -34,7 +34,7 @@
     if (!reduced && !seen && !frozen) root.classList.add('film-pending');
   })();
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.5">
+<link rel="stylesheet" href="/css/landing.css?v=5.0.6">
 <noscript><style>.reveal { opacity: 1; transform: none; }</style></noscript>
 </head>
 <body>
@@ -128,43 +128,27 @@
     </div>
   </section>
 
-  <section class="band">
-    <div class="wrap pieces-layout">
-      <div class="reveal">
-        <p class="kicker">The method</p>
-        <h2>Seven pieces, <em>no opinions.</em></h2>
-        <p class="motto">Mechanism where there was opinion. Evidence where there was a claim.</p>
-      </div>
-      <div>
-      <ol class="pieces reveal" data-kind="method">
-        <li><b>Mandatory cross-review</b><span>A different AI reviews every change, bound to the diff hash.</span></li>
-        <li><b>Rules as mechanism</b><span>Norms live in git guards and policy, not in the prompt. Security is never overridable.</span></li>
-        <li><b>The Sentinel</b><span>Blocks the forbidden action inside the session, the moment it happens.</span></li>
-        <li><b>Claims with a source</b><span>What the agent states is checked against what its own session ran.</span></li>
-        <li><b>Hash-chained ledger</b><span>Every command, verdict and exception is sealed. The past cannot be rewritten unseen.</span></li>
-        <li><b>Trust expires</b><span>The Steward re-verifies the guarantees on a schedule; stale evidence stops counting.</span></li>
-        <li><b>Project memory</b><span>The agent queries the indexed code before it assumes, with secrets kept out.</span></li>
-      </ol>
-      <p class="kicker pieces-sub reveal">And three tools it brings in</p>
-      <ol class="pieces reveal" data-kind="tool">
-        <li><b>atril <small>new in 5.0</small></b><span>Skills, commands and subagents for every AI CLI, loaded when a task needs them instead of filling the initial context.</span></li>
-        <li><b>TDD</b><span>The failing test comes first, and the suite is never left red.</span></li>
-        <li><b>SonarQube</b><span>Static analysis and a quality gate on the code you change.</span></li>
-      </ol>
-      </div>
-    </div>
-  </section>
-
-  <section class="band" id="factory">
+  <section class="band cast-band" id="cast">
     <div class="wrap">
-      <div class="reveal">
-        <p class="kicker">The Factory</p>
-        <h2>The method, <em>at work.</em></h2>
-        <p class="sub"><code>kj stage</code> draws your project as a factory: one workshop per lane, and every piece of the method moves when it acts. This is one real task, HU-3870, from the first edit to the sealed commit. <a href="/factory/">See what each piece does →</a></p>
+      <div class="cast-head reveal">
+        <p class="kicker">How it does it</p>
+        <h2>The cast you just watched, <em>each with one job.</em></h2>
+        <p class="sub">Five pieces of method and two tools. None of them is a prompt: each is a hook, a gate or a check that runs whether the agent agrees or not.</p>
       </div>
-      <figure class="factory-still reveal">
-        <img src="/img/factory-hu-3870.jpg" width="1568" height="684" loading="lazy" decoding="async" alt="The factory at 11:05 UTC during HU-3870: the main and kj-stage workshops, the method's pieces in a row behind them, the task wall, and a status list saying codex has just rejected the review.">
-      </figure>
+      <ol class="cast">
+        <li class="reveal" data-kind="tool"><img src="/img/tdd-320.webp" alt="" width="158" height="160"><span class="n">01</span><b>TDD</b><p>The failing test comes first, and the suite is never left red.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/sentinel-320.webp" alt="" width="138" height="160"><span class="n">02</span><b>Sentinel</b><p>Watches inside the session and denies the forbidden action as it happens, with a link to the rule it broke.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/review-320.webp" alt="" width="134" height="160"><span class="n">03</span><b>AI review</b><p>A different AI reviews every diff. The verdict is bound to its hash: change one line and it no longer counts.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/gates-320.webp" alt="" width="144" height="160"><span class="n">04</span><b>Git gates</b><p>The rules live in hooks and CI, not in the prompt. No verdict, no commit, and the server checks again at merge.</p></li>
+        <li class="reveal" data-kind="tool"><img src="/img/sonar-320.webp" alt="" width="146" height="160"><span class="n">05</span><b>SonarQube</b><p>Static analysis and a quality gate on the code you change.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/ledger-320.webp" alt="" width="142" height="160"><span class="n">06</span><b>Ledger</b><p>Every command, verdict and exception is sealed in a hash chain, and what the agent claims is checked against what it ran.</p></li>
+        <li class="reveal" data-kind="method"><img src="/img/steward-320.webp" alt="" width="128" height="160"><span class="n">07</span><b>Steward</b><p>Trust expires: it re-verifies the guarantees on a schedule, and stale evidence stops counting.</p></li>
+      </ol>
+      <div class="cast-foot reveal">
+        <img src="/img/atril-320.webp" alt="" width="56" height="63">
+        <p><b>And atril, by the podium.</b> Skills, commands and subagents for any AI CLI, loaded when a step needs them instead of filling the context up front.</p>
+        <a href="/factory/">Watch them work on a real task →</a>
+      </div>
     </div>
   </section>
 
@@ -224,29 +208,29 @@
 <script type="importmap">
 { "imports": {
   "three": "/lib/three.min.js?v=0.187.0",
-  "/film/timeline.js": "/film/timeline.js?v=5.0.5",
-  "/film/stage.js": "/film/stage.js?v=5.0.5",
-  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.5",
-  "/film/robot.js": "/film/robot.js?v=5.0.5",
-  "/film/robot-head.js": "/film/robot-head.js?v=5.0.5",
-  "/film/props.js": "/film/props.js?v=5.0.5",
-  "/film/stand.js": "/film/stand.js?v=5.0.5",
-  "/film/parts.js": "/film/parts.js?v=5.0.5",
-  "/film/cast.js": "/film/cast.js?v=5.0.5",
-  "/film/score.js": "/film/score.js?v=5.0.5",
-  "/film/camera.js": "/film/camera.js?v=5.0.5",
-  "/film/framing.js": "/film/framing.js?v=5.0.5",
-  "/film/piece.js": "/film/piece.js?v=5.0.5",
-  "/film/pieces/tdd.js": "/film/pieces/tdd.js?v=5.0.5",
-  "/film/pieces/sentinel.js": "/film/pieces/sentinel.js?v=5.0.5",
-  "/film/pieces/review.js": "/film/pieces/review.js?v=5.0.5",
-  "/film/pieces/gates.js": "/film/pieces/gates.js?v=5.0.5",
-  "/film/pieces/sonar.js": "/film/pieces/sonar.js?v=5.0.5",
-  "/film/pieces/ledger.js": "/film/pieces/ledger.js?v=5.0.5",
-  "/film/pieces/steward.js": "/film/pieces/steward.js?v=5.0.5"
+  "/film/timeline.js": "/film/timeline.js?v=5.0.6",
+  "/film/stage.js": "/film/stage.js?v=5.0.6",
+  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.6",
+  "/film/robot.js": "/film/robot.js?v=5.0.6",
+  "/film/robot-head.js": "/film/robot-head.js?v=5.0.6",
+  "/film/props.js": "/film/props.js?v=5.0.6",
+  "/film/stand.js": "/film/stand.js?v=5.0.6",
+  "/film/parts.js": "/film/parts.js?v=5.0.6",
+  "/film/cast.js": "/film/cast.js?v=5.0.6",
+  "/film/score.js": "/film/score.js?v=5.0.6",
+  "/film/camera.js": "/film/camera.js?v=5.0.6",
+  "/film/framing.js": "/film/framing.js?v=5.0.6",
+  "/film/piece.js": "/film/piece.js?v=5.0.6",
+  "/film/pieces/tdd.js": "/film/pieces/tdd.js?v=5.0.6",
+  "/film/pieces/sentinel.js": "/film/pieces/sentinel.js?v=5.0.6",
+  "/film/pieces/review.js": "/film/pieces/review.js?v=5.0.6",
+  "/film/pieces/gates.js": "/film/pieces/gates.js?v=5.0.6",
+  "/film/pieces/sonar.js": "/film/pieces/sonar.js?v=5.0.6",
+  "/film/pieces/ledger.js": "/film/pieces/ledger.js?v=5.0.6",
+  "/film/pieces/steward.js": "/film/pieces/steward.js?v=5.0.6"
 } }
 </script>
-<script type="module" src="/film/main.js?v=5.0.5"></script>
-<script type="module" src="/js/page.js?v=5.0.5"></script>
+<script type="module" src="/film/main.js?v=5.0.6"></script>
+<script type="module" src="/js/page.js?v=5.0.6"></script>
 </body>
 </html>
