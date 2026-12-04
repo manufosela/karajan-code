@@ -25,7 +25,8 @@ export function cueFor(event) {
     // KJC-TSK-1524: kj review checked TDD (tests with the code), Sonar or the Steward.
     case 'method-check':
       // KJC-TSK-1853: a run that starts is no verdict; it flashes nothing.
-      return METHOD_PIECES.has(event.piece) && event.outcome !== 'running'
+      // KJC-TSK-1871: nor a check that could not run: only a pass or a refuse cues.
+      return METHOD_PIECES.has(event.piece) && ['pass', 'refuse'].includes(event.outcome)
         ? { piece: event.piece, tone: tone(event.outcome === 'pass'), key: `method-check:${event.piece}:${event.outcome}` }
         : null;
     default:

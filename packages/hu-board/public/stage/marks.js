@@ -25,7 +25,8 @@ function shortWhy(why) {
 function markOf(event) {
   switch (event?.type) {
     case 'method-check':
-      return CHECKED[event.piece]
+      // KJC-TSK-1871: a check that starts or could not run leaves no mark; only a pass or a refuse does.
+      return CHECKED[event.piece] && ['pass', 'refuse'].includes(event.outcome)
         ? { kind: event.piece, text: `${CHECKED[event.piece]} ${event.outcome === 'pass' ? '✓' : '✗'}`, tone: tone(event.outcome === 'pass') }
         : null;
     case 'sentinel-deny':

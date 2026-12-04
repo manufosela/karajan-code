@@ -565,6 +565,9 @@ async function sonarPregate({ config, logger, read, liveFiles, enabled, generate
   if (!enabled) return { record: { ran: false, reason: "--no-sonar: the pre-gate was skipped by flag" } };
   // KJC-TSK-0795 AC3: only issues on lines this diff ADDS may veto.
   const touchedLines = addedLinesByFile(await read(["--unified=0"]));
+  // KJC-TSK-1871: say the scan starts, so kj stage lights the lane's Sonar while it analyses;
+  // never when the config turns Sonar off (no scan starts).
+  if (config?.review_gate?.sonar !== false) traceMethod(config?.projectDir || process.cwd(), { piece: "sonar", running: true });
   const pre = await runSonarPregate({ config, stagedFiles: liveFiles, touchedLines, logger, generated, layout });
   if (!pre.available) {
     // KJC-BUG-0156 (issue #1543): a scan that FAILED must not read like one
@@ -574,6 +577,8 @@ async function sonarPregate({ config, logger, read, liveFiles, enabled, generate
     console.log(chosen
       ? `⚠ sonar pre-gate skipped: ${pre.reason}`
       : `✗ sonar pre-gate UNAVAILABLE — the quality gate did NOT run on this diff: ${pre.reason}`);
+    // KJC-TSK-1871: a scan that could not run closes its running line, so the stage never shows it running for good.
+    traceMethod(config?.projectDir || process.cwd(), { piece: "sonar", skipped: true });
     return { record: { ran: false, reason: pre.reason } };
   }
   const record = {
