@@ -126,14 +126,6 @@ section.band { padding-block: clamp(4rem, 11vh, 8rem); border-top: 1px solid var
 .term.typing p { visibility: hidden; }
 .term.typing p.shown { visibility: visible; }
 
-.moments { margin-top: 3.5rem; display: grid; grid-template-columns: repeat(3, 1fr); position: relative; }
-.moments::before { content: ''; position: absolute; left: 0; right: 0; top: 0.55rem; height: 1px; background: var(--line); }
-.moment { padding-right: 2.5rem; position: relative; }
-.moment::before { content: ''; display: block; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--bg); border: 1.5px solid var(--gold); margin-bottom: 1.4rem; position: relative; }
-.moment .when { font: 0.78rem var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--steel-ink); }
-.moment h3 { font-size: 1.25rem; font-weight: 600; margin-block: 0.4rem 0.6rem; letter-spacing: -0.01em; }
-.moment p { color: var(--text-muted); }
-
 /* The film's cast standing on its staff (KJL-TSK-0170): the method in steel, the tools in green. */
 .cast-head h2 { max-width: 26ch; }
 .cast { list-style: none; margin-top: clamp(2.5rem, 6vh, 4rem); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0 1.4rem; position: relative; }
@@ -152,29 +144,30 @@ section.band { padding-block: clamp(4rem, 11vh, 8rem); border-top: 1px solid var
 .cast-foot b { color: var(--text); font-weight: 600; }
 .cast-foot a { color: var(--gold-ink); text-underline-offset: 4px; white-space: nowrap; font-weight: 500; }
 
-.agents { margin-top: 2.5rem; display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; font: clamp(1.1rem, 2vw, 1.6rem) var(--serif); }
-.agents span { color: var(--text-muted); }
-.roles { margin-top: 2.5rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; }
-.roles div { border-top: 1.5px solid var(--gold); padding-top: 0.9rem; }
-.roles b { display: block; font-size: 1.1rem; margin-bottom: 0.3rem; }
-.roles p { color: var(--text-muted); }
-
-.family { margin-top: 3rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; }
-.member img { width: 96px; height: auto; display: block; margin-bottom: 1rem; }
+/* Agents and family in one band (KJL-TSK-0171). */
+.agents-layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(2rem, 5vw, 5rem); align-items: end; }
+.agents { display: flex; flex-wrap: wrap; gap: 0.5rem 1.6rem; font: clamp(1.1rem, 2vw, 1.6rem) var(--serif); }
+.agents span { color: var(--text); opacity: 0.82; }
+.family-row { margin-top: clamp(3.5rem, 9vh, 6rem); }
+.family { margin-top: 1.4rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 3rem; }
+.member { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 1.1rem; align-items: start; }
+.member img { width: 72px; height: auto; display: block; }
 .member h3 { font-size: 1.15rem; font-weight: 600; }
 .member .role { font: italic 1.05rem var(--serif); color: var(--gold-ink); }
 .member p { color: var(--text-muted); margin-top: 0.4rem; }
-.ensemble { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px dashed var(--line); display: flex; flex-wrap: wrap; gap: 0.5rem 2.2rem; color: var(--text-muted); }
+.ensemble { margin-top: 2.2rem; padding-top: 1.5rem; border-top: 1px dashed var(--line); display: flex; flex-wrap: wrap; gap: 0.5rem 2.2rem; color: var(--text-muted); }
 .ensemble b { color: var(--text); font-weight: 600; }
 .ensemble small { font: 0.72rem var(--mono); color: var(--gold-ink); margin-left: 0.4rem; text-transform: uppercase; letter-spacing: 0.06em; }
 
-.five { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: clamp(2rem, 5vw, 5rem); align-items: end; }
-.shrink { font-family: var(--mono); }
-.shrink .row { display: grid; grid-template-columns: 5rem 1fr 7rem; gap: 1rem; align-items: center; margin-block: 0.8rem; font-size: 0.9rem; color: var(--text-muted); }
-.shrink .meter { height: 10px; border-radius: 3px; background: var(--steel); }
-.shrink .row.now .meter { background: var(--gold); width: 69%; }
-.shrink .row.now { color: var(--text); }
-.shrink .note { margin-top: 1rem; color: var(--text-muted); }
+/* The closing block: the one action again, on every screen. */
+.start { background: var(--bg-raised); }
+.start-layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(2rem, 5vw, 5rem); align-items: center; }
+.start .prompt { margin-top: 0; max-width: none; background: var(--bg); backdrop-filter: none; padding: 1.2rem 1.3rem; }
+.start .prompt code { font-size: 0.95rem; }
+.start .copy-btn { color: var(--bg); }
+.start-meta { margin-top: 1.1rem; color: var(--text-muted); font-size: 0.9rem; }
+.start-meta a { color: var(--text); text-underline-offset: 4px; }
+.band .sub code { font: 0.9em var(--mono); color: var(--text); }
 
 footer { border-top: 1px solid var(--line); padding-block: 2.5rem 3rem; color: var(--text-muted); font-size: 0.9rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
 footer nav { display: flex; gap: 1.4rem; }
@@ -194,9 +187,10 @@ footer nav { display: flex; gap: 1.4rem; }
   .top nav a:not(.keep) { display: none; }
   .hero h1 { font-size: clamp(2.4rem, 10vw, 3.2rem); }
   .prompt { display: none; }
-  .refusal, .five { grid-template-columns: 1fr; }
-  .moments, .roles, .family { grid-template-columns: 1fr; gap: 2.2rem; }
-  .moments::before { display: none; }
+  .refusal, .agents-layout, .start-layout { grid-template-columns: 1fr; }
+  .family { grid-template-columns: 1fr; gap: 2.2rem; }
+  /* The hero hides its prompt on small screens; the closing block keeps it. */
+  .start .prompt { display: block; }
   .cast { grid-template-columns: 1fr; gap: 1.6rem; }
   .cast::before { display: none; }
   .cast li { grid-template-columns: 76px minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 1.1rem; }
