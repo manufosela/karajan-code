@@ -13,6 +13,7 @@ const filmModules = readdirSync(new URL("film/", publicDir), { recursive: true }
   .filter((f) => f.endsWith(".js") && !f.startsWith("family/"));
 // Both languages sort the crates the same way; English is the reference.
 const enKinds = read(pages.en).match(/data-kinds="([^"]+)"/)?.[1].split("|");
+const css = read("css/landing.css");
 
 describe.each(Object.entries(pages))("landing page (%s)", (lang, path) => {
   const html = read(path);
@@ -61,6 +62,20 @@ describe.each(Object.entries(pages))("landing page (%s)", (lang, path) => {
 
   it("drops the text list of pieces that the cast replaced", () => {
     expect(html).not.toContain('class="pieces');
+  });
+
+  // KJL-TSK-0171: the page ends where a convinced visitor can start, on any screen.
+  it("closes with the same prompt to start, with a button that copies it", () => {
+    const start = html.match(/<section class="band start" id="start">[\s\S]*?<\/section>/)?.[0] ?? "";
+    expect(start).toContain(html.match(/<code id="prompt-text">([^<]+)<\/code>/)[1]);
+    for (const [, target] of html.matchAll(/data-copy="([^"]+)"/g)) expect(html).toContain(`<code id="${target}">`);
+    expect(start).toContain('data-copy="prompt-text-start"');
+    expect(css).toMatch(/\.start \.prompt \{[^}]*display: block/);
+  });
+
+  it("says each thing once and does not date itself", () => {
+    for (const gone of ['class="moments"', 'class="roles"', 'class="shrink"']) expect(html).not.toContain(gone);
+    expect(html).not.toMatch(/Karajan Code 5\.0|New in 5\.0|Novedades de la 5\.0/);
   });
 
   it("names atril on its plaque with no badge that would date the film", () => {

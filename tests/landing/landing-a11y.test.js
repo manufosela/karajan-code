@@ -62,6 +62,26 @@ describe.each(["index.html", "es/index.html"])("%s", (page) => {
     expect(script).toContain("copyStatus.textContent = copy.textContent");
   });
 
+  // KJL-TSK-0171: the hero's prompt is hidden on small screens, so the shared status
+  // region lives outside it, where the closing button's announcements still reach.
+  it("keeps the copy status region outside any prompt the page may hide", () => {
+    for (const prompt of html.match(/<div class="prompt">[\s\S]*?<\/div>\s*<\/div>/g)) {
+      expect(prompt).not.toContain('id="copy-status"');
+    }
+    expect(html).toMatch(/<main id="main">\s*<output class="visually-hidden" id="copy-status" aria-live="polite"><\/output>/);
+  });
+
+  // Every copy button names, in data-copy, the <code> it copies.
+  it("wires every copy button to the code its data-copy names", () => {
+    expect(script).toContain("'[data-copy]'");
+    expect(script).toContain("dataset.copy");
+    const targets = [...html.matchAll(/data-copy="([^"]+)"/g)].map((match) => match[1]);
+    expect(targets.length).toBeGreaterThanOrEqual(2);
+    for (const id of targets) {
+      expect(html).toMatch(new RegExp(`<code id="${id}"`));
+    }
+  });
+
   it("exposes the theme button as a toggle with its state", () => {
     expect(html).toMatch(/<button[^>]*id="theme"[^>]*aria-pressed=/);
     expect(script).toContain("theme.setAttribute('aria-pressed'");

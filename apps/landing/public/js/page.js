@@ -16,22 +16,25 @@ theme.addEventListener('click', () => {
 });
 showTheme();
 
-const copy = document.getElementById('copy');
 // Screen readers do not announce a button relabelling itself: the status region does.
 const copyStatus = document.getElementById('copy-status');
-const copyLabel = copy.textContent;
-copy.addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(document.getElementById('prompt-text').textContent);
-    copy.textContent = copy.dataset.done;
-    copy.dataset.copied = '';
-  } catch (error) {
-    console.warn('[page] clipboard unavailable:', error);
-    copy.textContent = copy.dataset.failed;
-  }
-  copyStatus.textContent = copy.textContent;
-  setTimeout(() => { copy.textContent = copyLabel; copyStatus.textContent = ''; delete copy.dataset.copied; }, 1800);
-});
+const copyTextOf = (id) => document.getElementById(id).textContent;
+const wireCopy = (copy) => {
+  const copyLabel = copy.textContent;
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(copyTextOf(copy.dataset.copy));
+      copy.textContent = copy.dataset.done;
+      copy.dataset.copied = '';
+    } catch (error) {
+      console.warn('[page] clipboard unavailable:', error);
+      copy.textContent = copy.dataset.failed;
+    }
+    copyStatus.textContent = copy.textContent;
+    setTimeout(() => { copy.textContent = copyLabel; copyStatus.textContent = ''; delete copy.dataset.copied; }, 1800);
+  });
+};
+document.querySelectorAll('[data-copy]').forEach(wireCopy);
 
 const term = document.getElementById('term');
 const typeTerm = () => {

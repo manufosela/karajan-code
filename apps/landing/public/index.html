@@ -34,7 +34,7 @@
     if (!reduced && !seen && !frozen) root.classList.add('film-pending');
   })();
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.6">
+<link rel="stylesheet" href="/css/landing.css?v=5.0.7">
 <noscript><style>.reveal { opacity: 1; transform: none; }</style></noscript>
 </head>
 <body>
@@ -67,22 +67,21 @@
 </header>
 
 <main id="main">
+  <output class="visually-hidden" id="copy-status" aria-live="polite"></output>
   <section class="hero" id="hero" aria-label="Karajan Code">
     <canvas id="film" data-kinds="tool|method|method|method|tool|method|method" data-tools="TDD|Sentinel|AI review|Git gates|SonarQube|Ledger|Steward" data-new-tool="atril" role="img" aria-label="Film: the Karajan conductor robot takes the podium, kaRAGan and kaWATCHan push the method's pieces and its tools onto a staff, an unreviewed diff is refused and a reviewed one earns the green verdict. atril, new in 5.0, stands by the podium and turns to each skill as it is needed."></canvas>
     <img class="hero-still" src="/img/logo-480.webp" alt="" width="420" height="463">
     <button class="hero-pause" type="button" id="pause" aria-label="Pause animation" aria-pressed="false"></button>
     <div class="wrap hero-inner">
       <div class="hero-copy">
-        <p class="kicker">Karajan Code 5.0 · open source</p>
+        <p class="kicker">Karajan Code · open source</p>
         <h1>Your agent writes. <em>Karajan governs.</em></h1>
         <p class="lede">Code with any AI and keep the guarantees. The test fails first, <strong>a different AI reviews every diff</strong>, and the git gates refuse what was not earned. <strong>A false green cannot get in.</strong></p>
         <div class="prompt">
           <p class="prompt-label">Paste this into your agent (Claude Code, Codex, Cursor, VS Code):</p>
           <div class="prompt-row">
             <code id="prompt-text">Set up Karajan and start it for me: read karajancode.com/go.md and do everything it says.</code>
-            <button class="copy-btn" type="button" id="copy" data-done="Copied" data-failed="Select and copy">Copy</button>
-            <output class="visually-hidden" id="copy-status" aria-live="polite"></output>
-          </div>
+            <button class="copy-btn" type="button" id="copy" data-copy="prompt-text" data-done="Copied" data-failed="Select and copy">Copy</button>          </div>
         </div>
         <div class="hero-links">
           <a href="#refusal">Watch it refuse a commit ↓</a>
@@ -114,20 +113,6 @@
     </div>
   </section>
 
-  <section class="band">
-    <div class="wrap">
-      <div class="reveal">
-        <p class="kicker">Three moments, three gates</p>
-        <h2>It stops the mistake <em>where it happens.</em></h2>
-      </div>
-      <div class="moments">
-        <div class="moment reveal"><p class="when">While the agent works</p><h3>The Sentinel</h3><p>Watches inside the session and denies the forbidden action before the damage, with a link to the rule it broke.</p></div>
-        <div class="moment reveal"><p class="when">At every commit</p><h3>The verdict</h3><p>No diff enters without a cross-AI verdict bound to its hash. It is the floor of guarantees on any host.</p></div>
-        <div class="moment reveal"><p class="when">At merge</p><h3>The CI</h3><p>Re-checks the same policy on the server, so a local hook someone tampered with changes nothing.</p></div>
-      </div>
-    </div>
-  </section>
-
   <section class="band cast-band" id="cast">
     <div class="wrap">
       <div class="cast-head reveal">
@@ -152,49 +137,44 @@
     </div>
   </section>
 
-  <section class="band">
-    <div class="wrap">
+  <section class="band" id="agents">
+    <div class="wrap agents-layout">
       <div class="reveal">
         <p class="kicker">Bring your own agents</p>
-        <h2>One writes. Another reviews. <em>A third settles it.</em></h2>
+        <h2>Keep your agent. <em>Keep your editor.</em></h2>
+        <p class="sub">Karajan does not run its own loop: it governs the one you already use. Your agent writes, another reviews, and a third settles any disagreement.</p>
       </div>
       <p class="agents reveal">
         <span>Claude Code</span><span>Codex</span><span>GitHub Copilot</span><span>Antigravity</span><span>Kimi Code</span><span>Qwen</span><span>OpenCode</span><span>Aider</span><span>Gemini</span>
       </p>
-      <div class="roles">
-        <div class="reveal"><b>The coder</b><p>Your agent, in your editor. It writes the change test-first.</p></div>
-        <div class="reveal"><b>The reviewer</b><p>A different AI. If it runs out of quota, the panel fails over loudly. Never self-review.</p></div>
-        <div class="reveal"><b>The arbiter</b><p>A third AI settles disagreements. Security findings stay blocking, whatever it says.</p></div>
-      </div>
     </div>
-  </section>
-
-  <section class="band" id="family">
-    <div class="wrap">
-      <div class="reveal">
-        <p class="kicker">The family</p>
-        <h2>One method, <em>one orchestra.</em></h2>
-      </div>
+    <div class="wrap family-row" id="family">
+      <p class="kicker reveal">The family around it</p>
       <div class="family">
-        <div class="member reveal"><img src="/img/logo-320.webp" alt="" width="96" height="106"><h3>Karajan Code</h3><p class="role">the conductor</p><p>Governs the work: method, gates, verdicts and the ledger.</p></div>
-        <div class="member reveal"><img src="/img/rag-320.webp" alt="" width="96" height="106"><h3>kaRAGan</h3><p class="role">the memory</p><p>Answers from your code, docs and data, with a policy on which model may see what.</p></div>
-        <div class="member reveal"><img src="/img/watch-320.webp" alt="" width="96" height="106"><h3>kaWATCHan</h3><p class="role">the watchman</p><p>Keeps many repos in view and warns when a change in one ripples into another.</p></div>
+        <div class="member reveal"><img src="/img/logo-320.webp" alt="" width="72" height="80"><div><h3>Karajan Code</h3><p class="role">the conductor</p><p>Governs the work: method, gates, verdicts and the ledger.</p></div></div>
+        <div class="member reveal"><img src="/img/rag-320.webp" alt="" width="72" height="80"><div><h3>kaRAGan</h3><p class="role">the memory</p><p>The agent asks your indexed code and docs before it assumes, with secrets kept out.</p></div></div>
+        <div class="member reveal"><img src="/img/watch-320.webp" alt="" width="72" height="80"><div><h3>kaWATCHan</h3><p class="role">the watchman</p><p>Keeps many repos in view and warns when a change in one ripples into another.</p></div></div>
       </div>
       <p class="ensemble reveal"><span><b>atril</b> the music stand</span><span><b>Libretto</b> the stories</span><span><b>Console</b> the admin</span><span><b>Governance</b> the kernel</span><span><b>Core</b> the shared ground</span><span><b>Radar</b> the radar <small>in the works</small></span><a href="/family.html">Meet the whole family →</a></p>
     </div>
   </section>
 
-  <section class="band">
-    <div class="wrap five">
+  <section class="band start" id="start">
+    <div class="wrap start-layout">
       <div class="reveal">
-        <p class="kicker">New in 5.0</p>
-        <h2>The host orchestrates. <em>Karajan governs.</em></h2>
-        <p class="sub">Your agent already runs the loop, so Karajan stopped running its own. <code>kj run</code> is retired and Karajan is now the layer that governs whichever agent you use. atril joins the core.</p>
+        <p class="kicker">Start</p>
+        <h2>One prompt. <em>Your agent does the rest.</em></h2>
+        <p class="sub">It installs <code>kj</code>, sets the project up with <code>kj go</code> and opens the board. It only stops you when it needs a login or sudo.</p>
       </div>
-      <div class="shrink reveal" role="img" aria-label="Source code size: 86,718 lines in 4.x, 59,835 lines in 5.0, 31 percent less">
-        <div class="row"><span>4.x</span><span class="meter"></span><span>86,718 lines</span></div>
-        <div class="row now"><span>5.0</span><span class="meter"></span><span>59,835 lines</span></div>
-        <p class="note">31% less code. Same guarantees.</p>
+      <div class="start-box reveal">
+        <div class="prompt">
+          <p class="prompt-label">Paste this into your agent (Claude Code, Codex, Cursor, VS Code):</p>
+          <div class="prompt-row">
+            <code id="prompt-text-start">Set up Karajan and start it for me: read karajancode.com/go.md and do everything it says.</code>
+            <button class="copy-btn" type="button" data-copy="prompt-text-start" data-done="Copied" data-failed="Select and copy">Copy</button>
+          </div>
+        </div>
+        <p class="start-meta">Node 22.12 or later · open source, AGPL-3.0 · <a href="/docs/">Docs</a> · <a href="https://github.com/manufosela/karajan-code">GitHub</a> · <a href="https://www.npmjs.com/package/karajan-code">npm</a></p>
       </div>
     </div>
   </section>
@@ -208,29 +188,29 @@
 <script type="importmap">
 { "imports": {
   "three": "/lib/three.min.js?v=0.187.0",
-  "/film/timeline.js": "/film/timeline.js?v=5.0.6",
-  "/film/stage.js": "/film/stage.js?v=5.0.6",
-  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.6",
-  "/film/robot.js": "/film/robot.js?v=5.0.6",
-  "/film/robot-head.js": "/film/robot-head.js?v=5.0.6",
-  "/film/props.js": "/film/props.js?v=5.0.6",
-  "/film/stand.js": "/film/stand.js?v=5.0.6",
-  "/film/parts.js": "/film/parts.js?v=5.0.6",
-  "/film/cast.js": "/film/cast.js?v=5.0.6",
-  "/film/score.js": "/film/score.js?v=5.0.6",
-  "/film/camera.js": "/film/camera.js?v=5.0.6",
-  "/film/framing.js": "/film/framing.js?v=5.0.6",
-  "/film/piece.js": "/film/piece.js?v=5.0.6",
-  "/film/pieces/tdd.js": "/film/pieces/tdd.js?v=5.0.6",
-  "/film/pieces/sentinel.js": "/film/pieces/sentinel.js?v=5.0.6",
-  "/film/pieces/review.js": "/film/pieces/review.js?v=5.0.6",
-  "/film/pieces/gates.js": "/film/pieces/gates.js?v=5.0.6",
-  "/film/pieces/sonar.js": "/film/pieces/sonar.js?v=5.0.6",
-  "/film/pieces/ledger.js": "/film/pieces/ledger.js?v=5.0.6",
-  "/film/pieces/steward.js": "/film/pieces/steward.js?v=5.0.6"
+  "/film/timeline.js": "/film/timeline.js?v=5.0.7",
+  "/film/stage.js": "/film/stage.js?v=5.0.7",
+  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.7",
+  "/film/robot.js": "/film/robot.js?v=5.0.7",
+  "/film/robot-head.js": "/film/robot-head.js?v=5.0.7",
+  "/film/props.js": "/film/props.js?v=5.0.7",
+  "/film/stand.js": "/film/stand.js?v=5.0.7",
+  "/film/parts.js": "/film/parts.js?v=5.0.7",
+  "/film/cast.js": "/film/cast.js?v=5.0.7",
+  "/film/score.js": "/film/score.js?v=5.0.7",
+  "/film/camera.js": "/film/camera.js?v=5.0.7",
+  "/film/framing.js": "/film/framing.js?v=5.0.7",
+  "/film/piece.js": "/film/piece.js?v=5.0.7",
+  "/film/pieces/tdd.js": "/film/pieces/tdd.js?v=5.0.7",
+  "/film/pieces/sentinel.js": "/film/pieces/sentinel.js?v=5.0.7",
+  "/film/pieces/review.js": "/film/pieces/review.js?v=5.0.7",
+  "/film/pieces/gates.js": "/film/pieces/gates.js?v=5.0.7",
+  "/film/pieces/sonar.js": "/film/pieces/sonar.js?v=5.0.7",
+  "/film/pieces/ledger.js": "/film/pieces/ledger.js?v=5.0.7",
+  "/film/pieces/steward.js": "/film/pieces/steward.js?v=5.0.7"
 } }
 </script>
-<script type="module" src="/film/main.js?v=5.0.6"></script>
-<script type="module" src="/js/page.js?v=5.0.6"></script>
+<script type="module" src="/film/main.js?v=5.0.7"></script>
+<script type="module" src="/js/page.js?v=5.0.7"></script>
 </body>
 </html>
