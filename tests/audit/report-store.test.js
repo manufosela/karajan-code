@@ -74,6 +74,12 @@ describe("audit/report-store (HU-5363)", () => {
     expect(s.summary).toMatchObject({ critical: 1, high: 1, low: 0 });
   });
 
+  it("a knip dead export the LLM repeats as knip:unused-exports stays once, the tool's", () => {
+    const deadExports = { exports: [{ tool: "knip", rule: "unused-exports", component: "c.js", path: "c.js", line: 4, name: "foo", severity: "MINOR" }] };
+    const parsed = { dimensions: { code: { findings: [{ severity: "minor", file: "c.js", line: 4, rule: "KNIP:Unused-Exports", description: "llm" }] } } };
+    expect(toStructured({ at: "T", mode: "full", parsed, deterministic: { deadExports } }).findings.map((f) => [f.dimension, f.description])).toEqual([["deadExports", "foo"]]);
+  });
+
   it("a cycle and a dead export keep their file and description", () => {
     const deterministic = { circularDeps: { cycles: [{ cycle: ["a.js", "b.js"] }] }, deadExports: { exports: [{ path: "c.js", name: "foo" }] } };
     expect(toStructured({ at: "T", mode: "full", deterministic }).findings.map((f) => [f.file, f.description])).toEqual([["a.js", "a.js -> b.js"], ["c.js", "foo"]]);

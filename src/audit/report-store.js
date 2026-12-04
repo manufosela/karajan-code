@@ -18,11 +18,9 @@ const SEVERITY = { BLOCKER: "critical", CRITICAL: "critical", HIGH: "high", MAJO
 const normalizeSeverity = (s) => SEVERITY[String(s ?? "").toUpperCase()] ?? "unknown";
 /** The normalized severity, plus the original as rawSeverity when it differs. */
 const severityOf = (raw, severity = normalizeSeverity(raw)) => (raw == null || raw === severity ? { severity } : { severity, rawSeverity: String(raw) });
-const finding = (dimension, f) => ({ dimension, ...severityOf(f.severity), file: f.file ?? null, line: f.line ?? null,
-  rule: f.rule ?? null, description: f.description ?? "", recommendation: f.recommendation ?? null });
+const finding = (dimension, f) => ({ dimension, ...severityOf(f.severity), file: f.file ?? null, line: f.line ?? null, rule: f.rule ?? null, description: f.description ?? "", recommendation: f.recommendation ?? null });
 
-const osvFinding = (v) => ({ severity: v.severity, file: v.package ? `${v.package}@${v.version || "?"}` : null, rule: v.id,
-  description: v.summary, recommendation: v.fixed ? `Upgrade to ${v.fixed}` : null });
+const osvFinding = (v) => ({ severity: v.severity, file: v.package ? `${v.package}@${v.version || "?"}` : null, rule: v.id, description: v.summary, recommendation: v.fixed ? `Upgrade to ${v.fixed}` : null });
 const issueFinding = (i) => ({ ...i, file: i.component ?? i.path, description: i.message });
 const cycleFinding = ({ cycle = [], ...c }) => ({ ...c, file: cycle[0], description: cycle.join(" -> ") });
 const deadExportFinding = (d) => ({ ...d, file: d.path ?? d.component, description: d.name });
@@ -39,17 +37,15 @@ const DETERMINISTIC_SECTIONS = {
   deadExports: ({ deadExports: d }) => [...(d?.exports || []).map(deadExportFinding), ...(d?.files || []).map(issueFinding)],
   injection: (ctx) => (ctx.injectionFindings?.findings || []).map((f) => ({ ...f, rule: f.type, description: f.pattern })),
   aiSlop: (ctx) => (ctx.aiSlop?.worst || []).map((f) => ({ file: f.path, line: f.line, rule: f.category, description: f.snippet })),
-  envKeys: (ctx) => [
-    ...(ctx.envKeys?.incomplete || []).map((i) => ({ severity: "HIGH", ...i, rule: "incomplete-migration", description: `reads ${i.key}, never ${i.successor}` })),
-    ...(ctx.envKeys?.divergent || []).map((d) => ({ severity: "MEDIUM", rule: `divergent-${d.kind}`, description: `${d.key} resolved ${d.rules.length} ways` })),
-  ],
+  envKeys: ({ envKeys: e }) => [...(e?.incomplete || []).map((i) => ({ severity: "HIGH", ...i, rule: "incomplete-migration", description: `reads ${i.key}, never ${i.successor}` })),
+    ...(e?.divergent || []).map((d) => ({ severity: "MEDIUM", rule: `divergent-${d.kind}`, description: `${d.key} resolved ${d.rules.length} ways` }))],
 };
 
 const deterministicFindings = (ctx) => Object.entries(DETERMINISTIC_SECTIONS).flatMap(([dimension, raw]) => raw(ctx).map((f) => finding(dimension, f)));
 const llmFindings = (parsed) => Object.entries(parsed.dimensions || {}).flatMap(([dim, d]) => (d?.findings || []).map((f) => finding(dim, f)));
 const countBySeverity = (findings) => findings.reduce((c, f) => ({ ...c, [f.severity]: c[f.severity] + 1 }), { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 });
-/** A tool result the LLM repeated: same file, line and rule (file and rule required). */
-const overlapKey = (f) => (f.file && f.rule ? `${f.file}|${f.line}|${f.rule}` : null);
+/** A tool result the LLM repeated: same file, line and rule (lower-cased, "<tool>:" prefix dropped). */
+const overlapKey = (f) => (f.file && f.rule ? `${f.file}|${f.line}|${String(f.rule).toLowerCase().replace(/^[\w-]+:/, "")}` : null);
 
 /** The structured report: every deterministic finding plus the LLM ones; an LLM repeat of a tool result is dropped, the tool's kept. */
 export function toStructured({ at, gitSha, mode, parsed = null, deterministic = null }) {
