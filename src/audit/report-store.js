@@ -12,21 +12,14 @@ export function reportPaths(projectDir, at) {
   return { dir, md: path.join(dir, `${base}.md`), json: path.join(dir, `${base}.json`) };
 }
 
-const SEVERITY = {
-  BLOCKER: "critical", CRITICAL: "critical",
-  HIGH: "high", MAJOR: "high", ERROR: "high",
-  MEDIUM: "medium", MODERATE: "medium", MINOR: "medium", WARNING: "medium", LOW: "low", INFO: "low",
-};
+const SEVERITY = { BLOCKER: "critical", CRITICAL: "critical", HIGH: "high", MAJOR: "high", ERROR: "high",
+  MEDIUM: "medium", MODERATE: "medium", MINOR: "medium", WARNING: "medium", LOW: "low", INFO: "low" };
 /** Missing or unrecognized severities stay "unknown": never silently downgraded to low. */
 const normalizeSeverity = (s) => SEVERITY[String(s ?? "").toUpperCase()] ?? "unknown";
-
 /** The normalized severity, plus the original as rawSeverity when it differs. */
 const severityOf = (raw, severity = normalizeSeverity(raw)) => (raw == null || raw === severity ? { severity } : { severity, rawSeverity: String(raw) });
-
-const finding = (dimension, f) => ({
-  dimension, ...severityOf(f.severity), file: f.file ?? null, line: f.line ?? null,
-  rule: f.rule ?? null, description: f.description ?? "", recommendation: f.recommendation ?? null,
-});
+const finding = (dimension, f) => ({ dimension, ...severityOf(f.severity), file: f.file ?? null, line: f.line ?? null,
+  rule: f.rule ?? null, description: f.description ?? "", recommendation: f.recommendation ?? null });
 
 const osvFinding = (v) => ({ severity: v.severity, file: v.package ? `${v.package}@${v.version || "?"}` : null, rule: v.id,
   description: v.summary, recommendation: v.fixed ? `Upgrade to ${v.fixed}` : null });
@@ -53,14 +46,16 @@ const DETERMINISTIC_SECTIONS = {
 };
 
 const deterministicFindings = (ctx) => Object.entries(DETERMINISTIC_SECTIONS).flatMap(([dimension, raw]) => raw(ctx).map((f) => finding(dimension, f)));
-
 const llmFindings = (parsed) => Object.entries(parsed.dimensions || {}).flatMap(([dim, d]) => (d?.findings || []).map((f) => finding(dim, f)));
-
 const countBySeverity = (findings) => findings.reduce((c, f) => ({ ...c, [f.severity]: c[f.severity] + 1 }), { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 });
+/** A tool result the LLM repeated: same file, line and rule (file and rule required). */
+const overlapKey = (f) => (f.file && f.rule ? `${f.file}|${f.line}|${f.rule}` : null);
 
-/** The structured report: from the parsed LLM audit when there is one, else from the deterministic sections. */
+/** The structured report: every deterministic finding plus the LLM ones; an LLM repeat of a tool result is dropped, the tool's kept. */
 export function toStructured({ at, gitSha, mode, parsed = null, deterministic = null }) {
-  const findings = parsed?.dimensions ? llmFindings(parsed) : deterministicFindings(deterministic || {});
+  const tool = deterministicFindings(deterministic || {});
+  const repeated = new Set(tool.map(overlapKey).filter(Boolean));
+  const findings = [...(parsed?.dimensions ? llmFindings(parsed) : []).filter((f) => !repeated.has(overlapKey(f))), ...tool];
   const summary = { overallHealth: parsed?.summary?.overallHealth ?? null, ...countBySeverity(findings) };
   return { at, gitSha, mode, summary, findings };
 }
@@ -68,8 +63,7 @@ export function toStructured({ at, gitSha, mode, parsed = null, deterministic = 
 /** The report files to delete so only the newest `keep` pairs remain. */
 export function prune(names, keep = KEEP_REPORTS) {
   const reports = names.filter((n) => REPORT_NAME.test(n));
-  const bases = [...new Set(reports.map((n) => REPORT_NAME.exec(n)[1]))].toSorted().toReversed();
-  const stale = new Set(bases.slice(keep));
+  const stale = new Set([...new Set(reports.map((n) => REPORT_NAME.exec(n)[1]))].toSorted().toReversed().slice(keep));
   return reports.filter((n) => stale.has(REPORT_NAME.exec(n)[1]));
 }
 
@@ -77,8 +71,7 @@ export function prune(names, keep = KEEP_REPORTS) {
 export async function keepReport({ projectDir, at, markdown, structured }) {
   const paths = reportPaths(projectDir, at);
   await fs.mkdir(paths.dir, { recursive: true });
-  await fs.writeFile(paths.md, markdown, "utf8");
-  await fs.writeFile(paths.json, `${JSON.stringify(structured, null, 2)}\n`, "utf8");
+  await Promise.all([fs.writeFile(paths.md, markdown, "utf8"), fs.writeFile(paths.json, `${JSON.stringify(structured, null, 2)}\n`, "utf8")]);
   for (const name of prune(await fs.readdir(paths.dir))) await fs.rm(path.join(paths.dir, name), { force: true });
   return paths;
 }

@@ -65,6 +65,15 @@ describe("audit/report-store (HU-5363)", () => {
     expect(s.summary).toMatchObject({ high: 1, medium: 1, low: 8, unknown: 3 });
   });
 
+  it("a full run keeps every deterministic finding beside the LLM ones, a repeated tool result once, as the tool said it", () => {
+    const sonar = { severity: "BLOCKER", component: "a.js", line: 3, rule: "S1", message: "m" };
+    const deterministic = { injectionFindings: { findings: [{ severity: "HIGH", file: "AGENTS.md", line: 2, type: "t", pattern: "p" }] }, sonarFindings: { issues: [sonar] } };
+    const parsed = { dimensions: { security: { findings: [] }, code: { findings: [{ severity: "low", file: "a.js", line: 3, rule: "S1", description: "llm" }] } } };
+    const s = toStructured({ at: "T", mode: "full", parsed, deterministic });
+    expect(s.findings.map((f) => [f.dimension, f.rule, f.severity, f.description])).toEqual([["sonar", "S1", "critical", "m"], ["injection", "t", "high", "p"]]);
+    expect(s.summary).toMatchObject({ critical: 1, high: 1, low: 0 });
+  });
+
   it("a cycle and a dead export keep their file and description", () => {
     const deterministic = { circularDeps: { cycles: [{ cycle: ["a.js", "b.js"] }] }, deadExports: { exports: [{ path: "c.js", name: "foo" }] } };
     expect(toStructured({ at: "T", mode: "full", deterministic }).findings.map((f) => [f.file, f.description])).toEqual([["a.js", "a.js -> b.js"], ["c.js", "foo"]]);
