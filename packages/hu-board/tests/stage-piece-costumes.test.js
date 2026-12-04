@@ -19,15 +19,15 @@ describe('the pieces in costume', () => {
   it('dresses the Ledger as an accountant, the Gates as a doorman and Sonar as a radar operator', () => {
     expect(costumeOfPiece('ledger')).toEqual({ name: 'accountant', parts: ['eyeshade', 'waistcoat', 'book'] });
     expect(costumeOfPiece('gates')).toEqual({ name: 'doorman', parts: ['cap', 'greatcoat', 'barrier'] });
-    // KJC-TSK-1875: Sonar is no longer a figure but a light in each workshop.
-    expect(costumeOfPiece('sonar')).toBeNull();
+    // KJC-BUG-0698: the landing film still dresses Sonar; kj stage draws it as its workshop light (crew.js).
+    expect(costumeOfPiece('sonar')).toEqual({ name: 'radar operator', parts: ['headphones', 'radar'] });
   });
 
   it('only dresses pieces of the floor, and leaves the others as they are until their turn', () => {
     for (const id of Object.keys(PIECE_COSTUMES)) expect(STATIONS).toContain(id);
     expect(costumeOfPiece('karagan')).toBeNull();
     // KJC-TSK-1854: every piece of the floor is Karajan in costume but TDD, a traffic light post.
-    for (const id of STATIONS) expect(costumeOfPiece(id) === null).toBe(['tdd', 'sonar'].includes(id)); // KJC-TSK-1875: and Sonar, a light
+    for (const id of STATIONS) expect(costumeOfPiece(id) === null).toBe(id === 'tdd'); // KJC-BUG-0698: Sonar's stays, for the film
   });
 
   // #5002: a prop hung below the hand went into the floor. Every prop says which hand holds it, at most

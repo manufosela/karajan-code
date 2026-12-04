@@ -4,33 +4,26 @@ import { createRobot } from './robot.js';
 import { createStand } from './stand.js';
 import { createDiff, createVerdict, createShock } from './props.js';
 import { createPiece, PIECE } from './piece.js';
-import { tddBody } from './pieces/tdd.js';
-import { sentinelBody } from './pieces/sentinel.js';
-import { reviewBody } from './pieces/review.js';
-import { gatesBody } from './pieces/gates.js';
-import { sonarBody } from './pieces/sonar.js';
-import { ledgerBody } from './pieces/ledger.js';
-import { stewardBody } from './pieces/steward.js';
+import { CHARACTER_IDS } from './stage-characters.js';
 import { STAFF, PODIUM } from './stage.js';
 import { T, SLOTS, REFUSING_PIECE, VERDICT_X, span, easeInOut, easeOut, lerp, pulse, blinkAt } from './timeline.js';
 
 const Z = STAFF.z;
 // atril stands by the podium, at the conductor's right, turned to both him and the audience.
 const STAND = { x: 1.75, z: -0.75, yaw: -0.38 };
-// One body per slot, in the order of the page's data-tools (tests/landing/landing-pages.test.js).
-const BODIES = [tddBody, sentinelBody, reviewBody, gatesBody, sonarBody, ledgerBody, stewardBody];
 
 /**
  * Builds the cast; `tools` are the pieces ({ name, kind }), labelled in the page's
- * language, and `fresh` names atril, new in this release.
+ * language, `fresh` names atril, new in this release, and `characterFor(id)` builds
+ * each slot's kj stage character, in CHARACTER_IDS order (the page's data-tools order).
  */
-export function createCast(scene, tools, fresh) {
+export function createCast(scene, tools, fresh, characterFor) {
   const conductor = createRobot({ accent: 0x34e07f, bow: 0xeef1f6, name: 'Karajan Code' });
   conductor.root.position.set(PODIUM.x, PODIUM.h, PODIUM.z);
   conductor.root.scale.setScalar(1.25);
   const rag = createRobot({ accent: 0xf0b429, name: 'kaRAGan' });
   const watch = createRobot({ accent: 0x4fb3e8, name: 'kaWATCHan' });
-  const pieces = tools.map(({ name, kind }, i) => createPiece(i, name, { kind, body: BODIES[i] }));
+  const pieces = tools.map(({ name, kind }, i) => createPiece(i, name, { kind, character: characterFor(CHARACTER_IDS[i]) }));
   const sheets = [[fresh.tool, 'skills'], ...tools.map(({ name }) => [name, 'skill'])];
   const stand = createStand(fresh.tool, sheets);
   stand.group.position.set(STAND.x, 0, STAND.z);

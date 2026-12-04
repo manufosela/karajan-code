@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { createStage } from './stage.js';
 import { createCast } from './cast.js';
+import { loadStageCharacters } from './stage-characters.js';
 import { perform } from './score.js';
 import { cameraAt } from './camera.js';
 import { fitBeside } from './framing.js';
@@ -48,19 +49,32 @@ function finish() {
   localStorage.setItem('kj-intro-seen', '1');
 }
 
+/** The hero without the film: its still art (css/landing.css). */
+function showStillHero() {
+  root.classList.add('no-webgl');
+  root.classList.remove('film-pending', 'film-on');
+}
+
 if (supportsWebGL()) {
   await Promise.all([
     document.fonts.load('600 74px "Inter"'),
     document.fonts.load('500 44px "JetBrains Mono"'),
   ]);
-  start();
+  // The film never starts without its pieces, the kj stage characters; if they
+  // fail to load or to build, the visitor gets the still hero, never a blank one.
+  try {
+    const characterFor = await loadStageCharacters();
+    start(characterFor);
+  } catch (error) {
+    console.warn('[film] The film could not start: showing the still hero instead of the film.', error);
+    showStillHero();
+  }
 } else {
   console.warn('[film] WebGL2 unavailable: showing the still hero instead of the film.');
-  root.classList.add('no-webgl');
-  root.classList.remove('film-pending', 'film-on');
+  showStillHero();
 }
 
-function start() {
+function start(characterFor) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.95;
@@ -70,7 +84,7 @@ function start() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 140);
   const stage = createStage(scene, renderer);
-  const cast = createCast(scene, TOOLS, FRESH);
+  const cast = createCast(scene, TOOLS, FRESH, characterFor);
 
   const composer = new THREE.EffectComposer(renderer);
   composer.addPass(new THREE.RenderPass(scene, camera));

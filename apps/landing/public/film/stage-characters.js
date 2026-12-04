@@ -1,5 +1,6 @@
 // KJL-TSK-0174: the film's seven pieces are the characters kj stage draws today
-// (Karajan's robot in costume, TDD's traffic light), built with the stage's own
+// (Karajan's robot in costume, TDD's traffic light and, since KJC-TSK-1875,
+// SonarQube's light), built with the stage's own
 // modules. Per ADR 0052 the landing keeps no copy in git: each deploy copies the
 // stage into factory/stage-<hash>/ and names it in factory/stage.json.
 import * as THREE from 'three';
@@ -15,8 +16,33 @@ const SPREAD = { down: 0.3, up: 2.6 };
 /** TDD: the stage's traffic light post; no arms to catch with, no head to shake. */
 function trafficLightCharacter(createTrafficLightPost) {
   const post = createTrafficLightPost();
-  const handsY = new THREE.Box3().setFromObject(post.group).max.y;
-  return { group: post.group, handsY, setLight: (gold, red = 0) => post.setLight(gold, red), catch() {}, shake() {} };
+  return {
+    group: post.group,
+    height: restHeight(post.group),
+    /** busy lights the amber lamp. */
+    setLight: (gold, red = 0, busy = 0) => post.setLight(gold, red, busy),
+    catch() {},
+    shake() {},
+  };
+}
+
+/** The Sonar lamp: red refuses, blue while the scan runs, green when the gate passes, else dark. */
+function sonarLamp(gold, red, busy) {
+  if (red > 0) return 'red';
+  if (busy > 0) return 'blue';
+  return gold > 0 ? 'green' : null;
+}
+
+/** SonarQube (since KJC-TSK-1875): the stage's Sonar light, one bulb on a short post; no arms nor head. */
+function sonarLightCharacter(createSonarLight) {
+  const light = createSonarLight();
+  return {
+    group: light.group,
+    height: restHeight(light.group),
+    setLight: (gold, red = 0, busy = 0) => light.setLamp(sonarLamp(gold, red, busy), performance.now()),
+    catch() {},
+    shake() {},
+  };
 }
 
 /** The hand holding none of the costume's props drops its baton (as apps/landing/portraits/stage.html). */
@@ -26,14 +52,10 @@ function hideLooseBaton(robot, costume, HELD_PROPS) {
   for (const child of free.hand.children) child.visible = false;
 }
 
-/** The higher world y of the two hands with both arms fully up; leaves them down. */
-function measureHandsY(robot, catchAt) {
-  catchAt(1);
-  robot.root.updateMatrixWorld(true);
-  const y = (arm) => arm.hand.getWorldPosition(new THREE.Vector3()).y;
-  const top = Math.max(y(robot.armL), y(robot.armR));
-  catchAt(0);
-  return top;
+/** The top (world y) of a character at rest: where the diff comes to sit on it. */
+function restHeight(group) {
+  group.updateMatrixWorld(true);
+  return new THREE.Box3().setFromObject(group).max.y;
 }
 
 /** Karajan's robot dressed as the piece `id`, glowing like the stage's costumed-piece.js. */
@@ -49,11 +71,12 @@ function robotCharacter(id, { createRobot, dressPiece, PIECE_COSTUMES, HELD_PROP
     robot.pose('L', spread, 0);
     robot.pose('R', spread, 0);
   };
+  catchAt(0);
   return {
     group: robot.root,
-    handsY: measureHandsY(robot, catchAt),
-    /** gold: earned light (0..1); red: refusal flash (0..1). */
-    setLight(gold, red = 0) {
+    height: restHeight(robot.root),
+    /** gold: earned light (0..1); red: refusal flash (0..1); busy: only the lights use it. */
+    setLight(gold, red = 0, busy = 0) {
       robot.setGlow(0.6 + 0.8 * Math.max(gold, red));
       trim.emissive.copy(own).multiplyScalar(gold * 0.5).lerp(RED, red);
     },
@@ -67,6 +90,7 @@ export function characterBuilder(modules) {
   return (id) => {
     if (!CHARACTER_IDS.includes(id)) throw new Error(`the film has no stage character "${id}"`);
     if (id === 'tdd') return trafficLightCharacter(modules.createTrafficLightPost);
+    if (id === 'sonar') return sonarLightCharacter(modules.createSonarLight);
     return robotCharacter(id, modules);
   };
 }
@@ -79,8 +103,8 @@ export async function loadStageCharacters(base = '/factory/') {
   const { dir } = await response.json();
   if (!dir) throw new Error(`${url} names no kj stage folder`);
   const from = (file) => import(`${base}${dir}/${file}`);
-  const [{ createRobot }, { dressPiece }, { PIECE_COSTUMES, HELD_PROPS }, { createTrafficLightPost }] = await Promise.all(
-    ['cast/robot.js', 'piece-costume-mesh.js', 'piece-costumes.js', 'traffic-light-post.js'].map(from),
-  );
-  return characterBuilder({ createRobot, dressPiece, PIECE_COSTUMES, HELD_PROPS, createTrafficLightPost });
+  const files = ['cast/robot.js', 'piece-costume-mesh.js', 'piece-costumes.js', 'traffic-light-post.js', 'sonar-light.js'];
+  const [{ createRobot }, { dressPiece }, { PIECE_COSTUMES, HELD_PROPS }, { createTrafficLightPost }, { createSonarLight }] =
+    await Promise.all(files.map(from));
+  return characterBuilder({ createRobot, dressPiece, PIECE_COSTUMES, HELD_PROPS, createTrafficLightPost, createSonarLight });
 }
