@@ -60,15 +60,15 @@ if (supportsWebGL()) {
     document.fonts.load('600 74px "Inter"'),
     document.fonts.load('500 44px "JetBrains Mono"'),
   ]);
-  // The film never starts without its pieces, the kj stage characters.
-  let characterFor = null;
+  // The film never starts without its pieces, the kj stage characters; if they
+  // fail to load or to build, the visitor gets the still hero, never a blank one.
   try {
-    characterFor = await loadStageCharacters();
+    const characterFor = await loadStageCharacters();
+    start(characterFor);
   } catch (error) {
-    console.warn('[film] The kj stage characters did not load: showing the still hero instead of the film.', error);
+    console.warn('[film] The film could not start: showing the still hero instead of the film.', error);
     showStillHero();
   }
-  if (characterFor) start(characterFor);
 } else {
   console.warn('[film] WebGL2 unavailable: showing the still hero instead of the film.');
   showStillHero();

@@ -10,11 +10,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const FILM = join(here, '..', '..', '..', 'apps', 'landing', 'public');
 const STAGE = join(here, '..', 'public', 'stage');
 
-const PIECES = ['tdd', 'sentinel', 'review', 'gates', 'sonar', 'ledger', 'steward'];
+// KJL-TSK-0175: the film now builds its pieces FROM the stage's characters
+// (film/stage-characters.js), so the stage owns cast/piece.js and
+// cast/pieces/*.js: they are no longer copies of the film and are not checked here.
 const COPIED = [
   ['lib/three.min.js', 'three.min.js'],
-  ...['robot', 'robot-head', 'parts', 'piece', 'stand', 'props', 'stage', 'stage-fx'].map((m) => [`film/${m}.js`, `cast/${m}.js`]),
-  ...PIECES.map((p) => [`film/pieces/${p}.js`, `cast/pieces/${p}.js`]),
+  ...['robot', 'robot-head', 'parts', 'stand', 'props', 'stage', 'stage-fx'].map((m) => [`film/${m}.js`, `cast/${m}.js`]),
 ];
 // The film's script moves the cast by time; the stage has its own director.
 const FILM_ONLY = ['score', 'timeline', 'camera', 'cast', 'main', 'framing'];

@@ -56,11 +56,14 @@ describe("film cast", () => {
     expect(read("props.js")).not.toContain("createCrate");
   });
 
-  it("loads the stage characters before the film, or shows the still hero with a warning", () => {
+  it("loads the stage characters and starts the film in one try, or shows the still hero with a warning", () => {
     expect(main).toContain("import { loadStageCharacters } from './stage-characters.js'");
-    expect(main).toMatch(/characterFor = await loadStageCharacters\(\)/);
-    expect(main).toMatch(/console\.warn\('\[film\] [^']*showing the still hero instead of the film\.', error\)/);
-    expect(main).toContain("start(characterFor)");
+    const tryBlock = main.match(/try \{([\s\S]*?)\} catch \(error\) \{([\s\S]*?)\n {2}\}/);
+    expect(tryBlock, "the film's start has a try/catch").not.toBeNull();
+    expect(tryBlock[1]).toMatch(/characterFor = await loadStageCharacters\(\)/);
+    expect(tryBlock[1]).toContain("start(characterFor)");
+    expect(tryBlock[2]).toMatch(/console\.warn\('\[film\] [^']*showing the still hero instead of the film\.', error\)/);
+    expect(tryBlock[2]).toContain("showStillHero()");
     expect(main).toContain("createCast(scene, TOOLS, FRESH, characterFor)");
     expect(main.match(/function showStillHero\(/g)).toHaveLength(1);
     expect(main.match(/showStillHero\(\)/g).length).toBeGreaterThanOrEqual(2);
