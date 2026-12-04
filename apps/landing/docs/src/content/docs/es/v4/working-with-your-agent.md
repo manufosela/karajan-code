@@ -44,7 +44,13 @@ Una tarea está HECHA cuando su enunciado-de-hecho es literalmente cierto, la su
 La conversación de tu agente no para de crecer, y cada turno la vuelve a leer entera con su modelo más alto. Escribir ahí todas las cards cuesta más de lo necesario: la mayoría no necesita el modelo más alto y ninguna necesita la conversación entera. Por eso el trabajo se reparte, como lo repartía `kj run` antes de la 5.0:
 
 1. **Planifica con nivel.** Mientras planifica, tu agente juzga cuánto modelo necesita cada card y lo dice al crearla: `kj hu add "<card>" --tier trivial|standard|deep --tier-reason "<por qué>"`. kj lo cruza con su propia señal: gana el más alto, y todo lo que toca auth, secretos, migraciones o el Sentinel es siempre `deep`. El nivel vive en la card (una etiqueta `kj:tier:<nivel>` en el board compartido de GitHub), así que cualquiera puede cambiarlo ahí. `kj hu tier <id>` lo lee.
-2. **La escribe kj code.** `kj code --card <id> --brief` lanza el coder de tu panel con contexto limpio y el modelo del nivel de la card: con Claude, haiku para `trivial`, sonnet para `standard` y el modelo de siempre para `deep`. `--brief` le devuelve a tu agente solo el final de la respuesta del coder, para que su contexto no crezca. Un modelo que elijas tú siempre manda.
+2. **kj test escribe los tests, kj code escribe el código.** `kj test --card <id> --brief` hace que otro modelo escriba los tests en rojo de la card según sus criterios: `roles.tester` si lo configuras, si no el agente y modelo de Solomon, nunca el coder. Después `kj code --card <id> --brief` lanza el coder de tu panel con contexto limpio y el modelo del nivel de la card, para que los haga pasar. El coder no puede cambiar esos tests. `--brief` le devuelve a tu agente solo el final de cada respuesta, para que su contexto no crezca. Un modelo que elijas tú siempre manda.
+
+```yaml
+roles:
+  tester:
+    provider: codex
+```
 3. **La review la juzga, y un rechazo sube de modelo.** Tu agente pasa `kj review --staged` como siempre. Si la review la rechaza, `kj code --card <id> --retry --brief` le da al coder los hallazgos de esa review, con el modelo más capaz.
 
 La primera vez que tu agente va a escribir él el código de una card planificada, el Sentinel le para una vez con el comando (ver [la guía del Sentinel](/docs/es/guides/sentinel/#delegate)). Puede escribirla igualmente: un segundo intento pasa y la decisión queda anotada.

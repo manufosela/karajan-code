@@ -44,7 +44,13 @@ A task is DONE when its done-statement is literally true, the suite is green, an
 Your agent's conversation keeps growing, and every turn re-reads all of it on its top model. Writing every card there costs more than it needs: most cards do not need the top model, and none needs the whole conversation. So the work is split, as `kj run` split it before 5.0:
 
 1. **Plan with a tier.** As your agent plans, it judges how much model each card needs and says so on creation: `kj hu add "<card>" --tier trivial|standard|deep --tier-reason "<why>"`. kj crosses it with its own signal: the higher one wins, and anything touching auth, secrets, migrations or the Sentinel is always `deep`. The tier lives on the card (a `kj:tier:<level>` label on the shared GitHub board), so anyone can change it there. `kj hu tier <id>` reads it.
-2. **kj code writes it.** `kj code --card <id> --brief` runs the coder of your panel in a clean context, on the model of the card's tier: with Claude, haiku for `trivial`, sonnet for `standard`, the usual model for `deep`. `--brief` hands your agent only the end of the coder's answer, so its own context stays small. A model you chose always wins.
+2. **kj test writes the tests, kj code writes the code.** `kj test --card <id> --brief` has another model write the card's failing tests from its criteria: `roles.tester` if you set it, else Solomon's agent and model, never the coder. Then `kj code --card <id> --brief` runs the coder of your panel in a clean context, on the model of the card's tier, to make them pass. The coder may not change those tests. `--brief` hands your agent only the end of each answer, so its own context stays small. A model you chose always wins.
+
+```yaml
+roles:
+  tester:
+    provider: codex
+```
 3. **The review judges it, and a rejection climbs.** Your agent runs `kj review --staged` as always. If the review rejects it, `kj code --card <id> --retry --brief` gives the coder that review's findings, on the most capable model.
 
 The first time your agent goes to write a planned card's code itself, the Sentinel stops it once with the command (see [the Sentinel guide](/docs/guides/sentinel/#delegate)). It can still write it: a second try passes, and the decision is recorded.
