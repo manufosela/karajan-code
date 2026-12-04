@@ -21,7 +21,7 @@ export const treeDiff = (projectDir) => git(projectDir, ["diff", "HEAD", ...NOT_
 const gitFields = (projectDir, args) => git(projectDir, [...args, "-z", ...NOT_KJ_STATE]).split("\0").filter(Boolean);
 export const treeIsClean = (projectDir) => !gitFields(projectDir, ["status", "--porcelain", "--untracked-files=all"]).length;
 export const headCommit = (projectDir) => git(projectDir, ["rev-parse", "HEAD"]).trim();
-const nameStatus = (projectDir, against) => gitFields(projectDir, ["diff", "--name-status", "--no-renames", ...against]).flatMap((status, i, all) => (i % 2 ? [] : [{ status, path: all[i + 1] }]));
+const nameStatus = (projectDir, against) => gitFields(projectDir, ["diff", "--relative", "--name-status", "--no-renames", ...against]).flatMap((status, i, all) => (i % 2 ? [] : [{ status, path: all[i + 1] }]));
 export const treeChanges = (projectDir, base) => [...nameStatus(projectDir, [base]), ...nameStatus(projectDir, ["--cached", "HEAD"]), ...gitFields(projectDir, ["ls-files", "--others", "--exclude-standard"]).map((file) => ({ status: "A", path: file }))]
   .filter((c, i, all) => all.findIndex((o) => o.path === c.path) === i).map((c) => (fs.existsSync(path.join(projectDir, c.path)) ? c : { ...c, status: "D" }));
 

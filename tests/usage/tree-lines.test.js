@@ -66,3 +66,8 @@ it("treeChanges counts a change staged then restored in the tree once, and a fil
   fs.writeFileSync(path.join(repo, "t.test.js"), "x\n"); git("add", "t.test.js"); fs.rmSync(path.join(repo, "t.test.js"));
   expect(treeChanges(repo, headCommit(repo))).toEqual([{ status: "M", path: "a.js" }, { status: "D", path: "t.test.js" }]);
 });
+it("treeChanges gives project-relative paths when the project is a subdirectory of its repository (HU-5329)", () => {
+  const app = path.join(repo, "app"); fs.mkdirSync(path.join(app, "tests"), { recursive: true }); fs.writeFileSync(path.join(app, "tests", "a.test.js"), "x\n");
+  git("add", "app"); git("commit", "-qm", "app"); fs.writeFileSync(path.join(app, "tests", "a.test.js"), "y\n"); fs.writeFileSync(path.join(repo, "a.js"), "outside\n");
+  expect(treeChanges(app, headCommit(app))).toEqual([{ status: "M", path: "tests/a.test.js" }]);
+});

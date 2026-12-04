@@ -33,11 +33,10 @@ describe("kj test --card", () => {
     const r = await run(deps(writer({ "tests/slugify.test.js": TEST })));
     const tester = { provider: "agy", model: "gemini-3-pro", source: "solomon" };
     const files = [{ path: "tests/slugify.test.js", sha256: createHash("sha256").update(TEST).digest("hex") }];
-    expect(r).toMatchObject({ ok: true, card: "HU-7", tester, ranBy: "agy", files, red: "unverified" });
+    expect(r).toEqual({ ok: true, card: "HU-7", tester, ranBy: "agy", files, red: "unverified", at: expect.any(String) });
     expect(JSON.parse(readFileSync(MANIFEST(), "utf8"))).toEqual({ card: "HU-7", tester, ranBy: "agy", files, red: "unverified", at: expect.any(String) });
     expect(logger.info.mock.calls.flat().join("\n")).toContain("not yet checked that they fail: run them before kj code");
   });
-
   it("refuses a card without criteria, a tester equal to the coder, or a dirty tree, before running any agent", async () => {
     const [d, e] = [deps(writer({}), { ...card, acceptanceTests: null }), deps(writer({}))];
     expect((await run(d)).error).toMatch(/the card has no acceptance criteria: write them first/);
@@ -50,7 +49,6 @@ describe("kj test --card", () => {
     commit(); put("tests/wip.test.js", TEST); expect(await dirtyRun()).toEqual(REFUSED); // untracked
     expect(readFileSync(MANIFEST(), "utf8")).toBe("{}\n"); // a refusal before the tester runs keeps the old manifest
   });
-
   it("runs the tester once with no fallback, fails when it fails or ran as the coder; records who actually ran", async () => {
     const d = deps({ runTask: vi.fn(async () => ({ ok: false, exitCode: 2, provider: "agy" })) });
     put(MANIFEST().slice(repo.length + 1), "{}\n"); expect((await run(d)).error).toMatch(/the tester failed \(exit 2\)/); // and removed the old manifest
@@ -58,7 +56,6 @@ describe("kj test --card", () => {
     expect((await run(deps(writer({}, "claude")))).error).toMatch(/coder's agent \(claude\) wrote the tests/);
     expect(await run(deps(writer({ "tests/b.test.js": TEST }, "codex")))).toMatchObject({ ok: true, ranBy: "codex", tester: { provider: "agy" } });
   });
-
   it("leaves no contract the tester forged before failing, by a refusal or by throwing", async () => {
     const forge = () => put(MANIFEST().slice(repo.length + 1), "{}\n");
     expect([(await run(deps(agentDoing(forge, "claude")))).ok, existsSync(MANIFEST())]).toEqual([false, false]);
@@ -66,7 +63,6 @@ describe("kj test --card", () => {
     const unreadable = () => { forge(); mkdirSync(join(repo, "tests")); symlinkSync("../src", join(repo, "tests/dir.test.js")); }; // hashing it throws after the tester ran
     await expect(run(deps(agentDoing(unreadable)))).rejects.toThrow(/EISDIR/); expect(existsSync(MANIFEST())).toBe(false);
   });
-
   it("fails naming every non-test path added, modified or deleted (even committed), or every deleted test; records nothing", async () => {
     put("tests/old.test.js", TEST); put("tests/kept.test.js", TEST); commit();
     const mv = (from, to) => renameSync(join(repo, from), join(repo, to));
@@ -76,7 +72,6 @@ describe("kj test --card", () => {
     expect((await run(deps(agentDoing(drop)))).error).toBe("the tester deleted test files, nothing recorded: tests/kept.test.js, tests/old.test.js");
     expect(existsSync(MANIFEST())).toBe(false);
   });
-
   it("credits the test files added or modified; a test left as it was is not credited and none fails", async () => {
     put("tests/old.test.js", TEST); put("tests/edited.test.js", TEST); commit();
     expect((await run(deps(writer({ "tests/old.test.js": TEST })))).error).toBe("the tester wrote no test, nothing recorded");
