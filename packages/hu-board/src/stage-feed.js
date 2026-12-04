@@ -50,7 +50,8 @@ export function gateEvent(raw) {
 /** KJC-TSK-1523: a line of method.jsonl (kj review checked TDD, the Steward or Sonar) → a method-check event, or null. */
 export function methodEvent(raw) {
   const r = parse(raw);
-  if (!r?.at || !['tdd', 'steward', 'sonar'].includes(r.piece) || !['pass', 'refuse'].includes(r.outcome)) return null;
+  // KJC-TSK-1871: a check that starts (running) is read too, besides its result.
+  if (!r?.at || !['tdd', 'steward', 'sonar'].includes(r.piece) || !['pass', 'refuse', 'running'].includes(r.outcome)) return null;
   return { type: 'method-check', at: r.at, piece: r.piece, outcome: r.outcome };
 }
 

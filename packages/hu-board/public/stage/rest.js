@@ -149,7 +149,8 @@ function checkStates(given, now) {
     if (piece === 'tdd') return tddLight;
     return passed(piece) ? PASSED : REFUSED;
   };
-  const lit = done.filter(([piece]) => piece !== 'tdd' || lamp);
+  // KJC-TSK-1871: a check still running lights nothing (never the refused light), as TDD's dark lamp.
+  const lit = done.filter(([piece]) => (piece === 'tdd' ? lamp : !running(piece)));
   return {
     lights: Object.fromEntries(lit.map(([piece]) => [piece, lightOf(piece)])),
     entries: done.map(([piece, name]) => entry(`${name}: ${told(piece)}, ${ago(checks[piece].at, now)}`, checks[piece].at, toneOf(piece))),
