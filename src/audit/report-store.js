@@ -44,8 +44,8 @@ const DETERMINISTIC_SECTIONS = {
 const deterministicFindings = (ctx) => Object.entries(DETERMINISTIC_SECTIONS).flatMap(([dimension, raw]) => raw(ctx).map((f) => finding(dimension, f)));
 const llmFindings = (parsed) => Object.entries(parsed.dimensions || {}).flatMap(([dim, d]) => (d?.findings || []).map((f) => finding(dim, f)));
 const countBySeverity = (findings) => findings.reduce((c, f) => ({ ...c, [f.severity]: c[f.severity] + 1 }), { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 });
-/** A tool result the LLM repeated: same file, line and rule (lower-cased, "<tool>:" prefix dropped). */
-const overlapKey = (f) => (f.file && f.rule ? `${f.file}|${f.line}|${String(f.rule).toLowerCase().replace(/^[\w-]+:/, "")}` : null);
+/** A tool result the LLM repeated: same file, line (null, undefined and 0 alike) and rule (lower-cased, "<tool>:" prefix dropped). */
+const overlapKey = (f) => (f.file && f.rule ? `${f.file}|${f.line || "-"}|${String(f.rule).toLowerCase().replace(/^[\w-]+:/, "")}` : null);
 
 /** The structured report: every deterministic finding plus the LLM ones; an LLM repeat of a tool result is dropped, the tool's kept. */
 export function toStructured({ at, gitSha, mode, parsed = null, deterministic = null }) {

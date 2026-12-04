@@ -74,10 +74,10 @@ describe("audit/report-store (HU-5363)", () => {
     expect(s.summary).toMatchObject({ critical: 1, high: 1, low: 0 });
   });
 
-  it("a knip dead export the LLM repeats as knip:unused-exports stays once, the tool's", () => {
-    const deadExports = { exports: [{ tool: "knip", rule: "unused-exports", component: "c.js", path: "c.js", line: 4, name: "foo", severity: "MINOR" }] };
-    const parsed = { dimensions: { code: { findings: [{ severity: "minor", file: "c.js", line: 4, rule: "KNIP:Unused-Exports", description: "llm" }] } } };
-    expect(toStructured({ at: "T", mode: "full", parsed, deterministic: { deadExports } }).findings.map((f) => [f.dimension, f.description])).toEqual([["deadExports", "foo"]]);
+  it("a knip:unused-exports repeat and a line-0 repeat of a lineless OSV finding stay once, the tool's", () => {
+    const deterministic = { deadExports: { exports: [{ rule: "unused-exports", path: "c.js", line: 4, name: "foo" }] }, osvFindings: { vulnerabilities: [{ id: "GHSA-1", package: "lodash", version: "4.0.0", summary: "osv" }] } };
+    const parsed = { dimensions: { code: { findings: [{ severity: "minor", file: "c.js", line: 4, rule: "KNIP:Unused-Exports", description: "llm" }, { file: "lodash@4.0.0", line: 0, rule: "GHSA-1" }] } } };
+    expect(toStructured({ at: "T", mode: "full", parsed, deterministic }).findings.map((f) => [f.dimension, f.description])).toEqual([["osv", "osv"], ["deadExports", "foo"]]);
   });
 
   it("a cycle and a dead export keep their file and description", () => {
