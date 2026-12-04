@@ -9,6 +9,12 @@ const NOTHING = [
   /no (?:me )?qued(?:an?|ar(?:me)?) (?:trabajo|nada|tareas)/i,
   /sin trabajo|no (?:tengo|tener|hay) (?:m[aá]s )?(?:trabajo|tareas)/i,
 ];
+// KJC-TSK-1866: the work is finished ("tarea terminada", "he terminado", "haber completado"); never the
+// subjunctive of what it waits for ("a que termine…").
+const FINISHED = [
+  /\b(?:tareas?|trabajos?) (?:terminad|acabad|completad|hech)[oa]s?\b/i,
+  /\b(?:haber|he|hemos) (?:terminado|acabado|completado)\b/i,
+];
 // Words that ask the person: "your…" and "you", and the verbs a stop line asks them with.
 const YOU = /(?:^|[\s(,])(?:tus?|t[uú]|ti)(?=[\s,.;:)]|$)/i;
 const ASKS = /apruebes|decidas|elijas|confirmes|teclees|firmes|respondas|\bOTP\b/i;
@@ -34,6 +40,12 @@ const waitsForYou = (line) => {
   return !(PLURAL.has(pronoun?.toLowerCase()) && pluralVerbIn(line.slice(found.index + said.length)));
 };
 const asksPerson = (line) => YOU.test(line) || ASKS.test(line) || waitsForYou(line);
+// PR #5334: a finished phrase counts only when affirmative: never after "no " in its clause.
+const NEGATED = /(?:^|\s)no\s/i;
+const affirms = (line, said) => {
+  const found = line.match(said);
+  return Boolean(found) && !NEGATED.test(line.slice(0, found.index).split(CLAUSE_END).at(-1));
+};
 
 /** The last stop line of an answer, trimmed; null without one. */
 export function stopLine(text) {
@@ -50,5 +62,6 @@ export function waitOf(text) {
   const line = stopLine(text);
   if (!line) return null;
   if (NOTHING.some((said) => said.test(line))) return 'done';
-  return asksPerson(line) ? 'person' : 'process';
+  if (asksPerson(line)) return 'person';
+  return FINISHED.some((said) => affirms(line, said)) ? 'done' : 'process';
 }

@@ -21,6 +21,7 @@ import { avoidance } from './avoid.js';
 import { TYPING_YAW, accentOf, codeScrollAt, typingAt, visitKey, withActivity, withLongRuns, workerAt, workersFrom } from './workers.js';
 import { createCup } from './cast/coffee-cart.js';
 import { hostsAtDesks, inHand } from './coffee.js';
+import { onFloor } from './idle-waits.js';
 
 // The robot is 3.5 m tall before scaling; a subagent is a dwarf (KJC-TSK-1435).
 const DWARF = 0.55;
@@ -249,7 +250,9 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
       const seen = [];
       // KJC-TSK-1628: the hosts' booth of this hall. KJC-TSK-1634: every pose first, then those walking
       // step aside from each other before any robot is drawn.
-      const posed = workers.map((worker) => ({ worker, pose: workerAt(worker, t, xOf, zOf, doorOf?.()) }));
+      // KJC-TSK-1866: a session that rests or is done leaves no robot; it comes back once it works again.
+      const drawn = new Set(onFloor(workers));
+      const posed = workers.map((worker) => ({ worker, pose: drawn.has(worker) ? workerAt(worker, t, xOf, zOf, doorOf?.()) : null }));
       const placed = posed.filter((p) => p.pose);
       // KJC-TSK-1660: and from the other groups' robots (couriers, plumbers, kaRAGan).
       const offsets = avoidance(placed.map((p) => p.pose), obstacles);
