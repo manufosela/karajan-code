@@ -117,6 +117,30 @@ describe.each(["index.html", "es/index.html"])("%s", (page) => {
   it("hides the controls that do nothing when motion is reduced", () => {
     expect(read("css/landing.css")).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*?#replay, #pause \{ display: none; \}/);
   });
+
+  // HU-5370: without JavaScript the reveals stay visible; only page.js opts in
+  // through the reveal-ready class on <html>.
+  it("hides reveals only under reveal-ready, so no script means full content", () => {
+    const css = read("css/landing.css");
+    expect(css).not.toMatch(/(^|\n)\s*\.reveal \{[^}]*opacity: 0/);
+    expect(css).toMatch(/\.reveal-ready \.reveal \{ opacity: 0; transform: [^}]+\}/);
+    expect(css).toMatch(/\.reveal-ready \.reveal\.in \{ opacity: 1; transform: none; \}/);
+    const reduced = css.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/)[1];
+    expect(reduced).toMatch(/\.reveal-ready \.reveal \{ opacity: 1; transform: none; transition: none; \}/);
+  });
+
+  it("marks <html> reveal-ready before it starts observing the reveals", () => {
+    const marker = script.indexOf("document.documentElement.classList.add('reveal-ready')");
+    expect(marker).toBeGreaterThan(-1);
+    expect(marker).toBeLessThan(script.indexOf("new IntersectionObserver"));
+  });
+
+  // HU-5370: on small screens the refusal terminal keeps each line whole.
+  it("keeps the refusal terminal's lines whole on small screens", () => {
+    const small = read("css/landing.css").match(/@media \(max-width: 880px\) \{([\s\S]*?)\n\}/)[1];
+    expect(small).toContain(".term p { white-space: pre; }");
+    expect(small).toContain(".term { overflow-x: auto; font-size: 0.78rem; }");
+  });
 });
 
 // WCAG relative-luminance contrast ratio between two #rrggbb colours.

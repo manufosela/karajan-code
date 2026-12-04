@@ -172,8 +172,10 @@ section.band { padding-block: clamp(4rem, 11vh, 8rem); border-top: 1px solid var
 footer { border-top: 1px solid var(--line); padding-block: 2.5rem 3rem; color: var(--text-muted); font-size: 0.9rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
 footer nav { display: flex; gap: 1.4rem; }
 
-.reveal { opacity: 0; transform: translateY(18px); transition: opacity 0.8s var(--ease-out), transform 0.8s var(--ease-out); }
-.reveal.in { opacity: 1; transform: none; }
+/* Hidden only once page.js marks <html> reveal-ready: without JavaScript everything shows. */
+.reveal { transition: opacity 0.8s var(--ease-out), transform 0.8s var(--ease-out); }
+.reveal-ready .reveal { opacity: 0; transform: translateY(18px); }
+.reveal-ready .reveal.in { opacity: 1; transform: none; }
 
 /* Narrow or near-square screens: the copy on top, the film below (same query in film/main.js). */
 @media (max-width: 1000px), (max-aspect-ratio: 23/20) {
@@ -198,6 +200,9 @@ footer nav { display: flex; gap: 1.4rem; }
   .cast .n { margin-top: 0; }
   .cast-foot { grid-template-columns: 48px minmax(0, 1fr); }
   .cast-foot a { grid-column: 1 / -1; }
+  /* The refusal terminal keeps each line whole and scrolls sideways instead of wrapping. */
+  .term { overflow-x: auto; font-size: 0.78rem; }
+  .term p { white-space: pre; }
 }
 /* Seven across needs room: four per row in between, without the staff. */
 @media (min-width: 881px) and (max-width: 1100px) {
@@ -205,7 +210,7 @@ footer nav { display: flex; gap: 1.4rem; }
   .cast::before { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .reveal { opacity: 1; transform: none; transition: none; }
+  .reveal-ready .reveal { opacity: 1; transform: none; transition: none; }
   /* Nothing moves, so there is nothing to replay or pause. */
   #replay, #pause { display: none; }
 }

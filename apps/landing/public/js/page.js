@@ -47,6 +47,8 @@ const typeTerm = () => {
   }
 };
 
+// Hides the reveals only now that the script runs; without it they stay visible.
+document.documentElement.classList.add('reveal-ready');
 const reveal = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue;
