@@ -5,7 +5,7 @@
 // state of the session. A new session gets no rules: CLAUDE.md already brings them.
 // Copied byte for byte into .karajan/harness; never fails a session (exit 0).
 import process from "node:process";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { CARD, ROOT, branchOf, enterLane, load, pendingMoves } from "./sentinel-lib.mjs";
 import { rulesDriftNotice } from "./sentinel-rules.mjs";
 
@@ -21,9 +21,22 @@ const RULES = [
   "9. Dentro del repo se escribe solo con Edit/Write; no hay escapes (ADR 0015): un gate que te para se obedece, y lo que es de tu usuario lo hace él en su terminal.",
 ];
 
+// KJC-TSK-1867: every session start brings the HU Board up in the background (a teammate
+// only shows in kj stage while their board runs). Never waited for, never fails the session;
+// kj board start decides the rest. KJ_BOARD_AUTOSTART=off keeps it out.
+const startBoard = () => {
+  if (process.env.KJ_BOARD_AUTOSTART === "off") return;
+  try {
+    const child = spawn("kj", ["board", "start"], { cwd: ROOT, detached: true, stdio: "ignore" });
+    child.on("error", () => { /* no kj: the session goes on */ });
+    child.unref();
+  } catch { /* never fails a session */ }
+};
+
 let raw = "";
 process.stdin.on("data", (d) => { raw += d; });
 process.stdin.on("end", () => {
+  startBoard();
   try {
     const { session_id: sid = "default", source, cwd = null } = JSON.parse(raw || "{}");
     enterLane(load(), sid, cwd);
