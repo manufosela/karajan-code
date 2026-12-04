@@ -19,6 +19,7 @@ import { createRobot } from "../../packages/hu-board/public/stage/cast/robot.js"
 import { dressPiece } from "../../packages/hu-board/public/stage/piece-costume-mesh.js";
 import { PIECE_COSTUMES, HELD_PROPS } from "../../packages/hu-board/public/stage/piece-costumes.js";
 import { createTrafficLightPost } from "../../packages/hu-board/public/stage/traffic-light-post.js";
+import { createSonarLight } from "../../packages/hu-board/public/stage/sonar-light.js";
 
 // KJL-TSK-0174: the film's seven pieces are the characters kj stage draws today,
 // built with the stage's own modules (copied into the landing at deploy, ADR 0052).
@@ -26,8 +27,19 @@ const board = new URL("../../packages/hu-board/public/", import.meta.url).pathna
 const spies = [];
 const build = characterBuilder({
   createRobot: (options) => spies[spies.push(createRobot(options)) - 1],
-  dressPiece, PIECE_COSTUMES, HELD_PROPS, createTrafficLightPost,
+  dressPiece, PIECE_COSTUMES, HELD_PROPS, createTrafficLightPost, createSonarLight,
 });
+// The lights (TDD's traffic light, SonarQube's light since KJC-TSK-1875) wear no costume;
+// every other piece is a robot that kj stage dresses.
+const LIGHTS = ["tdd", "sonar"];
+const ROBOTS = CHARACTER_IDS.filter((id) => !LIGHTS.includes(id));
+// kj stage may keep a costume it no longer draws (Sonar's, KJC-BUG-0698): what matters is that
+// every piece the film plays as a robot has one.
+const UNDRESSED = ROBOTS.filter((id) => !(id in PIECE_COSTUMES));
+const restTop = (group) => {
+  group.updateMatrixWorld(true);
+  return new THREE.Box3().setFromObject(group).max.y;
+};
 const handsTop = (robot) => {
   robot.root.updateMatrixWorld(true);
   const y = (arm) => arm.hand.getWorldPosition(new THREE.Vector3()).y;
@@ -46,11 +58,17 @@ describe("film stage characters", () => {
     expect(CHARACTER_IDS).toEqual(STATIONS);
   });
 
-  it.each(CHARACTER_IDS.filter((id) => id !== "tdd"))("%s: catches, shakes its head, glows red", (id) => {
+  it("kj stage dresses every piece the film plays as a robot", () => {
+    expect(UNDRESSED).toEqual([]);
+  });
+
+  it.each(ROBOTS)("%s: catches, shakes its head, glows red", (id) => {
     const character = build(id);
     const robot = spies.at(-1);
     const low = handsTop(robot);
-    expect(character.handsY).toBeGreaterThan(low);
+    expect(character).not.toHaveProperty("handsY");
+    expect(character.height).toBeGreaterThan(0);
+    expect(character.height).toBeCloseTo(restTop(character.group), 6);
     character.catch(1);
     expect(handsTop(robot)).toBeGreaterThan(low);
     const turns = [0.03, 0.07, 0.11].map((t) => { character.shake(1, t); return robot.head.rotation.y; });
@@ -60,7 +78,7 @@ describe("film stage characters", () => {
     expect(red.length).toBeGreaterThan(0);
   });
 
-  it.each(CHARACTER_IDS.filter((id) => id !== "tdd"))("%s: the hand that holds no prop drops its baton", (id) => {
+  it.each(ROBOTS)("%s: the hand that holds no prop drops its baton", (id) => {
     build(id);
     const { armL, armR } = spies.at(-1);
     const holder = PIECE_COSTUMES[id].parts.map((p) => HELD_PROPS[p]).find(Boolean);
@@ -78,7 +96,33 @@ describe("film stage characters", () => {
     character.setLight(0, 1);
     expect(lit().map((e) => e.r > e.g)).toEqual([true]);
     expect(() => { character.catch(1); character.shake(1, 0.1); }).not.toThrow();
-    expect(character.handsY).toBeGreaterThan(0);
+    expect(character).not.toHaveProperty("handsY");
+    expect(character.height).toBeGreaterThan(0);
+    expect(character.height).toBeCloseTo(restTop(character.group), 6);
+  });
+
+  it("tdd: busy lights the amber lamp", () => {
+    const character = build("tdd");
+    character.setLight(0, 0, 1);
+    const lit = meshesOf(character.group).filter((m) => m.geometry.type === "SphereGeometry")
+      .map((m) => m.material.emissive).filter((e) => e.getHex() !== 0);
+    expect(lit.map((e) => e.r > e.b && e.g > e.b)).toEqual([true]);
+  });
+
+  it("sonar: a light, green when it passes, red when it refuses, blue while it scans", () => {
+    const character = build("sonar");
+    const bulb = () => meshesOf(character.group).find((m) => m.geometry.type === "SphereGeometry").material.emissive;
+    character.setLight(1);
+    expect(bulb().g).toBeGreaterThan(Math.max(bulb().r, bulb().b));
+    character.setLight(0, 1);
+    expect(bulb().r).toBeGreaterThan(Math.max(bulb().g, bulb().b));
+    character.setLight(0, 0, 1);
+    expect(bulb().b).toBeGreaterThan(Math.max(bulb().r, bulb().g));
+    character.setLight(0);
+    expect(bulb().getHex()).toBe(0);
+    expect(() => { character.catch(1); character.shake(1, 0.1); }).not.toThrow();
+    expect(character.height).toBeGreaterThan(0);
+    expect(character.height).toBeCloseTo(restTop(character.group), 6);
   });
 
   it("refuses a piece it does not know", () => {
@@ -97,7 +141,7 @@ describe("film stage characters", () => {
       const stageJson = JSON.parse(readFileSync(join(to, "stage.json"), "utf8"));
       vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => stageJson })));
       const builder = await loadStageCharacters(`${pathToFileURL(to).href}/`);
-      expect(builder("review").group.isObject3D).toBe(true);
+      for (const id of CHARACTER_IDS) expect(builder(id).group.isObject3D).toBe(true);
     });
   });
 });
