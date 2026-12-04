@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Stage portrait bench (KJL-TSK-0172): the seven pieces of the method as kj stage draws them
-  today (Karajan's robot in costume, TDD's traffic light), built with the stage's own modules
+  today (Karajan's robot in costume, TDD's traffic light, SonarQube's light), built with the stage's own modules
   and lit and framed like its legend, trimmed and saved as <piece>-320.webp for the home page.
   Not deployed. Run from the repo root: python3 -m http.server 8000, open
   /apps/landing/portraits/stage.html and save each image into apps/landing/public/img/.
@@ -29,6 +29,7 @@ import { ROBOTS } from '../../../packages/hu-board/public/stage/crew.js';
 import { dressPiece } from '../../../packages/hu-board/public/stage/piece-costume-mesh.js';
 import { PIECE_COSTUMES, HELD_PROPS } from '../../../packages/hu-board/public/stage/piece-costumes.js';
 import { createTrafficLightPost } from '../../../packages/hu-board/public/stage/traffic-light-post.js';
+import { createSonarLight } from '../../../packages/hu-board/public/stage/sonar-light.js';
 import { STATIONS } from '../../../packages/hu-board/public/stage/hall-sizes.js';
 
 const SIZE = { width: 440, height: 320 };
@@ -44,6 +45,12 @@ function characterOf(id) {
     const post = createTrafficLightPost();
     post.setLight(1);
     return post.group;
+  }
+  // KJC-TSK-1875: SonarQube is a light in kj stage, lit green as when its gate passes.
+  if (id === 'sonar') {
+    const light = createSonarLight();
+    light.setLamp('green', 0);
+    return light.group;
   }
   const costume = PIECE_COSTUMES[id];
   if (!costume) throw new Error(`kj stage has no costume for the piece "${id}"`);
@@ -104,7 +111,9 @@ for (const id of STATIONS) {
   portraits[id] = render(id);
   const figure = document.createElement('figure');
   const img = Object.assign(document.createElement('img'), { alt: id, src: portraits[id] });
-  const link = Object.assign(document.createElement('a'), { download: `${id}-320.webp`, href: portraits[id], textContent: `${id}-320.webp` });
+  // KJL-TSK-0176: a new name for the light, so the immutable cache never serves the radar operator.
+  const file = id === 'sonar' ? 'sonar-light-320.webp' : `${id}-320.webp`;
+  const link = Object.assign(document.createElement('a'), { download: file, href: portraits[id], textContent: file });
   figure.append(img, link);
   document.getElementById('out').append(figure);
 }

@@ -15,8 +15,10 @@ import { formatDeterministicSummary } from "../audit/deterministic-summary.js";
 import { runHarnessSection, formatHarnessSection, harnessSummaryForJson } from "../audit/harness-section.js";
 import { persistAuditRun, openAuditHistoryDb, getLatestPreviousRun, getRecentScores } from "../audit/audit-history.js";
 import { computeHistoryDiff, formatHistoryDiff, formatTrendSparkline } from "../audit/audit-history-display.js";
+import { keepReport, toStructured } from "../audit/report-store.js";
 
 const execFileAsync = promisify(execFile);
+const headSha = (cwd) => execFileAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: 2000 }).then((r) => r.stdout.trim(), () => null);
 
 /**
  * Prompt the user (TTY only) to decide whether to continue with the LLM
@@ -299,7 +301,7 @@ export async function auditCommand({ task, config, logger, dimensions, json, age
     const reportPath = await resolveReportFilePath(reportFile, json);
     const runLlm = await chooseLlm({ deterministicOnly, json, yes, deterministicMd, promptFn, logger });
     const invocation = { task, dimensions, noSonar, noOsv, noSemgrep, noHarness, noAiSlop, json, deterministicOnly, yes };
-    const ctx = { config, logger, runLog, json, trend, invocation, deterministicCtx, deterministicMd, harnessSummary, harnessMd, reportPath };
+    const ctx = { at: new Date().toISOString(), security, config, logger, runLog, json, trend, invocation, deterministicCtx, deterministicMd, harnessSummary, harnessMd, reportPath };
     if (!runLlm) return deterministicOnlyAudit(ctx);
     return llmAudit({ ...ctx, roleInput, available, fallbackCandidates });
   });
@@ -345,20 +347,18 @@ function harnessReport({ config, harnessSummary, trend }) {
   return { harnessJson: harnessSummaryForJson(harnessSummary), history, historyMd: composeHistoryBlock(history) };
 }
 
-async function writeReport({ ctx, payloadJson, markdownBody, note }) {
-  const { config, runLog, logger, reportPath, invocation } = ctx;
+/** HU-5363: the report is always kept in the project (md + json) and recorded; --report-file also gets it. */
+async function writeReport({ ctx, payloadJson, markdownBody, note, structured }) {
+  const { config, runLog, logger, reportPath, invocation, at } = ctx;
+  const projectDir = config?.projectDir || process.cwd();
+  const markdown = `${await buildReportHeader(config?.projectDir, describeInvocation(invocation))}${markdownBody}`;
+  const gitSha = await headSha(projectDir);
+  const kept = await keepReport({ projectDir, at, markdown, structured: toStructured({ at, gitSha, ...structured }) });
+  persistAuditRun(projectDir, { runId: at, timestamp: at, gitSha, harness: scoredHarness(ctx.harnessSummary), rawReportPath: kept.json });
   if (!reportPath) return;
-  const payload = reportPath.endsWith(".json")
-    ? payloadJson
-    : `${await buildReportHeader(config?.projectDir, describeInvocation(invocation))}${markdownBody}`;
-  await fs.writeFile(reportPath, payload, "utf8");
+  await fs.writeFile(reportPath, reportPath.endsWith(".json") ? payloadJson : markdown, "utf8");
   runLog.logText(`[audit] report written${note} → ${reportPath}`);
   logger.info(`Audit report written: ${reportPath}`);
-}
-
-function persistRun(ctx) {
-  const now = new Date().toISOString();
-  persistAuditRun(ctx.config?.projectDir || process.cwd(), { runId: now, timestamp: now, gitSha: null, harness: scoredHarness(ctx.harnessSummary), rawReportPath: ctx.reportPath });
 }
 
 /** Deterministic-only path: the report from what was already collected, persisted, zero tokens spent. */
@@ -370,8 +370,8 @@ async function deterministicOnlyAudit(ctx) {
   if (json) stdoutContent = payloadJson;
   else if (invocation.deterministicOnly) stdoutContent = `${deterministicMd}\n${harnessMd}${historyMd}`;
   if (json || invocation.deterministicOnly || harnessMd) console.log(stdoutContent);
-  await writeReport({ ctx, payloadJson, markdownBody: `${deterministicMd}\n${harnessMd}${historyMd}`, note: " (deterministic-only)" });
-  persistRun(ctx);
+  const structured = { mode: ctx.security ? "security" : "deterministic", deterministic: deterministicCtx };
+  await writeReport({ ctx, payloadJson, markdownBody: `${deterministicMd}\n${harnessMd}${historyMd}`, note: " (deterministic-only)", structured });
   logger.info("Audit completed (deterministic-only).");
   return { ok: true, mode: "deterministic-only", reportPath: reportPath || undefined };
 }
@@ -422,10 +422,10 @@ async function llmAudit(ctx) {
   }
   const { harnessJson, history, historyMd } = harnessReport(ctx);
   const payloadJson = JSON.stringify({ ...(parsed || roleResult), harnessScore: harnessJson, harnessScoreDiff: history.diff, usage: usage || undefined }, null, 2);
-  const stdoutContent = json ? payloadJson : llmStdout({ parsed, usage, roleResult, harnessMd, historyMd });
-  console.log(stdoutContent);
-  await writeReport({ ctx, payloadJson, markdownBody: `${stdoutContent}\n`, note: "" });
-  persistRun(ctx);
+  const markdown = llmStdout({ parsed, usage, roleResult, harnessMd, historyMd });
+  console.log(json ? payloadJson : markdown);
+  const structured = { mode: "full", parsed: parsed?.dimensions ? parsed : null, deterministic: ctx.deterministicCtx };
+  await writeReport({ ctx, payloadJson, markdownBody: `${markdown}\n`, note: "", structured });
   logger.info("Audit completed.");
   return { ok: true, reportPath: reportPath || undefined };
 }
