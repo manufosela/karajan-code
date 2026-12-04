@@ -17,6 +17,14 @@ function textLines(file) {
 /** HU-4872: the unified diff of the tracked files in the tree against HEAD. */
 export const treeDiff = (projectDir) => git(projectDir, ["diff", "HEAD", ...NOT_KJ_STATE]);
 
+// HU-5329: clean = nothing staged, changed or untracked; changes = one {status, path} per path in the tree against `base`, the index against HEAD or untracked ("A"); renames split, the tree's status first, a path gone from disk deleted.
+const gitFields = (projectDir, args) => git(projectDir, [...args, "-z", ...NOT_KJ_STATE]).split("\0").filter(Boolean);
+export const treeIsClean = (projectDir) => !gitFields(projectDir, ["status", "--porcelain", "--untracked-files=all"]).length;
+export const headCommit = (projectDir) => git(projectDir, ["rev-parse", "HEAD"]).trim();
+const nameStatus = (projectDir, against) => gitFields(projectDir, ["diff", "--name-status", "--no-renames", ...against]).flatMap((status, i, all) => (i % 2 ? [] : [{ status, path: all[i + 1] }]));
+export const treeChanges = (projectDir, base) => [...nameStatus(projectDir, [base]), ...nameStatus(projectDir, ["--cached", "HEAD"]), ...gitFields(projectDir, ["ls-files", "--others", "--exclude-standard"]).map((file) => ({ status: "A", path: file }))]
+  .filter((c, i, all) => all.findIndex((o) => o.path === c.path) === i).map((c) => (fs.existsSync(path.join(projectDir, c.path)) ? c : { ...c, status: "D" }));
+
 /** {added, removed} of the tree against HEAD; binary files count 0. Throws outside a git repo with a commit. */
 export function treeLines(projectDir) {
   let added = 0;

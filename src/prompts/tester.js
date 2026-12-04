@@ -1,0 +1,14 @@
+// HU-5329: the tester's prompt (pure). Another agent than the coder writes the card's tests first.
+const RULES = `## Rules
+- Write ONLY test files that encode the card's acceptance criteria and acceptance tests above.
+- Use the project's own test framework and test folders: look at the existing tests first.
+- The tests must fail now, because the behaviour is not built yet. Do not build it.
+- Never touch non-test source, config or docs: kj refuses the whole run if you do.
+- The tests fix the public interface the criteria name (modules, functions, commands, outputs).
+- When done, say which test files you wrote.`;
+
+/** @param {{card: {huId: string, section: string, acceptanceTests: Array<{content: string}>}, rag: string|null}} args */
+export function buildTesterPrompt({ card, rag }) {
+  const criteria = card.acceptanceTests.map((t) => t.content.trim()).join("\n\n");
+  return [`You are the TESTER of card ${card.huId}. Another agent, the coder, builds the behaviour after you and may not change your tests.`, card.section, "## Acceptance criteria", criteria, rag, RULES].filter(Boolean).join("\n\n");
+}

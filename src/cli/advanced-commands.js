@@ -31,7 +31,7 @@ export const META_COMMANDS = ["advanced", "help"];
  * so a newly-registered command can never silently vanish from `kj advanced`.
  */
 export const ADVANCED_GROUPS = [
-  { title: "Agentes y revisión", commands: ["code", "solomon", "agent", "scan", "tournament"] },
+  { title: "Agentes y revisión", commands: ["code", "test", "solomon", "agent", "scan", "tournament"] },
   { title: "Análisis previo", commands: ["discover", "spec", "onboard", "brief"] },
   { title: "Búsqueda / RAG", commands: ["rag", "qmd", "watch", "doc"] },
   { title: "Calidad / auditoría", commands: ["audit", "check", "mutate", "webperf", "sonar", "privacy", "release", "policy", "rules", "rulesync", "claims", "continuation", "steward", "pr-size", "main-guard", "main-guard-except", "merge-gate", "gates", "hooks"] },
