@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { LINE, LINE_ORDER, lineCentre, lineGroups, lineWidth } from '../public/stage/line-layout.js';
-import { STATIONS, WORKSHOP } from '../public/stage/layout.js';
+import { ROW_POSTS, WORKSHOP } from '../public/stage/layout.js';
 
 const COUNTS = [1, 2, 4, 7, 12];
 
@@ -35,7 +35,8 @@ describe('the one-line hall', () => {
 
   it('has room for every piece of Karajan, a post apart', () => {
     const pieces = lineGroups(1).find((g) => g.id === 'pieces');
-    expect(pieces.to - pieces.from).toBeGreaterThan(STATIONS.length * 1);
+    // KJC-TSK-1869, 1875: TDD and Sonar have no post; their lights are in each workshop.
+    expect(pieces.to - pieces.from).toBeGreaterThan(ROW_POSTS.length * 1);
   });
 
   it('measures the line and finds its middle, for the camera', () => {

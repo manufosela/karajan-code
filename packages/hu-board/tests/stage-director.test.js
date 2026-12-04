@@ -27,7 +27,8 @@ describe('cueFor', () => {
     expect(cueFor({ type: 'commit-gate', outcome: 'pass' })).toEqual({ piece: 'gates', tone: 'approve', key: 'commit-gate:pass' });
     // KJC-TSK-1524: kj review's checks of TDD, Sonar and the Steward.
     // KJC-TSK-1869: TDD has no post at the back; each workshop's light shows its checks.
-    expect(cueFor({ type: 'method-check', piece: 'sonar', outcome: 'pass' })).toEqual({ piece: 'sonar', tone: 'approve', key: 'method-check:sonar:pass' });
+    // KJC-TSK-1875: nor Sonar; the Steward still flashes.
+    expect(cueFor({ type: 'method-check', piece: 'steward', outcome: 'pass' })).toEqual({ piece: 'steward', tone: 'approve', key: 'method-check:steward:pass' });
     expect(cueFor({ type: 'method-check', piece: 'steward', outcome: 'refuse' })).toMatchObject({ piece: 'steward', tone: 'refuse' });
     expect(cueFor({ type: 'method-check', piece: 'oracle', outcome: 'pass' })).toBeNull();
     expect(cueFor({ type: 'commit-gate', outcome: 'refuse' })).toMatchObject({ piece: 'gates', tone: 'refuse' });

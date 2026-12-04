@@ -11,7 +11,8 @@ import { ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
 export { ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
 /** The pieces that wait in the row of posts: the Sentinel has its raised post. */
 // KJC-TSK-1869: nor TDD, whose light is now in each workshop.
-export const POSTS = STATIONS.filter((id) => id !== 'sentinel' && id !== 'tdd');
+// KJC-TSK-1875: nor Sonar, whose light is in each workshop too.
+export const POSTS = STATIONS.filter((id) => id !== 'sentinel' && id !== 'tdd' && id !== 'sonar');
 // KJC-TSK-1827: the posts stand on the line, left of the lanes, the Sentinel's too.
 // KJC-TSK-1837: tighter posts (a plinth is 1 m) and a shorter team stretch.
 export const POST = { z: LINE.z, spacing: 1.1 };
