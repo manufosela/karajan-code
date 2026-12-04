@@ -40,6 +40,12 @@ const waitsForYou = (line) => {
   return !(PLURAL.has(pronoun?.toLowerCase()) && pluralVerbIn(line.slice(found.index + said.length)));
 };
 const asksPerson = (line) => YOU.test(line) || ASKS.test(line) || waitsForYou(line);
+// PR #5334: a finished phrase counts only when affirmative: never after "no " in its clause.
+const NEGATED = /(?:^|\s)no\s/i;
+const affirms = (line, said) => {
+  const found = line.match(said);
+  return Boolean(found) && !NEGATED.test(line.slice(0, found.index).split(CLAUSE_END).at(-1));
+};
 
 /** The last stop line of an answer, trimmed; null without one. */
 export function stopLine(text) {
@@ -55,6 +61,7 @@ export function stopLine(text) {
 export function waitOf(text) {
   const line = stopLine(text);
   if (!line) return null;
-  if ([...NOTHING, ...FINISHED].some((said) => said.test(line))) return 'done';
-  return asksPerson(line) ? 'person' : 'process';
+  if (NOTHING.some((said) => said.test(line))) return 'done';
+  if (asksPerson(line)) return 'person';
+  return FINISHED.some((said) => affirms(line, said)) ? 'done' : 'process';
 }

@@ -22,6 +22,12 @@ describe('a stop that says the work is finished', () => {
     expect(waitOf('Me paro por esperar a que terminen los tests.')).toBe('process');
     expect(waitOf('Me paro por esperar a que termines la revisión.')).toBe('person');
   });
+
+  it('never hides a wait for the person, nor a work not finished (PR #5334)', () => {
+    expect(waitOf('Me paro porque no he terminado y necesito tu aprobación para continuar.')).toBe('person');
+    expect(waitOf('Me paro por esperar a que confirmes la tarea terminada.')).toBe('person');
+    expect(waitOf('Me paro porque no he terminado el despliegue.')).toBe('process');
+  });
 });
 
 describe('onFloor', () => {
