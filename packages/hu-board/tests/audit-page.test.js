@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 const read = (name) => readFileSync(fileURLToPath(new URL(`../public/${name}`, import.meta.url)), "utf8");
-const load = (extra = {}) => vm.runInContext(`(async () => { ${read("audit.js")}; return { renderAudit, showRun }; })()`, vm.createContext({ document: { getElementById: () => null }, location: { search: "" }, localStorage: { getItem: () => null }, URLSearchParams, ...extra }));
+const load = (extra = {}) => vm.runInContext(`(async () => { ${read("audit.js")}; return { renderAudit, showRun, shortName }; })()`, vm.createContext({ document: { getElementById: () => null }, location: { search: "" }, localStorage: { getItem: () => null }, URLSearchParams, ...extra }));
 const REPORT = { at: "2026-12-02T10:00:00.000Z", mode: "full", summary: { critical: 1, medium: 1 }, findings: [
   { dimension: "security", severity: "medium", file: "a.js", line: 3, rule: "r1", description: "<b>x</b>", recommendation: null },
   { dimension: "sonar", severity: "critical", file: "b.js", line: null, rule: "r2", description: "bad", recommendation: "fix it" }] };
@@ -24,6 +24,19 @@ describe("audit page (HU-5365)", () => {
     expect(groups.map((g) => g.severity)).toEqual(["critical", "medium"]);
     expect(groups[0].findings[0]).toMatchObject({ head: "sonar · b.js · r2", recommendation: "fix it" });
     expect(groups[1].findings[0]).toMatchObject({ head: "security · a.js:3 · r1", description: "<b>x</b>" });
+  });
+  it("shows the project's short name, the part after the last underscore", async () => {
+    const { shortName } = await load();
+    expect(shortName("acme_billing")).toBe("billing");
+    expect(shortName("plain")).toBe("plain");
+  });
+  it("styles the findings with severity classes, list-free markup and the shared select class", () => {
+    const css = read("styles.css");
+    expect(read("audit.js")).toContain("audit-sev--");
+    expect(read("audit.js")).toContain('class: "rag-grid audit-list"');
+    expect(css).toMatch(/\.audit-list \{[^}]*list-style: none/);
+    expect(css).toMatch(/\.usage-filters select, \.usage-select/);
+    expect(css).toMatch(/\.audit-sev--critical \{[^}]*--sev: var\(--color-red\)/);
   });
   const document = { getElementById: () => null, createElement: () => ({ kids: [], setAttribute() {}, append(...c) { this.kids.push(...c); } }) };
   it.each([500, 404])("a run answering %i replaces the old report with the error state", async (status) => {

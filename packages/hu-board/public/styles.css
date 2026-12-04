@@ -1020,10 +1020,20 @@ body.scoped-mode a[href="/pipeline.html"] {
 .rag-bar__fill { display: block; height: 14px; background: linear-gradient(90deg, #7c3aed, #a78bfa); border-radius: 3px; }
 .rag-bar__value { text-align: right; color: var(--text-primary, #f8fafc); font-variant-numeric: tabular-nums; }
 
+/* HU-5384 — audit page: list-free grids and severity colours (the severity word stays in the text) */
+.audit-list { list-style: none; margin: 0; padding-left: 0; }
+.audit-sev--critical { --sev: var(--color-red); }
+.audit-sev--high { --sev: var(--color-orange); }
+.audit-sev--medium { --sev: var(--color-yellow); }
+.audit-sev--low { --sev: var(--color-blue); }
+.audit-sev--unknown { --sev: var(--text-muted); }
+.rag-card.audit-sev { border-left: 4px solid var(--sev); }
+.audit-group::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-right: .5rem; border-radius: 50%; background: var(--sev); vertical-align: middle; }
+
 /* HU-4593 — Usage and cost page */
 .usage-filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; padding: 1rem 1rem 0; }
 .usage-filters label { display: grid; gap: .25rem; font-size: .8rem; color: var(--text-secondary, #94a3b8); }
-.usage-filters select, .usage-filters input { background: var(--bg-secondary, #1e1e2e); color: var(--text-primary, #f8fafc); border: 1px solid #334155; border-radius: 6px; padding: .35rem .5rem; }
+.usage-filters select, .usage-select, .usage-filters input { background: var(--bg-secondary, #1e1e2e); color: var(--text-primary, #f8fafc); border: 1px solid #334155; border-radius: 6px; padding: .35rem .5rem; }
 .usage-table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
 .usage-table th, .usage-table td { padding: .4rem .5rem; border-bottom: 1px solid #334155; text-align: right; white-space: nowrap; }
 .usage-table th:nth-child(-n+3), .usage-table td:nth-child(-n+3) { text-align: left; }

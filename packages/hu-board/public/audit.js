@@ -19,14 +19,18 @@ function el(tag, text, attrs = {}, children = []) {
   node.append(...children);
   return node;
 }
+/** The severity colour class; the severity word stays in the text, so colour is never the only signal. */
+const sevClass = (severity) => `audit-sev audit-sev--${severity}`;
 function reportSection(report) {
   const { ran, counts, groups } = renderAudit(report);
-  const item = (f) => el("li", undefined, { class: "rag-card" }, [el("strong", f.head), el("p", f.description),
+  const item = (severity) => (f) => el("li", undefined, { class: `rag-card ${sevClass(severity)}` }, [el("strong", f.head), el("p", f.description),
     ...(f.recommendation ? [el("p", `Recommendation: ${f.recommendation}`, { class: "rag-stat-sub" })] : [])]);
   return el("section", undefined, {}, [el("p", ran),
-    el("ul", undefined, { class: "rag-grid", "aria-label": "Findings by severity" }, counts.map((c) => el("li", `${c.severity}: ${c.n}`, { class: "rag-card" }))),
-    ...groups.flatMap((g) => [el("h3", `${g.severity} (${g.findings.length})`), el("ul", undefined, { class: "rag-grid" }, g.findings.map(item))])]);
+    el("ul", undefined, { class: "rag-grid audit-list", "aria-label": "Findings by severity" }, counts.map((c) => el("li", `${c.severity}: ${c.n}`, { class: `rag-card ${sevClass(c.severity)}` }))),
+    ...groups.flatMap((g) => [el("h3", `${g.severity} (${g.findings.length})`, { class: `audit-group ${sevClass(g.severity)}` }), el("ul", undefined, { class: "rag-grid audit-list" }, g.findings.map(item(g.severity)))])]);
 }
+/** The project's short name: the slug after its last underscore. */
+const shortName = (slug) => slug.slice(slug.lastIndexOf("_") + 1);
 /** The JSON of a board API call; null on 404 (no audit), an error on any other failure. */
 const getJson = (url) => fetch(url, { headers: TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {} }).then((r) => {
   if (!r.ok && r.status !== 404) throw new Error(`HTTP ${r.status}`);
@@ -48,9 +52,9 @@ async function load() {
   const data = await getJson(base);
   if (!data) return app.replaceChildren(el("h2", "Audit"), el("p", "No audit yet: run kj audit in this project.", { class: "rag-empty" }));
   const holder = el("div", undefined, {}, [reportSection(data.latest)]);
-  const select = el("select", undefined, { id: "audit-run" }, data.runs.map((r) => el("option", when(r), { value: r.stamp })));
+  const select = el("select", undefined, { id: "audit-run", class: "usage-select" }, data.runs.map((r) => el("option", when(r), { value: r.stamp })));
   select.addEventListener("change", () => showRun(holder, `${base}/${encodeURIComponent(select.value)}`));
-  app.replaceChildren(el("h2", `Audit · ${PROJECT}`), el("p", undefined, {}, [el("label", "Run ", { for: "audit-run" }), select]), holder);
+  app.replaceChildren(el("h2", `Audit · ${shortName(PROJECT)}`, { title: PROJECT }),el("p", undefined, {}, [el("label", "Run ", { for: "audit-run" }), select]), holder);
 }
 /** Classic script like rag.js: the page loads with a plain call, and a failed load shows the error state. */
 const showError = (e) => document.getElementById("audit-app").replaceChildren(el("p", `Error: ${e.message}`, { class: "rag-card rag-card--error" }));
