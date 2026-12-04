@@ -13,14 +13,24 @@ describe("piece portraits", () => {
     expect(STATIONS).toEqual(["tdd", "sentinel", "review", "gates", "sonar", "ledger", "steward"]);
   });
 
-  it("are built with the stage's own robot, costumes and traffic light", () => {
-    for (const module of ["cast/robot.js", "piece-costume-mesh.js", "piece-costumes.js", "traffic-light-post.js", "hall-sizes.js"]) {
+  it("are built with the stage's own robot, costumes, traffic light and Sonar light", () => {
+    for (const module of ["cast/robot.js", "piece-costume-mesh.js", "piece-costumes.js", "traffic-light-post.js", "sonar-light.js", "hall-sizes.js"]) {
       expect(stageBench).toContain(`from '../../../packages/hu-board/public/stage/${module}'`);
     }
     expect(filmBench).not.toContain("film/pieces/");
   });
 
-  it.each(STATIONS)("ships the portrait of %s", (piece) => {
-    expect(existsSync(new URL(`public/img/${piece}-320.webp`, landing))).toBe(true);
+  // KJL-TSK-0176: kj stage turned SonarQube into a light (KJC-TSK-1875). The portrait takes a new
+  // file name, so the year-long immutable cache cannot keep serving the retired radar operator.
+  const FILES = { ...Object.fromEntries(STATIONS.map((piece) => [piece, `${piece}-320.webp`])), sonar: "sonar-light-320.webp" };
+  it.each(STATIONS)("ships the portrait of %s, and both homes show it", (piece) => {
+    expect(existsSync(new URL(`public/img/${FILES[piece]}`, landing))).toBe(true);
+    for (const home of ["public/index.html", "public/es/index.html"]) {
+      expect(readFileSync(new URL(home, landing), "utf8")).toContain(`<img src="/img/${FILES[piece]}"`);
+    }
+  });
+
+  it("no longer ships the radar operator", () => {
+    expect(existsSync(new URL("public/img/sonar-320.webp", landing))).toBe(false);
   });
 });
