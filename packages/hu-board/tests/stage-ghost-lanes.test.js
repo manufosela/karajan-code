@@ -61,6 +61,16 @@ describe('a session that went through several lanes', () => {
   });
 });
 
+describe('a lane that does not draw the session', () => {
+  // PR #5326 (codex): the Sentinel writes "open" where the session's folder is, and its tools in the lane of the
+  // file they touch. A lane whose old lines no longer draw the session does not take it from where it is drawn.
+  it('leaves it where it is drawn, however new its lines there', () => {
+    traces(proj, host('08:00', 'open', 's1', { pid: 42 }));
+    traces(worktree('hu-a'), host('09:00', 'start', 's1', { tool: 'Edit' }), host('09:01', 'end', 's1'));
+    expect(byLane((s) => s.working.map((w) => w.id))).toEqual({ main: ['s1'], 'hu-a': [] });
+  });
+});
+
 describe('what is not a session', () => {
   it('an agent with no session id stays in its lane, whatever the sessions do', () => {
     traces(worktree('hu-a'), host('08:00', 'open', 's1', { pid: 42 }), { at: '2026-11-21T11:58:00Z', agent: 'codex', role: 'coder', phase: 'start' });

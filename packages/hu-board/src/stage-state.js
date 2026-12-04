@@ -196,11 +196,22 @@ function sessionHomes(seenByLane) {
 /**
  * KJC-BUG-0697: a session works in one lane, so a host with a session id is drawn only in the lane
  * where it was seen last; the lanes it left keep no ghost of it while its pid lives.
+ * The home is chosen only among the lanes whose own `working` draws the session.
  */
-function keepSessionsAtHome(laneList, tailBytes) {
-  const homes = sessionHomes(new Map(laneList.map(({ lane, dir }) => [lane, sessionsSeen(dir, tailBytes)])));
-  const seenHere = (w, lane) => !(w.role === 'host' && w.id) || homes.get(w.id)?.lane === lane;
+function keepSessionsAtHome(laneList, statesByLane, tailBytes) {
+  const drawn = (lane) => new Set(statesByLane.get(lane).working.filter(isSessionHost).map((w) => w.id));
+  const seenWhereDrawn = ({ lane, dir }) => {
+    const ids = drawn(lane);
+    return [lane, new Map([...sessionsSeen(dir, tailBytes)].filter(([id]) => ids.has(id)))];
+  };
+  const homes = sessionHomes(new Map(laneList.map(seenWhereDrawn)));
+  const seenHere = (w, lane) => !isSessionHost(w) || homes.get(w.id)?.lane === lane;
   return (lane, state) => ({ ...state, working: state.working.filter((w) => seenHere(w, lane)) });
+}
+
+/** KJC-BUG-0697: a host working item that carries its session id. */
+function isSessionHost(w) {
+  return w.role === 'host' && Boolean(w.id);
 }
 
 /**
@@ -210,9 +221,11 @@ function keepSessionsAtHome(laneList, tailBytes) {
 export function laneStates(projectDir, { branchOf = branchFacts, readers = {}, ...options } = {}) {
   const statuses = boardStatuses(projectDir);
   const laneList = listLanes(projectDir);
-  const withoutGhosts = keepSessionsAtHome(laneList, options.tailBytes);
+  // KJC-BUG-0697: every lane's state first, so a session's home is one of the lanes that draw it.
+  const statesByLane = new Map(laneList.map(({ lane, dir }) => [lane, lastStageState(dir, { ...options, lane })]));
+  const withoutGhosts = keepSessionsAtHome(laneList, statesByLane, options.tailBytes);
   const lanes = laneList.map(({ lane, dir }) => {
-    const state = withoutGhosts(lane, lastStageState(dir, { ...options, lane }));
+    const state = withoutGhosts(lane, statesByLane.get(lane));
     // KJC-TSK-1539: the main checkout has no branch of its own to wait on.
     const branch = lane === MAIN_LANE ? undefined : branchOf(dir);
     // KJC-TSK-1541: and what it waits for, when someone left it a note.
