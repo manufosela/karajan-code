@@ -11,7 +11,7 @@ import { rowAgents, rowBusy } from '../public/stage/row-agents.js';
 describe('the agents of the row of posts', () => {
   it('Solomon has a post right after the review, the pieces keep their order', () => {
     // KJC-TSK-1869: TDD has no post at the back.
-    const row = STATIONS.filter((id) => id !== 'tdd');
+    const row = STATIONS.filter((id) => !['tdd', 'sonar'].includes(id)); // KJC-TSK-1875: nor Sonar
     const at = row.indexOf('review') + 1;
     expect(ROW_POSTS).toEqual([...row.slice(0, at), 'solomon', ...row.slice(at)]);
     expect(postX('solomon') - postX('review')).toBeCloseTo(POST.spacing);

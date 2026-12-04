@@ -8,7 +8,8 @@ const arrive = PIECE_WALK_MS;
 
 describe('gestureAt', () => {
   it('inspects on arrival, then answers with the result, then rests', () => {
-    const { sonar } = withVisit({}, { type: 'method-check', piece: 'sonar', outcome: 'pass', lane: 'a' }, 0); // KJC-TSK-1854: TDD never visits
+    // KJC-TSK-1854: TDD never visits; KJC-TSK-1875: nor Sonar, whose light is in each workshop.
+    const { steward: sonar } = withVisit({}, { type: 'method-check', piece: 'steward', outcome: 'pass', lane: 'a' }, 0);
     expect(gestureAt(sonar, arrive - 1)).toBeNull();
     expect(gestureAt(sonar, arrive + 100)).toMatchObject({ kind: 'inspect' });
     expect(gestureAt(sonar, arrive + INSPECT_MS + GESTURE_MS / 2)).toEqual({ kind: 'approve', k: 0.5 });

@@ -26,7 +26,7 @@ describe('the back row has no TDD post', () => {
   it('flashes no TDD piece on a check: the workshop lights do it', () => {
     expect(METHOD_PIECES.has('tdd')).toBe(false);
     for (const outcome of ['pass', 'refuse']) expect(cueFor({ type: 'method-check', piece: 'tdd', outcome })).toBeNull();
-    expect(cueFor({ type: 'method-check', piece: 'sonar', outcome: 'pass' })).toMatchObject({ piece: 'sonar' });
+    expect(cueFor({ type: 'method-check', piece: 'steward', outcome: 'pass' })).toMatchObject({ piece: 'steward' }); // KJC-TSK-1875
   });
 
   it('moves only the pieces it has', () => {

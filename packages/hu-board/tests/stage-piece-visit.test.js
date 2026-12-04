@@ -66,9 +66,10 @@ describe('pieceAt', () => {
 
   // KJC-TSK-1524: kj review's checks of TDD, Sonar and the Steward send them too.
   it('sends TDD, Sonar or the Steward when kj review checks them', () => {
-    const visits = withVisit({}, { type: 'method-check', piece: 'sonar', outcome: 'refuse', lane: 'a' }, 0);
-    expect(visits.sonar.lane).toBe('a');
-    expect(at(visits, 'sonar', PIECE_WALK_MS + 10)).toMatchObject({ ...spotIn('sonar', 'a'), walking: false });
+    // KJC-TSK-1875: Sonar has no piece on the floor any more; the Steward still goes.
+    const visits = withVisit({}, { type: 'method-check', piece: 'steward', outcome: 'refuse', lane: 'a' }, 0);
+    expect(visits.steward.lane).toBe('a');
+    expect(at(visits, 'steward', PIECE_WALK_MS + 10)).toMatchObject({ ...spotIn('steward', 'a'), walking: false });
     expect(withVisit({}, { type: 'method-check', piece: 'oracle', lane: 'a' }, 0)).toEqual({});
   });
 
@@ -108,7 +109,8 @@ describe('pieceAt', () => {
 
   // KJC-TSK-1609: every piece that visits a workshop has its spot (a stray comment once hid two).
   it('has a spot for every piece that visits a workshop', () => {
-    expect(Object.keys(VISIT_SPOTS)).toEqual(['review', 'gates', 'ledger', 'sonar', 'steward']); // KJC-TSK-1854: TDD stays at its post
+    // KJC-TSK-1854: TDD stays at its post; KJC-TSK-1875: Sonar has no piece on the floor.
+    expect(Object.keys(VISIT_SPOTS)).toEqual(['review', 'gates', 'ledger', 'steward']);
   });
 
   it('puts each piece on a spot of its own, clear of the host, kaRAGan and the Sentinel', () => {

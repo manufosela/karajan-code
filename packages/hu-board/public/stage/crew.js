@@ -10,6 +10,7 @@ import { createPiece } from './cast/piece.js';
 import { createStand } from './cast/stand.js';
 import { createCostumedPiece } from './costumed-piece.js';
 import { createTrafficLightPost } from './traffic-light-post.js';
+import { createSonarLight } from './sonar-light.js';
 import { costumeOfPiece } from './piece-costumes.js';
 import { plinthTint } from './drone-tint.js';
 import { tddBody } from './cast/pieces/tdd.js';
@@ -38,6 +39,8 @@ export const ROBOTS = [
 /** KJC-TSK-1815: piece `id`, Karajan's robot in costume when it wears one, else its own figure; KJC-TSK-1854: TDD is a traffic light post. */
 export function pieceFor(id, index) {
   if (id === 'tdd') return createTrafficLightPost();
+  // KJC-TSK-1875: Sonar's portrait is a workshop's Sonar light, as TDD's is its traffic light.
+  if (id === 'sonar') return { group: createSonarLight().group, setLight: () => {} };
   const costume = costumeOfPiece(id);
   if (costume) return createCostumedPiece(id, costume);
   const [name, kind, body] = LOOKS[id];
