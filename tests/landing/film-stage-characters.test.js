@@ -33,7 +33,9 @@ const build = characterBuilder({
 // every other piece is a robot that kj stage dresses.
 const LIGHTS = ["tdd", "sonar"];
 const ROBOTS = CHARACTER_IDS.filter((id) => !LIGHTS.includes(id));
-const DRESSED = CHARACTER_IDS.filter((id) => id in PIECE_COSTUMES);
+// kj stage may keep a costume it no longer draws (Sonar's, KJC-BUG-0698): what matters is that
+// every piece the film plays as a robot has one.
+const UNDRESSED = ROBOTS.filter((id) => !(id in PIECE_COSTUMES));
 const restTop = (group) => {
   group.updateMatrixWorld(true);
   return new THREE.Box3().setFromObject(group).max.y;
@@ -57,10 +59,10 @@ describe("film stage characters", () => {
   });
 
   it("kj stage dresses every piece the film plays as a robot", () => {
-    expect(DRESSED).toEqual(ROBOTS);
+    expect(UNDRESSED).toEqual([]);
   });
 
-  it.each(DRESSED)("%s: catches, shakes its head, glows red", (id) => {
+  it.each(ROBOTS)("%s: catches, shakes its head, glows red", (id) => {
     const character = build(id);
     const robot = spies.at(-1);
     const low = handsTop(robot);
@@ -76,7 +78,7 @@ describe("film stage characters", () => {
     expect(red.length).toBeGreaterThan(0);
   });
 
-  it.each(DRESSED)("%s: the hand that holds no prop drops its baton", (id) => {
+  it.each(ROBOTS)("%s: the hand that holds no prop drops its baton", (id) => {
     build(id);
     const { armL, armR } = spies.at(-1);
     const holder = PIECE_COSTUMES[id].parts.map((p) => HELD_PROPS[p]).find(Boolean);
