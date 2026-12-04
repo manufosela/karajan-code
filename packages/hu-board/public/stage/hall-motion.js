@@ -42,6 +42,19 @@ export function leaveSlot(slots, last, lane) {
   return next;
 }
 
+/** KJC-TSK-1870: how long a gap a stored workshop left stays before the row closes it. */
+export const GAP_MS = 2 * 60 * 1000;
+
+/** KJC-TSK-1870: since when the row has had a gap (`since`, else `now`), or null with none. */
+export function gapSince(slots, since, now) {
+  return slots.includes(null) ? since ?? now : null;
+}
+
+/** KJC-TSK-1870: true once the gap has stood empty GAP_MS. */
+export function gapDue(since, now) {
+  return since !== null && now - since >= GAP_MS;
+}
+
 const clamp = (k) => Math.max(0, Math.min(1, k));
 const smooth = (k) => k * k * (3 - 2 * k);
 
