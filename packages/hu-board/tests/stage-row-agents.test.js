@@ -10,8 +10,10 @@ import { rowAgents, rowBusy } from '../public/stage/row-agents.js';
 
 describe('the agents of the row of posts', () => {
   it('Solomon has a post right after the review, the pieces keep their order', () => {
-    const at = STATIONS.indexOf('review') + 1;
-    expect(ROW_POSTS).toEqual([...STATIONS.slice(0, at), 'solomon', ...STATIONS.slice(at)]);
+    // KJC-TSK-1869: TDD has no post at the back.
+    const row = STATIONS.filter((id) => id !== 'tdd');
+    const at = row.indexOf('review') + 1;
+    expect(ROW_POSTS).toEqual([...row.slice(0, at), 'solomon', ...row.slice(at)]);
     expect(postX('solomon') - postX('review')).toBeCloseTo(POST.spacing);
     expect(postX('gates') - postX('solomon')).toBeCloseTo(POST.spacing);
   });

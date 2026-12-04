@@ -2,8 +2,8 @@
 <!--
   Portrait bench (KJL-TSK-0154): renders the family's characters from the same
   three.js modules as the film, with a transparent background, as the
-  <name>-320.webp portraits of the family page, and the film's pieces as the
-  portraits of the home (KJL-TSK-0169). Not deployed.
+  <name>-320.webp portraits of the family page. Not deployed. The pieces of the
+  home come from kj stage instead: stage.html (KJL-TSK-0172).
   Run: python3 -m http.server -d apps/landing 8000, open /portraits/, save each
   image into public/img/. window.portraits holds them as data URLs too.
 -->
@@ -31,28 +31,6 @@ import { createConsole } from '../public/film/family/console.js';
 import { createGovernance } from '../public/film/family/governance.js';
 import { createCore } from '../public/film/family/core.js';
 import { createRadar } from '../public/film/family/radar.js';
-import { createPiece } from '../public/film/piece.js';
-import { tddBody } from '../public/film/pieces/tdd.js';
-import { sentinelBody } from '../public/film/pieces/sentinel.js';
-import { reviewBody } from '../public/film/pieces/review.js';
-import { gatesBody } from '../public/film/pieces/gates.js';
-import { sonarBody } from '../public/film/pieces/sonar.js';
-import { ledgerBody } from '../public/film/pieces/ledger.js';
-import { stewardBody } from '../public/film/pieces/steward.js';
-
-// KJL-TSK-0169: the film's pieces for the home page, lit and with no name plate
-// (the page writes the name, in its own language). Same order and kinds as the film.
-const PIECES = [
-  ['tdd', 'tool', tddBody], ['sentinel', 'method', sentinelBody], ['review', 'method', reviewBody],
-  ['gates', 'method', gatesBody], ['sonar', 'tool', sonarBody], ['ledger', 'method', ledgerBody], ['steward', 'method', stewardBody],
-];
-const piecePortrait = (index, kind, body) => () => {
-  const piece = createPiece(index, '', { kind, body });
-  const [, plate] = piece.group.children;
-  plate.visible = false;
-  piece.setLight(0.5);
-  return piece.group;
-};
 
 // One entry per portrait: builds the character in its portrait pose.
 const CAST = {
@@ -67,7 +45,6 @@ const CAST = {
   governance: () => createGovernance(),
   core: () => createCore(),
   radar: () => createRadar(),
-  ...Object.fromEntries(PIECES.map(([name, kind, body], i) => [name, piecePortrait(i, kind, body)])),
 };
 
 const W = 720, H = 800, HEIGHT = 320, FOV = 24;

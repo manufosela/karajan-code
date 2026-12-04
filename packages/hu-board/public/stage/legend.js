@@ -137,8 +137,9 @@ export const CARDS = [
       { mark: 'Cup on the desk', means: 'The host works again and left its cup there, until the cart comes to take it.' },
     ],
   },
-  { id: 'tdd', kind: 'tool', name: 'TDD', does: 'The failing test first, and the suite never left red.', when: 'At its post; its light is the result of the project\'s tests.', calledBy: 'The method, on every change.',
-    marks: [{ mark: 'Traffic light on a post', means: 'Amber while the tests run, then green when they pass or red when they fail; off at rest.' }] },
+  { id: 'tdd', kind: 'tool', name: 'TDD', does: 'The failing test first, and the suite never left red.', when: 'In each workshop: its own traffic light shows that lane\'s tests.', calledBy: 'The method, on every change.',
+    // KJC-TSK-1869: the light is in each workshop, not on a post.
+    marks: [{ mark: 'Traffic light in each workshop', means: 'Amber while that lane\'s tests run, then green when they pass or red when they fail; off at rest.' }] },
   {
     id: 'sentinel', kind: 'piece', name: 'Sentinel',
     does: 'Checks every tool call of the host against the method, and stops the ones that break it.',

@@ -10,7 +10,8 @@ import { ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
 // WORKSHOP and STATIONS live in hall-sizes.js so line-layout.js can use them without an import cycle.
 export { ROW_POSTS, STATIONS, WORKSHOP } from './hall-sizes.js';
 /** The pieces that wait in the row of posts: the Sentinel has its raised post. */
-export const POSTS = STATIONS.filter((id) => id !== 'sentinel');
+// KJC-TSK-1869: nor TDD, whose light is now in each workshop.
+export const POSTS = STATIONS.filter((id) => id !== 'sentinel' && id !== 'tdd');
 // KJC-TSK-1827: the posts stand on the line, left of the lanes, the Sentinel's too.
 // KJC-TSK-1837: tighter posts (a plinth is 1 m) and a shorter team stretch.
 export const POST = { z: LINE.z, spacing: 1.1 };

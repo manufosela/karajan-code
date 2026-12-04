@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<!--
+  Stage portrait bench (KJL-TSK-0172): the seven pieces of the method as kj stage draws them
+  today (Karajan's robot in costume, TDD's traffic light), built with the stage's own modules
+  and lit and framed like its legend, trimmed and saved as <piece>-320.webp for the home page.
+  Not deployed. Run from the repo root: python3 -m http.server 8000, open
+  /apps/landing/portraits/stage.html and save each image into apps/landing/public/img/.
+  window.portraits holds them as data URLs too.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Karajan stage portrait bench</title>
+<style>
+  body { font: 15px sans-serif; background: #0f1520; color: #e2e8f0; margin: 2rem; }
+  figure { display: inline-block; margin: 0 1.5rem 1.5rem 0; text-align: center; }
+  img { display: block; height: 320px; background: repeating-conic-gradient(#1a2332 0 25%, #151d2a 0 50%) 0 0 / 20px 20px; }
+  a { color: #e8b04b; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../../packages/hu-board/public/stage/three.min.js" } }</script>
+</head>
+<body>
+<h1>Pieces, as kj stage draws them</h1>
+<main id="out"></main>
+<script type="module">
+import * as THREE from 'three';
+import { createRobot } from '../../../packages/hu-board/public/stage/cast/robot.js';
+import { ROBOTS } from '../../../packages/hu-board/public/stage/crew.js';
+import { dressPiece } from '../../../packages/hu-board/public/stage/piece-costume-mesh.js';
+import { PIECE_COSTUMES, HELD_PROPS } from '../../../packages/hu-board/public/stage/piece-costumes.js';
+import { createTrafficLightPost } from '../../../packages/hu-board/public/stage/traffic-light-post.js';
+import { STATIONS } from '../../../packages/hu-board/public/stage/hall-sizes.js';
+
+const SIZE = { width: 440, height: 320 };
+const FOV = 30;
+const HEIGHT = 320;
+const renderer = Object.assign(new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }), { toneMapping: THREE.ACESFilmicToneMapping });
+renderer.setSize(SIZE.width, SIZE.height, false);
+
+// Decided by the maintainer on 2026-12-04: for the portrait, the arm that holds the prop rises
+// forward so the prop shows, the other hand drops its baton, and the robot turns a little.
+function characterOf(id) {
+  if (id === 'tdd') {
+    const post = createTrafficLightPost();
+    post.setLight(1);
+    return post.group;
+  }
+  const costume = PIECE_COSTUMES[id];
+  if (!costume) throw new Error(`kj stage has no costume for the piece "${id}"`);
+  const robot = createRobot({ ...ROBOTS.find(([key]) => key === 'conductor')[1], name: id });
+  dressPiece(robot, costume);
+  const holder = costume.parts.map((part) => HELD_PROPS[part]).find(Boolean) === 'left' ? 'L' : 'R';
+  const free = holder === 'L' ? 'R' : 'L';
+  for (const child of robot[`arm${free}`].hand.children) child.visible = false;
+  robot.pose(holder, 0.55, 0.9);
+  robot.pose(free, 0.25, 0.1);
+  robot.setGlow(1);
+  robot.root.rotation.y = 0.35;
+  return robot.root;
+}
+
+// The stage legend's light and framing (legend-portraits.js): a key light, a hemisphere, all of it in.
+function render(id) {
+  const scene = new THREE.Scene();
+  const key = new THREE.DirectionalLight(0xffffff, 2.4);
+  key.position.set(3, 6, 8);
+  const subject = characterOf(id);
+  scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x1a2230, 2), key, subject);
+  subject.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(subject);
+  const size = box.getSize(new THREE.Vector3());
+  const centre = box.getCenter(new THREE.Vector3());
+  const aspect = SIZE.width / SIZE.height;
+  const fit = Math.max(size.y, size.x / aspect, 0.1) / (2 * Math.tan((FOV * Math.PI) / 360));
+  const camera = new THREE.PerspectiveCamera(FOV, aspect, 0.01, 500);
+  camera.position.set(centre.x, centre.y + size.y * 0.15, centre.z + size.z / 2 + fit * 1.3);
+  camera.lookAt(centre);
+  renderer.render(scene, camera);
+  return trim(renderer.domElement);
+}
+
+// Crops a portrait to what it drew (plus a margin) and scales it to HEIGHT px, as webp.
+function trim(image) {
+  const { width: w, height: h } = image;
+  const flat = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const g = flat.getContext('2d');
+  g.drawImage(image, 0, 0);
+  const { data } = g.getImageData(0, 0, w, h);
+  let [left, right, top, bottom] = [w, 0, h, 0];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (data[(y * w + x) * 4 + 3] === 0) continue;
+    [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)];
+  }
+  const pad = 8;
+  const [sx, sy] = [Math.max(0, left - pad), Math.max(0, top - pad)];
+  const [sw, sh] = [Math.min(w, right + pad) - sx, Math.min(h, bottom + pad) - sy];
+  const out = Object.assign(document.createElement('canvas'), { width: Math.round(sw * HEIGHT / sh), height: HEIGHT });
+  out.getContext('2d').drawImage(flat, sx, sy, sw, sh, 0, 0, out.width, out.height);
+  return out.toDataURL('image/webp', 0.88);
+}
+
+const portraits = {};
+for (const id of STATIONS) {
+  portraits[id] = render(id);
+  const figure = document.createElement('figure');
+  const img = Object.assign(document.createElement('img'), { alt: id, src: portraits[id] });
+  const link = Object.assign(document.createElement('a'), { download: `${id}-320.webp`, href: portraits[id], textContent: `${id}-320.webp` });
+  figure.append(img, link);
+  document.getElementById('out').append(figure);
+}
+globalThis.portraits = portraits;
+</script>
+</body>
+</html>
