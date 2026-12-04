@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [5.48.0] - 2026-12-03
+## [5.48.0] - 2026-12-04
 
-kj audit reviews the design and the trust boundaries, not only patterns; and a project out of accounts can run on its rescue key.
+The HU Board no longer sends your GitHub token anywhere; kj audit reviews the design and the trust boundaries, not only patterns; and a project out of accounts can run on its rescue key.
+
+### Security
+- **HU Board rooms are off, and no GitHub credential leaves your machine**: from 5.21.0 to 5.47.2 the HU Board, when it started, sent the token `gh` uses to the rooms service (`roomJoin`) for every GitHub repository it knew, to check who could see whom in the team view of kj stage. Rooms are now off unless you set `KJ_ROOM=on` and list the repositories in `KJ_ROOM_REPOS` (#5313), and the service has stopped reading any token since 2026-12-04 (#5314). The token was used only to ask GitHub for your login and your permission on that repository, and the service does not store or log it; still, if you ran the HU Board on those versions, rotate the GitHub token `gh` uses (regenerate a fine-grained token, or revoke GitHub CLI in Settings > Applications and log in again). Rooms will come back with a sign-in that never forwards your token (#5316).
 
 ### Added
 - **kj audit lists the trust boundaries of the code**: a deterministic inventory of listeners, subprocesses and the env they get, versioned config that is run or contacted, writes outside the repo, hook installs, user input and the files that decide something (verdicts, seals, approvals, allowlists, hook configs). The report shows it by kind with example locations, and says when it could not read part of the code (#5292, #5306).
