@@ -8,7 +8,8 @@ export const CUE_MS = 1400;
 
 const tone = (passed) => (passed ? 'approve' : 'refuse');
 /** KJC-TSK-1524: the pieces kj review's checks move. */
-export const METHOD_PIECES = new Set(['tdd', 'sonar', 'steward']);
+// KJC-TSK-1869: a TDD check flashes no piece; each workshop's traffic light shows it.
+export const METHOD_PIECES = new Set(['sonar', 'steward']);
 
 /** The piece an event moves, and how; null for what the stage does not draw. */
 export function cueFor(event) {

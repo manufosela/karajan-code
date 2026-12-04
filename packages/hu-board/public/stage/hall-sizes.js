@@ -7,5 +7,7 @@ export const NAMEPLATE = { width: PLATE_WIDTH, depth: PLATE_DEPTH, z: WORKSHOP.d
 /** Karajan's pieces, in the film's order (crew.js builds them in it). */
 export const STATIONS = ['tdd', 'sentinel', 'review', 'gates', 'sonar', 'ledger', 'steward'];
 // KJC-TSK-1850: the row of posts, Solomon's agent figure right after the review; STATIONS keeps the seven pieces.
-const AFTER_REVIEW = STATIONS.indexOf('review') + 1;
-export const ROW_POSTS = [...STATIONS.slice(0, AFTER_REVIEW), 'solomon', ...STATIONS.slice(AFTER_REVIEW)];
+// KJC-TSK-1869: TDD has no post in the row; each workshop has its own traffic light.
+const ROW_PIECES = STATIONS.filter((id) => id !== 'tdd');
+const AFTER_REVIEW = ROW_PIECES.indexOf('review') + 1;
+export const ROW_POSTS = [...ROW_PIECES.slice(0, AFTER_REVIEW), 'solomon', ...ROW_PIECES.slice(AFTER_REVIEW)];
