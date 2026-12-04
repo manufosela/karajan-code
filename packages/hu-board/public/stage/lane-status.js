@@ -125,8 +125,8 @@ export function statusLine({ state, why, note, owner, unread = 0, sessions = [] 
   return [baseLine({ state, why, note, owner, sessions }), mail].filter(Boolean).join(' · ');
 }
 
-/** KJC-TSK-1865: what the first session waits for, by its own `waiting`, said after its name. */
-const SESSION_WAITS = { person: 'waits for you', rest: 'rests', done: 'is done' };
+/** KJC-TSK-1865: what the first session waits for, said after its name only when the lane's state agrees. */
+const SESSION_WAITS = { person: ['waiting-person', 'waits for you'], rest: ['idle', 'rests'], done: ['idle', 'is done'] };
 
 /** KJC-TSK-1865: the first session's name and how many more; each account once, in order. */
 function sessionParts(sessions) {
@@ -141,7 +141,7 @@ function baseLine({ state, why, note, owner, sessions }) {
   const { who, accounts } = sessionParts(sessions);
   if (state === 'working') return owner ? `@${owner}` : [who, accounts].filter(Boolean).join(' · ');
   if (note) return `“${note}”`;
-  const waits = SESSION_WAITS[sessions[0]?.waiting];
-  if (who && waits) return `${who} ${waits}`;
+  const [agrees, waits] = SESSION_WAITS[sessions[0]?.waiting] ?? [];
+  if (who && state === agrees && (state === 'idle' || why === 'its host waits for you')) return `${who} ${waits}`;
   return state.startsWith('waiting-') ? why : `${state}: ${why}`;
 }

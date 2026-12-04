@@ -20,36 +20,31 @@ describe('the plate of a lane with a session', () => {
   it('names the session and its account while it works', () => {
     expect(lineOf([host('s1', { name: 'KJ-LANDING', account: 'claude-tribbu' })])).toBe('KJ-LANDING · claude-tribbu');
   });
-
   it('names the first session, how many more, and every account once', () => {
-    const working = [
-      host('s1', { name: 'KJ-LANDING', account: 'claude' }),
-      host('s2', { name: 'KJ2', account: 'claude-tribbu' }),
-      host('s3', { name: 'OTHER', account: 'claude' }),
-    ];
+    const working = [host('s1', { name: 'KJ-LANDING', account: 'claude' }), host('s2', { name: 'KJ2', account: 'claude-tribbu' }), host('s3', { name: 'X', account: 'claude' })];
     expect(lineOf(working)).toBe('KJ-LANDING +2 · claude, claude-tribbu');
   });
-
   it('says only what it knows: the account of a session with no name, nothing for one with neither', () => {
     expect(lineOf([host('s1', { account: 'claude' })])).toBe('claude');
     expect(lineOf([host('s1')])).toBe('');
   });
-
   it('counts a session once, though the board lists it and the scene has its robot at work', () => {
     const listed = host('s1', { name: 'KJ-LANDING', account: 'claude' });
     const status = laneStatuses(['l'], { lanes: [{ lane: 'l', branch: { upstream: null, gone: false, ahead: 1 } }], working: [listed], cards: [] }, new Map(), [host('s1')]).get('l');
     expect(statusLine(status)).toBe('KJ-LANDING · claude');
   });
-
   it('counts no agent that is not a session', () => {
     expect(lineOf([host('s1', { name: 'KJ-STAGE', account: 'claude' }), { role: 'coder', agent: 'claude', lane: 'l' }, { role: 'subagent', agent: 'claude', lane: 'l', id: 'sub' }]))
       .toBe('KJ-STAGE · claude');
   });
-
   it('says what the session waits for, by its name', () => {
     expect(lineOf([host('s1', { name: 'KJ-LANDING', account: 'claude', waiting: 'person' })])).toBe('KJ-LANDING waits for you');
     expect(lineOf([host('s1', { name: 'KJ-LANDING', waiting: 'rest' })])).toBe('KJ-LANDING rests');
     expect(lineOf([host('s1', { name: 'KJ-LANDING', waiting: 'done' })])).toBe('KJ-LANDING is done');
+  });
+  it('never hides a pending handoff behind a resting session (PR #5330)', () => {
+    const status = laneStatuses(['l'], { lanes: [{ lane: 'l', branch: null }], working: [host('s1', { name: 'KJ-LANDING', waiting: 'rest' })], cards: [] }, new Map([['l', 1]])).get('l');
+    expect(statusLine(status)).toBe('waits for you: 1 handoff');
   });
 });
 
@@ -59,7 +54,6 @@ describe('the plate of a lane with no session', () => {
     expect(lineOf([{ role: 'coder', agent: 'claude', lane: 'l' }])).toBe('');
     expect(statusLine({ state: 'working', why: null })).toBe('');
   });
-
   it('keeps a teammate\'s owner', () => {
     expect(lineOf([], { lane: 'l', remote: true, owner: 'jorgecasar', title: 'three', remoteWorking: true })).toBe('@jorgecasar');
   });
@@ -94,7 +88,6 @@ describe('withAccounts', () => {
       { lane: 'kj-stage', working: [{ role: 'coder', agent: 'claude' }, { role: 'host', id: 's2', name: 'KJ-STAGE', account: 'claude-tribbu2' }] },
     ]);
   });
-
   it('leaves a lane with no one at work as it is', () => {
     expect(withAccounts([{ lane: 'main' }], new Map())).toEqual([{ lane: 'main' }]);
   });
