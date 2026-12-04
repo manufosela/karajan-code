@@ -34,7 +34,7 @@ describe('the left of the line', () => {
   });
 
   it('puts every piece, the Sentinel too, in the pieces\' stretch, in the film\'s order, a post apart, on the line', () => {
-    const xs = STATIONS.map(postX);
+    const xs = STATIONS.filter((id) => id !== 'tdd').map(postX); // KJC-TSK-1869: TDD has no post at the back
     for (const x of xs) inside(x, 'pieces');
     for (const [a, b] of xs.slice(1).map((x, i) => [xs[i], x])) expect(b - a).toBeGreaterThan(1);
     expect(POST.z).toBe(LINE.z);
