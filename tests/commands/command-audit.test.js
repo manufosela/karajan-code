@@ -186,6 +186,42 @@ describe("commands/audit (post KJC-TSK-0357 — uses AuditRole)", () => {
     expect(allOutput).toContain("free-form text from the LLM");
     spy.mockRestore();
   });
+
+  // HU-5363: every run keeps its md + json pair in the project, and the history row points to the json.
+  it.each([
+    ["full", {}],
+    ["security", { security: true }],
+    ["deterministic", { deterministicOnly: true }],
+  ])("a %s run keeps its report in .karajan/audit-reports and the history points to the json", async (mode, flags) => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-audit-keep-"));
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    await auditCommand({ task: "audit", config: makeConfig({ projectDir: dir }), logger: noopLogger, ...flags });
+    const reportsDir = path.join(dir, ".karajan", "audit-reports");
+    const files = fs.readdirSync(reportsDir);
+    const json = files.find((f) => f.endsWith(".json"));
+    expect(files).toContain(json.replace(/\.json$/, ".md"));
+    const structured = JSON.parse(fs.readFileSync(path.join(reportsDir, json), "utf8"));
+    expect(structured).toEqual(expect.objectContaining({ mode, at: expect.any(String), summary: expect.any(Object), findings: expect.any(Array) }));
+    const { openAuditHistoryDb } = await import("../../src/audit/audit-history.js");
+    const db = openAuditHistoryDb(dir);
+    expect(db.prepare("SELECT raw_report_path FROM audits").get().raw_report_path).toBe(path.join(reportsDir, json));
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("with --json the kept .md and a Markdown --report-file are the markdown report, the kept .json the structured one", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-audit-json-"));
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    const reportFile = path.join(dir, "out.md");
+    await auditCommand({ task: "audit", config: makeConfig({ projectDir: dir }), logger: noopLogger, json: true, reportFile });
+    const reportsDir = path.join(dir, ".karajan", "audit-reports");
+    const read = (ext) => fs.readFileSync(path.join(reportsDir, fs.readdirSync(reportsDir).find((f) => f.endsWith(ext))), "utf8");
+    for (const md of [read(".md"), fs.readFileSync(reportFile, "utf8")]) expect(md).toMatch(/## Codebase Health Report(?![\s\S]*"harnessScore")/);
+    expect(JSON.parse(read(".json"))).toEqual(expect.objectContaining({ mode: "full", summary: expect.objectContaining({ overallHealth: "fair" }) }));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });
 
 describe("commands/audit — CLI/MCP parity (KJC-TSK-0357)", () => {
