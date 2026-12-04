@@ -94,13 +94,18 @@ describe("kj test --card", () => {
     expect([(await run(d)).error, existsSync(MANIFEST())]).toEqual(["the tests changed files while running: src/x.js, tests/s.test.js", false]);
   });
   it("fails and records nothing when the new tests already pass or do not run, logging only the output's tail", async () => {
-    put("package.json", JSON.stringify({ devDependencies: { jest: "^29" } })); commit();
+    put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } })); commit();
     const output = Array.from({ length: 25 }, (_, i) => `line${i}`).join("\n");
     const d = deps(writer({ "tests/s.test.js": TEST })); d.runTestFiles.mockReturnValue({ exitCode: 0, output });
     expect((await run(d)).error).toBe("the tester's tests already pass, they encode nothing new: the run passed");
     expect([...["line4\n", "line5\n", "line24"].map((l) => logger.error.mock.calls.flat().join("\n").includes(l)), existsSync(MANIFEST())]).toEqual([false, true, true, false]);
     git("clean", "-qfd"); d.runTestFiles.mockImplementation(({ args }) => { reportedTo(args, { testResults: [] }); return { exitCode: 1, output }; });
     expect([(await run(d)).error, existsSync(MANIFEST())]).toEqual([`the tester's tests do not run: ${join(repo, "tests/s.test.js")} is not in the report`, false]);
+  });
+  it.each([["jest", "package.json", JSON.stringify({ devDependencies: { jest: "^29" } })], ["pytest", "requirements.txt", "pytest\n"]])("keeps %s tests unverified without running them (HU-5340)", async (runner, file, text) => {
+    put(file, text); commit(); const d = deps(writer({ "tests/s.test.js": TEST }));
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" }); expect(d.runTestFiles).not.toHaveBeenCalled();
+    expect(logger.warn.mock.calls.flat().join("\n")).toContain(`red is verified for vitest projects; ${runner} comes in HU-5340`);
   });
   it("keeps the tests unverified, saying why, with a pinned command or no runner kj can read", async () => {
     const d = deps(writer({ "tests/s.test.js": TEST }));

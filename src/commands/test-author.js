@@ -86,8 +86,9 @@ async function checkRed({ projectDir, paths, logger, deps }) {
     const reportFile = join(dir, "report");
     const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), reportFile }, paths);
     if (!runner) return unverified(logger, "no test runner kj can read (vitest, jest or pytest) in this project");
+    if (!runner.command) return unverified(logger, `red is verified for vitest projects; ${runner.name} comes in HU-5340`);
     const { exitCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, cwd: projectDir });
-    const { verdict, reason } = classify({ runner: runner.name, exitCode, report: readReport(reportFile, runner.name), files: paths, root: projectDir });
+    const { verdict, reason } = classify({ exitCode, report: readReport(reportFile), files: paths, root: projectDir });
     if (verdict === "red") return { status: "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
@@ -97,7 +98,7 @@ async function checkRed({ projectDir, paths, logger, deps }) {
 const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${why}.`); return { status: "unverified" }; };
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 const readJson = (file) => { const text = readText(file); return text ? JSON.parse(text) : null; };
-const readReport = (file, runner) => { try { return runner === "pytest" ? readText(file) : readJson(file); } catch { return null; } }; // junit XML for pytest; a truncated JSON reads as none
+const readReport = (file) => { try { return readJson(file); } catch { return null; } }; // a truncated JSON reads as none
 const readPython = (dir) => ["pyproject.toml", "requirements.txt", "requirements-dev.txt", "setup.cfg"].map((f) => readText(join(dir, f))).join("\n");
 
 function record({ projectDir, logger, manifest }) {
