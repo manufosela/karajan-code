@@ -27,12 +27,14 @@ describe('the back row has no Sonar figure', () => {
       expect(withVisit({}, { type: 'method-check', piece: 'sonar', outcome, lane: 'a' }, 0)).toEqual({});
     }
     expect(VISIT_SPOTS).not.toHaveProperty('sonar');
-    expect(costumeOfPiece('sonar')).toBeNull();
+    // KJC-BUG-0698: its costume stays for the landing film (tests/landing/film-stage-characters.test.js).
+    expect(costumeOfPiece('sonar')).not.toBeNull();
   });
 
-  it('draws its portrait as the light of a workshop', () => {
+  it('draws its portrait as the light of a workshop, before any costume', () => {
     expect(crew).toMatch(/import \{ createSonarLight \} from '\.\/sonar-light\.js'/);
     expect(crew).toMatch(/id === 'sonar'\)/);
+    expect(crew.indexOf("id === 'sonar')")).toBeLessThan(crew.indexOf('costumeOfPiece(id)'));
   });
 });
 
