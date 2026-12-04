@@ -8,6 +8,7 @@ export const NAMEPLATE = { width: PLATE_WIDTH, depth: PLATE_DEPTH, z: WORKSHOP.d
 export const STATIONS = ['tdd', 'sentinel', 'review', 'gates', 'sonar', 'ledger', 'steward'];
 // KJC-TSK-1850: the row of posts, Solomon's agent figure right after the review; STATIONS keeps the seven pieces.
 // KJC-TSK-1869: TDD has no post in the row; each workshop has its own traffic light.
-const ROW_PIECES = STATIONS.filter((id) => id !== 'tdd');
+// KJC-TSK-1875: nor Sonar, whose light is in each workshop too.
+const ROW_PIECES = STATIONS.filter((id) => id !== 'tdd' && id !== 'sonar');
 const AFTER_REVIEW = ROW_PIECES.indexOf('review') + 1;
 export const ROW_POSTS = [...ROW_PIECES.slice(0, AFTER_REVIEW), 'solomon', ...ROW_PIECES.slice(AFTER_REVIEW)];

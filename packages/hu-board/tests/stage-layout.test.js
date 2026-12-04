@@ -14,7 +14,7 @@ describe('factory layout', () => {
   it('keeps a post for every piece but the Sentinel, centred in the pieces\' stretch and apart, in front of the workshops', () => {
     const pieces = lineGroups(1).find((g) => g.id === 'pieces');
     // KJC-TSK-1869: TDD has no post at the back; the row is centred from the Sentinel's to the Steward's.
-    expect(POSTS).toHaveLength(5);
+    expect(POSTS).toHaveLength(4); // KJC-TSK-1875: nor Sonar
     expect(POSTS).not.toContain('sentinel');
     expect(postX('sentinel') + postX(POSTS.at(-1))).toBeCloseTo(pieces.from + pieces.to);
     expect(postX(POSTS[1]) - postX(POSTS[0])).toBeGreaterThan(PLINTH_WIDTH * SCALE.piece);
