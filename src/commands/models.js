@@ -1,6 +1,7 @@
 // HU-5415 (ADR 0074): `kj models`, read-only; it never changes a model itself.
 import { modelRadar } from "../models/radar.js";
 import { readAllUsage, weighProposals } from "../models/usage-figures.js";
+import { retiredPins } from "../models/config-pins.js";
 
 const section = (title, items) => [title, ...(items.length ? items.map((i) => `  ${i}`) : ["  none"])];
 const unknown = (value, show) => (value == null ? "?" : show(value));
@@ -17,12 +18,17 @@ function formatProposal(p) {
   return [`${head} (${figures})`, p.trial].filter(Boolean).join("; ");
 }
 
+// HU-5442: a pin names its role and the config file it came from.
+const formatRetired = (r) => (r.file ? `${r.agent}: ${r.model} (${r.role}, pinned in ${r.file})` : `${r.agent}: ${r.model}`);
+
 /** Text of a radar result already weighed by weighProposals (each proposal carries usage). */
 export function formatRadar({ agents, proposals, retired, notes }) {
-  const lines = Object.entries(agents).flatMap(([agent, models]) => section(agent, models));
-  lines.push(...section("Proposals (never applied by kj)", proposals.map(formatProposal)));
-  lines.push(...section("Retired (no longer offered by the CLI)", retired.map((r) => `${r.agent}: ${r.model}`)));
-  if (notes.length) lines.push(...section("Notes", notes));
+  const lines = [
+    ...Object.entries(agents).flatMap(([agent, models]) => section(agent, models)),
+    ...section("Proposals (never applied by kj)", proposals.map(formatProposal)),
+    ...section("Retired (no longer offered by the CLI)", retired.map(formatRetired)),
+    ...(notes.length ? section("Notes", notes) : []),
+  ];
   return `${lines.join("\n")}\n`;
 }
 
@@ -30,4 +36,19 @@ export function modelsCommand({ flags = {}, radar = modelRadar, readCalls = read
   const result = weighProposals(radar(), { readCalls });
   out.write(flags.json ? `${JSON.stringify(result)}\n` : formatRadar(result));
   return result;
+}
+
+/** HU-5442: the radar plus the config pins whose agent's list was read (no note) and no longer offers them. */
+export async function radarWithPins({ radar = modelRadar, pins = retiredPins } = {}) {
+  const result = radar();
+  const read = Object.entries(result.agents).filter(([agent]) => !result.notes.some((n) => n.startsWith(`${agent}:`)));
+  try { result.retired.push(...(await pins(Object.fromEntries(read)))); } catch (error) {
+    result.notes.push(`config: could not read its pinned models (${error.message.split("\n")[0]})`);
+  }
+  return result;
+}
+
+export async function modelsAction({ flags = {} } = {}) {
+  const result = await radarWithPins();
+  return modelsCommand({ flags, radar: () => result });
 }
