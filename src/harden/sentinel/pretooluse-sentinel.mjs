@@ -49,6 +49,11 @@ process.stdin.on("end", () => {
     // HU-5235 (ADR 0071): what the lane guard could not read and let through (i18n keys), and the one JSON a run prints.
     const unread = [];
     const out = {};
+    // One hookSpecificOutput per run: later texts append to earlier ones instead of overwriting them.
+    const addContext = (text) => {
+      const prev = out.hookSpecificOutput?.additionalContext;
+      out.hookSpecificOutput = { hookEventName: "PreToolUse", additionalContext: prev ? prev + "\n" + text : text };
+    };
     const warnUnread = () => {
       // No text of the command (it may carry secrets): a short hash tells repeats apart.
       const sha = createHash("sha256").update(String(input.command)).digest("hex").slice(0, 12);
@@ -58,7 +63,7 @@ process.stdin.on("end", () => {
       const fresh = unread.filter((kind) => !told[kind]);
       if (fresh.length === 0) return;
       for (const kind of fresh) told[kind] = true;
-      out.hookSpecificOutput = { hookEventName: "PreToolUse", additionalContext: fresh.map((kind) => t(kind + "_warn", lang) + doc("cross-lane")).join("\n") };
+      addContext(fresh.map((kind) => t(kind + "_warn", lang) + doc("cross-lane")).join("\n"));
       try { save(st); } catch { /* unsaved: it is said again */ }
     };
     process.on("exit", (code) => {
@@ -684,6 +689,29 @@ process.stdin.on("end", () => {
               console.error(t("rag_unanswered", lang, { file: rel, outside }) + doc("rag-first"));
               process.exit(2);
             }
+          }
+        }
+        // KJC-TSK-1887 (ADR 0073): the first code edit of a session takes the branch's card
+        // (kj hu take), once per card; a card kj cannot take stops the edit, nothing recorded.
+        // It runs last: once every other pre-edit gate of this block has passed.
+        if (card) {
+          const ts = load();
+          const taken = (session(ts, sid).taken ||= {});
+          if (!taken[card]) {
+            const took = spawnSync("kj", ["hu", "take", card, "--json"], { cwd: top, encoding: "utf8" });
+            const lines = (s) => String(s || "").trim().split(String.fromCharCode(10));
+            if (took.status !== 0) {
+              const last = (s) => lines(s).map((l) => l.trim()).findLast(Boolean);
+              const reason = last(took.stderr) || last(took.stdout) || "kj did not answer";
+              console.error(t("card_take", lang, { card, reason }) + doc("card-first"));
+              process.exit(2);
+            }
+            taken[card] = Date.now();
+            save(ts);
+            const line = lines(took.stdout).reverse().find((l) => l.startsWith("{"));
+            let replica = null;
+            try { replica = line ? JSON.parse(line).replica ?? null : null; } catch { /* no JSON: no replica */ }
+            if (typeof replica === "string" && replica.trim()) addContext(replica);
           }
         }
       }

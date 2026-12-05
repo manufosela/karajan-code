@@ -67,7 +67,8 @@ describe("Sentinel: a card planned with a tier is written by kj code", () => {
   });
 
   it("lets the edit through when kj cannot answer, and records it", () => {
-    fs.writeFileSync(path.join(bin, "kj"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    // KJC-TSK-1887: kj takes the card (its own gate); only kj hu tier cannot answer here.
+    fs.writeFileSync(path.join(bin, "kj"), "#!/bin/sh\n[ \"$1 $2\" = \"hu take\" ] && exit 0\nexit 1\n", { mode: 0o755 });
     expect(edit("src/a.js").status).toBe(0);
     expect(delegate()["HU-7"]).toMatchObject({ tier: null, unknown: true });
   });

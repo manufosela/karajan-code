@@ -9,6 +9,7 @@ import path from "node:path";
 import { spawnSync, execSync } from "node:child_process";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { markCardsTaken } from "./_taken-cards.js";
 import { pinSentinelLanguage } from "./_sentinel-lang.js";
 
 pinSentinelLanguage("es");
@@ -18,9 +19,12 @@ const edit = (rel, extra = {}) => spawnSync("node", [gate], {
   input: JSON.stringify({ session_id: "s1", tool_name: "Edit", tool_input: { file_path: path.join(dir, rel) } }),
   encoding: "utf8", cwd: dir, env: { ...process.env, ...env, ...extra },
 });
-const ledger = (hits, queries = hits.length) => fs.writeFileSync(statePath, JSON.stringify({
-  sessions: { s1: { edited_sources: [], edited_tests: [], escapes: [], errors: [], blocks: 0, rag_hits: hits, rag_queries: Array.from({ length: queries }, (_, i) => ({ ts: i, text: "q", hits })) } },
-}));
+const ledger = (hits, queries = hits.length) => {
+  fs.writeFileSync(statePath, JSON.stringify({
+    sessions: { s1: { edited_sources: [], edited_tests: [], escapes: [], errors: [], blocks: 0, rag_hits: hits, rag_queries: Array.from({ length: queries }, (_, i) => ({ ts: i, text: "q", hits })) } },
+  }));
+  markCardsTaken(dir, ["KJC-TSK-0042"]);
+};
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-rag-gate-"));
@@ -33,6 +37,7 @@ beforeEach(() => {
   placeGuardCopies(dir);
   gate = path.join(dir, ".karajan", "harness", "pretooluse-sentinel.mjs");
   statePath = path.join(dir, ".karajan", "harness", "sentinel-state.json");
+  markCardsTaken(dir, ["KJC-TSK-0042"]);
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 

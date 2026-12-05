@@ -9,6 +9,7 @@ import path from "node:path";
 import { spawnSync, execSync } from "node:child_process";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { markCardsTaken } from "./_taken-cards.js";
 
 let dir, pre;
 const runEdit = (env = {}) =>
@@ -31,6 +32,7 @@ beforeEach(() => {
   pre = path.join(dir, ".karajan", "harness", "pretooluse-sentinel.mjs");
   // rag-first has its own suite: an empty index is the state where it stands down (no escape, ADR 0015).
   fs.writeFileSync(path.join(dir, ".karajan", "harness", "sentinel-state.json"), JSON.stringify({ sessions: { s1: { edited_sources: [], edited_tests: [], escapes: [], errors: [], blocks: 0, rag_index_empty: true } } }));
+  markCardsTaken(dir, ["KJC-TSK-0001"]);
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
