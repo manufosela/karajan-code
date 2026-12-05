@@ -72,14 +72,15 @@ async function enforceCardFirst({ config, projectDir }) {
 }
 
 // HU-5414: the reviewer model follows the card's tier; a hand-set model (roles.reviewer.model or
-// reviewer_options.model, read through resolveRole like the agent) wins.
+// reviewer_options.model, read through resolveRole like the agent) wins; HU-5451: then the config's
+// reviewer_model_by_tier, then kj's table.
 // Never mutates the caller's config; without a tier kj maps it keeps the CLI's default, saying why.
 export async function reviewerModelFromCard({ config, projectDir, card, find = findBoardHu }) {
   const reviewer = config?.roles?.reviewer;
   const { provider, model: pinned } = resolveRole(config, "reviewer");
-  if (pinned || provider !== "codex") return config;
+  if (pinned || !provider) return config;
   const lookup = card?.ref ? await tierOfCard({ projectDir, card, find }) : null;
-  const model = reviewerModelForTier({ provider, tier: lookup?.tier });
+  const model = reviewerModelForTier({ provider, tier: lookup?.tier, byTier: config?.reviewer_model_by_tier });
   if (!model) {
     console.log(`ℹ reviewer model: the CLI's default (${defaultModelWhy(card?.ref, lookup)})`);
     return config;
