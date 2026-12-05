@@ -28,7 +28,7 @@ export async function acceptProposal(choice, { cwd = process.cwd(), radar = mode
   const currents = withoutDismissed(radar({ tables })).proposals.filter((p) => sameChoice(p, choice)).map((p) => p.current);
   if (!currents.length) throw new Error(`${proposed} is not a current ${role} proposal for ${agent}; see kj models`);
   const levels = Object.entries(tables[role][agent] ?? {}).filter(([, model]) => currents.includes(model)).map(([level]) => level);
-  const overriding = overridingLayer([getLocalConfigPath(cwd), getProjectConfigPath(cwd)].map((layer) => [layer, parse(readText(layer)) ?? {}]), choice, levels);
+  const overriding = overridingLayer([getLocalConfigPath(cwd), getProjectConfigPath(cwd)].map((layer) => [layer, parse(readText(layer), { merge: true }) ?? {}]), choice, levels);
   if (overriding) throw new Error(`${overriding} sets ${[...ROLE_KEYS[role], agent].join(".")}, which takes precedence over the personal config: change it there`);
   writeEnsuringDir(file, withModelLevels(readText(file), [...ROLE_KEYS[role], agent], levels, proposed)); // a fresh install has no personal config dir yet
   return `kj models: ${agent} ${role} now uses ${proposed} (${levels.join(", ")}) in ${file}`;
