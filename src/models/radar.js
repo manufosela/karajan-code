@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { resolveBin } from "../agents/resolve-bin.js";
 import { getDefaultModelTiers, REVIEWER_MODEL_BY_TIER } from "../utils/model-selector.js";
 
 // Claude's aliases follow the latest model: they never propose nor retire (ADR 0074).
@@ -18,7 +19,7 @@ export function readCodexModels(env = process.env) {
 
 /** `agy models` prints `<id>\t<label>` lines on stdout ("Fetching..." goes to stderr). */
 export const parseAgyModels = (stdout) => stdout.split("\n").map((line) => line.split("\t")[0].trim()).filter(Boolean);
-const readAgyModels = () => parseAgyModels(execFileSync("agy", ["models"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+const readAgyModels = () => parseAgyModels(execFileSync(resolveBin("agy"), ["models"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
 
 /** Runs a reader; a missing or failing CLI gives an empty list and a note. */
 function offered(agent, reader) {
