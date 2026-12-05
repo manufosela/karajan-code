@@ -1,5 +1,7 @@
 // The sizes both layout.js and line-layout.js need, apart so neither imports the other back.
-export const WORKSHOP = { width: 7.6, depth: 3, gap: 0.4, z: 2.2 };
+// KJC-TSK-1878 (the maintainer, 2026-12-05: «Los bloques están demasiado pegados a la linea de muñecos»):
+// z 2.5 puts the first row's back edge 2.0 m in front of LINE.z (-1), so the blocks keep 2 m of floor.
+export const WORKSHOP = { width: 7.6, depth: 3, gap: 0.4, z: 2.5 };
 // KJC-TSK-1860: a lane's name plate on the floor, past its pad; z from the workshop's centre.
 const PLATE_WIDTH = WORKSHOP.width * 0.9;
 const PLATE_DEPTH = PLATE_WIDTH * (150 / 512);
