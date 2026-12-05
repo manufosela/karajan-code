@@ -8,7 +8,7 @@ import { CLAUDE_ALIASES } from "./radar.js";
 export function pinsOf(fileConfig) {
   const roles = Object.entries(fileConfig?.roles ?? {})
     .filter(([, role]) => typeof role?.model === "string" && role.model)
-    .map(([role, { model }]) => ({ role, model }));
+    .map(([role, { model }]) => ({ role, model: model.split("/").slice(1).join("/") || model })); // as resolveModel strips "provider/"
   const reviewerModel = fileConfig?.reviewer_options?.model;
   return typeof reviewerModel === "string" && reviewerModel ? [...roles, { role: "reviewer", model: reviewerModel }] : roles;
 }
