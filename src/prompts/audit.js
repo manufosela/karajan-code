@@ -412,6 +412,10 @@ function parseDimension(raw) {
   return { score, findings };
 }
 
+// HU-5367: a dimension counts as reviewed only when it carries a review result (the shape parseDimension reads).
+const isReviewedDimension = (raw) => Boolean(raw) && typeof raw === "object" && !Array.isArray(raw)
+  && (Array.isArray(raw.findings) || VALID_SCORES.has(raw.score));
+
 function parseRecommendation(raw) {
   if (!raw || typeof raw !== "object") return null;
   return {
@@ -466,6 +470,8 @@ export function parseAuditOutput(raw) {
       low: bySeverity.low
     },
     dimensions,
+    // HU-5367: the dimensions the AI really returned; `dimensions` fills every known one.
+    reviewed: AUDIT_DIMENSIONS.filter((d) => isReviewedDimension(dims[d])),
     topRecommendations,
     textSummary: parsed.summary || resultObj.textSummary || ""
   };

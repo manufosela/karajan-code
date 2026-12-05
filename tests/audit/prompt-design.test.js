@@ -34,6 +34,19 @@ describe("design dimension", () => {
   });
 });
 
+describe("parseAuditOutput records what the AI reviewed (HU-5367)", () => {
+  it("an AI result with only security gives reviewed [security], though every dimension is filled", () => {
+    const parsed = parseAuditOutput(JSON.stringify({ dimensions: { security: { score: "B", findings: [] }, design: "n/a" } }));
+    expect(parsed.reviewed).toEqual(["security"]);
+    expect(Object.keys(parsed.dimensions)).toEqual(AUDIT_DIMENSIONS);
+  });
+  it("an empty object or an array is not a reviewed dimension", () => {
+    expect(parseAuditOutput(JSON.stringify({ dimensions: { design: {} } })).reviewed).toEqual([]);
+    expect(parseAuditOutput(JSON.stringify({ dimensions: { design: [] } })).reviewed).toEqual([]);
+    expect(parseAuditOutput(JSON.stringify({ dimensions: { design: { score: null } } })).reviewed).toEqual([]);
+  });
+});
+
 describe("trust boundaries inventory section", () => {
   it("counts by kind and lists the entries as kind file:line snippet", () => {
     const prompt = buildAuditPrompt({ task: "t", trustBoundaries: inventory([boundary(0), boundary(1, "http-listener")]) });

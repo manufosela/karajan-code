@@ -56,6 +56,8 @@ describe("kj steward sweep", () => {
   it("exit 0 when nothing is broken — unknown and not-observable inform, they do not fail the sweep", async () => {
     fs.mkdirSync(path.join(dir, ".karajan", "steward"), { recursive: true });
     fs.writeFileSync(path.join(dir, ".karajan", "steward", "security-audit.json"), JSON.stringify({ at: "2026-08-26T00:00:00Z", mode: "security" }));
+    fs.mkdirSync(path.join(dir, ".karajan", "audit-reports"), { recursive: true }); // HU-5367: a fresh full audit too
+    fs.writeFileSync(path.join(dir, ".karajan", "audit-reports", "audit-2026-08-26.json"), JSON.stringify({ at: "2026-08-26T00:00:00Z", mode: "full", reviewed: ["design"], findings: [] }));
     expect(await run()).toBe(0);
   });
 
