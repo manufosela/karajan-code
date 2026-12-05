@@ -17,7 +17,7 @@ const agentDoing = (act, provider) => ({ runTask: vi.fn(async () => { act(); ret
 const writer = (files, provider) => agentDoing(() => Object.entries(files).forEach(([p, t]) => put(p, t)), provider);
 const MANIFEST = () => join(repo, ".karajan/harness/test-contract/HU-7.json");
 const deps = (agent, cardValue = card) => ({ resolveCardContext: vi.fn(async () => cardValue), assertAgentsAvailable: vi.fn(),
-  createAgent: vi.fn(() => agent), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), runTestFiles: vi.fn() });
+  createAgent: vi.fn(() => agent), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), runTestFiles: vi.fn(), takeCard: vi.fn() });
 const run = (d, cfg = config()) => testAuthorCommand({ config: cfg, logger, flags: { card: "HU-7" }, deps: d });
 const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
 const commit = () => { git("add", "-A"); git("commit", "-qm", "c"); };
@@ -32,7 +32,11 @@ afterEach(() => { process.exitCode = undefined; rmSync(repo, { recursive: true, 
 
 describe("kj test --card", () => {
   it("has Solomon's agent write the tests and records them unverified", async () => {
-    const r = await run(deps(writer({ "tests/slugify.test.js": TEST })));
+    const d = deps(writer({ "tests/slugify.test.js": TEST }));
+    const r = await run(d);
+    // KJC-TSK-1880 (ADR 0073): the card is in progress before the tester works it.
+    expect(d.takeCard.mock.calls[0][0]).toMatchObject({ card, config: { projectDir: repo } });
+    expect(d.takeCard.mock.invocationCallOrder[0]).toBeLessThan(d.createAgent.mock.invocationCallOrder[0]);
     const tester = { provider: "agy", model: "gemini-3-pro", source: "solomon" };
     const files = [{ path: "tests/slugify.test.js", sha256: createHash("sha256").update(TEST).digest("hex") }];
     expect(r).toEqual({ ok: true, card: "HU-7", tester, ranBy: "agy", files, red: "unverified", at: expect.any(String) });
@@ -44,6 +48,11 @@ describe("kj test --card", () => {
     expect((await run(d)).error).toMatch(/the card has no acceptance criteria: write them first/);
     expect((await run(e, { ...config(), roles: { coder: { provider: "claude" } } })).error).toMatch(/coder's agent: set roles\.tester/);
     expect([d, e].flatMap((f) => f.createAgent.mock.calls)).toEqual([]);
+    expect([d, e].flatMap((f) => f.takeCard.mock.calls)).toEqual([]); // KJC-TSK-1884: a refusal leaves the card as it was
+    const unavailable = deps(writer({}));
+    unavailable.assertAgentsAvailable.mockRejectedValueOnce(new Error("agy is out of quota"));
+    await expect(run(unavailable)).rejects.toThrow(/out of quota/);
+    expect(unavailable.takeCard).not.toHaveBeenCalled();
     const dirtyRun = async () => { const f = deps(writer({ "tests/x.test.js": TEST })); return [(await run(f)).error, process.exitCode, f.createAgent.mock.calls]; };
     const REFUSED = ["kj test needs a clean tree: commit or set aside your changes first", 1, []];
     put(MANIFEST().slice(repo.length + 1), "{}\n"); put("src/b.js", "wip\n"); expect(await dirtyRun()).toEqual(REFUSED); // unstaged

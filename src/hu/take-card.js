@@ -44,3 +44,21 @@ export async function takeAction({ ref, findCard, move, who, emit, service = "th
   const human = [`✓ ${card.id} is in progress`, warning && `⚠ ${warning}`, replica && `→ ${replica}`].filter(Boolean).join("\n");
   return emit({ id: card.id, status: "running", taken, replica, warning }, human);
 }
+
+const notOnBoard = (card) =>
+  `${card.huId} is not on this project's task board, so kj cannot mark it in progress: turn on the connector of the board it lives on (kj hu backend linear|github), or add it with kj hu add "${card.title ?? "<title>"}" --ref ${card.huId}, then work it`;
+
+/**
+ * KJC-TSK-1884 (ADR 0073): kj code --card and kj test --card take the card before any agent works it,
+ * always through kj hu take on the board the project uses (the HU Board or its connector).
+ */
+export async function takeCard({ config, card, hu }) {
+  if (!card) return null;
+  const huCommand = hu ?? (await import("../commands/hu.js")).huCommand;
+  try {
+    return await huCommand({ config, action: "take", args: [card.huId], flags: {} });
+  } catch (err) {
+    if (card.external && /not found/.test(err?.message ?? "")) throw new Error(notOnBoard(card), { cause: err });
+    throw err;
+  }
+}

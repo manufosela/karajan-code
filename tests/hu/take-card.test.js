@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { huCommand } from "../../src/commands/hu.js";
-import { takeAction } from "../../src/hu/take-card.js";
+import { takeAction, takeCard } from "../../src/hu/take-card.js";
 
 const card = (over = {}) => ({ id: "HU-7", title: "Login", status: "pending", claimed_by: null, external_ref: null, ...over });
 function harness(found, who = "me") {
@@ -101,5 +101,35 @@ describe("kj hu take", () => {
     await hu("add", ["Login"], local);
     const shared = { ...local, boardConfig: async () => ({ backend: "github", repo: "acme/app" }), listTeamHus: async () => [], writeMirror: async () => {} };
     expect(await hu("take", ["HU-0001"], shared)).toMatchObject({ id: "HU-0001", status: "running", taken: true });
+  });
+});
+
+// KJC-TSK-1884 (ADR 0073): what kj code --card and kj test --card call before any agent works the card.
+describe("takeCard", () => {
+  const logger = () => ({ warn: vi.fn(), info: vi.fn() });
+  const take = (card, config = { projectDir: "/p" }, log = logger(), hu = vi.fn(async () => ({ taken: true }))) => ({ hu, log, run: () => takeCard({ config, card, logger: log, hu }) });
+
+  it("takes a card of the HU Board through kj hu take; no card, nothing to take", async () => {
+    const t = take({ huId: "HU-7", external: false });
+    await t.run();
+    expect(t.hu).toHaveBeenCalledWith(expect.objectContaining({ action: "take", args: ["HU-7"], config: { projectDir: "/p" } }));
+    const none = take(null);
+    expect(await none.run()).toBeNull();
+    expect(none.hu).not.toHaveBeenCalled();
+  });
+
+  // The maintainer, 2026-12-05: the task board is the project's choice; kj takes the card on the one it uses.
+  it("a reference of another board is taken on the project's board too, through its connector", async () => {
+    const t = take({ huId: "LIN-12", external: true });
+    await t.run();
+    expect(t.hu).toHaveBeenCalledWith(expect.objectContaining({ action: "take", args: ["LIN-12"] }));
+  });
+
+  it("a reference the project's board does not have stops, saying how to reach it", async () => {
+    const missing = vi.fn(async () => { throw new Error("LIN-12 not found: see kj hu list"); });
+    await expect(take({ huId: "LIN-12", title: null, external: true }, undefined, undefined, missing).run())
+      .rejects.toThrow(/LIN-12 is not on this project's task board.*kj hu backend.*kj hu add "<title>" --ref LIN-12/);
+    const closed = vi.fn(async () => { throw new Error("HU-7 is done"); });
+    await expect(take({ huId: "HU-7", external: false }, undefined, undefined, closed).run()).rejects.toThrow(/^HU-7 is done$/);
   });
 });
