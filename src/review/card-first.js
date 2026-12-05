@@ -53,9 +53,10 @@ async function findLiveCardInBranch(projectDir, branch) {
       for (const ref of [h.short_id, h.id, ...String(h.external_ref ?? "").split(" · ")]) {
         const issue = /^[^\s#]+\/[^\s#]+#(\d+)$/.exec(ref ?? "")?.[1];
         if (ref && (refInBranch(ref, needle) || (issue && issueNumberInBranch(issue, needle)))) {
+          // KJC-TSK-1885 (ADR 0073): the canonical id, which kj hu take resolves alone (a short id can repeat between plans).
           // HU-5414: the matched HU's tier (null: none); the board lookup cannot resolve an external ref.
-          if (LIVE_STATUSES.has(h.status)) return { ref, live: true, status: h.status, tier: tierOfHu(h) };
-          closedHit = { ref, live: false, status: h.status };
+          if (LIVE_STATUSES.has(h.status)) return { ref, id: h.id, live: true, status: h.status, tier: tierOfHu(h) };
+          closedHit = { ref, id: h.id, live: false, status: h.status };
         }
       }
     }
@@ -83,7 +84,7 @@ function exemption(config, branch, projectDir) {
 
 async function huBoardCheck({ projectDir, branch, policy }) {
   const hit = await findLiveCardInBranch(projectDir, branch);
-  if (hit?.live) return { ok: true, mode: "pass", ref: hit.ref, tier: hit.tier };
+  if (hit?.live) return { ok: true, mode: "pass", ref: hit.ref, id: hit.id, status: hit.status, tier: hit.tier };
   const reason = hit
     ? `branch references ${hit.ref} but its card is "${hit.status}" — card-first needs a live card (reopen it or create one: kj hu add)`
     : `no live card referenced in branch "${branch}" — create it first (kj hu add "…" --id <REF>) and name the branch after it`;
@@ -125,7 +126,7 @@ async function externalBoardCheck({ config, projectDir, branch, deps, backend, p
   // KJC-BUG-0353: the HU Board is always kj's board (KJC-BUG-0305) — a live HU
   // the branch names, or whose replica it names, is checked here, not guessed.
   const huHit = await findLiveCardInBranch(projectDir, branch);
-  if (huHit?.live) return { ok: true, mode: "pass", ref: huHit.ref, level: "hu-board", tier: huHit.tier };
+  if (huHit?.live) return { ok: true, mode: "pass", ref: huHit.ref, id: huHit.id, status: huHit.status, level: "hu-board", tier: huHit.tier };
   if (CARD_REF_RE.test(branch)) return trackerRefCheck({ config, projectDir, branch, deps, boardName, effective });
   const reason = `no card reference in branch "${branch}" — card-first on ${boardName}: create the card there and name the branch after it (e.g. feat/ABC-123-summary)`;
   return failedCheck(effective, reason);
@@ -138,4 +139,20 @@ export async function checkCardFirst({ config = {}, projectDir = process.cwd(), 
   const policy = config.method_gates?.card_first || "auto";
   if (backend === "hu-board") return huBoardCheck({ projectDir, branch, policy });
   return externalBoardCheck({ config, projectDir, branch, deps, backend, policy });
+}
+
+/**
+ * KJC-TSK-1885 (ADR 0073): a review on a branch whose card is still pending
+ * takes it (kj hu take), or the card-first gate blocks with the reason.
+ */
+export async function takeIfPending({ config, card, hu }) {
+  if (!card?.ok || card.status !== "pending" || !card.id) return card;
+  try {
+    // Dynamic import: the hu command loads only when there is a card to take.
+    const huCommand = hu ?? (await import("../commands/hu.js")).huCommand;
+    await huCommand({ config, action: "take", args: [card.id], flags: {} });
+    return { ...card, status: "running" };
+  } catch (err) {
+    return { ok: false, mode: "block", ref: card.ref, reason: `${card.id} is pending and kj could not take it: ${err.message}` };
+  }
 }

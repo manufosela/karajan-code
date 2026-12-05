@@ -21,7 +21,7 @@ import { checkUiEvidence, uiBlock } from "../review/ui-evidence.js";
 import { readRagLedger } from "../review/rag-ledger.js";
 import { runMutationPregate, formatSurvivor } from "../review/mutation-pregate.js";
 import { diffTestsGate } from "../review/diff-tests-gate.js";
-import { checkCardFirst } from "../review/card-first.js";
+import { checkCardFirst, takeIfPending } from "../review/card-first.js";
 import { checkReleaseBump } from "../review/release-bump.js";
 import { liftSealedSupervisorViolations } from "../policy/supervisor-verify.js";
 import { sealBase } from "../harden/critical-seal.js";
@@ -57,7 +57,9 @@ import { resolveRole } from "../config/role-resolver.js";
 async function enforceCardFirst({ config, projectDir }) {
   const branchRes = await runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
   const branch = branchRes.stdout?.trim() || "HEAD";
-  const card = await checkCardFirst({ config, projectDir, branch });
+  const checked = await checkCardFirst({ config, projectDir, branch });
+  // KJC-TSK-1885 (ADR 0073): a pending card is taken here, or the gate blocks.
+  const card = await takeIfPending({ config: { ...config, projectDir }, card: checked });
   if (card.mode === "warn") console.log(`⚠ card-first: ${card.reason}`);
   // KJC-TSK-0732: the verification LEVEL is part of the verdict — a pass on
   // branch-ref alone must never read as a tracker-verified pass.
