@@ -24,8 +24,7 @@ const goInClone = async (setup) => {
   git(root, ["clone", "-q", upstream, clone]);
   const hooks = setup(clone);
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-  const claude = { name: "claude", label: "Claude Code", installed: true, authenticated: true, install: "npm i -g claude", login: "claude" };
-  const deps = { detect: async () => [claude], board: vi.fn(async () => {}), launch: vi.fn(async () => 0) };
+  const deps = { detect: async () => [{ name: "claude", label: "Claude Code", installed: true, authenticated: true }], board: vi.fn(async () => {}), launch: vi.fn(async () => 0) };
   expect(await goCommand({ config: { projectDir: clone }, logger, flags: {}, deps })).toBe(0);
   return { hooks, warn: logger.warn, local: git(clone, ["config", "--local", "--default", "", "core.hooksPath"]) };
 };
@@ -52,5 +51,9 @@ describe("kj go in a clone with a hooks path of its own (HU-5412)", () => {
     const { warn, local } = await goInClone((clone) => { vi.stubEnv("GIT_CONFIG_GLOBAL", `${clone}.none`); put(path.join(clone, ".git", "hooks", "pre-commit"), "#!/bin/sh\n"); });
     expect(local).toBe("");
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^Este clon tiene hooks propios en .*\.git[/\\]hooks \(pre-commit\): no conecto los del equipo \(\.karajan\/hooks\), para no dejar de ejecutarlos\. Si quieres conectarlos, kj harden\.$/));
+  });
+  it("counts a dangling hook link as the clone's own: kj go warns instead of crashing", async () => {
+    const { warn, local } = await goInClone((clone) => { vi.stubEnv("GIT_CONFIG_GLOBAL", `${clone}.none`); fs.symlinkSync(path.join(clone, "gone"), path.join(clone, ".git", "hooks", "pre-push")); });
+    expect([local, warn.mock.calls[0]?.[0]]).toEqual(["", expect.stringContaining("(pre-push)")]);
   });
 });
