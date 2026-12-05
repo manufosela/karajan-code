@@ -32,7 +32,7 @@ const MAX_SAMPLE_BOUNDARIES_PER_KIND = 3;
  */
 export function formatDeterministicSummary(ctx) {
   const lines = ["## Deterministic Findings", ""];
-  lines.push("These are the rule-based findings (no LLM). They cost zero tokens and are always factually accurate. The interactive prompt below asks if you want to extend this with an LLM analysis (which will cost tokens).");
+  lines.push("These are the rule-based findings (no LLM). They spend zero tokens and are always factually accurate. The interactive prompt below asks if you want to extend this with an LLM analysis (which spends tokens).");
   lines.push("");
   lines.push(...formatCoverageBlock(auditCoverage(ctx)));
 

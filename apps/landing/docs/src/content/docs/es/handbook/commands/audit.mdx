@@ -13,13 +13,13 @@ La fase dos es el análisis LLM. Los findings deterministas se meten como contex
 
 La detección de stack moldea el análisis: un proyecto backend-only descarta automáticamente la dimensión `accessibility` y le dice al auditor que salte heurísticas de frontend (bundle size, lazy loading); un proyecto frontend-only recibe el inverso. Puedes sobrescribir el set de dimensiones explícitamente con `--dimensions`, y una elección explícita se honra verbatim incluso contra el stack detectado.
 
-El output es un reporte de salud en markdown (o `--json`): scores y findings por dimensión (file:line, severidad, regla, recomendación), una lista rankeada "Top Recommendations", y un bloque final de uso/coste LLM. `kj audit` no cambia nada — es input para tus decisiones, no un actor sobre el código.
+El output es un reporte de salud en markdown (o `--json`): scores y findings por dimensión (file:line, severidad, regla, recomendación), una lista rankeada "Top Recommendations", y un bloque final de uso LLM (provider, modelo, duración, tokens). `kj audit` no cambia nada — es input para tus decisiones, no un actor sobre el código.
 
 ## Cuándo usarlo
 
 - **Heredar u onboarding de un codebase** — `kj audit` te da el panorama y los peores incendios en una pasada.
 - **Antes de un refactor grande** — `kj audit --report-file before.md`, refactorizas, vuelves a auditar, diff del growth-delta.
-- **Quality gate de CI (barato)** — `kj audit --deterministic-only --json` en un paso de pipeline: dead exports, deps no usadas, CVEs, Sonar — sin LLM, sin coste, rápido.
+- **Quality gate de CI (barato)** — `kj audit --deterministic-only --json` en un paso de pipeline: dead exports, deps no usadas, CVEs, Sonar — sin LLM, sin tokens, rápido.
 - **Spot-check de seguridad** — `kj audit --dimensions security` tras tocar auth o boundaries de input.
 - **AI-agent readiness** — `kj audit --agent-readiness` puntúa el repo para legibilidad LLM (llms.txt, cobertura SKILL.md, presupuesto de tokens por página, jerarquía de headings). Sin LLM.
 
@@ -56,7 +56,7 @@ El output es un reporte de salud en markdown (o `--json`): scores y findings por
 kj audit
 ```
 
-Qué pasa: los colectores corren e imprimen findings deterministas (LOC, dead exports, CVEs, Sonar). Se te pregunta "Continue with LLM analysis? [y/N]". En `y`, el auditor puntúa las seis dimensiones e imprime las recomendaciones rankeadas + coste de tokens. Nada se modifica.
+Qué pasa: los colectores corren e imprimen findings deterministas (LOC, dead exports, CVEs, Sonar). Se te pregunta "Continue with LLM analysis? [y/N]". En `y`, el auditor puntúa las seis dimensiones e imprime las recomendaciones rankeadas + uso de tokens. Nada se modifica.
 
 ### Gate CI, cero tokens
 
@@ -64,7 +64,7 @@ Qué pasa: los colectores corren e imprimen findings deterministas (LOC, dead ex
 kj audit --deterministic-only --json --report-file audit.json
 ```
 
-Qué pasa: solo corre la fase determinista — sin prompt, sin LLM, sin coste. `audit.json` contiene basal cost, findings Sonar, CVEs OSV, growth-delta. Un paso de CI downstream puede fallar el build por, por ejemplo, un CVE crítico nuevo.
+Qué pasa: solo corre la fase determinista — sin prompt, sin LLM, sin tokens. `audit.json` contiene basal cost, findings Sonar, CVEs OSV, growth-delta. Un paso de CI downstream puede fallar el build por, por ejemplo, un CVE crítico nuevo.
 
 ### Audit de seguridad focalizado, no-interactivo
 
