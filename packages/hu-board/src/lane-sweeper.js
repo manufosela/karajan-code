@@ -19,10 +19,10 @@ const PRUNE_TIMEOUT_MS = 5 * 60 * 1000;
 
 const runPrune = (dir) => promisify(execFile)(process.execPath, [KJ_CLI, 'worktree', 'prune'], { cwd: dir, timeout: PRUNE_TIMEOUT_MS });
 
-/** The main checkout of every real project with kj lanes, each once (a project may be known by a lane). */
-export function sweepTargets({ projects = getProjects(), dirOf = projectDirForSlug, canonical = canonicalProjectDir } = {}) {
+/** The main checkout of every real project (with kj lanes unless `requireLanes` is false), each once (a project may be known by a lane). */
+export function sweepTargets({ projects = getProjects(), dirOf = projectDirForSlug, canonical = canonicalProjectDir, requireLanes = true } = {}) {
   const dirs = projects.filter((p) => !p.is_test).map((p) => dirOf(p.id)).filter(Boolean).map((d) => canonical(d));
-  return [...new Set(dirs)].filter((d) => existsSync(join(d, '.kj', 'worktrees')));
+  return [...new Set(dirs)].filter((d) => existsSync(requireLanes ? join(d, '.kj', 'worktrees') : d));
 }
 
 /** Prunes each target in turn; a failing project is logged and the sweep goes on. */

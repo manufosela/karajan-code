@@ -17,12 +17,13 @@ const project = (name, lanes = true) => {
 const silent = { log: vi.fn(), warn: vi.fn() };
 
 describe('lane sweeper (KJC-TSK-1479)', () => {
-  it('targets the main checkout of every real project that has kj lanes, once', () => {
+  it('targets the main checkout of every real project that has kj lanes, once; the audit scheduler, those without lanes too', () => {
     const a = project('a');
     const b = project('b', false);
     const dirs = { a, lane: a, b, t: project('t') };
     const projects = [{ id: 'a' }, { id: 'lane' }, { id: 'b' }, { id: 't', is_test: 1 }, { id: 'gone' }];
     expect(sweepTargets({ projects, dirOf: (id) => dirs[id] ?? null, canonical: (d) => d })).toEqual([a]);
+    expect(sweepTargets({ projects, dirOf: (id) => dirs[id] ?? null, canonical: (d) => d, requireLanes: false })).toEqual([a, b]);
   });
 
   it('prunes each target, logs what it retired and keeps going after a failure', async () => {
