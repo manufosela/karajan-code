@@ -85,6 +85,16 @@ describe("registerQmdCollections", () => {
     expect(runCommand).toHaveBeenCalledTimes(1);
   });
 
+  it("hands the skipped step to onNoOp instead of logging it (HU-5411)", async () => {
+    setupProject("Delta");
+    mkdirSync(path.join(projectDir, "docs"));
+    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: "delta-docs (qmd://abc)\n", stderr: "" });
+    const onNoOp = vi.fn();
+    await registerQmdCollections(projectDir, logger, { onNoOp });
+    expect(onNoOp).toHaveBeenCalledWith("QMD's collections");
+    expect(logger.info).not.toHaveBeenCalledWith(expect.stringMatching(/already present/));
+  });
+
   it("flips ok:false when qmd add fails", async () => {
     setupProject("Gamma");
     mkdirSync(path.join(projectDir, "docs"));

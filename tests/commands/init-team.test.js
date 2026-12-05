@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { handleTeamConfigSetup, loadPersonalConfig, teamRepoNotice } from "../../src/commands/init-team.js";
+import { createNoOpSummary, handleTeamConfigSetup, loadPersonalConfig, teamRepoNotice } from "../../src/commands/init-team.js";
 import { DEFAULTS } from "../../src/config/defaults.js";
 
 const setup = (overrides = {}) => {
@@ -62,5 +62,23 @@ describe("handleTeamConfigSetup (HU-5403)", () => {
     await handleTeamConfigSetup(params);
     expect(askPersonal).not.toHaveBeenCalled();
     expect(write).toHaveBeenCalledWith(params.configPath, params.config);
+  });
+});
+
+describe("createNoOpSummary (HU-5411)", () => {
+  it("prints the noted steps in one line, in order", () => {
+    const summary = createNoOpSummary();
+    summary.note("RTK");
+    summary.note("Karajan's commands");
+    const logger = { info: vi.fn() };
+    summary.flush(logger);
+    expect(logger.info).toHaveBeenCalledTimes(1);
+    expect(logger.info).toHaveBeenCalledWith("Already in place: RTK, Karajan's commands.");
+  });
+
+  it("prints nothing when no step was noted", () => {
+    const logger = { info: vi.fn() };
+    createNoOpSummary().flush(logger);
+    expect(logger.info).not.toHaveBeenCalled();
   });
 });

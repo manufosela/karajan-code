@@ -48,3 +48,15 @@ export async function handleTeamConfigSetup({ config, configExists, interactive,
   await write(configPath, interactive ? await askPersonal(config, logger) : config);
   logger.info(`Created ${configPath}`);
 }
+
+/**
+ * HU-5411: in a team repo the init steps that found everything in place go into one line.
+ * @returns {{ note: (label: string) => void, flush: (logger: { info: Function }) => void }}
+ */
+export function createNoOpSummary() {
+  const labels = [];
+  return {
+    note: (label) => { labels.push(label); },
+    flush: (logger) => { if (labels.length > 0) logger.info(`Already in place: ${labels.join(", ")}.`); },
+  };
+}
