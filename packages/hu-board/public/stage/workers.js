@@ -82,6 +82,12 @@ export function turnAt(turn, now) {
 /** The key of one robot's whole visit, from walking in to walking out. */
 export const visitKey = (w) => `${w.agent}:${w.role}:${w.id ?? ''}:${w.since}`;
 
+/** KJC-BUG-0699: the keys of `keys` that no worker of `workers` has as its visitKey, in their order. */
+export function strayKeys(keys, workers) {
+  const live = new Set(workers.map(visitKey));
+  return keys.filter((key) => !live.has(key));
+}
+
 /**
  * Where an agent in `role` works in the workshop centred at (`laneX`, `laneZ`): a subagent in
  * its `slot` before the bench; anyone else in its seat at the bench (KJC-BUG-0555), its role's
