@@ -14,9 +14,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const AUDIT_TIMEOUT_MS = 30 * 60 * 1000;
 const ARGS = { full: ['--yes'], deterministic: ['--deterministic-only'] };
 
-/** The audit a project is due, from its reports: 'full', 'deterministic' or null; null too when they cannot be read. */
+/** The audit a project is due, from its reports: 'full', 'deterministic' or null. */
 export function auditDue(reports, now) {
-  if (!reports) return null;
   const within = (days, r) => now - Date.parse(r.at) < days * DAY_MS;
   if (!reports.some((r) => r.mode === 'full' && within(30, r))) return 'full';
   return reports.some((r) => within(7, r)) ? null : 'deterministic';
@@ -36,7 +35,8 @@ const rotated = (dirs, last) => { const i = dirs.indexOf(last) + 1; return [...d
 export function createAuditTick({ targets = () => sweepTargets({ requireLanes: false }), run = runAudit, reports = recentReports, now = Date.now, load = () => loadavg()[0], cpus = availableParallelism(), log = console } = {}) {
   const failedAt = new Map(), warned = new Set(); let lastTried = null;
   const unreadable = (dir, err) => { if (!warned.has(dir)) { log.warn(`[audit-scheduler] ${dir}: skipped, ${err.message}`); warned.add(dir); } return null; };
-  const dueMode = (dir) => reports(dir).then((r) => auditDue(r, now()), (err) => unreadable(dir, err));
+  const dueMode = (dir) => reports(dir).then((r) => r ?? Promise.reject(new Error('its audit reports directory could not be read')))
+    .then((r) => auditDue(r, now()), (err) => unreadable(dir, err));
   const audit = async (dir, mode) => {
     lastTried = dir; log.log(`[audit-scheduler] ${dir}: ${mode} audit started`);
     const exit = await run(dir, mode).catch((err) => err.message);

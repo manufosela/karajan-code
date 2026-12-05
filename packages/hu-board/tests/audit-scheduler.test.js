@@ -19,7 +19,6 @@ describe("auditDue", () => {
   it("is deterministic without any report in the last 7 days, and nothing otherwise", () => {
     expect(auditDue([ago(8, "full")], NOW)).toBe("deterministic");
     expect(auditDue([ago(2, "security"), ago(20, "full")], NOW)).toBeNull();
-    expect(auditDue(null, NOW)).toBeNull();
   });
 });
 
@@ -42,8 +41,8 @@ describe("createAuditTick", () => {
     await tick();
     expect(run).not.toHaveBeenCalled();
   });
-  it("skips a project whose reports cannot be read, warning once, and audits the next", async () => {
-    const warn = vi.fn(), reports = async (d) => (d === "/a" ? Promise.reject(new Error("bad json")) : []);
+  it.each([["a read error", () => Promise.reject(new Error("bad json"))], ["a null read", async () => null]])("skips a project whose reports cannot be read (%s), warning once, and audits the next", async (_, bad) => {
+    const warn = vi.fn(), reports = async (d) => (d === "/a" ? bad() : []);
     const { tick, run } = tickWith({ "/a": [], "/b": [] }, { reports, log: { log: vi.fn(), warn } });
     for (let i = 0; i < 2; i += 1) await tick();
     expect([run.mock.calls.map(([d]) => d), warn.mock.calls.length]).toEqual([["/b", "/b"], 1]);
