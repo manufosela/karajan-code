@@ -29,6 +29,6 @@ export async function retiredPins(offeredByAgent, projectDir = process.cwd()) {
     [getProjectConfigPath(projectDir), (await loadProjectConfig(projectDir)) ?? {}],
   ];
   return files.flatMap(([file, fileConfig]) => pinsOf(fileConfig)
-    .map(({ role, model }) => ({ agent: resolveRole(config, role).provider, model, role, file }))
+    .map(({ role, model }) => ({ agent: resolveRole({ [role]: fileConfig[role], roles: { [role]: fileConfig.roles?.[role] } }, role).provider ?? resolveRole(config, role).provider, model, role, file })) // what its own file declares for that role alone (provider, "provider/" prefix, else its legacy coder/reviewer key: nothing inherited), else the merged config's
     .filter(({ agent, model }) => isRetired(agent, model, offeredByAgent)));
 }
