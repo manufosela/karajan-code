@@ -101,7 +101,21 @@ export async function listHus({ repo, run = runCommand }) {
   const issues = listOf(await gh(run, ["issue", "list", "-R", repo, "--label", HU_LABEL, "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,assignees,body"]));
   // KJC-BUG-0443: the tracker reference kj hu add --ref wrote in the body.
   const refOf = (body) => /^Ref: (\S.*)$/m.exec(body ?? "")?.[1].trim() ?? null;
-  return issues.map((i) => ({ short_id: `HU-${i.number}`, number: i.number, title: i.title, status: statusOf(i), claimed_by: i.assignees[0]?.login ?? null, ref: refOf(i.body), tier: tierOf(i) }));
+  return issues.map((i) => ({ short_id: `HU-${i.number}`, number: i.number, title: i.title, status: statusOf(i), claimed_by: i.assignees[0]?.login ?? null, ref: refOf(i.body), tier: tierOf(i), acceptance_criteria: criteriaOf(i.body) }));
+}
+
+// HU-5419: the "- " bullets of the Acceptance criteria section createHu wrote, up to its end.
+function criteriaOf(body) {
+  const lines = (body ?? "").split("\n");
+  const start = lines.findIndex((l) => l.trim() === "## Acceptance criteria");
+  if (start === -1) return [];
+  const criteria = [];
+  for (const line of lines.slice(start + 1).map((l) => l.trim())) {
+    if (line === "") continue;
+    if (!line.startsWith("- ")) break;
+    criteria.push(line.slice(2).trim());
+  }
+  return criteria;
 }
 
 // HU-3533: the label wins; the body's reason only holds while it speaks of the same level.
