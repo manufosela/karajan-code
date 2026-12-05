@@ -26,7 +26,10 @@ function buildRing() {
 }
 
 /** How bright the beam is at `now`: its strength with a slow pulse while it watches, full when it denies. */
-const opacityOf = (beam, now) => (beam.tone === 'deny' ? 0.75 : beam.strength * (0.45 + 0.15 * Math.sin((2 * Math.PI * now) / PULSE_MS)));
+const opacityOf = (beam, now) => {
+  if (beam.color !== undefined) return beam.strength * 0.6; // KJC-TSK-1874: a lookout beam, in its own colour
+  return beam.tone === 'deny' ? 0.75 : beam.strength * (0.45 + 0.15 * Math.sin((2 * Math.PI * now) / PULSE_MS));
+};
 
 /** Stretches the cone from `to` (its base) up to `from` (its tip). */
 function aim(cone, from, to) {
@@ -54,7 +57,7 @@ export function createSentinelBeam(scene) {
       ring.position.set(beam.to.x, 0.02, beam.to.z);
       const opacity = opacityOf(beam, now);
       for (const mesh of [cone, ring]) {
-        mesh.material.color.setHex(TONES[beam.tone]);
+        mesh.material.color.setHex(beam.color ?? TONES[beam.tone]); // KJC-TSK-1874: its own colour, if it carries one
         mesh.material.opacity = opacity;
       }
     },
