@@ -6,10 +6,10 @@
  * be hidden is said honestly: the agent's account and login are THEIRS — kj
  * never touches credentials. Everything is injectable so tests spawn nothing.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { checkBinary } from "../utils/agent-detect.js";
 import { agentAuthFiles } from "../utils/agent-home.js";
 import { installAiTrashHook } from "../utils/ai-trash.js";
@@ -123,10 +123,35 @@ async function chooseAgent(ready, { flags, deps, logger }) {
   return null;
 }
 
+// HU-5412: a clone carries .karajan/hooks but not git's local path to them: wire it once, regenerating nothing.
+const TEAM_HOOKS_DIR = ".karajan/hooks";
+const runGit = (projectDir, args) =>
+  execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+// A hook git runs from its default dir when no path is set; a fresh clone only has the .sample ones.
+const isActiveHook = (dir, name) => { if (name.endsWith(".sample")) return false; try { const st = statSync(path.join(dir, name)); return st.isFile() && (st.mode & 0o111) !== 0; } catch { return true; } };
+
+function wireTeamHooks(projectDir, logger) {
+  if (!existsSync(path.join(projectDir, TEAM_HOOKS_DIR))) return;
+  const current = runGit(projectDir, ["config", "--default", "", "core.hooksPath"]).replaceAll("\\", "/");
+  if (current === TEAM_HOOKS_DIR) return;
+  // Any existing path, local or global, is kept: a same-named team hook does not prove it chains the person's own.
+  if (current) {
+    return logger.warn?.(`Git ya usa ${current} como hooks: no conecto los del equipo (${TEAM_HOOKS_DIR}), para no dejar de ejecutar los tuyos. Si quieres conectarlos, kj harden.`);
+  }
+  const ownDir = path.resolve(projectDir, runGit(projectDir, ["rev-parse", "--git-path", "hooks"]));
+  const own = existsSync(ownDir) ? readdirSync(ownDir).filter((name) => isActiveHook(ownDir, name)) : [];
+  if (own.length > 0) return logger.warn?.(`Este clon tiene hooks propios en ${ownDir} (${own.join(", ")}): no conecto los del equipo (${TEAM_HOOKS_DIR}), para no dejar de ejecutarlos. Si quieres conectarlos, kj harden.`);
+  runGit(projectDir, ["config", "--local", "core.hooksPath", TEAM_HOOKS_DIR]);
+  logger.info?.(`Conectados los hooks de git del equipo (${TEAM_HOOKS_DIR}).`);
+}
+
 // Prepare ONCE: decisions already taken are never re-asked. Resolves false
 // when something is left for the person's hands (already said above).
 async function prepareOnce({ projectDir, config, logger, flags, deps }) {
-  if (existsSync(path.join(projectDir, ".karajan", "review-gate"))) return true;
+  if (existsSync(path.join(projectDir, ".karajan", "review-gate"))) {
+    wireTeamHooks(projectDir, logger);
+    return true;
+  }
   logger.info?.("Preparando tu proyecto (solo la primera vez)…");
   // BOOT-A paso 3 (KJC-TSK-0857): el orden vive en UN sitio, kj bootstrap.
   // Antes esta puerta cableaba su propia secuencia (git init y env install),
