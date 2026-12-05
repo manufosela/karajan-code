@@ -86,6 +86,16 @@ describe("kj models accept, dismiss and daily pending notice (HU-5437)", () => {
     expect([fs.readFileSync(personalConfig, "utf8"), fs.readFileSync(projectConfig, "utf8")]).toEqual([afterYaml, PROJECT_YAML]);
   });
 
+  it("accept refuses to write a model whose anchor another role aliases, and replaces its own alias leaving the anchored model as is (HU-5460)", () => {
+    cache(["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-terra", "gpt-6.2-sol"]);
+    const shared = "model_routing:\n  by_provider:\n    codex:\n      medium: &m gpt-6.1-terra\nreviewer_model_by_tier:\n  codex:\n    trivial: *m\n";
+    writeText(personalConfig, shared);
+    const refused = runKj(["models", "accept", "codex", "coder", "gpt-6.2-terra"]);
+    expect([refused.code === 0, /YAML anchor/.test(refused.stderr), fs.readFileSync(personalConfig, "utf8")]).toEqual([false, true, shared]);
+    expect(runKj(["models", "accept", "codex", "reviewer", "gpt-6.2-terra"]).code).toBe(0);
+    expect(readYaml(personalConfig)).toEqual({ model_routing: { by_provider: { codex: { medium: "gpt-6.1-terra" } } }, reviewer_model_by_tier: { codex: { trivial: "gpt-6.2-terra", standard: "gpt-6.2-terra" } } });
+  });
+
   it("dismiss stops proposing that model for that role only, persists in kj home, and touches neither config", () => {
     cache(["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-terra", "gpt-6.2-sol"]);
     const personalYaml = "coder: claude\nreviewer: codex\nhu_language: MARKER_DISMISS_HU5437\n";
