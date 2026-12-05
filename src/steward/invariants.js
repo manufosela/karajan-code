@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { ciCoverageWorkflows, coverageOnByDefault } from "./ci-coverage.js";
-import { reviewsDimension } from "../audit/report-store.js";
+import { reviewsDimension, TRACKED_DIMENSIONS } from "../audit/report-store.js";
 export const VERDICTS = { OK: "ok", BROKEN: "broken", UNKNOWN: "unknown", NOT_OBSERVABLE: "not-observable" };
 // Defaults CALIBRATED with GREBLA's measured decay (79 days without a security
 // audit; 21 days of red suite; 17 of them hiding a production bug). A project
@@ -150,7 +150,6 @@ export function evaluateDesignReview({ projectDir, freshness = DEFAULT_FRESHNESS
   }
   return { verdict: VERDICTS.OK, evidence: `design review ${plural(age)} ago (${at})`, remedy: null };
 }
-const DECAY_DIMENSIONS = ["design", "architecture"];
 const SERIOUS = new Set(["critical", "high"]);
 /** Critical+high findings of `dimension` in one report, or { error } when findings is not a list of objects. */
 function seriousCount({ name, report }, dimension) {
@@ -172,7 +171,7 @@ function dimensionTrend(projectDir, dimension) {
 /** HU-5398 — critical+high design and architecture findings must not grow between comparable audits. */
 export function evaluateDesignDecay({ projectDir }) {
   const trends = [];
-  for (const dimension of DECAY_DIMENSIONS) {
+  for (const dimension of TRACKED_DIMENSIONS) {
     const { pair, error } = dimensionTrend(projectDir, dimension);
     if (error) return { verdict: VERDICTS.UNKNOWN, evidence: error, remedy: "run kj audit" };
     trends.push({ dimension, pair });
