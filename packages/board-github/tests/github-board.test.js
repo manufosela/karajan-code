@@ -99,8 +99,8 @@ describe("listHus", () => {
     const { run, calls } = fakeGh({ "issue list": { exitCode: 0, stdout: JSON.stringify(issues) } });
     // KJC-BUG-0443: the tracker reference kj hu add --ref wrote in the body comes back.
     expect(await listHus({ repo: REPO, run })).toEqual([
-      { short_id: "HU-7", number: 7, title: "A", status: "running", claimed_by: "jorgecasar", ref: null, tier: null },
-      { short_id: "HU-8", number: 8, title: "B", status: "done", claimed_by: null, ref: "KJC-TSK-0042", tier: null },
+      { short_id: "HU-7", number: 7, title: "A", status: "running", claimed_by: "jorgecasar", ref: null, tier: null, acceptance_criteria: [] },
+      { short_id: "HU-8", number: 8, title: "B", status: "done", claimed_by: null, ref: "KJC-TSK-0042", tier: null, acceptance_criteria: [] },
     ]);
     expect(calls[0]).toEqual(expect.arrayContaining(["--label", "kj:hu", "--state", "all"]));
   });
@@ -112,6 +112,16 @@ describe("listHus", () => {
     const tiers = (await listing([hu(1, ["kj:tier:deep"], "Tier: deep - secrets\n"), hu(2, ["kj:tier:standard"], "Tier: trivial - one line\n")])).map((h) => h.tier);
     expect(tiers).toEqual([{ level: "deep", reason: "secrets" }, { level: "standard", reason: null }]);
     await expect(listing([hu(3, ["kj:tier:deep", "kj:tier:trivial"], "")])).rejects.toThrow(/HU-3.*tier label/);
+  });
+
+  // HU-5419: kj test and kj code read the criteria createHu wrote in the body.
+  it("reads the acceptance criteria createHu wrote, stopping at the next section", async () => {
+    const hu = (body) => ({ number: 1, title: "T", state: "OPEN", labels: [{ name: "kj:hu" }, { name: "kj:pending" }], assignees: [], body });
+    const criteria = async (body) => (await listHus({ repo: REPO, run: fakeGh({ "issue list": { exitCode: 0, stdout: JSON.stringify([hu(body)]) } }).run }))[0].acceptance_criteria;
+    expect(await criteria("## Acceptance criteria\n- Given a\n- Then b\n\nRef: KJC-TSK-0042\n\nTier: deep - secrets\n\n<!-- kj:hu -->")).toEqual(["Given a", "Then b"]);
+    expect(await criteria("Ref: KJC-TSK-0042\n\n<!-- kj:hu -->")).toEqual([]);
+    expect(await criteria("## Acceptance criteria\n- a\n\n## Tests\n- t\n\n<!-- kj:hu -->")).toEqual(["a"]);
+    expect(await criteria(undefined)).toEqual([]);
   });
 
   it("fails loudly on an issue with no status label or two of them", async () => {
