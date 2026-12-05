@@ -2,7 +2,8 @@
 const RULES = `## Rules
 - Write ONLY test files that encode the card's acceptance criteria and acceptance tests above, with the project's own test framework and test folders (look at the existing tests first).
 - The tests must fail now, because the behaviour is not built yet. Do not build it. Never touch non-test source, config or docs: kj refuses the whole run if you do.
-- The tests fix the public interface the criteria name (modules, functions, commands, outputs). When done, say which test files you wrote.`;
+- The tests fix the public interface the criteria name (modules, functions, commands, outputs). When done, say which test files you wrote.
+- Sentinel values a test checks for use a MARKER_ prefix (e.g. MARKER_CODE_HU7): never SECRET, TOKEN, KEY or PASSWORD prefixes nor high-entropy literals, which secret scanners flag and nobody may rename later.`;
 
 /** @param {{card: {huId: string, section: string, acceptanceTests: Array<{content: string}>}, rag: string|null}} args */
 export function buildTesterPrompt({ card, rag }) {
