@@ -16,7 +16,8 @@ export const fitWidth = (n) => hallWidth(n);
 /** The camera's offset from its target to fit `width` metres on a screen of `aspect`, from the front. */
 export function framingOffset(width, aspect, elevation = CAMERA.elevation) {
   const halfView = Math.tan((CAMERA.fov / 2) * (Math.PI / 180)) * aspect;
-  const distance = Math.max(22, ((width / 2 + 2) / halfView) * 1.1);
+  // KJC-TSK-1878: 1.12 (was 1.1) keeps the warehouse wall in view now the workshops stand 0.3 m nearer the camera.
+  const distance = Math.max(22, ((width / 2 + 2) / halfView) * 1.12);
   const radians = elevation * (Math.PI / 180);
   return { x: 0, y: distance * Math.sin(radians), z: distance * Math.cos(radians) };
 }
