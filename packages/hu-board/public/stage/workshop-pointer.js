@@ -6,7 +6,7 @@ import { huOfLane, laneAtPoint, tipOf } from './workshop-info.js';
 import { rectOf, thingAt, thingBoxes, thingTip } from './hall-things.js';
 import { mailboxSpot } from './layout.js';
 import { onScreen } from './screen.js';
-import { KARAJAN_FIGURES, figureBoxes, figureTip } from './karajan-tips.js';
+import { figureBoxes, figureTip, figuresOf } from './karajan-tips.js';
 import { langOf } from './legend-es.js';
 
 /** KJC-TSK-1625: a thing's box as it falls on the screen. */
@@ -21,21 +21,6 @@ const legendLang = () => {
   try { chosen = localStorage.getItem('kj-stage-legend-lang'); } catch { /* the browser's language */ }
   return langOf(chosen, navigator.language);
 };
-
-/** KJC-TSK-1836: where each Karajan figure stands now, in world metres. */
-function figuresOf({ crew, pieces }, reviewCopies = []) {
-  const at = new THREE.Vector3();
-  const spot = (id, root) => {
-    root.getWorldPosition(at);
-    return { id, x: at.x, y: at.y, z: at.z, visible: root.visible };
-  };
-  const own = KARAJAN_FIGURES.map((id) => {
-    const root = crew[id]?.root ?? pieces[id]?.group;
-    return root ? spot(id, root) : { id, visible: false };
-  });
-  // The AI review's copies at the workshops answer as the review figure too.
-  return [...own, ...reviewCopies.map((copy) => spot('review', copy))];
-}
 
 const TIP_WIDTH = 340;
 /** The things a click opens large. */
@@ -63,7 +48,7 @@ export function watchWorkshops({ canvas, scene, tip, cardsOf, openHu, thingsOf, 
   };
   // KJC-TSK-1836: a Karajan figure answers with its legend card; it is not clickable.
   const figureUnder = ({ clientX, clientY }) => {
-    const rects = figureBoxes(figuresOf(scene, figuresOfCopies())).map((b) => ({ id: b.id, rect: onScreenRect(b, scene.camera) }));
+    const rects = figureBoxes(figuresOf(scene, figuresOfCopies(), new THREE.Vector3())).map((b) => ({ id: b.id, rect: onScreenRect(b, scene.camera) }));
     return thingAt({ left: clientX, top: clientY }, rects);
   };
   /** The tooltip's lines under the pointer, and whether a click there opens something; null when none. */

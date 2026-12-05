@@ -4,14 +4,24 @@
 // legend, in the legend's language. Pure: workshop-pointer.js projects the boxes and shows the tip.
 import { describe, expect, it } from 'vitest';
 
-import { KARAJAN_FIGURES, figureBoxes, figureTip } from '../public/stage/karajan-tips.js';
+import { KARAJAN_FIGURES, figureBoxes, figureTip, figuresOf } from '../public/stage/karajan-tips.js';
 import { CARDS } from '../public/stage/legend.js';
 import { cardsIn } from '../public/stage/legend-es.js';
 import { STATIONS } from '../public/stage/layout.js';
 
 describe('the Karajan figures under the pointer', () => {
   it('knows every figure that is Karajan: the conductor, kaRAGan, kaWATCHan and every piece', () => {
-    expect(KARAJAN_FIGURES).toEqual(['conductor', 'rag', 'watch', ...STATIONS]);
+    expect(KARAJAN_FIGURES).toEqual(['conductor', 'rag', 'watch', ...STATIONS, 'solomon']);
+  });
+
+  // KJC-BUG-0700 (reported by the maintainer on 2026-12-05): "Solomon no tiene bocadillo/tooltip al
+  // poner el raton por encima". Its figure is the post after the review, not a piece.
+  it('tells Solomon too, standing at its post in the row', () => {
+    const scene = { crew: {}, pieces: {}, rowPosts: { solomon: { group: { visible: true, getWorldPosition: (v) => v.set(4, 0, -2) } } } };
+    const vector = { set(x, y, z) { Object.assign(this, { x, y, z }); return this; } };
+    const solomon = figuresOf(scene, [], vector).find((f) => f.id === 'solomon');
+    expect(solomon).toEqual({ id: 'solomon', x: 4, y: 0, z: -2, visible: true });
+    expect(figureTip('solomon', 'es')[0]).toBe('Solomon');
   });
 
   it('tells each one by its legend card, name first and what it does after, in English or Spanish', () => {
