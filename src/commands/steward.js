@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  VERDICTS, resolveFreshness, evaluateMainCi, evaluateSecurityAudit, evaluateDesignReview, evaluateDesignDecay,
+  VERDICTS, resolveFreshness, evaluateMainCi, evaluateSecurityAudit, evaluateDesignReview,
   evaluateVulnAging, evaluateDeadCodeTrend, evaluateCoverageConfig,
   evaluatePhantomCoverage, evaluateDuplicateMembers, evaluateMergedUnverified, mapStatusCheckRollup,
   evaluateAgentWorktreesExcluded, runInvariants,
@@ -120,7 +120,6 @@ export async function stewardSweepCommand({ flags = {}, config = {}, logger = co
     { id: "main-ci", renew: "push to the base branch (or fix the red run)", evaluate: () => evaluateMainCi({ projectDir, baseBranch, freshness: freshness.values, runsFn, nowMs }) },
     { id: "security-audit", renew: "kj audit --security", evaluate: () => evaluateSecurityAudit({ projectDir, freshness: freshness.values, nowMs }) },
     { id: "design-review", renew: "kj audit", evaluate: () => evaluateDesignReview({ projectDir, freshness: freshness.values, nowMs }) },
-    { id: "design-decay", renew: "kj audit", evaluate: () => evaluateDesignDecay({ projectDir }) },
     { id: "vulnerable-deps", renew: "kj audit (osv-scanner)", evaluate: () => evaluateVulnAging({ vulns, freshness: freshness.values, nowMs }) },
     { id: "dead-code-trend", renew: "kj audit (knip inventory)", evaluate: () => evaluateDeadCodeTrend({ current: deadNow, previous: prevReport?.deadCodeBaseline ?? null }) },
     { id: "coverage-config", renew: "configure a coverage threshold", evaluate: () => evaluateCoverageConfig({ projectDir }) },
