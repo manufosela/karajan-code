@@ -37,7 +37,7 @@ const parseGpt = (id) => /^gpt-(\d+(?:\.\d+)*)-([a-z0-9-]+)$/.exec(id)?.slice(1)
 // Numeric per segment: 6 < 6.1 < 6.2 < 6.10.
 const compareVersions = (a, b) => a.localeCompare(b, "en", { numeric: true });
 
-/** The highest offered model of the same family, newer than `current` and unused by the tables. */
+/** The highest offered model of the same family, newer than `current` and unused by its role's table. */
 function newerOf(current, offeredModels, used) {
   const [version, family] = parseGpt(current);
   const newer = offeredModels.map(parseGpt).filter(([v, f]) => f && f === family && compareVersions(v, version) > 0);
@@ -45,23 +45,29 @@ function newerOf(current, offeredModels, used) {
   return best ? `gpt-${best[0]}-${best[1]}` : null;
 }
 
-/** Proposals and retired models of one agent against its table. */
-export function compareAgent(agent, offeredModels, used) {
-  const proposals = used.map((current) => ({ agent, current, proposed: newerOf(current, offeredModels, used) })).filter((p) => p.proposed);
+/** Proposals per role, each against that role's own models, and retired models of one agent ({ role: [models] }). */
+export function compareAgent(agent, offeredModels, usedByRole) {
+  const used = [...new Set(Object.values(usedByRole).flat())];
+  const proposals = Object.entries(usedByRole)
+    .flatMap(([role, models]) => models.map((current) => ({ agent, role, current, proposed: newerOf(current, offeredModels, models) })))
+    .filter((p) => p.proposed);
   const retired = used.filter((model) => !offeredModels.includes(model)).map((model) => ({ agent, model }));
   return { proposals, retired };
 }
 
 const DEFAULT_READERS = { codex: () => readCodexModels(), agy: readAgyModels, claude: () => CLAUDE_ALIASES };
+// HU-5436: the coder takes the per-level tiers, the reviewer the per-card-tier table.
+const defaultRoleTables = () => ({ coder: getDefaultModelTiers(), reviewer: REVIEWER_MODEL_BY_TIER });
+const usedByRole = (agent, tables) => Object.fromEntries(Object.entries(tables).map(([role, table]) => [role, tableModels(agent, [table])]));
 
-/** The radar's result: { agents, proposals, retired, notes }. */
-export function modelRadar({ readers = DEFAULT_READERS, tables } = {}) {
+/** The radar's result: { agents, proposals, retired, notes }; `tables` maps each role to its table. */
+export function modelRadar({ readers = DEFAULT_READERS, tables = defaultRoleTables() } = {}) {
   const result = { agents: {}, proposals: [], retired: [], notes: [] };
   for (const [agent, reader] of Object.entries(readers)) {
     const { models, note } = offered(agent, reader);
     result.agents[agent] = models;
     if (note) result.notes.push(note);
-    const used = agent === "claude" || note ? [] : tableModels(agent, tables);
+    const used = agent === "claude" || note ? {} : usedByRole(agent, tables);
     const { proposals, retired } = compareAgent(agent, models, used);
     result.proposals.push(...proposals);
     result.retired.push(...retired);
