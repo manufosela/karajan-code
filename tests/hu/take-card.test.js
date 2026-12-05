@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { huCommand } from "../../src/commands/hu.js";
-import { takeAction, takeCard } from "../../src/hu/take-card.js";
+import { replicaMcpOf, takeAction, takeCard } from "../../src/hu/take-card.js";
 import { listPlans, loadPlan } from "../../src/plan/plan-store.js";
 
 const card = (over = {}) => ({ id: "HU-7", title: "Login", status: "pending", claimed_by: null, external_ref: null, ...over });
@@ -61,7 +61,28 @@ describe("takeAction", () => {
   it("names the replica to move to In Progress through its board's MCP", async () => {
     const r = await harness(card({ external_ref: "KJC-TSK-9" })).run({ replicaBoard: "Planning Game" });
     expect(r.replica).toMatch(/move KJC-TSK-9 to In Progress in Planning Game.*MCP.*reconnect/);
+    expect(r.replicaRef).toBe("KJC-TSK-9");
     expect((await harness(card()).run()).replica).toBeNull();
+    expect((await harness(card()).run()).replicaRef).toBeNull();
+  });
+
+  // Codex on #5450: a migrated card's ref carries metadata ("KJC-TSK-1 · was HU-0001"); the replica is its id alone.
+  it("reads the replica id out of a migrated card's ref, and no replica out of migration metadata alone", async () => {
+    const migrated = await harness(card({ external_ref: "KJC-TSK-1 · was HU-0001" })).run({ replicaMcp: "planning-game" });
+    expect(migrated).toMatchObject({ replicaRef: "KJC-TSK-1", replicaMcp: "planning-game" });
+    expect(migrated.replica).toMatch(/^move KJC-TSK-1 to In Progress/);
+    expect(await harness(card({ external_ref: "was HU-0002" })).run({ replicaMcp: "planning-game" })).toMatchObject({ replica: null, replicaRef: null, replicaMcp: null });
+  });
+
+  // KJC-TSK-1888 review: only the replica's own board MCP may confirm it moved.
+  it("names the MCP of the replica's board, when kj knows that board", async () => {
+    const r = await harness(card({ external_ref: "KJC-TSK-9" })).run({ replicaMcp: "planning-game" });
+    expect(r.replicaMcp).toBe("planning-game");
+    expect((await harness(card()).run({ replicaMcp: "planning-game" })).replicaMcp).toBeNull();
+    expect(replicaMcpOf({ state_backend: "external", board: { name: "Linear Cloud" } })).toBe("linear");
+    expect(replicaMcpOf({ state_backend: "planning-game" })).toBe("planning-game");
+    expect(replicaMcpOf({ state_backend: "hu-board", planning_game: { enabled: true } })).toBe("planning-game");
+    expect(replicaMcpOf({ state_backend: "hu-board" })).toBeNull();
   });
 });
 
@@ -83,6 +104,15 @@ describe("kj hu take", () => {
     expect(console.log.mock.calls.map(([m]) => JSON.parse(m))).toEqual([expect.objectContaining({ id: "HU-0001", taken: true })]);
     await expect(hu("take", ["HU-0001"], { ...local, who: "ana" })).rejects.toThrow(/held by me/);
     expect(fs.readFileSync(path.join(dir, ".karajan/traces/cards.jsonl"), "utf8")).toMatch(/"action":"move","id":"HU-0001","status":"running"/);
+  });
+
+  // Codex on #5450: the real command names the replica board's MCP from the project config.
+  it("names the replica and its board's MCP from the config", async () => {
+    const local = { boardConfig: async () => ({ backend: "local" }), who: "me", skills: async () => ({ skills: [] }) };
+    const config = { projectDir: dir, planning_game: { enabled: true } };
+    await huCommand({ config, action: "add", args: ["Login"], flags: { json: true, ref: "KJC-TSK-9" }, deps: local });
+    const r = await huCommand({ config, action: "take", args: ["HU-0001"], flags: { json: true }, deps: local });
+    expect(r).toMatchObject({ replicaRef: "KJC-TSK-9", replicaMcp: "planning-game" });
   });
 
   it("on a shared board that does not answer the move is not queued: kj asks to reconnect", async () => {

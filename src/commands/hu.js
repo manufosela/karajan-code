@@ -26,7 +26,7 @@ import { writeTeamMirror } from "../hu/team-board-mirror.js";
 import { boardKey } from "../hu/board-key.js";
 import { startAction } from "./hu-start.js";
 import { traceCard } from "../hu/card-trace.js";
-import { takeAction } from "../hu/take-card.js";
+import { replicaMcpOf, takeAction } from "../hu/take-card.js";
 
 // KJC-TSK-0661 (Jorge's friction): every HU records WHO created it — the
 // board must never show work nobody can trace. Host agent env → that agent;
@@ -350,7 +350,7 @@ function startOnBoard(ctx) {
 function takeOnBoard(ctx) {
   const { config, args, flags, who, emit, key } = ctx;
   const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json, noQueue: true, silent: true }, deps: moveDepsOf(ctx) });
-  return takeAction({ ref: args[0], findCard: cardFinder(ctx), move, who, emit, service: key?.service, replicaBoard: externalBoardOf(config) });
+  return takeAction({ ref: args[0], findCard: cardFinder(ctx), move, who, emit, service: key?.service, replicaBoard: externalBoardOf(config), replicaMcp: replicaMcpOf(config) });
 }
 
 // KJC-TSK-1886: a manager whose list() is read once; the held check of the real move reuses that read.

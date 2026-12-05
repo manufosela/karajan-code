@@ -13,9 +13,24 @@ function refuseUntakeable(ref, card, who) {
   }
 }
 
-const replicaOrder = (card, replicaBoard) => (card.external_ref
-  ? `move ${card.external_ref} to In Progress in ${replicaBoard ?? "its board"} now, through that board's MCP; if that MCP does not connect, stop and ask your user to reconnect it`
+/** The replica id of a card's external ref: its first part once migration metadata ("was HU-0001") is dropped, or null. */
+export function replicaIdOf(ref) {
+  return String(ref ?? "").split("·").map((part) => part.trim()).find((part) => part && !part.startsWith("was ")) ?? null;
+}
+
+const replicaOrder = (replicaId, replicaBoard) => (replicaId
+  ? `move ${replicaId} to In Progress in ${replicaBoard ?? "its board"} now, through that board's MCP; if that MCP does not connect, stop and ask your user to reconnect it`
   : null);
+
+/** The slug naming the MCP server of the replica's board, detected as src/environment/board-access.js does. */
+export function replicaMcpOf(config) {
+  if (config?.state_backend === "external") {
+    const name = String(config.board?.name ?? "").trim();
+    return name ? name.toLowerCase().split(/\s+/)[0] : null;
+  }
+  if (config?.state_backend === "planning-game" || config?.planning_game?.enabled === true) return "planning-game";
+  return null;
+}
 
 async function findAndMove({ ref, findCard, move, who }) {
   const card = await findCard(ref);
@@ -30,7 +45,7 @@ async function findAndMove({ ref, findCard, move, who }) {
  * The replica line is the order for the agent: it moves the card's replica on the external board.
  * Next step of epic KJC-PCS-0124: the Sentinel holds code edits until that replica moves.
  */
-export async function takeAction({ ref, findCard, move, who, emit, service = "the board", replicaBoard = null }) {
+export async function takeAction({ ref, findCard, move, who, emit, service = "the board", replicaBoard = null, replicaMcp = null }) {
   if (!ref) throw new Error("usage: kj hu take <id>");
   let result;
   try {
@@ -40,9 +55,10 @@ export async function takeAction({ ref, findCard, move, who, emit, service = "th
     throw new Error(`${service} did not answer (${err.message}): reconnect it and run again; ${ref} was not taken, and kj does not work a card it could not mark in progress`, { cause: err });
   }
   const { card, taken, warning } = result;
-  const replica = replicaOrder(card, replicaBoard);
+  const replicaId = replicaIdOf(card.external_ref);
+  const replica = replicaOrder(replicaId, replicaBoard);
   const human = [`✓ ${card.id} is in progress`, warning && `⚠ ${warning}`, replica && `→ ${replica}`].filter(Boolean).join("\n");
-  return emit({ id: card.id, status: "running", taken, replica, warning }, human);
+  return emit({ id: card.id, status: "running", taken, replica, replicaRef: replicaId, replicaMcp: replicaId ? replicaMcp : null, warning }, human);
 }
 
 const notOnBoard = (card) =>
