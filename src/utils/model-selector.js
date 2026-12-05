@@ -21,9 +21,16 @@ export const REVIEWER_MODEL_BY_TIER = {
   codex: { trivial: "gpt-6.1-terra", standard: "gpt-6.1-terra", deep: "gpt-6.2-sol" }
 };
 
-/** The reviewer model a card tier maps to for a provider, or null. */
-export function reviewerModelForTier({ provider, tier }) {
-  return REVIEWER_MODEL_BY_TIER[provider]?.[tier] ?? null;
+/** A table with each provider's levels overlaid by `overlay` (a config's per-provider map). */
+export function overlayTable(base, overlay = {}) {
+  const table = structuredClone(base);
+  for (const [provider, levels] of Object.entries(overlay ?? {})) table[provider] = { ...table[provider], ...levels };
+  return table;
+}
+
+/** HU-5451: the reviewer model a card tier maps to for a provider (config's reviewer_model_by_tier first), or null. */
+export function reviewerModelForTier({ provider, tier, byTier = {} }) {
+  return overlayTable(REVIEWER_MODEL_BY_TIER, byTier)[provider]?.[tier] ?? null;
 }
 
 const DEFAULT_ROLE_OVERRIDES = {

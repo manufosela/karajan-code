@@ -1,5 +1,6 @@
 // HU-5415 (ADR 0074): `kj models`, read-only; it never changes a model itself.
-import { modelRadar } from "../models/radar.js";
+import { loadConfig } from "../config.js";
+import { effectiveRoleTables, modelRadar } from "../models/radar.js";
 import { readAllUsage, weighProposals } from "../models/usage-figures.js";
 import { retiredPins } from "../models/config-pins.js";
 
@@ -56,6 +57,7 @@ export async function radarWithPins({ radar = modelRadar, pins = retiredPins } =
 }
 
 export async function modelsAction({ flags = {} } = {}) {
-  const result = await radarWithPins();
+  const { config } = await loadConfig(process.cwd());
+  const result = await radarWithPins({ radar: () => modelRadar({ tables: effectiveRoleTables(config) }) });
   return modelsCommand({ flags, radar: () => result });
 }

@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { resolveBin } from "../agents/resolve-bin.js";
-import { getDefaultModelTiers, REVIEWER_MODEL_BY_TIER } from "../utils/model-selector.js";
+import { getDefaultModelTiers, overlayTable, REVIEWER_MODEL_BY_TIER } from "../utils/model-selector.js";
 
 // Claude's aliases follow the latest model: they never propose nor retire (ADR 0074).
 export const CLAUDE_ALIASES = ["haiku", "sonnet", "opus"];
@@ -57,7 +57,12 @@ export function compareAgent(agent, offeredModels, usedByRole) {
 
 const DEFAULT_READERS = { codex: () => readCodexModels(), agy: readAgyModels, claude: () => CLAUDE_ALIASES };
 // HU-5436: the coder takes the per-level tiers, the reviewer the per-card-tier table.
-const defaultRoleTables = () => ({ coder: getDefaultModelTiers(), reviewer: REVIEWER_MODEL_BY_TIER });
+// HU-5451: overlaid with the config's model_routing.by_provider and reviewer_model_by_tier.
+export const effectiveRoleTables = (config = {}) => ({
+  coder: overlayTable(getDefaultModelTiers(), config.model_routing?.by_provider),
+  reviewer: overlayTable(REVIEWER_MODEL_BY_TIER, config.reviewer_model_by_tier),
+});
+const defaultRoleTables = () => effectiveRoleTables();
 const usedByRole = (agent, tables) => Object.fromEntries(Object.entries(tables).map(([role, table]) => [role, tableModels(agent, [table])]));
 
 /** The radar's result: { agents, proposals, retired, notes }; `tables` maps each role to its table. */
