@@ -26,6 +26,7 @@ vi.mock("../../src/prompts/coder.js", () => ({
 
 // KJC-TSK-0864: the command asks the RAG on the coder's behalf — stubbed here
 // so these tests never touch the real index.
+vi.mock("../../src/hu/take-card.js", () => ({ takeCard: vi.fn() }));
 vi.mock("../../src/commands/rag.js", () => ({
   ragQueryCommand: vi.fn(async () => [])
 }));

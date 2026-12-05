@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { createAgent } from "../agents/index.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
+import { takeCard } from "../hu/take-card.js";
 import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
@@ -21,7 +22,7 @@ const runTestFiles = ({ command, args, cwd }) => { // argv, no shell: a file nam
   const spawnError = r.error ? `\n${r.error.message}` : "";
   return { exitCode: r.status, output: `${r.stdout ?? ""}${r.stderr ?? ""}${spawnError}` };
 };
-const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, resolveRagContext, pinnedCommands, runTestFiles };
+const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, resolveRagContext, pinnedCommands, runTestFiles, takeCard };
 const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
 const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "__tests__", "spec"].includes(dir)) || isTestName(path.split("/").at(-1));
 
@@ -35,6 +36,8 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   const tester = resolveTester(config);
   if (tester.refused) return refuse(logger, `${tester.refused}: set roles.tester.provider (and model) to an agent other than the coder`);
   await d.assertAgentsAvailable([tester.provider]);
+  // KJC-TSK-1880 (ADR 0073): the card is in progress before the tester works it.
+  await d.takeCard({ config: { ...config, projectDir }, card, logger });
   let recorded = null; // the tester runs outside the sandbox (kj test *): from here on only a contract kj writes survives
   try {
     const base = headCommit(projectDir); // the tree is clean: every change from here on is the tester's, even one it commits

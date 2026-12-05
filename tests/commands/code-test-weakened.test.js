@@ -12,6 +12,7 @@ vi.mock("../../src/agents/availability.js", () => ({ assertAgentsAvailable: vi.f
 vi.mock("../../src/prompts/coder.js", () => ({ buildCoderPrompt: vi.fn(async () => "coder prompt") }));
 vi.mock("../../src/commands/rag.js", () => ({ ragQueryCommand: vi.fn(async () => []) }));
 vi.mock("../../src/prompts/card-context.js", () => ({ resolveCardContext: vi.fn(async () => null) }));
+vi.mock("../../src/hu/take-card.js", () => ({ takeCard: vi.fn() }));
 
 const { createAgent } = await import("../../src/agents/index.js");
 const { resolveCardContext } = await import("../../src/prompts/card-context.js");

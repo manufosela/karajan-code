@@ -4,6 +4,7 @@ import { traceActivity } from "../agents/activity.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { buildCoderPrompt } from "../prompts/coder.js";
 import { resolveCardContext } from "../prompts/card-context.js";
+import { takeCard } from "../hu/take-card.js";
 import { composeTask, ragQueryText, resolveMailContext, resolveRagContext } from "../prompts/session-context.js";
 import { resolveRole } from "../config.js";
 import { routedCoderConfig } from "../hu/coder-routing.js";
@@ -31,6 +32,8 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // to whoever happens to be reachable.
     await assertAgentsAvailable([coderRole.provider]);
     const card = await resolveCardContext({ projectDir, ref: flags.card || null });
+    // KJC-TSK-1880 (ADR 0073): the card is in progress before the coder works it; a throw stops here.
+    await takeCard({ config: { ...config, projectDir }, card, logger });
     if (card?.external) logger.warn(`card ${card.huId} lives on a board kj cannot read — passing the reference, not its text`);
     else if (card) logger.info(`Card ${card.huId}: ${card.title}`);
     const effectiveTask = taskOrCardTitle(task, card);

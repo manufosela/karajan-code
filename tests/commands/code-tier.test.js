@@ -11,6 +11,7 @@ vi.mock("../../src/agents/availability.js", () => ({ assertAgentsAvailable: vi.f
 vi.mock("../../src/prompts/coder.js", () => ({ buildCoderPrompt: vi.fn(async () => "coder prompt") }));
 vi.mock("../../src/commands/rag.js", () => ({ ragQueryCommand: vi.fn(async () => []) }));
 vi.mock("../../src/prompts/card-context.js", () => ({ resolveCardContext: vi.fn() }));
+vi.mock("../../src/hu/take-card.js", () => ({ takeCard: vi.fn() }));
 vi.mock("../../src/review/retry-findings.js", () => ({
   rejectedReview: vi.fn(async () => ({ reviewer: "codex", count: 1, section: "## The review rejected the previous attempt\n- [high] a.js:1: a is never validated" })),
 }));
@@ -18,6 +19,7 @@ vi.mock("../../src/review/retry-findings.js", () => ({
 const { createAgent } = await import("../../src/agents/index.js");
 const { buildCoderPrompt } = await import("../../src/prompts/coder.js");
 const { resolveCardContext } = await import("../../src/prompts/card-context.js");
+const { takeCard } = await import("../../src/hu/take-card.js");
 const { codeCommand } = await import("../../src/commands/code.js");
 
 let repo;
@@ -41,6 +43,18 @@ describe("kj code --card with a tier", () => {
     const r = await codeCommand({ task: "t", config: config(), logger, flags: { card: "HU-9" } });
     expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: "haiku", effort: "low" });
     expect(r.route).toMatchObject({ model: "haiku" });
+  });
+
+  // KJC-TSK-1880 (ADR 0073): the card is in progress before the coder works it.
+  it("takes the card before the coder runs, and a card it cannot take stops the coder", async () => {
+    resolveCardContext.mockResolvedValue(card("trivial"));
+    await codeCommand({ task: "t", config: config(), logger, flags: { card: "HU-9" } });
+    expect(takeCard.mock.calls.at(-1)[0]).toMatchObject({ card: { huId: "HU-9" }, config: { projectDir: repo } });
+    expect(takeCard.mock.invocationCallOrder.at(-1)).toBeLessThan(createAgent.mock.invocationCallOrder.at(-1));
+    takeCard.mockRejectedValueOnce(new Error("HU-9 is done"));
+    createAgent.mockClear();
+    await expect(codeCommand({ task: "t", config: config(), logger, flags: { card: "HU-9" } })).rejects.toThrow(/HU-9 is done/);
+    expect(createAgent).not.toHaveBeenCalled();
   });
 
   // KJC-BUG-0512 (HU-3551): a config with no projectDir crashed reading the card's board.
