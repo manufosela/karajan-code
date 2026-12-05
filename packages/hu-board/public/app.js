@@ -182,6 +182,20 @@ function projectNavVisibility(view, projectId) {
   return { generic: true, project: Boolean(projectId) && view !== 'dashboard' };
 }
 
+/** HU-5366: a count badge on the Audit entry when some project's latest audit has high or critical findings. */
+function showAuditAlerts() {
+  const link = document.getElementById('project-nav-audit');
+  api('/api/audit-alerts').then((alerts) => {
+    link.querySelector('.nav-count')?.remove();
+    if (!alerts.length) return;
+    const badge = document.createElement('span');
+    badge.className = 'nav-count';
+    badge.textContent = String(alerts.length);
+    badge.setAttribute('aria-label', `${alerts.length} projects with high or critical audit findings`);
+    link.append(badge);
+  }).catch((err) => console.warn(`[audit-alerts] ${err.message}`));
+}
+
 /**
  * Applies projectNavVisibility() to the DOM and stamps the loaded
  * project's name on the sub-bar.
@@ -196,6 +210,7 @@ function updateProjectNav() {
   nameEl.textContent = projectNameCache[selectedProject] || humaniseProjectName(selectedProject);
   document.getElementById('project-nav-stage').href = `/stage.html?project=${encodeURIComponent(selectedProject)}`;
   document.getElementById('project-nav-audit').href = `/audit.html?project=${encodeURIComponent(selectedProject)}`;
+  showAuditAlerts();
   resolveProjectMeta(selectedProject).then((meta) => {
     if (meta.name) nameEl.textContent = meta.name;
   });

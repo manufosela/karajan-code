@@ -1,0 +1,72 @@
+// HU-5366 — the board audits its projects itself: one at a time, only when idle, full monthly, deterministic weekly.
+import { describe, it, expect, vi } from "vitest";
+import { auditDue, createAuditTick, startAuditScheduler } from "../src/audit-scheduler.js";
+
+const DAY = 24 * 60 * 60 * 1000, NOW = Date.parse("2026-12-05T10:00:00.000Z");
+const ago = (days, mode) => ({ at: new Date(NOW - days * DAY).toISOString(), mode });
+const log = { log: vi.fn(), warn: vi.fn() };
+const tickWith = (byDir, deps = {}) => {
+  const run = vi.fn(async () => 0);
+  const tick = createAuditTick({ targets: () => Object.keys(byDir), reports: async (d) => byDir[d], run, now: () => NOW, load: () => 0.5, cpus: 4, log, ...deps });
+  return { tick, run };
+};
+
+describe("auditDue", () => {
+  it("is full without a full report in the last 30 days", () => {
+    expect(auditDue([], NOW)).toBe("full");
+    expect(auditDue([ago(1, "deterministic"), ago(31, "full")], NOW)).toBe("full");
+  });
+  it("is deterministic without any report in the last 7 days, and nothing otherwise", () => {
+    expect(auditDue([ago(8, "full")], NOW)).toBe("deterministic");
+    expect(auditDue([ago(2, "security"), ago(20, "full")], NOW)).toBeNull();
+    expect(auditDue(null, NOW)).toBeNull();
+  });
+});
+
+describe("createAuditTick", () => {
+  it("runs one audit, for the first due project only", async () => {
+    const { tick, run } = tickWith({ "/a": [ago(1, "full")], "/b": [ago(8, "full")], "/c": [] });
+    await tick();
+    expect(run.mock.calls).toEqual([["/b", "deterministic"]]);
+  });
+  it("skips a tick while an audit runs", async () => {
+    let finish;
+    const run = vi.fn(() => new Promise((r) => { finish = r; }));
+    const { tick } = tickWith({ "/a": [] }, { run });
+    const first = tick(); await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    tick(); finish(0); await first;
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+  it("skips the tick when the load is half the CPUs or more", async () => {
+    const { tick, run } = tickWith({ "/a": [] }, { load: () => 2 });
+    await tick();
+    expect(run).not.toHaveBeenCalled();
+  });
+  it("skips a project whose reports cannot be read, warning once, and audits the next", async () => {
+    const warn = vi.fn(), reports = async (d) => (d === "/a" ? Promise.reject(new Error("bad json")) : []);
+    const { tick, run } = tickWith({ "/a": [], "/b": [] }, { reports, log: { log: vi.fn(), warn } });
+    for (let i = 0; i < 2; i += 1) await tick();
+    expect([run.mock.calls.map(([d]) => d), warn.mock.calls.length]).toEqual([["/b", "/b"], 1]);
+  });
+  it("rests a project whose audit failed for 24 h and visits the projects in rotation", async () => {
+    let now = NOW; const run = vi.fn(async (d) => (d === "/a" ? 1 : 0));
+    const { tick } = tickWith({ "/a": [], "/b": [], "/c": [] }, { run, now: () => now });
+    for (let i = 0; i < 6; i += 1) { if (i === 4) now += DAY + 1; await tick(); }
+    expect(run.mock.calls.map(([d]) => d)).toEqual(["/a", "/b", "/c", "/b", "/c", "/a"]);
+  });
+});
+
+describe("startAuditScheduler", () => {
+  it("is off with KJ_AUDIT_SCHEDULE=off in any case, and under the test runner", () => {
+    for (const env of [{ KJ_AUDIT_SCHEDULE: "OFF" }, { VITEST: "true" }]) {
+      const targets = vi.fn(() => []);
+      startAuditScheduler({ env, targets, log })();
+      expect(targets).not.toHaveBeenCalled();
+    }
+  });
+  it("ticks at start when on", async () => {
+    const targets = vi.fn(() => []);
+    startAuditScheduler({ env: {}, targets, load: () => 0, log })();
+    await vi.waitFor(() => expect(targets).toHaveBeenCalled());
+  });
+});

@@ -12,7 +12,7 @@ import ragRoutes from './routes/rag.js';
 import usageRoutes from './routes/usage.js';
 import quotaRoutes from './routes/quota.js';
 import wikiRoutes from './routes/wiki.js';
-import auditRoutes from './routes/audit.js';
+import auditRoutes, { createAuditAlertsRouter } from './routes/audit.js';
 import governanceRoutes from './routes/governance.js';
 import lanesRoutes from './routes/lanes.js';
 import accountsRoutes from './routes/accounts.js';
@@ -27,6 +27,7 @@ import { reapZombieHus } from './hu-zombie-reaper.js';
 import { setHuStatus as setHuStatusPlanMutation, setHuFailResult as setHuFailResultPlanMutation } from './plan-mutations.js';
 import { cleanupEphemeralProjects } from './ephemeral-cleaner.js';
 import { startLaneSweeper } from './lane-sweeper.js';
+import { startAuditScheduler } from './audit-scheduler.js';
 import { startStatusBeat } from './link-status.js';
 import { startCardRefresh } from './card-refresh.js';
 import { startRooms } from './room/rooms.js';
@@ -283,6 +284,8 @@ async function main() {
 
   // KJC-TSK-1479: abandoned lanes of every project are retired at start and every hour.
   startLaneSweeper();
+  // HU-5366: weekly deterministic and monthly full kj audit of each project, one at a time, when idle.
+  startAuditScheduler();
   // KJC-TSK-1552 (ADR 0054): a status on each HU an agent works on, for the teammates' stage.
   startStatusBeat();
   // KJC-TSK-1587: the shared board's statuses, fresh, so a card closed by its merge leaves its desk.
@@ -316,6 +319,7 @@ async function main() {
   app.use('/api/usage', authMiddleware(), usageRoutes);
   app.use('/api/quota', authMiddleware(), quotaRoutes);
   app.use('/api/wiki', authMiddleware(), wikiRoutes);
+  app.use('/api/audit-alerts', authMiddleware(), createAuditAlertsRouter());
   app.use('/api/audit', authMiddleware(), auditRoutes);
   app.use('/api/governance', authMiddleware(), governanceRoutes);
   app.use('/api/lanes', authMiddleware(), lanesRoutes);
