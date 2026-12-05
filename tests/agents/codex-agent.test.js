@@ -34,6 +34,18 @@ describe("CodexAgent", () => {
     });
   });
 
+  // HU-5414: the result names the model it ran on, for the usage record.
+  describe("model in the result", () => {
+    it("names the model passed, else the one codex's stderr banner says, else null", async () => {
+      const withModel = { ...baseConfig, roles: { ...baseConfig.roles, reviewer: { provider: "codex", model: "gpt-6.2-sol" } } };
+      expect((await new CodexAgent("codex", withModel, logger).reviewTask({ prompt: "t", role: "reviewer" })).model).toBe("gpt-6.2-sol");
+      runCommand.mockResolvedValue({ exitCode: 0, stdout: "done", stderr: "--------\nmodel: gpt-6.1-terra\nprovider: openai\n" });
+      expect((await new CodexAgent("codex", baseConfig, logger).runTask({ prompt: "t", role: "coder" })).model).toBe("gpt-6.1-terra");
+      runCommand.mockResolvedValue({ exitCode: 0, stdout: "done", stderr: "" });
+      expect((await new CodexAgent("codex", baseConfig, logger).runTask({ prompt: "t", role: "coder" })).model).toBeNull();
+    });
+  });
+
   // KJC-BUG-0143 (campo, issue #1471): codex exec >= 0.146 no acepta
   // --full-auto — el flag moderno de auto-aprobación para un coder que
   // escribe es --sandbox workspace-write; --full-auto queda como retry
