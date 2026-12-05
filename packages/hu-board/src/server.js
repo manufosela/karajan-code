@@ -285,7 +285,7 @@ async function main() {
   // KJC-TSK-1479: abandoned lanes of every project are retired at start and every hour.
   startLaneSweeper();
   // HU-5366: weekly deterministic and monthly full kj audit of each project, one at a time, when idle.
-  startAuditScheduler();
+  const stopAudits = startAuditScheduler();
   // KJC-TSK-1552 (ADR 0054): a status on each HU an agent works on, for the teammates' stage.
   startStatusBeat();
   // KJC-TSK-1587: the shared board's statuses, fresh, so a card closed by its merge leaves its desk.
@@ -404,6 +404,7 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log('\n[server] Shutting down...');
+    stopAudits(); // HU-5366: an audit in flight dies with the board, so a restart never pays a second one.
     // KJC-TSK-1573: out of every room before exiting; the 5 s deadline below bounds a hung leave.
     const left = rooms.then((r) => r?.leave()).catch(() => {});
     // 1. Stop accepting new connections + force-close existing ones.

@@ -1,9 +1,9 @@
 // HU-5366 — the board audits its projects itself: one at a time, only when idle, full monthly, deterministic weekly.
 import { describe, it, expect, vi } from "vitest";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditDue, createAuditTick, keptReports, startAuditScheduler } from "../src/audit-scheduler.js";
+import { auditDue, createAuditTick, keptReports, runAudit, startAuditScheduler } from "../src/audit-scheduler.js";
 
 const DAY = 24 * 60 * 60 * 1000, NOW = Date.parse("2026-12-05T10:00:00.000Z");
 const ago = (days, mode) => ({ at: new Date(NOW - days * DAY).toISOString(), mode });
@@ -16,12 +16,10 @@ const tickWith = (byDir, deps = {}) => {
 
 describe("auditDue", () => {
   it("is full without a full report in the last 30 days", () => {
-    expect(auditDue([], NOW)).toBe("full");
-    expect(auditDue([ago(1, "deterministic"), ago(31, "full")], NOW)).toBe("full");
+    expect([auditDue([], NOW), auditDue([ago(1, "deterministic"), ago(31, "full")], NOW)]).toEqual(["full", "full"]);
   });
   it("is deterministic without any report in the last 7 days, and nothing otherwise", () => {
-    expect(auditDue([ago(8, "full")], NOW)).toBe("deterministic");
-    expect(auditDue([ago(2, "security"), ago(20, "full")], NOW)).toBeNull();
+    expect([auditDue([ago(8, "full")], NOW), auditDue([ago(2, "security"), ago(20, "full")], NOW)]).toEqual(["deterministic", null]);
   });
 });
 
@@ -38,21 +36,17 @@ describe("keptReports", () => {
 describe("createAuditTick", () => {
   it("runs one audit, for the first due project only", async () => {
     const { tick, run } = tickWith({ "/a": [ago(1, "full")], "/b": [ago(8, "full")], "/c": [] });
-    await tick();
-    expect(run.mock.calls).toEqual([["/b", "deterministic"]]);
+    await tick(); expect(run.mock.calls).toEqual([["/b", "deterministic", expect.any(AbortSignal)]]);
   });
   it("skips a tick while an audit runs", async () => {
     let finish;
     const run = vi.fn(() => new Promise((r) => { finish = r; }));
     const { tick } = tickWith({ "/a": [] }, { run });
     const first = tick(); await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-    tick(); finish(0); await first;
-    expect(run).toHaveBeenCalledTimes(1);
+    tick(); finish(0); await first; expect(run).toHaveBeenCalledTimes(1);
   });
   it("skips the tick when the load is half the CPUs or more", async () => {
-    const { tick, run } = tickWith({ "/a": [] }, { load: () => 2 });
-    await tick();
-    expect(run).not.toHaveBeenCalled();
+    const { tick, run } = tickWith({ "/a": [] }, { load: () => 2 }); await tick(); expect(run).not.toHaveBeenCalled();
   });
   it.each([["a read error", () => Promise.reject(new Error("bad json"))], ["a null read", async () => null]])("skips a project whose reports cannot be read (%s), warning once, and audits the next", async (_, bad) => {
     const warn = vi.fn(), reports = async (d) => (d === "/a" ? bad() : []);
@@ -66,6 +60,13 @@ describe("createAuditTick", () => {
     for (let i = 0; i < 6; i += 1) { if (i === 4) now += DAY + 1; await tick(); }
     expect(run.mock.calls.map(([d]) => d)).toEqual(["/a", "/b", "/c", "/b", "/c", "/a"]);
   });
+  it.skipIf(process.platform === "win32")("its runner, runAudit, kills the whole process group of an audit past its timeout", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kj-run-")), cli = join(dir, "cli.cjs"), sleep = 'setInterval(() => {}, 1e3)';
+    writeFileSync(cli, `require("fs").writeFileSync("pid", String(require("child_process").spawn(process.execPath, ["-e", "${sleep}"], { stdio: "ignore" }).pid)); ${sleep};`);
+    expect(await runAudit(dir, "full", undefined, 1000, cli)).toBe("SIGTERM");
+    const pid = Number(readFileSync(join(dir, "pid"), "utf8")); rmSync(dir, { recursive: true, force: true });
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+  });
 });
 
 describe("startAuditScheduler", () => {
@@ -75,6 +76,20 @@ describe("startAuditScheduler", () => {
       startAuditScheduler({ env, targets, log })();
       expect(targets).not.toHaveBeenCalled();
     }
+  });
+  it("its stop cancels the audit in flight and starts no other", async () => {
+    const run = vi.fn((d, m, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))));
+    const stop = startAuditScheduler({ env: {}, targets: () => ["/a", "/b"], reports: async () => [], run, load: () => 0, cpus: 4, log });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    stop(); await new Promise((r) => setTimeout(r, 10));
+    expect([run.mock.calls[0][2].aborted, run.mock.calls.length]).toEqual([true, 1]);
+  });
+  it("a stop while the reports are being read starts no audit", async () => {
+    let found; const run = vi.fn(async () => 0);
+    const stop = startAuditScheduler({ env: {}, targets: () => ["/a"], reports: () => new Promise((r) => { found = r; }), run, load: () => 0, cpus: 4, log });
+    await vi.waitFor(() => expect(found).toBeTypeOf("function"));
+    stop(); found([]); await new Promise((r) => setTimeout(r, 10));
+    expect(run).not.toHaveBeenCalled();
   });
   it("ticks at start when on", async () => {
     const targets = vi.fn(() => []);
