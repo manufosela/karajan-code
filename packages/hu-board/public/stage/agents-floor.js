@@ -18,7 +18,7 @@ import { teleportLook } from './teleport.js';
 import { waitLook } from './wait-look.js';
 import { showWaitMark } from './wait-mark.js';
 import { avoidance } from './avoid.js';
-import { TYPING_YAW, accentOf, codeScrollAt, typingAt, visitKey, withActivity, withLongRuns, workerAt, workersFrom } from './workers.js';
+import { TYPING_YAW, accentOf, codeScrollAt, strayKeys, typingAt, visitKey, withActivity, withLongRuns, workerAt, workersFrom } from './workers.js';
 import { createCup } from './cast/coffee-cart.js';
 import { hostsAtDesks, inHand } from './coffee.js';
 import { onFloor } from './idle-waits.js';
@@ -247,6 +247,8 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
     /** KJC-TSK-1663: `holds(key, t)`, whether the host `key` holds its cup of coffee at `t`. */
     cups(holds) { holdsCup = holds; },
     frame(t) {
+      // KJC-BUG-0699: a robot whose worker is gone or changed key leaves the scene, not frozen where it stood.
+      for (const key of strayKeys([...robots.keys()], workers)) { drop(robots.get(key)); robots.delete(key); }
       const seen = [];
       // KJC-TSK-1628: the hosts' booth of this hall. KJC-TSK-1634: every pose first, then those walking
       // step aside from each other before any robot is drawn.
