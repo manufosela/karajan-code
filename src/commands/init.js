@@ -15,7 +15,7 @@ import { createWizard, isTTY } from "../utils/wizard.js";
 import { detectRulesync } from "../utils/rulesync.js";
 import { offerRulesyncAdoption } from "../utils/rulesync-adopt.js";
 import { isTeamRepo, teamAdoptions } from "../utils/team-repo.js";
-import { handleTeamConfigSetup, loadPersonalConfig } from "./init-team.js";
+import { createNoOpSummary, handleTeamConfigSetup, loadPersonalConfig } from "./init-team.js";
 import { runCommand } from "../utils/process.js";
 import { getInstallCommand } from "../utils/os-detect.js";
 import { detectOsLocale, SUPPORTED_LANGUAGES } from "../utils/locale.js";
@@ -692,7 +692,7 @@ async function bootstrapOllama({ flags, config, logger, interactive }) {
 }
 
 // KJC-TSK-1219 (ADR 0021, step 15d): Karajan's commands go to atril's store, not .claude/commands.
-async function installSkills(logger, interactive, offerRulesync) {
+async function installSkills(logger, interactive, offerRulesync, onNoOp) {
   let doInstall = true;
   if (interactive) {
     const wizard = createWizard();
@@ -706,7 +706,7 @@ async function installSkills(logger, interactive, offerRulesync) {
     logger.info("Karajan's commands skipped.");
     return;
   }
-  installKarajanCommands({ projectDir: process.cwd(), logger, offerRulesync });
+  installKarajanCommands({ projectDir: process.cwd(), logger, offerRulesync, onNoOp });
 }
 
 const GITIGNORE_ENTRIES = [
@@ -847,6 +847,8 @@ export async function initCommand({ logger, flags = {} }) {
     logger.info("No TTY detected — running non-interactive with defaults (pass flags to override; see kj init --help)");
   }
   const teamRepo = isTeamRepo(process.cwd());
+  const noOps = teamRepo ? createNoOpSummary() : null; // HU-5411: steps that did nothing, one line in a team repo
+  const inPlace = (label, line) => (noOps ? noOps.note(label) : logger.info(line));
   const { configPath, scope } = await resolveConfigScope({ flags, interactive, teamRepo });
   if (teamRepo && scope === "local") throw new Error("This repo is set up for Karajan by its team: its project config is the team's. kj init keeps your choices in your personal config: run it without --local.");
   logger.info(`Config scope: ${scope} → ${configPath}`);
@@ -878,7 +880,7 @@ export async function initCommand({ logger, flags = {} }) {
   await ensureCoderRules(coderRulesPath, { config, projectDir: process.cwd(), logger });
   if (personalRepo) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES);
   if (!personal) await ensureGitignoreEntries(process.cwd(), logger);
-  if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive && !teamRepo, flags.rulesync !== false);
+  if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive && !teamRepo, flags.rulesync !== false, noOps?.note);
   await bootstrapOllama({ flags, config, logger, interactive });
 
   // Auto-detect project stack and preconfigure
@@ -917,7 +919,7 @@ export async function initCommand({ logger, flags = {} }) {
   } else {
     const rtk = await detectRtk();
     if (rtk.available) {
-      logger.info(`RTK ${rtk.version || ""} detected.`);
+      inPlace("RTK", `RTK ${rtk.version || ""} detected.`);
     } else {
       const installResult = await installRtk(logger);
       if (!installResult.ok) {
@@ -934,7 +936,7 @@ export async function initCommand({ logger, flags = {} }) {
   } else {
     const squeezr = await detectSqueezr();
     if (squeezr.available) {
-      logger.info(`Squeezr ${squeezr.version || ""} detected.`);
+      inPlace("Squeezr", `Squeezr ${squeezr.version || ""} detected.`);
     } else {
       const installResult = await installSqueezr(logger);
       if (!installResult.ok) {
@@ -952,7 +954,7 @@ export async function initCommand({ logger, flags = {} }) {
   } else {
     const qmd = await detectQmd();
     if (qmd.available) {
-      logger.info(`QMD ${qmd.version || ""} detected.`);
+      inPlace("QMD", `QMD ${qmd.version || ""} detected.`);
     } else {
       const installResult = await installQmd(logger);
       if (!installResult.ok) {
@@ -962,7 +964,7 @@ export async function initCommand({ logger, flags = {} }) {
     }
     const recheck = await detectQmd();
     if (recheck.available) {
-      await registerQmdCollections(process.cwd(), logger);
+      await registerQmdCollections(process.cwd(), logger, { onNoOp: noOps?.note });
     }
   }
 
@@ -1017,6 +1019,8 @@ export async function initCommand({ logger, flags = {} }) {
     const version = JSON.parse(readFileSync(pkgPath, "utf8")).version;
     sendTelemetryEvent("install", { version }, config).catch(() => {});
   } catch { /* non-blocking */ }
+
+  noOps?.flush(logger);
 
   // AB-B (KJC-TSK-0656): machine contract for brains — one JSON object with
   // what init actually did, instead of parsing the human log.

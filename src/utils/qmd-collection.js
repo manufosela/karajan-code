@@ -43,7 +43,7 @@ async function listExistingCollections() {
  * accepts one path per `collection add`, so we register up to 3 sibling
  * collections (`<slug>-docs`, `<slug>-reviews`, `<slug>-karajan-plans`).
  */
-export async function registerQmdCollections(projectDir, logger) {
+export async function registerQmdCollections(projectDir, logger, { onNoOp } = {}) {
   const planned = planQmdCollections(projectDir);
   const result = { ok: true, added: [], skipped: [], errors: [] };
   if (planned.length === 0) {
@@ -68,7 +68,8 @@ export async function registerQmdCollections(projectDir, logger) {
     }
   }
   if (result.added.length) logger.info(`QMD: registered ${result.added.length} collection(s): ${result.added.join(", ")}.`);
-  if (result.skipped.length) logger.info(`QMD: ${result.skipped.length} collection(s) already present, skipped.`);
+  if (result.skipped.length && onNoOp) onNoOp("QMD's collections"); // HU-5411: a team repo sums it up
+  else if (result.skipped.length) logger.info(`QMD: ${result.skipped.length} collection(s) already present, skipped.`);
   for (const err of result.errors) logger.warn(`QMD: collection registration failed — ${err}`);
   return result;
 }

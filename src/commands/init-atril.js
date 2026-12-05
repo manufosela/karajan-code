@@ -14,9 +14,10 @@ import { getTemplatesRoot } from "../utils/templates-root.js";
 /**
  * @param {{ projectDir: string, logger: { info: Function, warn: Function }, env?: object, offerRulesync?: boolean }} opts
  *   offerRulesync false: the user declined rulesync (--no-rulesync), so kj does not suggest it again
+ *   onNoOp: when given and nothing was installed, it gets the step's label instead of the line (HU-5411)
  * @returns {{ installed: number, synced: boolean }}
  */
-export function installKarajanCommands({ projectDir, logger, env = process.env, offerRulesync = true }) {
+export function installKarajanCommands({ projectDir, logger, env = process.env, offerRulesync = true, onNoOp }) {
   const catalog = join(getTemplatesRoot(), "atril", "commands");
   const atril = { root: ATRIL_ROOT, projectDir, env };
   let installed = 0;
@@ -31,7 +32,8 @@ export function installKarajanCommands({ projectDir, logger, env = process.env, 
       logger.warn(`kj: ${file} was not installed in ${ATRIL_ROOT}: ${err.message}`);
     }
   }
-  logger.info(`kj: ${installed} Karajan command(s) installed in ${ATRIL_ROOT}/commands, on demand (${unchanged} already there)`);
+  if (installed === 0 && onNoOp) onNoOp("Karajan's commands");
+  else logger.info(`kj: ${installed} Karajan command(s) installed in ${ATRIL_ROOT}/commands, on demand (${unchanged} already there)`);
   if (!detectRulesync(projectDir)) {
     if (offerRulesync) logger.info(`kj: to reach every CLI through /atril, run rulesync init and then atril sync --root ${ATRIL_ROOT}`);
     return { installed, synced: false };
