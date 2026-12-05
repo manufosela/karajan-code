@@ -48,6 +48,7 @@ import { baseBranchFrom } from "../config/base-branch.js";
 import { findBoardHu } from "../hu/board-lookup.js";
 import { tierOfHu } from "../hu/hu-tier.js";
 import { reviewerModelForTier } from "../utils/model-selector.js";
+import { resolveRole } from "../config/role-resolver.js";
 
 // KJC-TSK-0686 (MG-A): card-first is a gate, not a habit. Runs on --staged
 // (before spending sonar/reviewer effort) AND on --check — the pre-commit
@@ -68,12 +69,13 @@ async function enforceCardFirst({ config, projectDir }) {
   return card;
 }
 
-// HU-5414: the reviewer model follows the card's tier; a hand-set roles.reviewer.model wins.
+// HU-5414: the reviewer model follows the card's tier; a hand-set model (roles.reviewer.model or
+// reviewer_options.model, read through resolveRole like the agent) wins.
 // Never mutates the caller's config; without a tier kj maps it keeps the CLI's default, saying why.
-async function reviewerModelFromCard({ config, projectDir, card, find = findBoardHu }) {
+export async function reviewerModelFromCard({ config, projectDir, card, find = findBoardHu }) {
   const reviewer = config?.roles?.reviewer;
-  const provider = reviewer?.provider ?? config?.reviewer;
-  if (reviewer?.model || provider !== "codex") return config;
+  const { provider, model: pinned } = resolveRole(config, "reviewer");
+  if (pinned || provider !== "codex") return config;
   const lookup = card?.ref ? await tierOfCard({ projectDir, card, find }) : null;
   const model = reviewerModelForTier({ provider, tier: lookup?.tier });
   if (!model) {
