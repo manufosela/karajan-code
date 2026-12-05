@@ -967,6 +967,12 @@ export function registerMeta(program, { pkgVersion }) {
       });
     });
 
+  // HU-5415 (ADR 0074): the model radar, read-only.
+  program.command("models")
+    .description("Models each agent's CLI offers today, newer ones kj's tables could use (proposals) and table models no longer offered (retired)")
+    .option("--json", "Machine-readable result")
+    .action(async (flags) => (await import("../commands/models.js")).modelsCommand({ flags }));
+
   // KJC-TSK-1384 (ADR 0045): every rule, fixed and adjustable, with its value and origin.
   // KJC-TSK-1385: `kj gates set <rule> <value>`; the agent may tighten, only the human loosens.
   program.command("gates [action] [rule] [value]")
