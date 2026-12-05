@@ -111,9 +111,9 @@ function formatAudit(parsed, usage = null) {
 }
 
 /**
- * Format the LLM token + cost summary that closes every audit report.
- * KJC-TSK-0363: makes the LLM cost visible (was silently discarded
- * pre-patch — auditCommand never read roleResult.usage).
+ * Format the LLM usage summary that closes every audit report.
+ * KJC-TSK-0363: makes the LLM usage visible (was silently discarded
+ * pre-patch — auditCommand never read roleResult.usage). HU-5413: no cost.
  *
  * @param {object|null} usage - shape produced by AuditRole's extractUsage
  * @returns {string|null} markdown block, or null when there's nothing useful to show
@@ -139,10 +139,20 @@ function formatUsageSummary(usage) {
   if (typeof usage.cached_tokens === "number" && usage.cached_tokens > 0) {
     lines.push(`- Cached tokens: ${fmt(usage.cached_tokens)} (prompt-cache hits)`);
   }
-  if (typeof usage.cost_usd === "number") {
-    lines.push(`- Estimated cost: $${usage.cost_usd.toFixed(4)} USD`);
-  }
   return lines.join("\n");
+}
+
+/**
+ * The usage kj audit prints or writes: on a subscription an audit is not
+ * billed, so the estimated cost stays in Karajan's own tracking (HU-5413).
+ *
+ * @param {object|null|undefined} usage - shape produced by AuditRole's extractUsage
+ * @returns {object|null|undefined} the same usage without cost_usd
+ */
+function usageWithoutCost(usage) {
+  if (!usage) return usage;
+  const { cost_usd: _cost, ...rest } = usage;
+  return rest;
 }
 
 /**
@@ -413,12 +423,12 @@ async function llmAudit(ctx) {
   const roleResult = await runLlmPhase(ctx);
   if (!roleResult.ok) throw new Error(roleResult.result?.error || "Audit failed");
   const parsed = roleResult.result;
-  const usage = roleResult.usage;
+  const usage = usageWithoutCost(roleResult.usage);
   if (parsed?.summary?.overallHealth) {
     runLog.logText(`[audit] findings=${parsed.summary.totalFindings} (critical=${parsed.summary.critical}, high=${parsed.summary.high})`);
   }
   if (usage?.available) {
-    runLog.logText(`[audit] usage tokens=${usage.total_tokens} cost=$${(usage.cost_usd ?? 0).toFixed(4)} duration=${(usage.durationMs / 1000).toFixed(1)}s`);
+    runLog.logText(`[audit] usage tokens=${usage.total_tokens} duration=${(usage.durationMs / 1000).toFixed(1)}s`);
   }
   const { harnessJson, history, historyMd } = harnessReport(ctx);
   const payloadJson = JSON.stringify({ ...(parsed || roleResult), harnessScore: harnessJson, harnessScoreDiff: history.diff, usage: usage || undefined }, null, 2);

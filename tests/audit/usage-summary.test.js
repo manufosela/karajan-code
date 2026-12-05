@@ -26,16 +26,26 @@ vi.mock("../../src/config.js", () => ({
 vi.mock("../../src/utils/cli-progress.js", () => ({
   createCliProgressReporter: vi.fn(() => ({ onOutput: vi.fn(), finish: vi.fn() })),
 }));
+let runLogLines = [];
+
 vi.mock("../../src/utils/cli-run-log.js", () => ({
   withCliRunLog: vi.fn(async (_name, _opts, fn) => {
-    const runLog = { logText: vi.fn(), logEvent: vi.fn(), close: vi.fn() };
+    const runLog = { logText: vi.fn((line) => { runLogLines.push(line); }), logEvent: vi.fn(), close: vi.fn() };
     return fn({ runLog, forwardProgress: vi.fn() });
   }),
 }));
 
 const { formatAudit, formatUsageSummary } = await import("../../src/commands/audit.js");
 
-// Token/cost summary at end of audit — KJC-TSK-0363.
+const usageBlockOf = (md) => {
+  const start = md.indexOf("## LLM Usage");
+  if (start === -1) return "";
+  const rest = md.slice(start);
+  const nextHeading = rest.indexOf("\n## ", 1);
+  return nextHeading === -1 ? rest : rest.slice(0, nextHeading);
+};
+
+// Token/cost summary at end of audit — KJC-TSK-0363 / HU-5413.
 
 describe("formatUsageSummary (KJC-TSK-0363)", () => {
   it("returns null when no usage data is provided", () => {
@@ -57,7 +67,7 @@ describe("formatUsageSummary (KJC-TSK-0363)", () => {
     expect(text).toContain("did not report token usage");
   });
 
-  it("renders tokens + cost when available (claude-style result)", () => {
+  it("renders provider, model, duration and tokens with no cost line even when cost_usd is present (HU-5413)", () => {
     const text = formatUsageSummary({
       available: true,
       provider: "claude",
@@ -71,7 +81,7 @@ describe("formatUsageSummary (KJC-TSK-0363)", () => {
     expect(text).toContain("Provider: claude (claude-sonnet-4-6)");
     expect(text).toContain("Duration: 18.4s");
     expect(text).toContain("Tokens: 13,023 total (12,345 in, 678 out)");
-    expect(text).toContain("Estimated cost: $0.0421 USD");
+    expect(text).not.toMatch(/cost|\$|USD/i);
   });
 
   it("omits cost line when cost_usd is null but still shows tokens", () => {
@@ -162,7 +172,11 @@ describe("formatAudit appends LLM Usage section when usage is provided", () => {
     expect(text).toContain("## Codebase Health Report");
     expect(text).toContain("## LLM Usage");
     expect(text.indexOf("## LLM Usage")).toBeGreaterThan(text.indexOf("## Codebase Health Report"));
-    expect(text).toContain("Tokens: 12,800 total");
+    const usageSection = usageBlockOf(text);
+    expect(usageSection).toContain("Provider: claude (claude-sonnet-4-6)");
+    expect(usageSection).toContain("Duration: 17.5s");
+    expect(usageSection).toContain("Tokens: 12,800 total");
+    expect(usageSection).not.toMatch(/cost|\$|USD/i);
   });
 
   it("omits the LLM Usage section when usage is null (back-compat)", () => {
@@ -208,6 +222,7 @@ describe("auditCommand integration — usage flows through CLI/JSON/report-file"
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    runLogLines = [];
     executeMock.mockResolvedValue(successResult);
     collectMock.mockResolvedValue({ projectDir: "/tmp", basalCost: null, growthDelta: null, stack: null, sonarFindings: null, webperf: null });
     executeWithDetMock.mockResolvedValue(successResult);
@@ -222,42 +237,71 @@ describe("auditCommand integration — usage flows through CLI/JSON/report-file"
 
   function makeConfig() { return { roles: { audit: { provider: "claude" } }, projectDir: tmpDir }; }
 
-  it("appends LLM Usage section to stdout in markdown mode", async () => {
+  it("appends LLM Usage section to stdout in markdown mode without cost (HU-5413)", async () => {
     const { auditCommand } = await import("../../src/commands/audit.js");
     await auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger });
 
     const stdout = consoleSpy.mock.calls.map(c => c[0]).join("\n");
     expect(stdout).toContain("## LLM Usage");
-    expect(stdout).toContain("Tokens: 1,801 total");
+    const usageSection = usageBlockOf(stdout);
+    expect(usageSection).toContain("Provider: claude (claude-sonnet-4-6)");
+    expect(usageSection).toContain("Duration: 5.5s");
+    expect(usageSection).toContain("Tokens: 1,801 total (1,234 in, 567 out)");
+    expect(usageSection).not.toMatch(/cost|\$|USD/i);
   });
 
-  it("includes usage as a top-level key in JSON output", async () => {
+  it("includes usage as a top-level key in JSON output without cost (HU-5413)", async () => {
     const { auditCommand } = await import("../../src/commands/audit.js");
     await auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger, json: true });
 
     const stdoutJson = JSON.parse(consoleSpy.mock.calls[0][0]);
     expect(stdoutJson.usage).toBeDefined();
+    expect(stdoutJson.usage.provider).toBe("claude");
+    expect(stdoutJson.usage.model).toBe("claude-sonnet-4-6");
+    expect(stdoutJson.usage.durationMs).toBe(5500);
     expect(stdoutJson.usage.tokens_in).toBe(1234);
-    expect(stdoutJson.usage.cost_usd).toBe(0.0123);
+    expect(stdoutJson.usage.tokens_out).toBe(567);
+    expect(stdoutJson.usage.total_tokens).toBe(1801);
+    expect(stdoutJson.usage).not.toHaveProperty("cost_usd");
+    expect(Object.keys(stdoutJson.usage).some((k) => /cost/i.test(k))).toBe(false);
   });
 
-  it("writes the usage section into a markdown report-file", async () => {
+  it("writes the usage section into a markdown report-file without cost (HU-5413)", async () => {
     const target = path.join(tmpDir, "audit.md");
     const { auditCommand } = await import("../../src/commands/audit.js");
     await auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger, reportFile: target });
 
     const written = await fs.readFile(target, "utf8");
     expect(written).toContain("## LLM Usage");
-    expect(written).toContain("Tokens: 1,801 total");
-    expect(written).toContain("Estimated cost: $0.0123 USD");
+    const usageSection = usageBlockOf(written);
+    expect(usageSection).toContain("Provider: claude (claude-sonnet-4-6)");
+    expect(usageSection).toContain("Duration: 5.5s");
+    expect(usageSection).toContain("Tokens: 1,801 total (1,234 in, 567 out)");
+    expect(usageSection).not.toMatch(/cost|\$|USD/i);
   });
 
-  it("writes the usage as a top-level key into a json report-file", async () => {
+  it("writes the usage as a top-level key into a json report-file without cost (HU-5413)", async () => {
     const target = path.join(tmpDir, "audit.json");
     const { auditCommand } = await import("../../src/commands/audit.js");
     await auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger, reportFile: target, json: true });
 
     const written = JSON.parse(await fs.readFile(target, "utf8"));
+    expect(written.usage.provider).toBe("claude");
+    expect(written.usage.model).toBe("claude-sonnet-4-6");
+    expect(written.usage.durationMs).toBe(5500);
     expect(written.usage.total_tokens).toBe(1801);
+    expect(written.usage).not.toHaveProperty("cost_usd");
+    expect(Object.keys(written.usage).some((k) => /cost/i.test(k))).toBe(false);
+  });
+
+  it("logs audit usage to the run log without cost (HU-5413)", async () => {
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    await auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger });
+
+    const usageLine = runLogLines.find((line) => line.includes("[audit] usage"));
+    expect(usageLine).toBeDefined();
+    expect(usageLine).toContain("tokens=1801");
+    expect(usageLine).toContain("duration=5.5s");
+    expect(usageLine).not.toMatch(/cost|\$|USD/i);
   });
 });
