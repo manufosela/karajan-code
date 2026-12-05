@@ -27,7 +27,7 @@ intent? → discover? → hu-reviewer? → triage → domain-curator? → resear
 | **sonar** | Runs SonarQube static analysis and quality gates | On (if configured) |
 | **impeccable** | Automated UI/UX design audit — accessibility, performance, theming, responsive, anti-patterns. Includes WebPerf Quality Gate (v1.45.0): Core Web Vitals (LCP, CLS, INP) via Chrome DevTools MCP + WebPerf Snippets, with configurable thresholds | Off |
 | **reviewer** | Code review with configurable strictness profiles | **Always on** |
-| **tester** | Test quality gate and coverage verification | **On** |
+| **tester** | Writes the card's failing tests first (`kj test --card`), then checks test quality and coverage | **On** |
 | **security** | OWASP security audit | **On** |
 | **solomon** | Pipeline Boss & Arbiter — evaluates every reviewer rejection, classifies issues, can override style-only blocks. 6 rules including smart iteration control | **On** |
 | **commiter** | Git commit, push, and PR automation after approval | Off |

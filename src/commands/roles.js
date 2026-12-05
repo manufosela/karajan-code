@@ -11,7 +11,7 @@ const PIPELINE_ROLES = [
   { name: "refactorer", description: "Improves code clarity without changing behavior" },
   { name: "sonar", description: "SonarQube static analysis" },
   { name: "reviewer", description: "Code review with configurable strictness" },
-  { name: "tester", description: "Test quality gate and coverage checks" },
+  { name: "tester", description: "Writes the card's failing tests first (kj test), then checks test quality" },
   { name: "security", description: "OWASP security audit" },
   { name: "solomon", description: "Conflict resolver between agents" },
   { name: "commiter", description: "Git commit, push, and PR automation" }

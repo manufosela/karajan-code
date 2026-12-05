@@ -145,7 +145,7 @@ export function mapLegacyStatusToResult(legacy) {
  *
  * Why two types: shell tests are executable as-is (a bash command that
  * exits 0 on pass); gherkin tests are human-readable specs that the
- * tester role translates into real code tests during `kj run` — they
+ * tester role translates into real code tests with `kj test --card` — they
  * are the contract the coder is expected to satisfy.
  *
  * @param {unknown} entry
