@@ -11,3 +11,8 @@ it("asks for marker strings that secret scanners do not flag (HU-5448)", () => {
   const prompt = buildTesterPrompt({ card: { huId: "HU-7", section: "", acceptanceTests: [] }, rag: null });
   for (const text of ["MARKER_", "SECRET, TOKEN, KEY or PASSWORD", "high-entropy"]) expect(prompt).toContain(text);
 });
+
+it("asks for every assertion in the test body, which Sonar S2699 sees (HU-5464)", () => {
+  const prompt = buildTesterPrompt({ card: { huId: "HU-7", section: "", acceptanceTests: [] }, rag: null });
+  for (const text of ["asserts in its own body with the framework's own assertion", "`expect` in Vitest or Jest, `assert` in pytest", "a helper may return values to assert, never assert for it"]) expect(prompt).toContain(text);
+});
