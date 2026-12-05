@@ -738,10 +738,17 @@ process.stdin.on("end", () => {
               process.exit(2);
             } else {
               taken[card] = Date.now();
-              save(ts);
               const line = lines(took.stdout).reverse().find((l) => l.startsWith("{"));
-              let replica = null;
-              try { replica = line ? JSON.parse(line).replica ?? null : null; } catch { /* no JSON: no replica */ }
+              let out = {};
+              try { out = (line ? JSON.parse(line) : null) ?? {}; } catch { /* no JSON: no replica */ }
+              const { replica, replicaRef, replicaMcp } = out;
+              // KJC-TSK-1888 (ADR 0073): the replica stays pending until its board's MCP moves it.
+              if (typeof replicaRef === "string" && replicaRef.trim()) {
+                const s = session(ts, sid);
+                s.replica_pending ??= {};
+                s.replica_pending[replicaRef] = { hu: card, order: replica, mcp: typeof replicaMcp === "string" ? replicaMcp : null };
+              }
+              save(ts);
               if (typeof replica === "string" && replica.trim()) addContext(replica);
             }
           }
@@ -852,6 +859,14 @@ process.stdin.on("end", () => {
           console.error(t("board_sync_block", lang, { pending }) + doc("board-sync"));
           process.exit(2);
         }
+      }
+      // KJC-TSK-1888 (ADR 0073): a taken card's replica is In Progress on its board before commit or PR.
+      const replicas = Object.entries(load().sessions?.[sid]?.replica_pending || {});
+      const opensPr = () => shellSegments(cmd).some((ws) => inOrder(["gh", "pr", "create"], ws.map((w) => w.slice(w.lastIndexOf("/") + 1))));
+      if (replicas.length > 0 && (plan.commits || opensPr())) {
+        const pending = replicas.map(([ref, p]) => "- " + ref + (p?.order ? ": " + p.order : "")).join("\n");
+        console.error(t("replica_pending", lang, { pending }) + doc("board-sync"));
+        process.exit(2);
       }
       // KJC-BUG-0494: no merge while the PR's CI runs or is red; kj reads the checks. kj also
       // reads `gh pr \<newline>merge` or `g\h` as the shell runs them, so it decides on any "merge".

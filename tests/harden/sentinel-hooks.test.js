@@ -3,7 +3,8 @@
 // Tests run the REAL scripts through the hooks protocol (JSON on stdin,
 // exit 2 = block), inside a throwaway git repo.
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,7 +18,13 @@ import { pinSentinelLanguage } from "./_sentinel-lang.js";
 
 pinSentinelLanguage("es");
 
-let dir, postScript, stopScript, statePath, idEnv;
+let dir, postScript, stopScript, statePath, idEnv, treeKjBin;
+beforeAll(() => {
+  treeKjBin = fs.mkdtempSync(path.join(os.tmpdir(), "kj-tree-bin-"));
+  const kj = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
+  fs.writeFileSync(path.join(treeKjBin, "kj"), `#!/bin/sh\nexec "${process.execPath}" "${kj}" "$@"\n`, { mode: 0o755 });
+});
+afterAll(() => fs.rmSync(treeKjBin, { recursive: true, force: true }));
 // A suite run from a runner's subprocess (kj code) inherits KJ_POLICY_ROLE: hosts here must not.
 const hostEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "KJ_POLICY_ROLE"));
 const run = (script, payload, env = {}) =>
@@ -40,7 +47,9 @@ beforeEach(() => {
   );
   installSentinelHooks({ projectDir: dir });
   placeGuardCopies(dir);
-  idEnv = declareTestIdentity(dir);
+  // The stop guard runs kj sentinel verify: this tree's kj, never the linked one, whose wiring
+  // may be older than the one this tree installs (KJC-TSK-1888 widened a matcher).
+  idEnv = { ...declareTestIdentity(dir), PATH: `${treeKjBin}${path.delimiter}${process.env.PATH}` };
   postScript = path.join(dir, ".karajan", "harness", "posttooluse.mjs");
   stopScript = path.join(dir, ".karajan", "harness", "stop.mjs");
   statePath = path.join(dir, ".karajan", "harness", "sentinel-state.json");
@@ -908,6 +917,9 @@ describe("installSentinelHooks settings merge", () => {
     expect(matchers).toContain("Bash");
     expect(matchers).toContain("Agent|Task");
     expect(matchers.some((m) => /update_card/.test(m || ""))).toBe(true);
+    // KJC-TSK-1888 (Codex on #5450): every board tool that can confirm a replica reaches the hook.
+    const board = matchers.find((m) => /update_card/.test(m || ""));
+    for (const t of ["update_card", "get_card", "save_issue", "update_issue", "get_issue"]) expect(new RegExp(`^(?:${board})$`).test(`mcp__linear__${t}`)).toBe(true);
     const rag = matchers.find((m) => /kj_rag_query/.test(m || ""));
     expect(new RegExp(`^(?:${rag})$`).test("mcp__karajan-mcp__kj_rag_query")).toBe(true);
     expect(new RegExp(`^(?:${rag})$`).test("mcp__kj-rag__kj_rag_query")).toBe(true);

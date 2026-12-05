@@ -256,8 +256,11 @@ export const SENTINEL_WIRING = [
   // KJC-TSK-0765 board-sync: the merge (Bash) and the tracker move (MCP
   // update_card) are observed AFTER the fact — found live: with only the
   // edit matchers wired, the board-sync recorder never ran in production.
+  // KJC-TSK-1888: and every board tool that confirms a replica moved (Planning Game
+  // update/get_card, Linear save/update/get_issue). It replaces the old
+  // update_card-only matcher, so a reinstall leaves one entry, not two.
   { event: "PostToolUse", matcher: "Bash", script: "posttooluse.mjs" },
-  { event: "PostToolUse", matcher: "mcp__.*__update_card", script: "posttooluse.mjs" },
+  { event: "PostToolUse", matcher: "mcp__.*__(update_card|get_card|save_issue|update_issue|get_issue)", script: "posttooluse.mjs", replaces: ["mcp__.*__update_card"] },
   // KJC-BUG-0236 (#1886): the rag-first ledger records MCP answers here;
   // unwired, the official tool never satisfied the gate.
   { event: "PostToolUse", matcher: "mcp__.*__kj_rag_query", script: "posttooluse.mjs" },

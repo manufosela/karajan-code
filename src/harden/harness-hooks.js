@@ -168,9 +168,9 @@ export function wiringState({ projectDir, entries, mainOf = laneMainCheckout }) 
  * Merge hook entries into .claude/settings.json. Preserve, never clobber:
  * invalid JSON or a hook event with an unexpected (non-array) shape is the
  * user's business — the file is left alone and the caller wires manually.
- * entries: [{ event, matcher?, script }] where script is a .karajan/harness
- * basename; an entry is present when that script already appears under the
- * same event (and matcher, when given).
+ * entries: [{ event, matcher?, script, replaces? }] where script is a .karajan/harness
+ * basename and replaces names older matchers whose wiring of it this one supersedes;
+ * an entry is present when that script already appears under the same event (and matcher, when given).
  * moveShared: false leaves a versioned settings.json as it is (KJC-BUG-0537: a lane wires
  * itself without editing the branch's files; kj harden moves kj's hooks out and commits it).
  */
@@ -192,7 +192,7 @@ export function mergeClaudeHooks({ projectDir, logger = console, entries, viaKj 
       return { wired: false };
     }
   }
-  for (const { event, matcher, script, stage } of entries) {
+  for (const { event, matcher, script, stage, replaces } of entries) {
     const guard = script.replace(/\.mjs$/, "");
     const blocking = event === "PreToolUse";
     const failOpen = Boolean(stage);
@@ -202,6 +202,8 @@ export function mergeClaudeHooks({ projectDir, logger = console, entries, viaKj 
     // HU-4781: the old blocking form of a stage command goes, but only under its own matcher: a
     // governing entry of the same guard (posttooluse on Bash) runs that very command and keeps it.
     if (stage) list = withoutStale(list, kjCommandsOf({ event, script }), (e) => e?.matcher === matcher);
+    // KJC-TSK-1888: a widened matcher takes over the guard wired under the matchers it replaces.
+    if (replaces) list = withoutStale(list, kjCommandsOf({ event, script, stage }), (e) => replaces.includes(e?.matcher));
     const present = list.some(
       (e) => (e?.hooks || []).some((h) => h?.command === command) && (matcher === undefined || e?.matcher === matcher),
     );

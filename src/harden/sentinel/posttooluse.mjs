@@ -92,16 +92,66 @@ process.stdin.on("end", () => {
       return list.map((h) => h?.source).filter((x) => typeof x === "string");
     };
     const parseJson = (t) => { try { return JSON.parse(t); } catch { return null; } };
+    // KJC-BUG-0293: the host may hand an MCP answer as {content:[parts]}, as the
+    // bare array of parts, or as the text itself; all three are the same answer.
+    const partsOf = (res) => {
+      if (Array.isArray(res?.content)) return res.content;
+      if (Array.isArray(res)) return res;
+      return [{ text: typeof res === "string" ? res : "" }];
+    };
     if (/__kj_rag_query$/.test(String(tool)) && /^mcp__/.test(String(tool))) {
-      // KJC-BUG-0293: the host may hand the answer as {content:[parts]}, as the
-      // bare array of parts, or as the text itself; all three are the same answer.
-      const parts = Array.isArray(response?.content) ? response.content : Array.isArray(response) ? response : [{ text: typeof response === "string" ? response : "" }];
+      const parts = partsOf(response);
       let found = parts.flatMap((p) => sourcesOf(parseJson(String(p?.text || ""))));
       // KJC-BUG-0365 (#2208): an answer cut short (whole code chunks) is no
       // longer valid JSON, but every "source" it carries still names a hit.
       if (found.length === 0) found = [...text.matchAll(/\\*"source\\*"\s*:\s*\\*"([^"\\]+)\\*"/g)].map((m) => m[1]);
       recordRag(input.text, found, parts.map((p) => String(p?.text || "")).join(String.fromCharCode(10)));
       process.exit(0);
+    }
+    // KJC-TSK-1888 (ADR 0073): a board's MCP that shows the replica In Progress (or later) clears it.
+    // Read structurally: a failed call clears nothing, and only ONE object carrying both the id
+    // and its own moved status counts (a parent's or sibling's status never does).
+    const MOVED = new Set(["in progress", "in_progress", "started", ...CLOSING]);
+    const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+    // A failed level fails the whole answer (null); {content:[parts]} wrapped again is
+    // unwrapped up to three levels, as sourcesOf does (KJC-BUG-0440).
+    const failed = (b) => isPlainObject(b) && (b.isError === true || Boolean(b.error));
+    const answerBodies = (res, depth = 0) => {
+      if (failed(res)) return null;
+      if (isPlainObject(res) && (!Array.isArray(res.content) || depth > 3)) return [res];
+      const bodies = partsOf(res).filter((p) => typeof p?.text === "string").map((p) => parseJson(p.text)).filter((b) => b !== null);
+      const nested = bodies.map((b) => (isPlainObject(b) ? answerBodies(b, depth + 1) : [b]));
+      return nested.includes(null) ? null : nested.flat();
+    };
+    // Returns true when a failure sits anywhere in the walked value: then the answer proves nothing.
+    const collectMoved = (value, ids) => {
+      if (Array.isArray(value)) return value.map((v) => collectMoved(v, ids)).includes(true);
+      if (!isPlainObject(value)) return false;
+      if (failed(value)) return true;
+      const id = value.cardId ?? value.identifier;
+      if (typeof id === "string" && typeof value.status === "string" && MOVED.has(value.status.toLowerCase())) ids.add(id);
+      return Object.values(value).map((v) => collectMoved(v, ids)).includes(true);
+    };
+    const replicaMovedIn = (res) => {
+      const bodies = answerBodies(res);
+      const ids = new Set();
+      return bodies === null || collectMoved(bodies, ids) ? new Set() : ids;
+    };
+    if (/^mcp__.*__(update_card|get_card|save_issue|update_issue|get_issue)$/.test(String(tool))) {
+      const state = load();
+      const pending = session(state, sid).replica_pending;
+      // The call's MCP server sits between "mcp__" and the tool's last "__".
+      // Hosts spell the same server with hyphens or underscores (Claude Code:
+      // planning-game-personal, Codex: planning_game_personal), so both sides
+      // are compared normalized: lowercased, non-alphanumerics removed.
+      // With no known board, any board MCP confirms.
+      const normalize = (s) => String(s).toLowerCase().replaceAll(/[^a-z0-9]/g, "");
+      const name = String(tool);
+      const server = normalize(name.slice("mcp__".length, name.lastIndexOf("__")));
+      const fromItsBoard = (entry) => !entry?.mcp || server.includes(normalize(entry.mcp));
+      const cleared = [...replicaMovedIn(response)].filter((ref) => pending?.[ref] && fromItsBoard(pending[ref]));
+      for (const ref of cleared) delete pending[ref];
+      if (cleared.length > 0) save(state);
     }
     if (/__update_card$/.test(String(tool)) && /^mcp__/.test(String(tool))) {
       // The MCP response reaches the hook as {content:[{text:"<json>"}]}: once
