@@ -56,45 +56,24 @@ describe("Sentinel: the first code edit takes the branch's card", () => {
     expect(takes()).toHaveLength(2);
   });
 
-  // Codex on #5443 (KJC-BUG-0207): a kj that cannot start lets its session edit exactly the file that breaks it.
-  it("a kj broken by a source file still lets the session repair that file, and only that one", () => {
-    fakeKj(`printf '%s\\n' '${path.join(dir, "src", "a.js")}:3' 'SyntaxError: Unexpected token' >&2; exit 1;`);
-    expect(edit("src/a.js").status).toBe(0);
-    expect(edit("src/b.js").status).toBe(2);
-  });
-
-  // Review on #5443: an ESM startup ReferenceError names its file only in a stack frame.
-  it("finds the breaking file in an ESM stack frame too", () => {
-    const frame = `    at file://${path.join(dir, "src", "a.js")}:3:7`;
-    fakeKj(`printf '%s\\n' 'ReferenceError: foo is not defined' '${frame}' '    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)' >&2; exit 1;`);
-    expect(edit("src/a.js").status).toBe(0);
-    expect(edit("src/b.js").status).toBe(2);
-  });
-
+  // KJC-BUG-0207 (reviews on #5443): a kj that cannot start lets its session edit exactly the
+  // file that breaks it, read from the error header or, for Syntax/ReferenceError, a stack frame.
+  const SYN = "SyntaxError: Unexpected token";
+  const REF = "ReferenceError: foo is not defined";
+  const at = (rel) => path.join(dir, rel);
   it.each([
-    ["a parenthesized frame whose path has spaces", "my project", (p) => `at init (${p}:3:7)`],
-    ["a parenthesized frame whose path has parentheses", "project (dev)", (p) => `at init (${p}:3:7)`],
-    ["a bare frame whose path has parentheses", "project (dev)", (p) => `at ${p}:3:7`],
-    ["a bare frame whose path has an unbalanced parenthesis", "project (", (p) => `at ${p}:3:7`],
-  ])("reads %s", (_name, folder, frameOf) => {
-    const frame = `    ${frameOf(path.join(dir, folder, "a.js"))}`;
-    fakeKj(`printf '%s\\n' 'ReferenceError: foo is not defined' '${frame}' >&2; exit 1;`);
-    expect(edit(`${folder}/a.js`).status).toBe(0);
+    ["an error header", () => [`${at("src/a.js")}:3`, SYN], "src/a.js"],
+    ["an ESM frame", () => [REF, `at file://${at("src/a.js")}:3:7`, "at run (node:internal/x:1:2)"], "src/a.js"],
+    ["a call frame, path with spaces", () => [REF, `at init (${at("my project/a.js")}:3:7)`], "my project/a.js"],
+    ["a call frame, path with parentheses", () => [REF, `at init (${at("project (dev)/a.js")}:3:7)`], "project (dev)/a.js"],
+    ["a bare frame, path with parentheses", () => [REF, `at ${at("project (dev)/a.js")}:3:7`], "project (dev)/a.js"],
+    ["a bare frame, unbalanced parenthesis", () => [REF, `at ${at("project (/a.js")}:3:7`], "project (/a.js"],
+    ["a spaced header before its caller's frame", () => [`${at("my project/b.cjs")}:3`, SYN, `at x (${at("src/b.js")}:1:1)`], "my project/b.cjs"],
+    ["a missing module: its caller's frame opens nothing", () => ["Error: Cannot find module 'left-pad'", `at x (${at("src/b.js")}:1:1)`], null],
+  ])("a broken kj, %s: only the named file is editable", (_name, lines, repairable) => {
+    fakeKj(`printf '%s\\n' ${lines().map((l) => `'${l}'`).join(" ")} >&2; exit 1;`);
+    if (repairable) expect(edit(repairable).status).toBe(0);
     expect(edit("src/b.js").status).toBe(2);
-  });
-
-  it("prefers the error header, spaces and all, over a frame of the module that required it", () => {
-    const header = path.join(dir, "my project", "broken.cjs") + ":3";
-    const caller = `    at Object.<anonymous> (${path.join(dir, "src", "caller.js")}:1:1)`;
-    fakeKj(`printf '%s\\n' '${header}' 'SyntaxError: Unexpected token' '${caller}' >&2; exit 1;`);
-    expect(edit("my project/broken.cjs").status).toBe(0);
-    expect(edit("src/caller.js").status).toBe(2);
-  });
-
-  it("a module kj cannot resolve names no file to repair: a frame of its caller does not open the edit", () => {
-    const caller = `    at Object.<anonymous> (${path.join(dir, "src", "caller.js")}:1:1)`;
-    fakeKj(`printf '%s\\n' "Error: Cannot find module 'left-pad'" '${caller}' >&2; exit 1;`);
-    expect(edit("src/caller.js").status).toBe(2);
   });
 
   it("hands the agent the order to move the replica through its board's MCP", () => {
