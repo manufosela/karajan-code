@@ -33,7 +33,7 @@ export const runAudit = (dir, mode) => new Promise((resolve, reject) => {
 const rotated = (dirs, last) => { const i = dirs.indexOf(last) + 1; return [...dirs.slice(i), ...dirs.slice(0, i)]; };
 
 /** One tick: when idle, the next due target in rotation gets its one audit; a project whose audit failed rests 24 h. */
-export function createAuditTick({ targets = sweepTargets, run = runAudit, reports = recentReports, now = Date.now, load = () => loadavg()[0], cpus = availableParallelism(), log = console } = {}) {
+export function createAuditTick({ targets = () => sweepTargets({ requireLanes: false }), run = runAudit, reports = recentReports, now = Date.now, load = () => loadavg()[0], cpus = availableParallelism(), log = console } = {}) {
   const failedAt = new Map(), warned = new Set(); let lastTried = null;
   const unreadable = (dir, err) => { if (!warned.has(dir)) { log.warn(`[audit-scheduler] ${dir}: skipped, ${err.message}`); warned.add(dir); } return null; };
   const dueMode = (dir) => reports(dir).then((r) => auditDue(r, now()), (err) => unreadable(dir, err));
@@ -62,8 +62,7 @@ const scheduleOff = (env) => String(env.KJ_AUDIT_SCHEDULE ?? '').trim().toLowerC
 /** Ticks now and every `everyMs`; off with KJ_AUDIT_SCHEDULE=off and under the test runner. Returns the stop. */
 export function startAuditScheduler({ env = process.env, everyMs = AUDIT_EVERY_MS, log = console, ...deps } = {}) {
   if (scheduleOff(env)) { log.log('[audit-scheduler] off'); return () => {}; }
-  const tick = createAuditTick({ log, ...deps });
-  tick();
+  const tick = createAuditTick({ log, ...deps }); tick();
   const timer = setInterval(tick, everyMs);
   timer.unref?.();
   return () => clearInterval(timer);
