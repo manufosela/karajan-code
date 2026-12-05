@@ -23,11 +23,17 @@ const mean = (values) => {
 // cachedTokens are not added (HU-5436).
 const tokensOf = (call) => (Number.isFinite(call.tokensIn) && Number.isFinite(call.tokensOut) ? call.tokensIn + call.tokensOut : null);
 
-/** { calls, meanTokens, meanDurationMs } of one model for an agent and role. */
+// HU-5441: rejected over the calls that recorded a verdict; null when none did.
+const rejectionRate = (mine) => {
+  const judged = mine.filter((c) => c.verdict === "approved" || c.verdict === "rejected");
+  return judged.length ? judged.filter((c) => c.verdict === "rejected").length / judged.length : null;
+};
+
+/** { calls, meanTokens, meanDurationMs, rejectionRate } of one model for an agent and role. */
 export function usageFigures(calls, { agent, role, model }) {
   const mine = calls.filter((c) => c.provider === agent && c.role === role && c.model === model);
-  if (!mine.length) return { calls: 0, meanTokens: null, meanDurationMs: null };
-  return { calls: mine.length, meanTokens: mean(mine.map(tokensOf)), meanDurationMs: mean(mine.map((c) => c.durationMs)) };
+  if (!mine.length) return { calls: 0, meanTokens: null, meanDurationMs: null, rejectionRate: null };
+  return { calls: mine.length, meanTokens: mean(mine.map(tokensOf)), meanDurationMs: mean(mine.map((c) => c.durationMs)), rejectionRate: rejectionRate(mine) };
 }
 
 function readCallsOrNote(readCalls, notes) {

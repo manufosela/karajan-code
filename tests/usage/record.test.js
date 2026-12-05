@@ -69,6 +69,13 @@ describe("withUsageRecord (HU-4592)", () => {
     expect(entry).toMatchObject({ provider: "codex", role: "reviewer", account: null, model: null, tokensIn: null, costUsd: null });
   });
 
+  it("records null verdict when the task's verdict reader throws, and still returns the result (HU-5441)", async () => {
+    const result = { ok: true, exitCode: 0 };
+    const agent = withUsageRecord(fakeAgent("codex", async () => result), { home });
+    await expect(agent.reviewTask({ cwd, verdictOf: () => { throw new Error("bad"); } })).resolves.toBe(result);
+    expect(readUsage(thisMonth(), { home })[0]).toMatchObject({ role: "reviewer", verdict: null });
+  });
+
   it("records the lines a task's measure gives after the call (HU-4619)", async () => {
     const agent = withUsageRecord(fakeAgent("claude", async () => ({ ok: true, exitCode: 0 })), { home });
     await agent.runTask({ cwd, measureLines: () => ({ linesAdded: 7, linesRemoved: 3 }) });
