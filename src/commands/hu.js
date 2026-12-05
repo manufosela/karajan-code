@@ -26,6 +26,7 @@ import { writeTeamMirror } from "../hu/team-board-mirror.js";
 import { boardKey } from "../hu/board-key.js";
 import { startAction } from "./hu-start.js";
 import { traceCard } from "../hu/card-trace.js";
+import { takeAction } from "../hu/take-card.js";
 
 // KJC-TSK-0661 (Jorge's friction): every HU records WHO created it — the
 // board must never show work nobody can trace. Host agent env → that agent;
@@ -288,7 +289,8 @@ async function moveTeamOrQueue({ projectDir, args, flags, deps, emit, who, key }
     return await moveOnTeamBoard({ args, flags, deps, emit, who, key });
   } catch (err) {
     // Offline: the move waits in the queue; the manager still decides when it is applied.
-    if (!isOffline(err)) throw err;
+    // KJC-TSK-1880 (ADR 0073): kj hu take is never queued: offline, it stops.
+    if (!isOffline(err) || flags.noQueue) throw err;
     const id = canonicalIdOf(deps.manager, args[0]);
     queueMove({ projectDir, file: key.cacheFile, id, status: args[1], who, release: Boolean(flags.release) });
     console.warn(`⚠ ${key.service} did not answer: ${id} → ${args[1]} queued, applied when ${key.service} answers again`);
@@ -319,9 +321,38 @@ async function adoptAction({ projectDir, board, key, args, deps, emit }) {
   return emit({ ...card, board: key.name, repo: key.place }, `✓ HU adopted: ${card.short_id} (${card.status}) from ${key.describe(card)}`);
 }
 
+// KJC-BUG-0392: a zero-padded id (HU-0104) is a local HU from before the shared board: it stays local.
+const isLegacyLocal = (ref) => /^HU-0\d+$/i.test(String(ref ?? ""));
+
+const cardFinder = ({ deps, shared, projectDir, args }) =>
+  deps.findCard ?? (shared && !isLegacyLocal(args?.[0]) ? findSharedCard(deps) : findLocalCard(projectDir));
+
+// KJC-TSK-1372 (#2853): card, lane, running, in that order.
+function startOnBoard(ctx) {
+  const { config, args, flags, deps, who, emit } = ctx;
+  const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json }, deps });
+  return startAction({ config, args, flags, deps: { ...deps, findCard: cardFinder(ctx) }, move, who, emit });
+}
+
+// KJC-TSK-1880 (ADR 0073): the card kj works is in progress, or kj stops.
+function takeOnBoard(ctx) {
+  const { config, args, flags, deps, who, emit, key } = ctx;
+  const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json, noQueue: true, silent: true }, deps });
+  return takeAction({ ref: args[0], findCard: cardFinder(ctx), move, who, emit, service: key?.service, replicaBoard: externalBoardOf(config) });
+}
+
+const CARD_ACTIONS = { start: startOnBoard, take: takeOnBoard };
+
+const emitterOf = (flags) => (obj, human) => {
+  if (!flags.silent) {
+    console.log(flags.json ? JSON.stringify(obj) : human);
+  }
+  return obj;
+};
+
 export async function huCommand({ config = null, action, args = [], flags = {}, deps = {} }) {
   const projectDir = config?.projectDir || process.cwd();
-  const emit = (obj, human) => { console.log(flags.json ? JSON.stringify(obj) : human); return obj; };
+  const emit = emitterOf(flags);
 
   // KJC-TSK-1163/1164 (ADR 0025): the repo's board; with the shared one on, add/list/move go to GitHub.
   // The repo turns its board on once; the file travels in a PR. Before reading it: it may be what is fixed.
@@ -343,8 +374,7 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
   if (shared) await applyQueuedMoves({ projectDir, key, deps });
   if (action === "list") await migrateLanePlansLoudly(projectDir);
   if (shared && action === "list") return listTeam({ projectDir, key, flags, deps });
-  // KJC-BUG-0392: a zero-padded id (HU-0104) is a local HU from before the shared board: it stays local.
-  const legacyLocal = /^HU-0\d+$/i.test(String(args[0] ?? ""));
+  const legacyLocal = isLegacyLocal(args[0]);
   // KJC-TSK-1457 (ADR 0050): every add and move, on either board (queued ones too), leaves its card trace.
   if (shared && action === "move" && !legacyLocal) return tracedMove(projectDir, args, await moveTeamOrQueue({ projectDir, args, flags, deps, emit, who, key }));
 
@@ -352,12 +382,7 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
   if (action === "list") return listLocal({ projectDir, flags });
   if (action === "add") return tracedAdd(projectDir, args, await addAction({ projectDir, board, args, flags, deps, emit, externalBoard: externalBoardOf(config) }));
   if (action === "move") return tracedMove(projectDir, args, await moveLocal({ projectDir, args, flags, deps, emit }));
-  // KJC-TSK-1372 (#2853): card, lane, running, in that order.
-  if (action === "start") {
-    const findCard = deps.findCard ?? (shared ? findSharedCard(deps) : findLocalCard(projectDir));
-    const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json }, deps });
-    return startAction({ config, args, flags, deps: { ...deps, findCard }, move, who, emit });
-  }
+  if (CARD_ACTIONS[action]) return CARD_ACTIONS[action]({ config, args, flags, deps, shared, projectDir, who, emit, key });
 
   // HU-3533: the tier a card was planned with, whatever board keeps it (the Sentinel asks this).
   if (action === "tier") {
@@ -366,7 +391,7 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
     const tier = tierOfHu(card);
     return emit({ id: card.short_id || card.id, tier }, `${args[0]}: ${tier ?? "no tier (kj hu add --tier gives one)"}`);
   }
-  throw new Error(`unknown action "${action}" — use: add | adopt | move | list | start | tier | backend`);
+  throw new Error(`unknown action "${action}" — use: add | adopt | move | list | start | take | tier | backend`);
 }
 
 async function listLocal({ projectDir, flags }) {
