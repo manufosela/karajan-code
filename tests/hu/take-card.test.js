@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { huCommand } from "../../src/commands/hu.js";
 import { takeAction, takeCard } from "../../src/hu/take-card.js";
+import { listPlans, loadPlan } from "../../src/plan/plan-store.js";
 
 const card = (over = {}) => ({ id: "HU-7", title: "Login", status: "pending", claimed_by: null, external_ref: null, ...over });
 function harness(found, who = "me") {
@@ -101,6 +102,16 @@ describe("kj hu take", () => {
     await hu("add", ["Login"], local);
     const shared = { ...local, boardConfig: async () => ({ backend: "github", repo: "acme/app" }), listTeamHus: async () => [], writeMirror: async () => {} };
     expect(await hu("take", ["HU-0001"], shared)).toMatchObject({ id: "HU-0001", status: "running", taken: true });
+  });
+
+  // Codex on #5429: the review takes a card by its canonical id; a local one stays on the local board.
+  it("with the shared board on, a local HU named by its canonical id is taken on the local board", async () => {
+    const local = { boardConfig: async () => ({ backend: "local" }), who: "me", skills: async () => ({ skills: [] }) };
+    await hu("add", ["Login"], local);
+    const [meta] = await listPlans(dir);
+    const canonical = (await loadPlan(dir, meta.planId)).hus[0].id;
+    const shared = { ...local, boardConfig: async () => ({ backend: "github", repo: "acme/app" }), listTeamHus: async () => [], writeMirror: async () => {} };
+    expect(await hu("take", [canonical], shared)).toMatchObject({ id: "HU-0001", status: "running", taken: true });
   });
 });
 
