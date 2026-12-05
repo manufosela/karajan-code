@@ -44,6 +44,16 @@ describe("getDefaultModelTiers", () => {
       expect(tiers.aider[level]).toBeNull();
     }
   });
+
+  // HU-5414: codex tiers track the models its CLI offers today (no retired gpt-5.6-*).
+  it("lists current codex CLI models", () => {
+    expect(getDefaultModelTiers().codex).toEqual({
+      trivial: "gpt-6-luna",
+      simple: "gpt-6-luna",
+      medium: "gpt-6.1-terra",
+      complex: "gpt-6.2-sol"
+    });
+  });
 });
 
 describe("getDefaultRoleOverrides", () => {
@@ -76,13 +86,13 @@ describe("resolveModelForRole", () => {
     expect(resolveModelForRole({ role: "coder", provider: "claude", level: "complex" })).toBe("opus");
   });
 
-  it("maps codex/trivial → gpt-5.6-luna (fast)", () => {
-    expect(resolveModelForRole({ role: "coder", provider: "codex", level: "trivial" })).toBe("gpt-5.6-luna");
+  it("maps codex/trivial → gpt-6-luna (fast)", () => {
+    expect(resolveModelForRole({ role: "coder", provider: "codex", level: "trivial" })).toBe("gpt-6-luna");
   });
 
-  it("maps codex/medium → gpt-5.6-terra and codex/complex → gpt-5.6-sol", () => {
-    expect(resolveModelForRole({ role: "coder", provider: "codex", level: "medium" })).toBe("gpt-5.6-terra");
-    expect(resolveModelForRole({ role: "coder", provider: "codex", level: "complex" })).toBe("gpt-5.6-sol");
+  it("maps codex/medium → gpt-6.1-terra and codex/complex → gpt-6.2-sol", () => {
+    expect(resolveModelForRole({ role: "coder", provider: "codex", level: "medium" })).toBe("gpt-6.1-terra");
+    expect(resolveModelForRole({ role: "coder", provider: "codex", level: "complex" })).toBe("gpt-6.2-sol");
   });
 
   it("gemini has no default model any more", () => {
@@ -116,7 +126,7 @@ describe("resolveModelForRole", () => {
 
   it("applies reviewer role override: simple → medium tier", () => {
     const result = resolveModelForRole({ role: "reviewer", provider: "codex", level: "simple" });
-    expect(result).toBe("gpt-5.6-terra");
+    expect(result).toBe("gpt-6.1-terra");
   });
 
   it("applies triage role override: complex → simple tier", () => {
@@ -126,7 +136,7 @@ describe("resolveModelForRole", () => {
 
   it("applies triage role override: medium → simple tier", () => {
     const result = resolveModelForRole({ role: "triage", provider: "codex", level: "medium" });
-    expect(result).toBe("gpt-5.6-luna");
+    expect(result).toBe("gpt-6-luna");
   });
 
   it("uses custom tierMap when provided", () => {
@@ -154,14 +164,14 @@ describe("selectModelsForRoles", () => {
   it("selects models for all roles based on level", () => {
     const { modelOverrides } = selectModelsForRoles({ level: "simple", config: baseConfig });
     expect(modelOverrides.coder).toBe("haiku");
-    expect(modelOverrides.reviewer).toBe("gpt-5.6-terra");
+    expect(modelOverrides.reviewer).toBe("gpt-6.1-terra");
     expect(modelOverrides.triage).toBe("haiku");
   });
 
   it("selects complex models for complex level", () => {
     const { modelOverrides } = selectModelsForRoles({ level: "complex", config: baseConfig });
     expect(modelOverrides.coder).toBe("opus");
-    expect(modelOverrides.reviewer).toBe("gpt-5.6-sol");
+    expect(modelOverrides.reviewer).toBe("gpt-6.2-sol");
     expect(modelOverrides.triage).toBe("haiku");
   });
 

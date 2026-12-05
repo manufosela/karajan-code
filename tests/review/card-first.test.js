@@ -109,6 +109,19 @@ describe("checkCardFirst — external / planning-game (presence check, warns by 
     expect(await modes(["feat/1870-x", "feat/x-187", "feat/a187-x"])).not.toContain("pass");
   });
 
+  // HU-5414: the board lookup knows only an HU's own ids, so the gate hands on the tier of the
+  // HU it matched, also by its external_ref (tracker id, repo#n); an HU with no tier gives null.
+  it("hands on the tier of an HU the branch names only by its external_ref", async () => {
+    await savePlan(dir, {
+      version: 2, planId: generatePlanId(), name: "tiered", task: "t", status: "ready", createdAt: new Date().toISOString(),
+      hus: [{ id: "hu_t_001", short_id: "HU-0042", title: "Con tier", status: "running", external_ref: "acme/app#42 · LIN-42", complexity: { tier: "deep", reason: "t" } }],
+    });
+    for (const [branch, cfg, ref] of [["feat/LIN-42-fix", {}, "LIN-42"], ["feat/GH-42-fix", {}, "acme/app#42"], ["feat/LIN-42-fix", ext, "LIN-42"]]) {
+      expect(await hu(branch, cfg)).toMatchObject({ ok: true, mode: "pass", ref, tier: "deep" });
+    }
+    expect((await hu("feat/BB-002-cosa")).tier).toBeNull();
+  });
+
   it("a tracker reference no HU links still passes, naming the HU Board remedy", async () => {
     const r = await checkCardFirst({ config: ext, projectDir: dir, branch: "jorge/lin-123-fix", env: {} });
     expect(r).toMatchObject({ ok: true, ref: "lin-123" });

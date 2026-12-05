@@ -103,6 +103,8 @@ export class CodexAgent extends BaseAgent {
       cwd: task.cwd
     });
     const usage = extractCodexTokens(res.stdout);
-    return { ok: res.exitCode === 0, output: res.stdout, error: res.stderr, exitCode: res.exitCode, ...usage };
+    // HU-5414: the usage record names the model; codex's stderr banner says it when none was passed.
+    const ran = model || /^model:\s*(\S+)/m.exec(res.stderr ?? "")?.[1] || null;
+    return { ok: res.exitCode === 0, output: res.stdout, error: res.stderr, exitCode: res.exitCode, model: ran, ...usage };
   }
 }

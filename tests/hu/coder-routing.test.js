@@ -25,7 +25,7 @@ describe("routeCoder", () => {
 
   it("follows the coder's provider and gives effort only to claude", () => {
     const codex = config({ coder: "codex" });
-    expect(routeCoder({ tier: "trivial", attempt: 1, config: codex })).toMatchObject({ model: "gpt-5.6-luna", effort: null });
+    expect(routeCoder({ tier: "trivial", attempt: 1, config: codex })).toMatchObject({ model: "gpt-6-luna", effort: null });
     expect(routeCoder({ tier: "trivial", attempt: 1, config: { ...codex, roles: { coder: { provider: "claude", model: null } } } })).toMatchObject({ model: "haiku", effort: "low" });
   });
 

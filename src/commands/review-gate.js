@@ -45,6 +45,10 @@ import { branchOverlaps, formatOverlaps } from "../review/branch-overlap.js";
 import { gateHookStatus } from "../review/gate-hook.js";
 import { isPersonalMode } from "../harden/personal-mode.js";
 import { baseBranchFrom } from "../config/base-branch.js";
+import { findBoardHu } from "../hu/board-lookup.js";
+import { tierOfHu } from "../hu/hu-tier.js";
+import { reviewerModelForTier } from "../utils/model-selector.js";
+import { resolveRole } from "../config/role-resolver.js";
 
 // KJC-TSK-0686 (MG-A): card-first is a gate, not a habit. Runs on --staged
 // (before spending sonar/reviewer effort) AND on --check — the pre-commit
@@ -63,6 +67,40 @@ async function enforceCardFirst({ config, projectDir }) {
     process.exitCode = 1;
   }
   return card;
+}
+
+// HU-5414: the reviewer model follows the card's tier; a hand-set model (roles.reviewer.model or
+// reviewer_options.model, read through resolveRole like the agent) wins.
+// Never mutates the caller's config; without a tier kj maps it keeps the CLI's default, saying why.
+export async function reviewerModelFromCard({ config, projectDir, card, find = findBoardHu }) {
+  const reviewer = config?.roles?.reviewer;
+  const { provider, model: pinned } = resolveRole(config, "reviewer");
+  if (pinned || provider !== "codex") return config;
+  const lookup = card?.ref ? await tierOfCard({ projectDir, card, find }) : null;
+  const model = reviewerModelForTier({ provider, tier: lookup?.tier });
+  if (!model) {
+    console.log(`ℹ reviewer model: the CLI's default (${defaultModelWhy(card?.ref, lookup)})`);
+    return config;
+  }
+  console.log(`ℹ reviewer model: ${model} (card ${card.ref} is ${lookup.tier})`);
+  return { ...config, roles: { ...config.roles, reviewer: { ...reviewer, provider, model } } };
+}
+
+// card-first hands on the tier of the HU it matched by any of its refs (null: it has none);
+// a ref it matched no HU for (a tracker card) is looked up on the board.
+async function tierOfCard({ projectDir, card, find }) {
+  if (card.tier !== undefined) return { found: true, tier: card.tier };
+  try {
+    return { found: true, tier: tierOfHu(await find(projectDir, card.ref)) };
+  } catch (err) {
+    return { found: false, tier: null, error: err.message };
+  }
+}
+
+function defaultModelWhy(ref, lookup) {
+  if (!ref) return "no card";
+  if (!lookup.found) return `card ${ref} not found on the board: ${lookup.error}`;
+  return lookup.tier ? `card ${ref} is ${lookup.tier}, a tier kj does not map` : `card ${ref} has no tier`;
 }
 
 // Raw git always — never a wrapped/compressing runner (KJC-BUG-0115).
@@ -826,7 +864,8 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note].reduce(withNote, flags.task);
 
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
-  const record = await runOneShotReview({ diff, rendered, task, config, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized });
+  const reviewConfig = await reviewerModelFromCard({ config, projectDir, card });
+  const record = await runOneShotReview({ diff, rendered, task, config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   process.exitCode = record.verdict === "approved" ? 0 : 1;
   return record;

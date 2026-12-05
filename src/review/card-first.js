@@ -11,6 +11,7 @@ import { listPlans, loadPlan } from "../plan/plan-store.js";
 import { escapeRegExp } from "../utils/escape-regexp.js";
 import { verifyCardAlive } from "./card-verify.js";
 import { baseBranchFrom } from "../config/base-branch.js";
+import { tierOfHu } from "../hu/hu-tier.js";
 
 // KJC-BUG-0323: coding/reviewing are the run working the HU, certified is ready
 // to run; the gate blocked the pipeline's own commit on its own HU.
@@ -52,7 +53,8 @@ async function findLiveCardInBranch(projectDir, branch) {
       for (const ref of [h.short_id, h.id, ...String(h.external_ref ?? "").split(" · ")]) {
         const issue = /^[^\s#]+\/[^\s#]+#(\d+)$/.exec(ref ?? "")?.[1];
         if (ref && (refInBranch(ref, needle) || (issue && issueNumberInBranch(issue, needle)))) {
-          if (LIVE_STATUSES.has(h.status)) return { ref, live: true, status: h.status };
+          // HU-5414: the matched HU's tier (null: none); the board lookup cannot resolve an external ref.
+          if (LIVE_STATUSES.has(h.status)) return { ref, live: true, status: h.status, tier: tierOfHu(h) };
           closedHit = { ref, live: false, status: h.status };
         }
       }
@@ -81,7 +83,7 @@ function exemption(config, branch, projectDir) {
 
 async function huBoardCheck({ projectDir, branch, policy }) {
   const hit = await findLiveCardInBranch(projectDir, branch);
-  if (hit?.live) return { ok: true, mode: "pass", ref: hit.ref };
+  if (hit?.live) return { ok: true, mode: "pass", ref: hit.ref, tier: hit.tier };
   const reason = hit
     ? `branch references ${hit.ref} but its card is "${hit.status}" — card-first needs a live card (reopen it or create one: kj hu add)`
     : `no live card referenced in branch "${branch}" — create it first (kj hu add "…" --id <REF>) and name the branch after it`;
@@ -123,7 +125,7 @@ async function externalBoardCheck({ config, projectDir, branch, deps, backend, p
   // KJC-BUG-0353: the HU Board is always kj's board (KJC-BUG-0305) — a live HU
   // the branch names, or whose replica it names, is checked here, not guessed.
   const huHit = await findLiveCardInBranch(projectDir, branch);
-  if (huHit?.live) return { ok: true, mode: "pass", ref: huHit.ref, level: "hu-board" };
+  if (huHit?.live) return { ok: true, mode: "pass", ref: huHit.ref, level: "hu-board", tier: huHit.tier };
   if (CARD_REF_RE.test(branch)) return trackerRefCheck({ config, projectDir, branch, deps, boardName, effective });
   const reason = `no card reference in branch "${branch}" — card-first on ${boardName}: create the card there and name the branch after it (e.g. feat/ABC-123-summary)`;
   return failedCheck(effective, reason);

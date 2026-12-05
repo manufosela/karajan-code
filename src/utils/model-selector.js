@@ -8,13 +8,23 @@
 const NO_MODEL = { trivial: null, simple: null, medium: null, complex: null };
 const DEFAULT_MODEL_TIERS = {
   claude: { trivial: "haiku", simple: "haiku", medium: "sonnet", complex: "opus" },
-  codex: { trivial: "gpt-5.6-luna", simple: "gpt-5.6-luna", medium: "gpt-5.6-terra", complex: "gpt-5.6-sol" },
+  codex: { trivial: "gpt-6-luna", simple: "gpt-6-luna", medium: "gpt-6.1-terra", complex: "gpt-6.2-sol" },
   gemini: NO_MODEL,
   qwen: NO_MODEL,
   copilot: NO_MODEL,
   opencode: NO_MODEL,
   aider: NO_MODEL
 };
+
+// HU-5414: the reviewer's model by the CARD tier (kj hu add --tier), not by level.
+export const REVIEWER_MODEL_BY_TIER = {
+  codex: { trivial: "gpt-6.1-terra", standard: "gpt-6.1-terra", deep: "gpt-6.2-sol" }
+};
+
+/** The reviewer model a card tier maps to for a provider, or null. */
+export function reviewerModelForTier({ provider, tier }) {
+  return REVIEWER_MODEL_BY_TIER[provider]?.[tier] ?? null;
+}
 
 const DEFAULT_ROLE_OVERRIDES = {
   reviewer: { trivial: "medium", simple: "medium" },
