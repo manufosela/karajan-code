@@ -38,6 +38,12 @@ export function readUsage(month, { home = getKarajanHome() } = {}) {
 
 const orNull = (value) => value ?? null;
 
+// HU-5441: a reviewer call names its verdict word; an answer it cannot read leaves verdict null.
+function verdictOf(task, result) {
+  if (!task.verdictOf) return {};
+  try { return { verdict: task.verdictOf(result) ?? null }; } catch { return { verdict: null }; }
+}
+
 function entryFor(agent, task, role, result, durationMs, home, rescue) {
   const project = projectKey(task.cwd);
   return {
@@ -58,6 +64,7 @@ function entryFor(agent, task, role, result, durationMs, home, rescue) {
     linesAdded: null,
     linesRemoved: null,
     ...task.measureLines?.(),
+    ...verdictOf(task, result),
   };
 }
 

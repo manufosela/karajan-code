@@ -155,7 +155,7 @@ export async function runOneShotReview({
     // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.
     const account = accountLabel(who, { env });
     logger?.info?.(`kj review: host=${hostAgent || "none"} → reviewer=${who} (cross-AI)${account ? ` [${account}]` : ""}`);
-    return traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer" });
+    return traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf: verdictWordOf });
   };
 
   // HU-4837: every question to the reviewer, the one asked again included, fails over the same
@@ -271,6 +271,10 @@ function mergeBatches(results, coverage, reviewer) {
   };
   return { activeReviewer: results.at(-1)?.activeReviewer ?? reviewer, parsed, split };
 }
+
+// HU-5441: only the word reaches the usage record, never the reviewer's prose.
+const VERDICT_WORD = new Map([[true, "approved"], [false, "rejected"]]);
+const verdictWordOf = (result) => VERDICT_WORD.get(parseReviewVerdict(result?.output)?.approved) ?? null;
 
 async function parseVerdictAnswer(result, { config, projectDir, diff, reviewer }) {
   const parsed = parseReviewVerdict(result.output);

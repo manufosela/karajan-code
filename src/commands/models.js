@@ -12,9 +12,16 @@ function formatFigures({ calls, meanTokens, meanDurationMs }) {
   return `${calls} call${calls === 1 ? "" : "s"}, ${unknown(meanTokens, String)} tokens, ${unknown(meanDurationMs, (ms) => (ms / 1000).toFixed(1))} s`;
 }
 
+// HU-5441: a reviewer model also shows how often it rejected.
+function formatModelFigures(p, model, figures) {
+  if (p.role !== "reviewer") return `${model}: ${formatFigures(figures)}`;
+  const rate = figures.rejectionRate == null ? "no verdict record" : `${Math.round(figures.rejectionRate * 100)}% rejected`;
+  return `${model}: ${formatFigures(figures)}, ${rate}`;
+}
+
 function formatProposal(p) {
   const head = `${p.agent} ${p.role}: ${p.current} -> ${p.proposed}`;
-  const figures = `${p.current}: ${formatFigures(p.usage.current)}; ${p.proposed}: ${formatFigures(p.usage.proposed)}`;
+  const figures = `${formatModelFigures(p, p.current, p.usage.current)}; ${formatModelFigures(p, p.proposed, p.usage.proposed)}`;
   return [`${head} (${figures})`, p.trial].filter(Boolean).join("; ");
 }
 
