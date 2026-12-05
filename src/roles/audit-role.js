@@ -105,7 +105,7 @@ const ifAvailable = (section) => (section?.available ? section : undefined);
 export function structuredResult(parsed, ctx, provider) {
   const { basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, envKeys, trustBoundaries } = ctx;
   return {
-    summary: parsed.summary, dimensions: parsed.dimensions,
+    summary: parsed.summary, dimensions: parsed.dimensions, reviewed: parsed.reviewed,
     topRecommendations: parsed.topRecommendations,
     textSummary: parsed.textSummary || undefined,
     basalCost: basalCost || undefined, growthDelta: growthDelta || undefined,

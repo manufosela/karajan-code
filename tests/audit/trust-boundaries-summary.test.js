@@ -23,4 +23,8 @@ describe("trust boundaries in the summary and the structured result", () => {
     expect(structuredResult(parsed, { trustBoundaries }, "codex").trustBoundaries).toBe(trustBoundaries);
     expect(structuredResult(parsed, { trustBoundaries: { available: false } }, "codex").trustBoundaries).toBeUndefined();
   });
+
+  it("structuredResult keeps the dimensions the AI reviewed (HU-5367)", () => {
+    expect(structuredResult({ summary: {}, dimensions: {}, reviewed: ["design"] }, {}, "codex").reviewed).toEqual(["design"]);
+  });
 });

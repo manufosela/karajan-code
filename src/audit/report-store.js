@@ -53,7 +53,9 @@ export function toStructured({ at, gitSha, mode, parsed = null, deterministic = 
   const repeated = new Set(tool.map(overlapKey).filter(Boolean));
   const findings = [...(parsed?.dimensions ? llmFindings(parsed) : []).filter((f) => !repeated.has(overlapKey(f))), ...tool];
   const summary = { overallHealth: parsed?.summary?.overallHealth ?? null, ...countBySeverity(findings) };
-  return { at, gitSha, mode, summary, findings };
+  // HU-5367: what the AI actually reviewed; mode "full" alone does not prove a design review ran.
+  const reviewed = parsed?.reviewed ?? [];
+  return { at, gitSha, mode, reviewed, summary, findings };
 }
 
 const basesNewestFirst = (names) => [...new Set(names.map((n) => REPORT_NAME.exec(n)?.[1]).filter(Boolean))].toSorted().toReversed();

@@ -16,10 +16,11 @@ describe("audit/report-store (HU-5363)", () => {
     const parsed = {
       summary: { overallHealth: "fair", totalFindings: 1, critical: 0, high: 1, medium: 0, low: 0 },
       dimensions: { security: { score: "B", findings: [{ severity: "high", file: "a.js", line: 3, rule: "R1", description: "d", recommendation: "r" }] } },
+      reviewed: ["security"],
     };
     const s = toStructured({ at: "T", gitSha: "abc", mode: "full", parsed });
     expect(s).toEqual({
-      at: "T", gitSha: "abc", mode: "full",
+      at: "T", gitSha: "abc", mode: "full", reviewed: ["security"],
       summary: { overallHealth: "fair", critical: 0, high: 1, medium: 0, low: 0, unknown: 0 },
       findings: [{ dimension: "security", severity: "high", file: "a.js", line: 3, rule: "R1", description: "d", recommendation: "r" }],
     });
@@ -34,6 +35,8 @@ describe("audit/report-store (HU-5363)", () => {
     };
     const s = toStructured({ at: "T", gitSha: null, mode: "security", deterministic });
     expect(s.summary).toEqual({ overallHealth: null, critical: 1, high: 1, medium: 1, low: 1, unknown: 0 });
+    expect(s.reviewed).toEqual([]); // HU-5367: no AI result, no dimension reviewed
+    expect(toStructured({ at: "T", mode: "full", parsed: { dimensions: { design: { findings: [] } } } }).reviewed).toEqual([]);
     expect(s.findings.map((f) => [f.dimension, f.severity, f.file, f.rule])).toEqual([
       ["sonar", "critical", "x.js", "S1"],
       ["osv", "high", "lodash@1", "GHSA-1"],
