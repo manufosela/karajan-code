@@ -88,6 +88,10 @@ vi.mock("../src/commands/init-atril.js", () => ({ installKarajanCommands: vi.fn(
 vi.mock("../src/harden/personal-mode.js", async (importOriginal) => ({ ...(await importOriginal()), assertNothingTracked: vi.fn() })); // this repo tracks .karajan/
 // HU-4999: tested with the real fs in tests/commands/init-coder-rules.test.js; the fs mock here has no template.
 vi.mock("../src/commands/init-coder-rules.js", () => ({ ensureCoderRules: vi.fn() }));
+// HU-5403: this repo IS a team repo; the cases below keep the non-team path unless they say otherwise.
+vi.mock("../src/utils/team-repo.js", () => ({ isTeamRepo: vi.fn(() => false), teamAdoptions: vi.fn(() => []) }));
+// HU-5403: a team repo starts from the member's global file alone, never the real one here.
+vi.mock("../src/config/loader.js", async (importOriginal) => ({ ...(await importOriginal()), loadGlobalConfigFile: vi.fn(async () => ({})) }));
 
 describe("initCommand", () => {
   let initCommand;
@@ -287,6 +291,43 @@ describe("initCommand", () => {
     expect(writtenConfig.git.auto_push).toBe(false);
     expect(writtenConfig.git.auto_pr).toBe(false);
     mockWizard.close();
+  });
+
+  it("in a team repo, asks only the personal questions (HU-5403)", async () => {
+    const { isTeamRepo, teamAdoptions } = await import("../src/utils/team-repo.js");
+    isTeamRepo.mockReturnValue(true);
+    teamAdoptions.mockReturnValue(["policy"]);
+    isTTY.mockReturnValue(true);
+    (await import("../src/config/loader.js")).loadGlobalConfigFile.mockResolvedValue({ max_iterations: 9 });
+    // The team's project config and no global one: loadConfig throws until the global file is written.
+    loadConfig.mockImplementation(async () => {
+      if (writeConfig.mock.calls.length === 0) throw new Error("Local config found but no global config exists.");
+      return { config: { coder: "claude", reviewer: "codex", roles: { coder: {}, reviewer: {} }, pipeline: {}, sonarqube: { enabled: false }, development: { methodology: "tdd" } }, exists: true };
+    });
+    detectAvailableAgents.mockResolvedValue([
+      { name: "claude", available: true, version: "2.0.0", install: "" },
+      { name: "codex", available: true, version: "1.0.0", install: "" },
+    ]);
+    const select = vi.fn().mockResolvedValueOnce("codex").mockResolvedValueOnce("claude").mockResolvedValueOnce("en").mockResolvedValueOnce("en");
+    const wizard = { ask: vi.fn().mockResolvedValue(""), input: vi.fn().mockResolvedValue(""), confirm: vi.fn().mockResolvedValue(false), select, close: vi.fn() };
+    createWizard.mockReturnValue(wizard);
+
+    await initCommand({ logger, flags: { harden: false, sonar: false } });
+
+    expect(logger.info).toHaveBeenCalledWith("This repo is already set up for Karajan by its team: adopting policy.");
+    expect(select).toHaveBeenCalledTimes(4);
+    expect(wizard.confirm.mock.calls.map(([q]) => q).join("\n")).not.toMatch(/Reconfigure|Adopt rulesync|triage|SonarQube|HU Board/);
+    expect(wizard.confirm.mock.calls.every(([q]) => /phone/i.test(q))).toBe(true); // nothing else is asked: commands, ai-trash
+    const written = writeConfig.mock.calls[0][1];
+    expect([written.coder, written.reviewer, written.language, written.hu_language, written.max_iterations]).toEqual(["codex", "claude", "en", "en", 9]);
+    expect(writeConfig).toHaveBeenCalledTimes(1); // HU-5410: only the personal file
+    expect(loadConfig).toHaveBeenCalledWith(); // HU-5410: the effective config, after that write
+  });
+
+  it("in a team repo, --local is refused (HU-5410)", async () => {
+    (await import("../src/utils/team-repo.js")).isTeamRepo.mockReturnValue(true);
+    await expect(initCommand({ logger, flags: { local: true, harden: false, sonar: false } })).rejects.toThrow(/without --local/);
+    expect(writeConfig).not.toHaveBeenCalled();
   });
 
   it("asks to reconfigure when a config exists at the chosen scope path", async () => {
@@ -637,6 +678,13 @@ describe("resolveConfigScope (KJC-BUG-0087)", () => {
   it("on a true first run (no global config) defaults to global WITHOUT a cold question", async () => {
     exists.mockResolvedValue(false); // no global config yet
     const res = await resolveConfigScope({ flags: {}, interactive: true });
+    expect(res.scope).toBe("global");
+    expect(createWizard).not.toHaveBeenCalled();
+  });
+
+  it("a team repo uses the global config without asking (HU-5403)", async () => {
+    exists.mockResolvedValue(true);
+    const res = await resolveConfigScope({ flags: {}, interactive: true, teamRepo: true });
     expect(res.scope).toBe("global");
     expect(createWizard).not.toHaveBeenCalled();
   });

@@ -14,6 +14,8 @@ import { detectAvailableAgents } from "../utils/agent-detect.js";
 import { createWizard, isTTY } from "../utils/wizard.js";
 import { detectRulesync } from "../utils/rulesync.js";
 import { offerRulesyncAdoption } from "../utils/rulesync-adopt.js";
+import { isTeamRepo, teamAdoptions } from "../utils/team-repo.js";
+import { handleTeamConfigSetup, loadPersonalConfig } from "./init-team.js";
 import { runCommand } from "../utils/process.js";
 import { getInstallCommand } from "../utils/os-detect.js";
 import { detectOsLocale, SUPPORTED_LANGUAGES } from "../utils/locale.js";
@@ -466,6 +468,31 @@ async function runWizard(config, logger) {
   return config;
 }
 
+/** HU-5403: in a team repo only the personal choices are asked: agents, languages, phone. */
+async function runPersonalWizard(config, logger) {
+  const agents = await detectAvailableAgents();
+  const available = agents.filter((a) => a.available);
+  if (available.length === 0) {
+    logger.warn("No AI agents detected. Install at least one:");
+    for (const agent of agents) logger.warn(`  ${agent.name}: ${agent.install}`);
+    return config;
+  }
+  logger.info("Detected agents:");
+  for (const agent of available) logger.info(`  OK   ${agent.name} (${agent.version})`);
+  const wizard = createWizard();
+  let pendingPhoneKey;
+  try {
+    await askAgents(wizard, available, config, logger);
+    await askLanguages(wizard, config, logger);
+    tellPhoneStep(logger);
+    pendingPhoneKey = await offerPhoneEnrollment(wizard, logger);
+  } finally {
+    wizard.close();
+  }
+  await enrollPendingPhone(pendingPhoneKey, { logger });
+  return config;
+}
+
 /**
  * Backwards-compatible alias for `writeConfig`. Pre-KJC-BUG-0036 this
  * wrapper was the *only* writer that stripped `sonarqube.enabled`
@@ -725,12 +752,13 @@ async function ensureGitignoreEntries(projectDir, logger) {
  * and (when interactive) a wizard prompt. Returns { configPath, scope }.
  * Throws when both --global and --local are passed (mutually exclusive).
  */
-export async function resolveConfigScope({ flags, interactive }) {
+export async function resolveConfigScope({ flags, interactive, teamRepo = false }) {
   if (flags?.global && flags?.local) {
     throw new Error("Cannot pass both --global and --local — pick one scope for the config.");
   }
   if (flags?.global) return { configPath: getConfigPath(), scope: "global" };
   if (flags?.local) return { configPath: getProjectConfigPath(process.cwd()), scope: "local" };
+  if (teamRepo) return { configPath: getConfigPath(), scope: "global" }; // HU-5403: the team decided the project side
   if (interactive) {
     const globalPath = getConfigPath();
     // KJC-BUG-0087: on a true first run (no global config yet) there is no
@@ -792,6 +820,9 @@ const askOnce = (question) => {
   return wizard.confirm(question, false).finally(() => wizard.close());
 };
 
+/** Non-interactive and without a config yet, the OS locale is the language of the pipeline and the HUs. */
+const applyOsLocale = (config, locale = detectOsLocale()) => Object.assign(config, { language: locale, hu_language: locale });
+
 export async function initCommand({ logger, flags = {} }) {
   // AB-B (KJC-TSK-0656): with --json, stdout is a machine contract — every
   // human log moves to stderr so the only stdout line is the summary object.
@@ -815,8 +846,16 @@ export async function initCommand({ logger, flags = {} }) {
   if (!interactive && flags.noInteractive !== true) {
     logger.info("No TTY detected — running non-interactive with defaults (pass flags to override; see kj init --help)");
   }
-  const { configPath, scope } = await resolveConfigScope({ flags, interactive });
+  const teamRepo = isTeamRepo(process.cwd());
+  const { configPath, scope } = await resolveConfigScope({ flags, interactive, teamRepo });
+  if (teamRepo && scope === "local") throw new Error("This repo is set up for Karajan by its team: its project config is the team's. kj init keeps your choices in your personal config: run it without --local.");
   logger.info(`Config scope: ${scope} → ${configPath}`);
+  // HU-5410: a team member's personal file first (loadConfig refuses the team's config without it); below, the effective config.
+  if (teamRepo) {
+    const [personalConfig, personalExists] = await Promise.all([loadPersonalConfig(), exists(configPath)]);
+    if (!interactive && !personalExists) applyOsLocale(personalConfig);
+    await handleTeamConfigSetup({ config: personalConfig, configExists: personalExists, interactive, configPath, logger, adoptions: teamAdoptions(process.cwd()), askPersonal: runPersonalWizard, write: writeInitConfig });
+  }
   const { config } = await loadConfig();
   const personal = config.harden?.personal === true; // HU-5202: no team file is written; it refuses first, a subdirectory included
   const personalRepo = personal && (isGitRepo(process.cwd()) || (await runCommand("git", ["-C", process.cwd(), "rev-parse"])).exitCode === 0);
@@ -832,18 +871,14 @@ export async function initCommand({ logger, flags = {} }) {
   const configExists = await exists(configPath);
 
   // Auto-detect language from OS locale for non-interactive mode
-  if (!interactive && !configExists) {
-    const detectedLocale = detectOsLocale();
-    config.language = detectedLocale;
-    config.hu_language = detectedLocale;
-  }
+  if (!teamRepo && !interactive && !configExists) applyOsLocale(config);
 
-  await handleConfigSetup({ config, configExists, interactive, configPath, logger });
+  if (!teamRepo) await handleConfigSetup({ config, configExists, interactive, configPath, logger });
   await ensureReviewRules(reviewRulesPath, logger);
   await ensureCoderRules(coderRulesPath, { config, projectDir: process.cwd(), logger });
   if (personalRepo) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES);
   if (!personal) await ensureGitignoreEntries(process.cwd(), logger);
-  if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive, flags.rulesync !== false);
+  if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive && !teamRepo, flags.rulesync !== false);
   await bootstrapOllama({ flags, config, logger, interactive });
 
   // Auto-detect project stack and preconfigure
@@ -870,7 +905,7 @@ export async function initCommand({ logger, flags = {} }) {
       config.development.methodology = config.development.methodology || "tdd";
     }
 
-    await writeInitConfig(configPath, config);
+    if (!teamRepo) await writeInitConfig(configPath, config); // HU-5410: in a team repo it carries the team and local layers, which never go to the personal file
   } else {
     logger.info("No project stack detected — using default configuration.");
   }
@@ -943,7 +978,7 @@ export async function initCommand({ logger, flags = {} }) {
 
   // HU-0004 (ADR 0022): before the harness writes kj's rules, so they land in
   // rulesync's source when the project adopts it.
-  if (!personal) await offerRulesyncAdoption({ projectDir: process.cwd(), flags, interactive, logger, confirm: askOnce });
+  if (!personal && !teamRepo) await offerRulesyncAdoption({ projectDir: process.cwd(), flags, interactive, logger, confirm: askOnce });
 
   // Install the quality harness (git hooks, lint/format/commit config, CI
   // quality gates, agent guidelines) through the SAME engine as `kj harden`,
@@ -961,13 +996,13 @@ export async function initCommand({ logger, flags = {} }) {
     logger.warn("Quality harness NOT installed: this is not a git repository and `git init` failed — Karajan's guarantees live in git hooks. Fix git, then run `kj harden`.");
   }
   // HU-5206: opt-in and per project, so after the repository exists.
-  await setupAiTrash({ flags, interactive, confirm: askOnce, logger, projectDir: process.cwd() });
+  await setupAiTrash({ flags, interactive: interactive && !teamRepo, confirm: askOnce, logger, projectDir: process.cwd() });
 
   // Persist any changes setupSonarQube made (token, etc.) back to disk.
   // Use writeInitConfig so the deprecated `sonarqube.enabled` key —
   // which setupSonarQube still mutates as an in-memory hint — never
   // reaches the YAML file.
-  const written = await writeInitConfig(configPath, config);
+  const written = teamRepo ? null : await writeInitConfig(configPath, config);
   // KJC-BUG-0253: said out loud, so nobody looks for the token where it was not written.
   if (written?.strippedSecrets?.length) {
     logger.info(`Kept ${written.strippedSecrets.join(", ")} out of ${configPath} (versioned with the repo); it lives in ~/.karajan/kj.config.yml`);
