@@ -1,8 +1,9 @@
-// HU-5415 (ADR 0074): `kj models`, read-only; it never changes a model itself.
+// HU-5415 (ADR 0074): `kj models`; it never changes a model itself, only `kj models accept` on the user's word (HU-5437).
 import { loadConfig } from "../config.js";
 import { effectiveRoleTables, modelRadar } from "../models/radar.js";
 import { readAllUsage, weighProposals } from "../models/usage-figures.js";
 import { retiredPins } from "../models/config-pins.js";
+import { acceptProposal, dismissProposal, withoutDismissed } from "../models/model-choices.js";
 
 const section = (title, items) => [title, ...(items.length ? items.map((i) => `  ${i}`) : ["  none"])];
 const unknown = (value, show) => (value == null ? "?" : show(value));
@@ -56,8 +57,17 @@ export async function radarWithPins({ radar = modelRadar, pins = retiredPins } =
   return result;
 }
 
-export async function modelsAction({ flags = {} } = {}) {
+export async function modelsAction({ flags = {}, action, choice } = {}) {
+  if (action) return choiceAction(action, choice);
   const { config } = await loadConfig(process.cwd());
-  const result = await radarWithPins({ radar: () => modelRadar({ tables: effectiveRoleTables(config) }) });
+  const result = withoutDismissed(await radarWithPins({ radar: () => modelRadar({ tables: effectiveRoleTables(config) }) }));
   return modelsCommand({ flags, radar: () => result });
+}
+
+// HU-5437: `kj models accept|dismiss <agent> <role> <model>`; a refused choice exits non-zero, writing nothing.
+async function choiceAction(action, choice) {
+  try {
+    if (!["accept", "dismiss"].includes(action)) throw new Error(`unknown action "${action}": use accept or dismiss`);
+    process.stdout.write(`${action === "accept" ? await acceptProposal(choice) : dismissProposal(choice)}\n`);
+  } catch (error) { process.stderr.write(`kj models: ${error.message}\n`); process.exitCode = 1; }
 }
