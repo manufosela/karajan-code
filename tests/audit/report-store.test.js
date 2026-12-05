@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import path from "node:path";
 import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { reportPaths, toStructured, prune, keepReport } from "../../src/audit/report-store.js";
+import { reportPaths, toStructured, prune, keepReport, isDesignReview } from "../../src/audit/report-store.js";
 
 describe("audit/report-store (HU-5363)", () => {
   it("reportPaths names the md and json pair after the run timestamp", () => {
@@ -105,6 +105,31 @@ describe("audit/report-store (HU-5363)", () => {
       for (let i = 0; i <= 25; i += 1) await keepReport({ projectDir, at: at(i), markdown: "m", structured: { at: at(i), mode: i === 0 ? "full" : "deterministic" } });
       const left = readdirSync(dir).filter((n) => n.endsWith(".json"));
       expect([left.length, left.includes(path.basename(reportPaths(projectDir, at(0)).json))]).toEqual([21, true]);
+    } finally { rmSync(projectDir, { recursive: true, force: true }); }
+  });
+
+  it("keepReport keeps the newest design-reviewed report and the newest full one after 20 deterministic runs (HU-5367)", async () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), "kj-keep-"));
+    const at = (i) => new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(), { dir } = reportPaths(projectDir, at(0));
+    const structured = (i) => (i === 0 ? { mode: "full", reviewed: ["design", "security"] } : i === 1 ? { mode: "full", reviewed: ["security"] } : { mode: "deterministic" });
+    try {
+      for (let i = 0; i <= 22; i += 1) await keepReport({ projectDir, at: at(i), markdown: "m", structured: { at: at(i), ...structured(i) } });
+      const left = readdirSync(dir).filter((n) => n.endsWith(".json"));
+      const kept = (i) => left.includes(path.basename(reportPaths(projectDir, at(i)).json));
+      expect([left.length, kept(0), kept(1), kept(2), kept(3)]).toEqual([22, true, true, false, true]);
+    } finally { rmSync(projectDir, { recursive: true, force: true }); }
+  });
+
+  it("a newer non-full report with design in reviewed does not displace the full design review (HU-5367)", async () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), "kj-keep-"));
+    const at = (i) => new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(), { dir } = reportPaths(projectDir, at(0));
+    const structured = (i) => (i === 0 ? { mode: "full", reviewed: ["design"] } : i === 1 ? { mode: "deterministic", reviewed: ["design"] } : { mode: "deterministic" });
+    try {
+      for (let i = 0; i <= 22; i += 1) await keepReport({ projectDir, at: at(i), markdown: "m", structured: { at: at(i), ...structured(i) } });
+      const left = readdirSync(dir).filter((n) => n.endsWith(".json"));
+      const kept = (i) => left.includes(path.basename(reportPaths(projectDir, at(i)).json));
+      expect([left.length, kept(0), kept(1)]).toEqual([21, true, false]);
+      expect([isDesignReview({ mode: "full", reviewed: ["design"] }), isDesignReview({ mode: "deterministic", reviewed: ["design"] }), isDesignReview(null)]).toEqual([true, false, false]);
     } finally { rmSync(projectDir, { recursive: true, force: true }); }
   });
 });

@@ -59,19 +59,27 @@ export function toStructured({ at, gitSha, mode, parsed = null, deterministic = 
 }
 
 const basesNewestFirst = (names) => [...new Set(names.map((n) => REPORT_NAME.exec(n)?.[1]).filter(Boolean))].toSorted().toReversed();
-/** The report files to delete so only the newest `keep` pairs remain, plus `newestFull` (HU-5366: the monthly audit counts from it). */
-export function prune(names, keep = KEEP_REPORTS, newestFull = null) {
+/** The report files to delete so only the newest `keep` pairs remain, plus the `protect`ed bases (HU-5366, HU-5367). */
+export function prune(names, keep = KEEP_REPORTS, protect = new Set()) {
   const reports = names.filter((n) => REPORT_NAME.test(n));
-  const stale = new Set(basesNewestFirst(reports).slice(keep).filter((b) => b !== newestFull));
+  const stale = new Set(basesNewestFirst(reports).slice(keep).filter((b) => !protect.has(b)));
   return reports.filter((n) => stale.has(REPORT_NAME.exec(n)[1]));
 }
 
-/** An unreadable or malformed json is not a full report: it cannot prove a full audit ran. */
-const isFull = (dir, base) => fs.readFile(path.join(dir, `${base}.json`), "utf8").then((t) => JSON.parse(t).mode === "full").catch(() => false);
-/** The base name of the newest full report among `names` in `dir`, or null. */
-async function newestFullBase(dir, names) {
-  for (const base of basesNewestFirst(names)) if (await isFull(dir, base)) return base;
-  return null;
+/** A design review: a full audit whose AI review covered design. Retention and the Steward share it (HU-5367). */
+export const isDesignReview = (report) => report?.mode === "full" && Array.isArray(report.reviewed) && report.reviewed.includes("design");
+/** An unreadable or malformed json is neither full nor design-reviewed: it proves nothing ran. */
+const readReport = (dir, base) => fs.readFile(path.join(dir, `${base}.json`), "utf8").then((t) => JSON.parse(t) ?? {}).catch(() => ({}));
+/** The bases retention keeps: the newest full report (the monthly audit) and the newest design-reviewed one (the Steward). */
+async function protectedBases(dir, names) {
+  let full = null, design = null;
+  for (const base of basesNewestFirst(names)) {
+    const report = await readReport(dir, base);
+    full ??= report.mode === "full" ? base : null;
+    design ??= isDesignReview(report) ? base : null;
+    if (full && design) break;
+  }
+  return new Set([full, design].filter(Boolean));
 }
 
 /** Writes the pair, prunes the older ones, and returns the paths. */
@@ -80,6 +88,6 @@ export async function keepReport({ projectDir, at, markdown, structured }) {
   await fs.mkdir(paths.dir, { recursive: true });
   await Promise.all([fs.writeFile(paths.md, markdown, "utf8"), fs.writeFile(paths.json, `${JSON.stringify(structured, null, 2)}\n`, "utf8")]);
   const names = await fs.readdir(paths.dir);
-  for (const name of prune(names, KEEP_REPORTS, await newestFullBase(paths.dir, names))) await fs.rm(path.join(paths.dir, name), { force: true });
+  for (const name of prune(names, KEEP_REPORTS, await protectedBases(paths.dir, names))) await fs.rm(path.join(paths.dir, name), { force: true });
   return paths;
 }

@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { ciCoverageWorkflows, coverageOnByDefault } from "./ci-coverage.js";
+import { isDesignReview } from "../audit/report-store.js";
 export const VERDICTS = { OK: "ok", BROKEN: "broken", UNKNOWN: "unknown", NOT_OBSERVABLE: "not-observable" };
 // Defaults CALIBRATED with GREBLA's measured decay (79 days without a security
 // audit; 21 days of red suite; 17 of them hiding a production bug). A project
@@ -114,7 +115,6 @@ export function evaluateSecurityAudit({ projectDir, freshness = DEFAULT_FRESHNES
   return { verdict: VERDICTS.OK, evidence: `security audit ${plural(age)} ago (${marker.at})`, remedy: null };
 }
 const AUDIT_JSON = /^audit-.+\.json$/;
-const hasDesignReview = (report) => report?.mode === "full" && Array.isArray(report.reviewed) && report.reviewed.includes("design");
 /**
  * HU-5367 — the newest report whose AI review covered design (mode "full"
  * alone does not prove it; reports without `reviewed` do not count). An absent
@@ -130,7 +130,7 @@ function readNewestDesignReview(projectDir) {
   for (const name of names.filter((n) => AUDIT_JSON.test(n)).toSorted().toReversed()) {
     let report;
     try { report = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")); } catch { return { error: `audit report ${name} unreadable` }; }
-    if (hasDesignReview(report)) return { report };
+    if (isDesignReview(report)) return { report };
   }
   return { report: null };
 }
