@@ -353,6 +353,25 @@ function takeOnBoard(ctx) {
   return takeAction({ ref: args[0], findCard: cardFinder(ctx), move, who, emit, service: key?.service, replicaBoard: externalBoardOf(config) });
 }
 
+// KJC-TSK-1886: a manager whose list() is read once; the held check of the real move reuses that read.
+const listedOnce = (manager) => {
+  let read;
+  return Object.assign(Object.create(manager), { list: () => (read ??= manager.list()) });
+};
+
+// KJC-TSK-1886 (ADR 0073): a pending card closed with done is first running, reserved to its closer.
+// A card not found, or a board offline, is left to the real move, which reports or queues it.
+// Returns the deps the real move uses: the read-once manager, or the original ones once the board changed.
+async function startBeforeDone(ctx) {
+  const { config, action, args, flags, deps } = ctx;
+  if (action !== "move" || args[1] !== "done") return deps;
+  const readOnce = deps.manager ? { ...deps, manager: listedOnce(deps.manager) } : deps;
+  const card = await cardFinder({ ...ctx, deps: readOnce })(args[0]).catch((err) => { if (isOffline(err)) { return null; } throw err; });
+  if (card?.status !== "pending") return readOnce;
+  await huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json, silent: true, release: flags.release }, deps: moveDepsOf(ctx) });
+  return deps;
+}
+
 const CARD_ACTIONS = { start: startOnBoard, take: takeOnBoard };
 
 const emitterOf = (flags) => (obj, human) => {
@@ -387,13 +406,14 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
   if (action === "list") await migrateLanePlansLoudly(projectDir);
   if (shared && action === "list") return listTeam({ projectDir, key, flags, deps });
   const legacyLocal = movesLocally(args[0], deps);
+  const moveDeps = await startBeforeDone({ config, action, args, flags, deps, shared, projectDir, who, emit, key });
   // KJC-TSK-1457 (ADR 0050): every add and move, on either board (queued ones too), leaves its card trace.
-  if (shared && action === "move" && !legacyLocal) return tracedMove(projectDir, args, await moveTeamOrQueue({ projectDir, args, flags, deps, emit, who, key }));
+  if (shared && action === "move" && !legacyLocal) return tracedMove(projectDir, args, await moveTeamOrQueue({ projectDir, args, flags, deps: moveDeps, emit, who, key }));
 
   // KJC-TSK-1257: one function per action on the local board (add also routes to the shared one).
   if (action === "list") return listLocal({ projectDir, flags });
   if (action === "add") return tracedAdd(projectDir, args, await addAction({ projectDir, board, args, flags, deps, emit, externalBoard: externalBoardOf(config) }));
-  if (action === "move") return tracedMove(projectDir, args, await moveLocal({ projectDir, args, flags, deps, emit }));
+  if (action === "move") return tracedMove(projectDir, args, await moveLocal({ projectDir, args, flags, deps: moveDeps, emit }));
   if (CARD_ACTIONS[action]) return CARD_ACTIONS[action]({ config, args, flags, deps, shared, projectDir, who, emit, key });
 
   // HU-3533: the tier a card was planned with, whatever board keeps it (the Sentinel asks this).
