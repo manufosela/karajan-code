@@ -56,11 +56,20 @@ export function toStructured({ at, gitSha, mode, parsed = null, deterministic = 
   return { at, gitSha, mode, summary, findings };
 }
 
-/** The report files to delete so only the newest `keep` pairs remain. */
-export function prune(names, keep = KEEP_REPORTS) {
+const basesNewestFirst = (names) => [...new Set(names.map((n) => REPORT_NAME.exec(n)?.[1]).filter(Boolean))].toSorted().toReversed();
+/** The report files to delete so only the newest `keep` pairs remain, plus `newestFull` (HU-5366: the monthly audit counts from it). */
+export function prune(names, keep = KEEP_REPORTS, newestFull = null) {
   const reports = names.filter((n) => REPORT_NAME.test(n));
-  const stale = new Set([...new Set(reports.map((n) => REPORT_NAME.exec(n)[1]))].toSorted().toReversed().slice(keep));
+  const stale = new Set(basesNewestFirst(reports).slice(keep).filter((b) => b !== newestFull));
   return reports.filter((n) => stale.has(REPORT_NAME.exec(n)[1]));
+}
+
+/** An unreadable or malformed json is not a full report: it cannot prove a full audit ran. */
+const isFull = (dir, base) => fs.readFile(path.join(dir, `${base}.json`), "utf8").then((t) => JSON.parse(t).mode === "full").catch(() => false);
+/** The base name of the newest full report among `names` in `dir`, or null. */
+async function newestFullBase(dir, names) {
+  for (const base of basesNewestFirst(names)) if (await isFull(dir, base)) return base;
+  return null;
 }
 
 /** Writes the pair, prunes the older ones, and returns the paths. */
@@ -68,6 +77,7 @@ export async function keepReport({ projectDir, at, markdown, structured }) {
   const paths = reportPaths(projectDir, at);
   await fs.mkdir(paths.dir, { recursive: true });
   await Promise.all([fs.writeFile(paths.md, markdown, "utf8"), fs.writeFile(paths.json, `${JSON.stringify(structured, null, 2)}\n`, "utf8")]);
-  for (const name of prune(await fs.readdir(paths.dir))) await fs.rm(path.join(paths.dir, name), { force: true });
+  const names = await fs.readdir(paths.dir);
+  for (const name of prune(names, KEEP_REPORTS, await newestFullBase(paths.dir, names))) await fs.rm(path.join(paths.dir, name), { force: true });
   return paths;
 }

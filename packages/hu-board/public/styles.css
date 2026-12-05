@@ -879,8 +879,6 @@ a:hover {
 .gov-scroll { overflow-x: auto; max-width: 100%; }
 .gov-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .gov-table th, .gov-table td { padding: 0.4rem 0.6rem; text-align: left; border-bottom: 1px solid rgba(128, 128, 128, 0.25); white-space: nowrap; }
-/* HU-5366: projects whose latest audit has high or critical findings, on the Audit entry. */
-.nav-count { display: inline-block; margin-left: 0.35rem; padding: 0 0.4rem; border-radius: 999px; font-size: 0.75rem; background: #b42318; color: #fff; } /* 6.6:1 */
 .gov-badge { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 999px; font-size: 0.75rem; border: 1px solid currentColor; }
 .gov-badge--deny { color: #e5484d; }
 .gov-badge--warn { color: #d9a400; }

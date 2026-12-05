@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import path from "node:path";
-import { reportPaths, toStructured, prune } from "../../src/audit/report-store.js";
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { reportPaths, toStructured, prune, keepReport } from "../../src/audit/report-store.js";
 
 describe("audit/report-store (HU-5363)", () => {
   it("reportPaths names the md and json pair after the run timestamp", () => {
@@ -89,5 +91,17 @@ describe("audit/report-store (HU-5363)", () => {
     const names = ["audit-1.md", "audit-1.json", "audit-3.md", "audit-3.json", "audit-2.json", "audit-2.md", "notes.txt"];
     expect(prune(names, 2).toSorted()).toEqual(["audit-1.json", "audit-1.md"]);
     expect(prune(names, 20)).toEqual([]);
+  });
+
+  it("keepReport keeps the full report after 25 deterministic ones (HU-5366)", async () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), "kj-keep-"));
+    const at = (i) => new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(), { dir } = reportPaths(projectDir, at(0));
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "audit-0-bad.json"), "{bad"); // unreadable: never counts as full
+      for (let i = 0; i <= 25; i += 1) await keepReport({ projectDir, at: at(i), markdown: "m", structured: { at: at(i), mode: i === 0 ? "full" : "deterministic" } });
+      const left = readdirSync(dir).filter((n) => n.endsWith(".json"));
+      expect([left.length, left.includes(path.basename(reportPaths(projectDir, at(0)).json))]).toEqual([21, true]);
+    } finally { rmSync(projectDir, { recursive: true, force: true }); }
   });
 });

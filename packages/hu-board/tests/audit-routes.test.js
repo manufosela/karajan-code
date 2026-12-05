@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import express from "express";
 import request from "supertest";
-import { createAuditRouter, createAuditAlertsRouter } from "../src/routes/audit.js";
+import { createAuditRouter } from "../src/routes/audit.js";
 const fsFault = vi.hoisted(() => ({ readdir: null }));
 vi.mock("node:fs/promises", async (orig) => ((real) => ({ ...real, readdir: (...a) => (fsFault.readdir ? Promise.reject(fsFault.readdir) : real.readdir(...a)) }))(await orig()));
 let projectDir, app;
@@ -47,22 +47,5 @@ describe("GET /api/audit/:slug/:stamp", () => {
   it("rejects a stamp that tries to leave the reports dir", async () => {
     seed();
     for (const stamp of ["..%2F..%2Fsecret", "..", "a.b"]) expect((await request(app).get(`/api/audit/proj/${stamp}`)).status).toBe(400);
-  });
-});
-describe("GET /api/audit-alerts (HU-5366)", () => {
-  it("lists only the known projects whose latest report has critical or high findings", async () => {
-    seed();
-    const alerts = express().use("/api/audit-alerts", createAuditAlertsRouter({ dirOf: (s) => (s === "proj" ? projectDir : null), slugs: () => ["proj", "other"] }));
-    expect((await request(alerts).get("/api/audit-alerts")).body).toEqual([{ slug: "proj", at: "2026-12-02T10:00:00.000Z", critical: 2, high: 0 }]);
-  });
-  it("reads only the latest report: a bad old one is ignored, a bad latest one is flagged", async () => {
-    seed(); const dir = join(projectDir, ".karajan", "audit-reports"), log = { warn: vi.fn() };
-    writeFileSync(join(dir, "audit-2026-11-30T10-00-00-000Z.json"), "{bad"); // an old bad report
-    const alerts = () => request(express().use("/", createAuditAlertsRouter({ dirOf: () => projectDir, slugs: () => ["proj"], log }))).get("/");
-    expect((await alerts()).body).toEqual([{ slug: "proj", at: "2026-12-02T10:00:00.000Z", critical: 2, high: 0 }]);
-    writeFileSync(join(dir, "audit-2026-12-03T10-00-00-000Z.json"), "{bad");
-    expect((await alerts()).body).toEqual([{ slug: "proj", error: true }]);
-    fsFault.readdir = Object.assign(new Error("EACCES"), { code: "EACCES" }); rmSync(join(dir, "audit-2026-12-03T10-00-00-000Z.json")); // an unreadable dir is flagged too
-    expect((await alerts()).body).toEqual([{ slug: "proj", error: true }]);
   });
 });

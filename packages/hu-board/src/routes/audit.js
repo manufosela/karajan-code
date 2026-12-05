@@ -3,37 +3,17 @@ import { Router } from "express";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { projectDirForSlug } from "../project-dir.js";
-import { getProjects } from "../db.js";
 const STAMP = /^[0-9A-Za-z-]+$/, REPORT = /^audit-([0-9A-Za-z-]+)\.json$/;
 const readReport = async (dir, stamp) => ({ stamp, ...JSON.parse(await readFile(join(dir, `audit-${stamp}.json`), "utf8")) });
 /** The stamps of the last 20 reports, newest first; only a missing dir means none, null when it cannot be read. */
 const stampsIn = async (dir) => (await readdir(dir).catch((err) => (err.code === "ENOENT" ? [] : null)))?.map((n) => REPORT.exec(n)?.[1]).filter(Boolean).toSorted().toReversed().slice(0, 20);
-const reportsDirOf = (projectDir) => join(projectDir, ".karajan", "audit-reports");
-/** HU-5366: the last reports of a project, newest first; null when they cannot be read. */
-export async function recentReports(projectDir) {
-  const dir = reportsDirOf(projectDir), stamps = await stampsIn(dir);
-  return stamps && Promise.all(stamps.map((s) => readReport(dir, s)));
-}
-const latestReport = async (dir) => { const [stamp] = (await stampsIn(dir)) ?? await Promise.reject(new Error("the audit reports could not be read")); return stamp && readReport(dir, stamp); };
-const knownSlugs =() => getProjects().filter((p) => !p.is_test).map((p) => p.id);
-/** HU-5366: GET /api/audit-alerts → [{ slug, at, critical, high }] of the projects whose latest report has critical or high findings; { slug, error } when it cannot be read. */
-export function createAuditAlertsRouter({ dirOf = projectDirForSlug, slugs = knownSlugs, log = console } = {}) {
-  const alertOf = async (slug) => {
-    const dir = dirOf(slug);
-    const latest = dir && (await latestReport(reportsDirOf(dir)).catch((err) => { log.warn(`[audit-alerts] ${slug}: ${err.message}`); return { error: true }; }));
-    if (latest?.error === true) return { slug, error: true };
-    const { critical = 0, high = 0 } = latest?.summary ?? {};
-    return critical + high > 0 ? { slug, at: latest.at, critical, high } : null;
-  };
-  return Router().get("/", async (_req, res) => res.json((await Promise.all(slugs().map(alertOf))).filter(Boolean)));
-}
 /** @param {{ dirOf?: (slug: string) => string|null }} [deps] */
 export function createAuditRouter({ dirOf = projectDirForSlug } = {}) {
   const router = Router();
   const withDir = (handler) => async (req, res) => {
     const projectDir = dirOf(req.params.slug);
     if (!projectDir) return res.status(404).json({ ok: false, error: `project "${req.params.slug}" not found` });
-    return handler(req, res, reportsDirOf(projectDir));
+    return handler(req, res, join(projectDir, ".karajan", "audit-reports"));
   };
   router.get("/:slug", withDir(async (req, res, dir) => {
     const stamps = await stampsIn(dir);

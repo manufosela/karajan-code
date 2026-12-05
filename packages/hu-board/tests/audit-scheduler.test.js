@@ -1,6 +1,9 @@
 // HU-5366 — the board audits its projects itself: one at a time, only when idle, full monthly, deterministic weekly.
 import { describe, it, expect, vi } from "vitest";
-import { auditDue, createAuditTick, startAuditScheduler } from "../src/audit-scheduler.js";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { auditDue, createAuditTick, keptReports, startAuditScheduler } from "../src/audit-scheduler.js";
 
 const DAY = 24 * 60 * 60 * 1000, NOW = Date.parse("2026-12-05T10:00:00.000Z");
 const ago = (days, mode) => ({ at: new Date(NOW - days * DAY).toISOString(), mode });
@@ -20,6 +23,16 @@ describe("auditDue", () => {
     expect(auditDue([ago(8, "full")], NOW)).toBe("deterministic");
     expect(auditDue([ago(2, "security"), ago(20, "full")], NOW)).toBeNull();
   });
+});
+
+describe("keptReports", () => {
+  it("finds the full report kept beyond the newest 20: 25 deterministic ones after it schedule no full audit", async () => {
+    const projectDir = mkdtempSync(join(tmpdir(), "kj-sched-")), dir = join(projectDir, ".karajan", "audit-reports");
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i <= 25; i += 1) writeFileSync(join(dir, `audit-2026-12-01T00-${String(i).padStart(2, "0")}.json`), JSON.stringify(ago(4, i === 0 ? "full" : "deterministic")));
+    try { expect(auditDue(await keptReports(projectDir), NOW)).toBeNull(); } finally { rmSync(projectDir, { recursive: true, force: true }); }
+  });
+  it("is empty without a reports dir", async () => expect(await keptReports(join(tmpdir(), "kj-none-5366"))).toEqual([]));
 });
 
 describe("createAuditTick", () => {

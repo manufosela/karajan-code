@@ -12,7 +12,7 @@ import ragRoutes from './routes/rag.js';
 import usageRoutes from './routes/usage.js';
 import quotaRoutes from './routes/quota.js';
 import wikiRoutes from './routes/wiki.js';
-import auditRoutes, { createAuditAlertsRouter } from './routes/audit.js';
+import auditRoutes from './routes/audit.js';
 import governanceRoutes from './routes/governance.js';
 import lanesRoutes from './routes/lanes.js';
 import accountsRoutes from './routes/accounts.js';
@@ -319,7 +319,6 @@ async function main() {
   app.use('/api/usage', authMiddleware(), usageRoutes);
   app.use('/api/quota', authMiddleware(), quotaRoutes);
   app.use('/api/wiki', authMiddleware(), wikiRoutes);
-  app.use('/api/audit-alerts', authMiddleware(), createAuditAlertsRouter());
   app.use('/api/audit', authMiddleware(), auditRoutes);
   app.use('/api/governance', authMiddleware(), governanceRoutes);
   app.use('/api/lanes', authMiddleware(), lanesRoutes);
