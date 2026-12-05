@@ -10,6 +10,7 @@ import { WALL_DRONE_TRIP_MS, droneTrips, tripFor, wallDroneAt } from './wall-dro
 import { createWallDrone } from './wall-drone-mesh.js';
 import { beamAt } from './sentinel-beam.js';
 import { createSentinelBeam } from './sentinel-beam-mesh.js';
+import { lookoutBeamAt, withLookoutBeam } from './lookout-beams.js'; // KJC-TSK-1874
 import { createPlumbersFloor } from './plumbers-floor.js';
 import { createCoffeeFloor } from './coffee-floor.js';
 import { createBenchNotes } from './bench-notes.js';
@@ -68,6 +69,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   let beat = null; // KJC-TSK-1490: the act of the method Karajan answers
   let pressed = null; // KJC-TSK-1659: when Karajan last pressed the booth's button (someone came in)
   let visits = {}; // KJC-TSK-1517: the pieces out at a workshop, by piece
+  let lookoutBeams = {}; // KJC-TSK-1874: the Ledger's and the Steward's beams from the lookout, by piece
   let reviews = {}; // KJC-TSK-1595: the AI review pieces out, by lane
   let gatesLit = new Set();
   let box = mailboxOf(initial.lanes ?? []); // KJC-TSK-1540: pending handoffs by lane
@@ -149,6 +151,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   const floor = createAgentsFloor({ scene, camera, xOf: hall.xOf, zOf: hall.zOf, origin, avatar, doorOf: () => boothAt(hall.count()) }, working, performance.now());
   const wallDrone = createWallDrone(scene); // KJC-TSK-1832: the one drone that carries the cards
   const sentinelBeam = createSentinelBeam(scene); // KJC-TSK-1843: its watch beam on the host it checks
+  const lookoutMeshes = { ledger: createSentinelBeam(scene), steward: createSentinelBeam(scene) }; // KJC-TSK-1874
   let errands = []; // the card trips, in the order they came
   const sendDrone = (event, now) => {
     const trip = tripFor(event, now);
@@ -374,6 +377,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       index = withIndex(index, event, now);
       beat = withBeat(beat, event, now);
       visits = withVisit(visits, event, now);
+      lookoutBeams = withLookoutBeam(lookoutBeams, event, now); // KJC-TSK-1874
       reviews = withReviews(reviews, event, now); // KJC-TSK-1595
       tell(settle().ordered); // KJC-TSK-1608: top down, the newest first
     },
@@ -416,6 +420,8 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       // KJC-TSK-1843 (#5091): the beam lands on the seat of the very host session it checks.
       const seatOf = (sid) => floor.present().find((w) => w.role === 'host' && w.id === sid)?.slot;
       sentinelBeam.show(beamAt(watch, now, hall.xOf, hall.zOf, seatOf), now);
+      // KJC-TSK-1874: the Ledger's and the Steward's beams, next to the Sentinel's.
+      for (const [piece, beamMesh] of Object.entries(lookoutMeshes)) beamMesh.show(lookoutBeamAt(lookoutBeams[piece], now, hall.xOf, hall.zOf), now);
       // KJC-TSK-1584: it blinks its own light each time it lets a host's call through.
       const watchLight = lights.sentinel ?? DARK;
       pieces.sentinel.setLight(Math.max(watchLight.gold, blinkAt(watch, now)), watchLight.red);
