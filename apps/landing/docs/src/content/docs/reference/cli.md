@@ -468,7 +468,7 @@ kj roles [subcommand] [role]
 | `refactorer` | Code quality improvement |
 | `sonar` | Static analysis |
 | `reviewer` | Code review |
-| `tester` | Test quality gate |
+| `tester` | Writes the card's failing tests first (`kj test --card`), then checks test quality |
 | `security` | OWASP security audit |
 | `solomon` | Conflict resolution |
 | `commiter` | Git automation |

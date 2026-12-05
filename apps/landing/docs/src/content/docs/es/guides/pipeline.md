@@ -27,7 +27,7 @@ intent? → discover? → hu-reviewer? → triage → domain-curator? → resear
 | **sonar** | Ejecuta análisis estático SonarQube y quality gates | On (si configurado) |
 | **impeccable** | Auditoría automatizada de diseño UI/UX — accesibilidad, rendimiento, theming, responsive, anti-patrones. Incluye WebPerf Quality Gate (v1.45.0): Core Web Vitals (LCP, CLS, INP) via Chrome DevTools MCP + WebPerf Snippets, con umbrales configurables | Off |
 | **reviewer** | Revisión de código con perfiles de exigencia configurables | **Siempre activo** |
-| **tester** | Quality gate de tests y verificación de cobertura | **On** |
+| **tester** | Escribe primero los tests en rojo de la card (`kj test --card`) y luego revisa su calidad y cobertura | **On** |
 | **security** | Auditoría de seguridad OWASP | **On** |
 | **solomon** | Pipeline Boss & Árbitro — evalúa cada rechazo del reviewer, clasifica issues, puede anular bloqueos por estilo. 6 reglas con control inteligente de iteraciones | **On** |
 | **commiter** | Automatización de git commit, push y PR tras aprobación | Off |
