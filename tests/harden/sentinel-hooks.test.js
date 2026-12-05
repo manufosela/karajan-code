@@ -12,6 +12,7 @@ import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { declareTestIdentity } from "./_test-identity.js";
 import { wireLegacy } from "./_legacy-wiring.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { markCardsTaken } from "./_taken-cards.js";
 import { pinSentinelLanguage } from "./_sentinel-lang.js";
 
 pinSentinelLanguage("es");
@@ -44,6 +45,7 @@ beforeEach(() => {
   stopScript = path.join(dir, ".karajan", "harness", "stop.mjs");
   statePath = path.join(dir, ".karajan", "harness", "sentinel-state.json");
   fs.writeFileSync(statePath, JSON.stringify({ sessions: { s1: { edited_sources: [], edited_tests: [], escapes: [], errors: [], blocks: 0, rag_index_empty: true } } }));
+  markCardsTaken(dir, ["KJC-TSK-0001", "KJC-TSK-0002"], ["s1", "s2"]);
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 

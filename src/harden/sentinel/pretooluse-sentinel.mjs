@@ -29,6 +29,35 @@ const isPublish = isPublishCommand;
 // The store directory itself counts too (rm -rf, mv or ln -s on it would redirect the store).
 const PROTECTED = /\.claude\/settings(\.local)?\.json\b|\.karajan\/(hooks|harness)\/|\.karajan\/reviews(?=[/"'\s;&|<>()`]|$)/;
 const VERDICT_STORE = ".karajan/reviews";
+// KJC-BUG-0207: a kj that cannot START (not a verdict) and the file that breaks it.
+// Node locates an ESM module's error as file:///path.js:124, which is not a file path.
+// An ESM startup error names its file only in a stack frame: `at file:///x.js:3:7`
+// or `at fn (/x.js:3:7)`. The location is kept as `path:line`; node: internals never match.
+// The line's end decides the shape, so the engine never guesses the split: a parenthesized
+// frame always ends with ")", a bare one never does (it ends with `:line:column`). A path
+// with parentheses then reads whole in either shape.
+const FRAME_CALL = /^at .+? \(((?:file:\/\/)?\/.+\.(?:m?js|cjs|ts)):(\d+):\d+\)$/;
+const FRAME_BARE = /^at ((?:file:\/\/)?\/.+\.(?:m?js|cjs|ts)):(\d+):\d+$/;
+const frameAt = (line) => {
+  const m = (line.endsWith(")") ? FRAME_CALL : FRAME_BARE).exec(line);
+  return m ? `${m[1]}:${m[2]}` : "";
+};
+// The error header names the broken file as `path:line`, an absolute path with
+// spaces included (or a file:// URL). It outranks any frame of the requiring module.
+const HEADER = /^(?:(?:file:\/\/)?\/.+|[^ ]+)\.(?:m?js|cjs|ts):\d+$/;
+// Frames only point at the failing source for SyntaxError and ReferenceError. For
+// module-resolution errors they point at the requiring caller, so only the header counts.
+const brokenAt = (lines, { frames = false } = {}) =>
+  lines.find((l) => HEADER.test(l)) || (frames ? lines.map(frameAt).find(Boolean) : "") || "";
+const kjBrokenBy = (stderr) => {
+  const err = String(stderr || "");
+  const broken = /SyntaxError|ReferenceError|Cannot find module|ERR_MODULE_NOT_FOUND|ERR_REQUIRE_ESM/.exec(err);
+  const frames = broken?.[0] === "SyntaxError" || broken?.[0] === "ReferenceError";
+  const at = broken ? brokenAt(err.split("\n").map((l) => l.trim()), { frames }) : "";
+  const asPath = (p) => (p.startsWith("file:") ? fileURLToPath(p) : p);
+  const brokenFile = at ? asPath(at.slice(0, at.lastIndexOf(":"))) : "";
+  return { broken, at, brokenFile };
+};
 let raw = "";
 process.stdin.on("data", (d) => { raw += d; });
 process.stdin.on("end", () => {
@@ -49,6 +78,11 @@ process.stdin.on("end", () => {
     // HU-5235 (ADR 0071): what the lane guard could not read and let through (i18n keys), and the one JSON a run prints.
     const unread = [];
     const out = {};
+    // One hookSpecificOutput per run: later texts append to earlier ones instead of overwriting them.
+    const addContext = (text) => {
+      const prev = out.hookSpecificOutput?.additionalContext;
+      out.hookSpecificOutput = { hookEventName: "PreToolUse", additionalContext: prev ? prev + "\n" + text : text };
+    };
     const warnUnread = () => {
       // No text of the command (it may carry secrets): a short hash tells repeats apart.
       const sha = createHash("sha256").update(String(input.command)).digest("hex").slice(0, 12);
@@ -58,7 +92,7 @@ process.stdin.on("end", () => {
       const fresh = unread.filter((kind) => !told[kind]);
       if (fresh.length === 0) return;
       for (const kind of fresh) told[kind] = true;
-      out.hookSpecificOutput = { hookEventName: "PreToolUse", additionalContext: fresh.map((kind) => t(kind + "_warn", lang) + doc("cross-lane")).join("\n") };
+      addContext(fresh.map((kind) => t(kind + "_warn", lang) + doc("cross-lane")).join("\n"));
       try { save(st); } catch { /* unsaved: it is said again */ }
     };
     process.on("exit", (code) => {
@@ -523,15 +557,10 @@ process.stdin.on("end", () => {
         // para arreglar el fichero, y el remedio que sugeria (kj policy check)
         // tampoco arrancaba. Se avisa fuerte y se deja pasar: el resto de este
         // guard sigue vigente, que es lo que protege el metodo.
-        const broken = /SyntaxError|ReferenceError|Cannot find module|ERR_MODULE_NOT_FOUND|ERR_REQUIRE_ESM/.exec(String(pres.stderr || ""));
         // Abrir el gate entero seria un bypass a la carta (romper un modulo y
         // seguir sin policy), catch de la review. Se permite EXACTAMENTE una
         // cosa: editar el fichero que rompe kj. Lo demas sigue denegado.
-        const at = broken ? (String(pres.stderr || "").split("\n").map((l) => l.trim()).find((l) => /^[^ ]+\.(m?js|cjs|ts):\d+$/.test(l)) || "") : "";
-        // Node localiza los errores de un modulo ESM como file:///ruta.js:124,
-        // y esa forma no es una ruta de fichero (catch de la review).
-        const asPath = (p) => (p.startsWith("file:") ? fileURLToPath(p) : p);
-        const brokenFile = at ? asPath(at.slice(0, at.lastIndexOf(":"))) : "";
+        const { broken, at, brokenFile } = kjBrokenBy(pres.stderr);
         if (broken) {
           const target = input.file_path || input.notebook_path || "";
           const repairing = EDIT_TOOLS.includes(tool) && brokenFile && target && resolve(String(target)) === resolve(brokenFile);
@@ -683,6 +712,37 @@ process.stdin.on("end", () => {
                 : "";
               console.error(t("rag_unanswered", lang, { file: rel, outside }) + doc("rag-first"));
               process.exit(2);
+            }
+          }
+        }
+        // KJC-TSK-1887 (ADR 0073): the first code edit of a session takes the branch's card
+        // (kj hu take), once per card; a card kj cannot take stops the edit, nothing recorded.
+        // It runs last: once every other pre-edit gate of this block has passed.
+        if (card) {
+          const ts = load();
+          const taken = (session(ts, sid).taken ||= {});
+          if (!taken[card]) {
+            const took = spawnSync("kj", ["hu", "take", card, "--json"], { cwd: top, encoding: "utf8" });
+            const lines = (s) => String(s || "").trim().split(String.fromCharCode(10));
+            // KJC-BUG-0207: a kj broken by the very file being edited lets that repair through,
+            // card not recorded: the next edit, with kj repaired, takes it.
+            const { broken, at, brokenFile } = took.status === 0 ? {} : kjBrokenBy(took.stderr);
+            const target = input.file_path || input.notebook_path || "";
+            const repairing = !!(broken && brokenFile && target && resolve(String(target)) === resolve(brokenFile));
+            if (repairing) {
+              console.error(t("kj_broken_repair", lang, { error: broken[0], where: at ? t("kj_broken_at", lang, { at }) : "" }) + doc("policy"));
+            } else if (took.status !== 0) {
+              const last = (s) => lines(s).map((l) => l.trim()).findLast(Boolean);
+              const reason = last(took.stderr) || last(took.stdout) || "kj did not answer";
+              console.error(t("card_take", lang, { card, reason }) + doc("card-first"));
+              process.exit(2);
+            } else {
+              taken[card] = Date.now();
+              save(ts);
+              const line = lines(took.stdout).reverse().find((l) => l.startsWith("{"));
+              let replica = null;
+              try { replica = line ? JSON.parse(line).replica ?? null : null; } catch { /* no JSON: no replica */ }
+              if (typeof replica === "string" && replica.trim()) addContext(replica);
             }
           }
         }

@@ -10,6 +10,7 @@ import path from "node:path";
 import { spawnSync, execSync } from "node:child_process";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { markCardsTaken } from "./_taken-cards.js";
 
 let dir, gate, post;
 const env = {};
@@ -33,6 +34,7 @@ beforeEach(() => {
   placeGuardCopies(dir);
   gate = path.join(dir, ".karajan", "harness", "pretooluse-sentinel.mjs");
   post = path.join(dir, ".karajan", "harness", "posttooluse.mjs");
+  markCardsTaken(dir, ["KJC-TSK-0042"]);
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 

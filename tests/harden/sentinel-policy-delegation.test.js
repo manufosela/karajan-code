@@ -12,6 +12,7 @@ import path from "node:path";
 import { spawnSync, execSync } from "node:child_process";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { markCardsTaken } from "./_taken-cards.js";
 
 let dir, gate, statePath;
 const run = (script, payload, env = {}) =>
@@ -47,6 +48,7 @@ beforeEach(() => {
   // covers src/: an escape here would add a `kj policy seal` call and clobber
   // the fake kj's captured arguments.
   fs.writeFileSync(statePath, JSON.stringify({ sessions: { s1: { edited_sources: [], edited_tests: [], escapes: [], errors: [], blocks: 0, rag_hits: ["src/a.js"], rag_queries: [{ ts: 0, text: "q", hits: ["src/a.js"] }] } } }));
+  markCardsTaken(dir, ["KJC-TSK-0001"]);
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
