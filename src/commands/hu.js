@@ -365,10 +365,13 @@ const listedOnce = (manager) => {
 async function startBeforeDone(ctx) {
   const { config, action, args, flags, deps } = ctx;
   if (action !== "move" || args[1] !== "done") return deps;
+  // Routed as the final move is: a move it refuses writes nothing first.
+  const local = !ctx.shared || movesLocally(args[0], deps);
   const readOnce = deps.manager ? { ...deps, manager: listedOnce(deps.manager) } : deps;
-  const card = await cardFinder({ ...ctx, deps: readOnce })(args[0]).catch((err) => { if (isOffline(err)) { return null; } throw err; });
+  const findCard = deps.findCard ?? (local ? findLocalCard(ctx.projectDir) : findSharedCard(readOnce));
+  const card = await findCard(args[0]).catch((err) => { if (isOffline(err)) { return null; } throw err; });
   if (card?.status !== "pending") return readOnce;
-  await huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json, silent: true, release: flags.release }, deps: moveDepsOf(ctx) });
+  await huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json, silent: true, release: flags.release }, deps: { ...deps, routeLocal: local } });
   return deps;
 }
 
@@ -583,7 +586,8 @@ async function findHuToMove(projectDir, ref) {
 // KJC-TSK-1372: a card as `kj hu start` reads it, from either board; null when there is none.
 const findSharedCard = (deps) => async (ref) => {
   const rows = await deps.manager.list();
-  const row = rows.find((r) => r.short_id.toLowerCase() === String(ref).toLowerCase());
+  const id = String(canonicalIdOf(deps.manager, ref)).toLowerCase();
+  const row = rows.find((r) => r.short_id.toLowerCase() === id);
   return row ? { id: row.short_id, title: row.title, status: row.status, claimed_by: row.claimed_by, external_ref: row.ref ?? null } : null;
 };
 const findLocalCard = (projectDir) => async (ref) => {

@@ -44,5 +44,20 @@ describe("kj hu move done on a pending card", () => {
     };
     expect(await hu("move", ["HU-7", "done"], shared)).toMatchObject({ id: "HU-7", status: "done" });
     expect(calls).toEqual(["claim", "running", "done"]);
+    // Codex on #5435: the other id form the board accepts (#7) takes the same step.
+    calls.length = 0;
+    expect(await hu("move", ["#7", "done"], shared)).toMatchObject({ id: "HU-7", status: "done" });
+    expect(calls).toEqual(["claim", "running", "done"]);
+  });
+
+  // Codex on #5435: the step follows the board the final move goes to; a move it refuses writes nothing.
+  it("with the shared board on, a local card named by its canonical id is refused untouched", async () => {
+    await hu("add", ["Login"], local);
+    const { listPlans, loadPlan } = await import("../../src/plan/plan-store.js");
+    const [meta] = await listPlans(dir);
+    const canonical = (await loadPlan(dir, meta.planId)).hus[0].id;
+    const shared = { ...local, boardConfig: async () => ({ backend: "github", repo: "acme/app" }), listTeamHus: async () => [], writeMirror: async () => {} };
+    await expect(hu("move", [canonical, "done"], shared)).rejects.toThrow(/not a shared-board HU/);
+    expect((await loadPlan(dir, meta.planId)).hus[0].status).toBe("pending");
   });
 });
