@@ -298,8 +298,7 @@ describe("initCommand", () => {
     isTeamRepo.mockReturnValue(true);
     teamAdoptions.mockReturnValue(["policy"]);
     isTTY.mockReturnValue(true);
-    const { loadGlobalConfigFile } = await import("../src/config/loader.js");
-    loadGlobalConfigFile.mockResolvedValue({ max_iterations: 9 });
+    (await import("../src/config/loader.js")).loadGlobalConfigFile.mockResolvedValue({ max_iterations: 9 });
     // The team's project config and no global one: loadConfig throws until the global file is written.
     loadConfig.mockImplementation(async () => {
       if (writeConfig.mock.calls.length === 0) throw new Error("Local config found but no global config exists.");
@@ -318,6 +317,7 @@ describe("initCommand", () => {
     expect(logger.info).toHaveBeenCalledWith("This repo is already set up for Karajan by its team: adopting policy.");
     expect(select).toHaveBeenCalledTimes(4);
     expect(wizard.confirm.mock.calls.map(([q]) => q).join("\n")).not.toMatch(/Reconfigure|Adopt rulesync|triage|SonarQube|HU Board/);
+    expect(wizard.confirm.mock.calls.every(([q]) => /phone/i.test(q))).toBe(true); // nothing else is asked: commands, ai-trash
     const written = writeConfig.mock.calls[0][1];
     expect([written.coder, written.reviewer, written.language, written.hu_language, written.max_iterations]).toEqual(["codex", "claude", "en", "en", 9]);
     expect(writeConfig).toHaveBeenCalledTimes(1); // HU-5410: only the personal file

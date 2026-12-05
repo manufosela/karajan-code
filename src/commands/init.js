@@ -878,7 +878,7 @@ export async function initCommand({ logger, flags = {} }) {
   await ensureCoderRules(coderRulesPath, { config, projectDir: process.cwd(), logger });
   if (personalRepo) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES);
   if (!personal) await ensureGitignoreEntries(process.cwd(), logger);
-  if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive, flags.rulesync !== false);
+  if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive && !teamRepo, flags.rulesync !== false);
   await bootstrapOllama({ flags, config, logger, interactive });
 
   // Auto-detect project stack and preconfigure
@@ -996,7 +996,7 @@ export async function initCommand({ logger, flags = {} }) {
     logger.warn("Quality harness NOT installed: this is not a git repository and `git init` failed — Karajan's guarantees live in git hooks. Fix git, then run `kj harden`.");
   }
   // HU-5206: opt-in and per project, so after the repository exists.
-  await setupAiTrash({ flags, interactive, confirm: askOnce, logger, projectDir: process.cwd() });
+  await setupAiTrash({ flags, interactive: interactive && !teamRepo, confirm: askOnce, logger, projectDir: process.cwd() });
 
   // Persist any changes setupSonarQube made (token, etc.) back to disk.
   // Use writeInitConfig so the deprecated `sonarqube.enabled` key —
