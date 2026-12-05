@@ -21,8 +21,8 @@ async function findAndMove({ ref, findCard, move, who }) {
   const card = await findCard(ref);
   refuseUntakeable(ref, card, who);
   const mine = Boolean(who) && card.status === "running" && card.claimed_by === who;
-  if (!mine) await move();
-  return { card, taken: !mine };
+  const moved = mine ? null : await move();
+  return { card, taken: !mine, warning: moved?.warning ?? null };
 }
 
 /**
@@ -39,8 +39,8 @@ export async function takeAction({ ref, findCard, move, who, emit, service = "th
     if (!isOffline(err)) throw err;
     throw new Error(`${service} did not answer (${err.message}): reconnect it and run again; ${ref} was not taken, and kj does not work a card it could not mark in progress`, { cause: err });
   }
-  const { card, taken } = result;
+  const { card, taken, warning } = result;
   const replica = replicaOrder(card, replicaBoard);
-  const human = [`✓ ${card.id} is in progress`, replica && `→ ${replica}`].filter(Boolean).join("\n");
-  return emit({ id: card.id, status: "running", taken, replica }, human);
+  const human = [`✓ ${card.id} is in progress`, warning && `⚠ ${warning}`, replica && `→ ${replica}`].filter(Boolean).join("\n");
+  return emit({ id: card.id, status: "running", taken, replica, warning }, human);
 }

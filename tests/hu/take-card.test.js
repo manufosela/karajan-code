@@ -3,6 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { huCommand } from "../../src/commands/hu.js";
 import { takeAction } from "../../src/hu/take-card.js";
 
@@ -39,6 +41,20 @@ describe("takeAction", () => {
     const offline = () => { const e = new Error("dial tcp: no such host"); e.name = "BoardOfflineError"; throw e; };
     await expect(harness(card()).run({ move: offline, service: "GitHub" })).rejects.toThrow(/GitHub did not answer.*reconnect it.*HU-7 was not taken/);
     await expect(harness(card()).run({ findCard: offline, service: "GitHub" })).rejects.toThrow(/reconnect it/);
+  });
+
+  it("a card the board moved but could not reserve says so: the warning is not swallowed", async () => {
+    let human = null;
+    const unassigned = harness(card());
+    const r = await unassigned.run({ move: async () => ({ warning: "HU-7 was not assigned: map your Linear user" }), emit: (o, h) => { human = h; return o; } });
+    expect(r).toMatchObject({ taken: true, warning: "HU-7 was not assigned: map your Linear user" });
+    expect(human).toMatch(/⚠ HU-7 was not assigned: map your Linear user/);
+  });
+
+  it("is a command of the CLI: kj hu take <id>", () => {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../../bin/kj.js", import.meta.url)), "hu", "take", "--help"], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/take \[options\] <id>/);
   });
 
   it("names the replica to move to In Progress through its board's MCP", async () => {

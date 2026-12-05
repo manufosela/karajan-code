@@ -411,6 +411,14 @@ export function registerMeta(program, { pkgVersion }) {
         await huCommand({ config, action: "start", args: [id, slug].filter(Boolean), flags });
       });
     });
+  hu.command("take <id>")
+    .description("Take a card: move it to running, reserved to you, or stop saying why (ADR 0073)")
+    .option("--json", "Machine-readable output")
+    .action(async (id, flags) => {
+      await withConfig(pkgVersion, "hu", flags, async ({ config }) => {
+        await huCommand({ config, action: "take", args: [id], flags });
+      });
+    });
   hu.command("list")
     .option("--json", "Machine-readable output")
     .action(async (flags) => {
