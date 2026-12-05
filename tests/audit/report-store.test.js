@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import path from "node:path";
 import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { reportPaths, toStructured, prune, keepReport, isDesignReview } from "../../src/audit/report-store.js";
+import { reportPaths, toStructured, prune, keepReport, isDesignReview, TRACKED_DIMENSIONS } from "../../src/audit/report-store.js";
 
 describe("audit/report-store (HU-5363)", () => {
   it("reportPaths names the md and json pair after the run timestamp", () => {
@@ -117,6 +117,18 @@ describe("audit/report-store (HU-5363)", () => {
       const left = readdirSync(dir).filter((n) => n.endsWith(".json"));
       const kept = (i) => left.includes(path.basename(reportPaths(projectDir, at(i)).json));
       expect([left.length, kept(0), kept(1), kept(2), kept(3)]).toEqual([22, true, true, false, true]);
+    } finally { rmSync(projectDir, { recursive: true, force: true }); }
+  });
+
+  it("keepReport keeps the two newest full reports reviewing each tracked dimension after 25 deterministic runs (HU-5398)", async () => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), "kj-keep-"));
+    const at = (i) => new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(), { dir } = reportPaths(projectDir, at(0));
+    const structured = (i) => (i <= 1 ? { mode: "full", reviewed: [...TRACKED_DIMENSIONS] } : { mode: "deterministic" });
+    try {
+      for (let i = 0; i <= 26; i += 1) await keepReport({ projectDir, at: at(i), markdown: "m", structured: { at: at(i), ...structured(i) } });
+      const left = readdirSync(dir).filter((n) => n.endsWith(".json"));
+      const kept = (i) => left.includes(path.basename(reportPaths(projectDir, at(i)).json));
+      expect([TRACKED_DIMENSIONS, left.length, kept(0), kept(1), kept(2)]).toEqual([["design", "architecture"], 22, true, true, false]);
     } finally { rmSync(projectDir, { recursive: true, force: true }); }
   });
 

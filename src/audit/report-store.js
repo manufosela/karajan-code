@@ -66,20 +66,28 @@ export function prune(names, keep = KEEP_REPORTS, protect = new Set()) {
   return reports.filter((n) => stale.has(REPORT_NAME.exec(n)[1]));
 }
 
-/** A design review: a full audit whose AI review covered design. Retention and the Steward share it (HU-5367). */
-export const isDesignReview = (report) => report?.mode === "full" && Array.isArray(report.reviewed) && report.reviewed.includes("design");
+/** A full audit whose AI review covered `dimension` (HU-5398). Retention and the Steward share it (HU-5367). */
+export const reviewsDimension = (report, dimension) => report?.mode === "full" && Array.isArray(report.reviewed) && report.reviewed.includes(dimension);
+export const isDesignReview = (report) => reviewsDimension(report, "design");
+/** The dimensions the Steward compares between audits (HU-5398); retention keeps two reviews of each. */
+export const TRACKED_DIMENSIONS = Object.freeze(["design", "architecture"]);
+const REVIEWS_KEPT_PER_DIMENSION = 2;
 /** An unreadable or malformed json is neither full nor design-reviewed: it proves nothing ran. */
 const readReport = (dir, base) => fs.readFile(path.join(dir, `${base}.json`), "utf8").then((t) => JSON.parse(t) ?? {}).catch(() => ({}));
-/** The bases retention keeps: the newest full report (the monthly audit) and the newest design-reviewed one (the Steward). */
+/** The bases retention keeps: the newest full report (the monthly audit) and the two newest reviews of each tracked dimension (the Steward). */
 async function protectedBases(dir, names) {
-  let full = null, design = null;
+  let full = null;
+  const reviews = new Map(TRACKED_DIMENSIONS.map((d) => [d, []]));
+  const complete = () => full && [...reviews.values()].every((kept) => kept.length >= REVIEWS_KEPT_PER_DIMENSION);
   for (const base of basesNewestFirst(names)) {
     const report = await readReport(dir, base);
     full ??= report.mode === "full" ? base : null;
-    design ??= isDesignReview(report) ? base : null;
-    if (full && design) break;
+    for (const [dimension, kept] of reviews) {
+      if (kept.length < REVIEWS_KEPT_PER_DIMENSION && reviewsDimension(report, dimension)) kept.push(base);
+    }
+    if (complete()) break;
   }
-  return new Set([full, design].filter(Boolean));
+  return new Set([full, ...[...reviews.values()].flat()].filter(Boolean));
 }
 
 /** Writes the pair, prunes the older ones, and returns the paths. */

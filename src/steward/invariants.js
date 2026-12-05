@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { ciCoverageWorkflows, coverageOnByDefault } from "./ci-coverage.js";
-import { isDesignReview } from "../audit/report-store.js";
+import { reviewsDimension, TRACKED_DIMENSIONS } from "../audit/report-store.js";
 export const VERDICTS = { OK: "ok", BROKEN: "broken", UNKNOWN: "unknown", NOT_OBSERVABLE: "not-observable" };
 // Defaults CALIBRATED with GREBLA's measured decay (79 days without a security
 // audit; 21 days of red suite; 17 of them hiding a production bug). A project
@@ -116,27 +116,30 @@ export function evaluateSecurityAudit({ projectDir, freshness = DEFAULT_FRESHNES
 }
 const AUDIT_JSON = /^audit-.+\.json$/;
 /**
- * HU-5367 — the newest report whose AI review covered design (mode "full"
- * alone does not prove it; reports without `reviewed` do not count). An absent
- * directory is "no report"; any other read error, or an unreadable json before
- * it is found, is { error }: never a silent verdict.
+ * HU-5367/HU-5398 — the `count` newest reports whose AI review covered
+ * `dimension` (mode "full" alone does not prove it; reports without `reviewed`
+ * do not count). An absent directory is "no report"; any other read error, or
+ * an unreadable json before they are found, is { error }: never a silent verdict.
  */
-function readNewestDesignReview(projectDir) {
+function readNewestReviews(projectDir, dimension, count) {
   const dir = path.join(projectDir, ".karajan", "audit-reports");
   let names;
   try { names = fs.readdirSync(dir); } catch (err) {
-    return err.code === "ENOENT" ? { report: null } : { error: `audit reports unreadable: ${err.code || err.message}` };
+    return err.code === "ENOENT" ? { reports: [] } : { error: `audit reports unreadable: ${err.code || err.message}` };
   }
+  const reports = [];
   for (const name of names.filter((n) => AUDIT_JSON.test(n)).toSorted().toReversed()) {
     let report;
     try { report = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")); } catch { return { error: `audit report ${name} unreadable` }; }
-    if (isDesignReview(report)) return { report };
+    if (reviewsDimension(report, dimension)) reports.push({ name, report });
+    if (reports.length === count) break;
   }
-  return { report: null };
+  return { reports };
 }
 /** HU-5367 — how old the last audit with the AI design review is. */
 export function evaluateDesignReview({ projectDir, freshness = DEFAULT_FRESHNESS, nowMs = Date.now() }) {
-  const { report, error } = readNewestDesignReview(projectDir);
+  const { reports, error } = readNewestReviews(projectDir, "design", 1);
+  const report = reports?.[0]?.report;
   if (error) return { verdict: VERDICTS.UNKNOWN, evidence: error, remedy: "run kj audit" };
   if (!report) return { verdict: VERDICTS.BROKEN, evidence: "no audit with the design review on record", remedy: "run kj audit" };
   const { at } = report;
@@ -146,6 +149,45 @@ export function evaluateDesignReview({ projectDir, freshness = DEFAULT_FRESHNESS
     return { verdict: VERDICTS.BROKEN, evidence: `last design review ${plural(age)} ago (freshness ${freshness.design_review_days})`, remedy: "run kj audit" };
   }
   return { verdict: VERDICTS.OK, evidence: `design review ${plural(age)} ago (${at})`, remedy: null };
+}
+const SERIOUS = new Set(["critical", "high"]);
+/** Critical+high findings of `dimension` in one report, or { error } when findings is not a list of objects. */
+function seriousCount({ name, report }, dimension) {
+  const { findings } = report;
+  if (!Array.isArray(findings) || findings.some((f) => f === null || typeof f !== "object" || Array.isArray(f))) {
+    return { error: `audit report ${name} has no valid findings list` };
+  }
+  return { count: findings.filter((f) => f.dimension === dimension && SERIOUS.has(f.severity)).length };
+}
+/** One dimension's trend between its two newest comparable reports: { pair: [older, newer] } or null, or { error }. */
+function dimensionTrend(projectDir, dimension) {
+  const { reports, error } = readNewestReviews(projectDir, dimension, 2);
+  if (error) return { error };
+  if (reports.length < 2) return { pair: null };
+  const [newer, older] = reports.map((r) => seriousCount(r, dimension));
+  const failed = newer.error ?? older.error;
+  return failed ? { error: failed } : { pair: [older.count, newer.count] };
+}
+/** HU-5398 — critical+high design and architecture findings must not grow between comparable audits. */
+export function evaluateDesignDecay({ projectDir }) {
+  const trends = [];
+  for (const dimension of TRACKED_DIMENSIONS) {
+    const { pair, error } = dimensionTrend(projectDir, dimension);
+    if (error) return { verdict: VERDICTS.UNKNOWN, evidence: error, remedy: "run kj audit" };
+    trends.push({ dimension, pair });
+  }
+  const compared = trends.filter((t) => t.pair);
+  if (compared.length === 0) {
+    return { verdict: VERDICTS.UNKNOWN, evidence: "no two audits reviewed design or architecture", remedy: "a second audit reviewing design or architecture gives the trend" };
+  }
+  const trendText = ({ dimension, pair }) => `${dimension}: ${pair[0]} -> ${pair[1]}`;
+  const grew = compared.filter(({ pair: [before, after] }) => after > before);
+  if (grew.length > 0) {
+    return { verdict: VERDICTS.BROKEN, evidence: grew.map(trendText).join("; "), remedy: "review the new design and architecture findings in the HU Board's Audit page" };
+  }
+  const counts = compared.map(trendText);
+  const missing = trends.filter((t) => !t.pair).map((t) => `${t.dimension}: no comparable pair`);
+  return { verdict: VERDICTS.OK, evidence: [...counts, ...missing].join("; "), remedy: null };
 }
 /**
  * AC6 — vulnerable dependencies age by the ADVISORY's published date, never
