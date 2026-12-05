@@ -36,8 +36,17 @@ const releaseX = (n, offset) => stretchOf(n, 'release').from + offset;
 export const releaseAt = (n) => ({ x: releaseX(n, 1.1), z: LINE.z + 0.2, yaw: -0.3 });
 /** KJC-TSK-1545: the version counter, on its post right of the table. */
 export const versionAt = (n) => ({ x: releaseX(n, 2.6), z: LINE.z - 0.2, yaw: -0.3 });
-/** KJC-TSK-1829: kaWATCHan, last in the release stretch. */
-export const watchAt = (n) => ({ x: releaseX(n, 3.7), z: LINE.z + 0.3, yaw: 0.3 });
+/**
+ * KJC-TSK-1829: kaWATCHan, last in the release stretch.
+ * KJC-TSK-1877: at rest it faces the factory, the middle of the workshops' first row
+ * (same convention as drone.js facing: atan2 over x, then z).
+ */
+export const watchAt = (n) => {
+  const x = releaseX(n, 3.7);
+  const z = LINE.z + 0.3;
+  const { from, to } = stretchOf(n, 'lanes');
+  return { x, z, yaw: Math.atan2((from + to) / 2 - x, WORKSHOP.z - z) };
+};
 export const WALL = wallAt(1);
 export const RELEASE_TABLE = releaseAt(1);
 export const VERSION_BOARD = versionAt(1);
