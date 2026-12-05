@@ -1,6 +1,6 @@
 # Model radar: kj proposes newer agent models, weighing quota against benefit
 
-Status: proposed
+Status: accepted
 Date: 2026-12-05
 
 ## Context
