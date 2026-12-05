@@ -324,20 +324,32 @@ async function adoptAction({ projectDir, board, key, args, deps, emit }) {
 // KJC-BUG-0392: a zero-padded id (HU-0104) is a local HU from before the shared board: it stays local.
 const isLegacyLocal = (ref) => /^HU-0\d+$/i.test(String(ref ?? ""));
 
-const cardFinder = ({ deps, shared, projectDir, args }) =>
-  deps.findCard ?? (shared && !isLegacyLocal(args?.[0]) ? findSharedCard(deps) : findLocalCard(projectDir));
+// HU-5428: a ref stays on the local board, even with the shared one on, when it is a legacy id or one
+// the shared board's manager does not recognize as its own (a local card's canonical id).
+const staysLocal = (ref, manager) => isLegacyLocal(ref) || !manager?.isId(ref);
+
+// A plain `kj hu move` still refuses an id foreign to the shared board; the move a take or start
+// makes follows the board its card was found on (deps.routeLocal, internal, never a CLI flag).
+const movesLocally = (ref, deps) => isLegacyLocal(ref) || deps.routeLocal === true;
+
+const onLocalBoard = ({ deps, shared, args }) => !shared || staysLocal(args?.[0], deps.manager);
+
+const cardFinder = (ctx) =>
+  ctx.deps.findCard ?? (onLocalBoard(ctx) ? findLocalCard(ctx.projectDir) : findSharedCard(ctx.deps));
+
+const moveDepsOf = (ctx) => ({ ...ctx.deps, routeLocal: onLocalBoard(ctx) });
 
 // KJC-TSK-1372 (#2853): card, lane, running, in that order.
 function startOnBoard(ctx) {
   const { config, args, flags, deps, who, emit } = ctx;
-  const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json }, deps });
+  const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json }, deps: moveDepsOf(ctx) });
   return startAction({ config, args, flags, deps: { ...deps, findCard: cardFinder(ctx) }, move, who, emit });
 }
 
 // KJC-TSK-1880 (ADR 0073): the card kj works is in progress, or kj stops.
 function takeOnBoard(ctx) {
-  const { config, args, flags, deps, who, emit, key } = ctx;
-  const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json, noQueue: true, silent: true }, deps });
+  const { config, args, flags, who, emit, key } = ctx;
+  const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json, noQueue: true, silent: true }, deps: moveDepsOf(ctx) });
   return takeAction({ ref: args[0], findCard: cardFinder(ctx), move, who, emit, service: key?.service, replicaBoard: externalBoardOf(config) });
 }
 
@@ -374,7 +386,7 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
   if (shared) await applyQueuedMoves({ projectDir, key, deps });
   if (action === "list") await migrateLanePlansLoudly(projectDir);
   if (shared && action === "list") return listTeam({ projectDir, key, flags, deps });
-  const legacyLocal = isLegacyLocal(args[0]);
+  const legacyLocal = movesLocally(args[0], deps);
   // KJC-TSK-1457 (ADR 0050): every add and move, on either board (queued ones too), leaves its card trace.
   if (shared && action === "move" && !legacyLocal) return tracedMove(projectDir, args, await moveTeamOrQueue({ projectDir, args, flags, deps, emit, who, key }));
 
