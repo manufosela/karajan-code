@@ -6,3 +6,8 @@ it("carries the card, its criteria and the RAG, and allows only test files that 
   const card = { huId: "HU-7", section: "## Card HU-7", acceptanceTests: [{ type: "gherkin", content: "When slugified Then it is kebab-case" }] };
   for (const text of ["## Card HU-7", "Then it is kebab-case", "## RAG hits", "ONLY test files", "Never touch non-test source", "must fail now"]) expect(buildTesterPrompt({ card, rag: "## RAG hits" })).toContain(text);
 });
+
+it("asks for marker strings that secret scanners do not flag (HU-5448)", () => {
+  const prompt = buildTesterPrompt({ card: { huId: "HU-7", section: "", acceptanceTests: [] }, rag: null });
+  for (const text of ["MARKER_", "SECRET, TOKEN, KEY or PASSWORD", "high-entropy"]) expect(prompt).toContain(text);
+});
