@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.49.0: the tests of a card are written by a different model than its code (current)
+### v5.50.0: kj audit keeps its reports and the HU Board shows them (current)
+
+`kj audit` now keeps every report in the project, and the HU Board's Audit page shows the latest one and the previous runs. The board runs the audits itself, the zero-token one weekly and the full one with the AI design review monthly, and its nav counts the projects with critical or high findings. The Steward warns when the last design review is old or when design and architecture findings grow.
+
+### v5.49.0: the tests of a card are written by a different model than its code
 
 `kj test --card` has the tester (by default Solomon's agent and model, never the coder) write the failing tests of the card's criteria before the code exists; in vitest projects kj checks each one fails by an assertion. Then `kj code --card` must make them pass, and the coder may not change them.
 

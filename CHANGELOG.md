@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.50.0] - 2026-12-05
+
+kj audit keeps every report, the HU Board shows and schedules them, and the Steward watches design decay.
+
+### Added
+- **kj audit keeps its report**: every run writes `.karajan/audit-reports/audit-<stamp>.md` and a structured `.json` in the project (git-ignored), tool and AI findings merged with the tool winning an overlap, the dimensions the AI really reviewed recorded. The newest 20 are kept, plus the newest full audit and the two newest that reviewed design and architecture (#5363, #5367, #5398).
+- **The HU Board's Audit page**: the latest audit of a project and its previous runs, grouped by severity (#5365, #5384). The Audit entry in the nav counts the projects whose latest audit has critical or high findings (#5395).
+- **The HU Board runs the audits itself**: weekly the deterministic audit (zero tokens), monthly the full one with the AI design review; one project at a time, only when the machine is idle, in rotation, a failed one retried after 24 h, stopped with the board. `KJ_AUDIT_SCHEDULE=off` turns it off (#5366).
+- **The Steward watches design decay**: `design-review` ages the newest audit that reviewed design (35 days by default, `steward.freshness.design_review_days`); `design-decay` compares critical/high design and architecture findings between the two newest audits that reviewed each (#5367, #5398).
+- **kj stage**: each lane's workshop has its own TDD and Sonar lights, a raised lookout for the Sentinel, the Ledger and the Steward, and a robot with no worker leaves the scene (#5347, #5373, #5380, #5390, #5392).
+
+### Fixed
+- **kj review** says when Sonar's scan starts and closes its line when the scan could not run (#5362).
+
 ## [5.49.0] - 2026-12-04
 
 The tests of a card are written by a different model than its code.
