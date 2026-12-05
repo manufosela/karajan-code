@@ -18,6 +18,7 @@ import { registerRetired } from "./cli/retired-commands.js";
 import { printUpdateNotice } from "./utils/update-check.js";
 import { printNodeReminder } from "./utils/node-reminder.js";
 import { printEventPolicyReminder } from "./utils/event-policy-reminder.js";
+import { printModelsNotice } from "./models/model-choices.js";
 import { printWelcomeScreen } from "./utils/welcome.js";
 import { migrateKjToKarajan } from "./utils/home-migration.js";
 import { pinGitDiffFormat } from "./utils/git-diff-format.js";
@@ -35,6 +36,7 @@ printUpdateNotice(PKG_VERSION).catch(() => {});
 // Daily Node 24 reminder: stderr only, so --json and stdout-parsing hooks stay clean (KJC-BUG-0389)
 printNodeReminder();
 printEventPolicyReminder(); // HU-5005: not awaited, never throws
+printModelsNotice(); // HU-5437: once a day, stderr only, never throws
 
 const program = new Command();
 program

@@ -19,7 +19,7 @@ export function readCodexModels(env = process.env) {
 
 /** `agy models` prints `<id>\t<label>` lines on stdout ("Fetching..." goes to stderr). */
 export const parseAgyModels = (stdout) => stdout.split("\n").map((line) => line.split("\t")[0].trim()).filter(Boolean);
-const readAgyModels = () => parseAgyModels(execFileSync(resolveBin("agy"), ["models"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+const readAgyModels = () => parseAgyModels(execFileSync(resolveBin("agy"), ["models"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 })); // HU-5437: a stalled agy is a note, never a hung kj
 
 /** Runs a reader; a missing or failing CLI gives an empty list and a note. */
 function offered(agent, reader) {
