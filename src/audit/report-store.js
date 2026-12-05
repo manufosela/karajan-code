@@ -66,8 +66,9 @@ export function prune(names, keep = KEEP_REPORTS, protect = new Set()) {
   return reports.filter((n) => stale.has(REPORT_NAME.exec(n)[1]));
 }
 
-/** A design review: a full audit whose AI review covered design. Retention and the Steward share it (HU-5367). */
-export const isDesignReview = (report) => report?.mode === "full" && Array.isArray(report.reviewed) && report.reviewed.includes("design");
+/** A full audit whose AI review covered `dimension` (HU-5398). Retention and the Steward share it (HU-5367). */
+export const reviewsDimension = (report, dimension) => report?.mode === "full" && Array.isArray(report.reviewed) && report.reviewed.includes(dimension);
+export const isDesignReview = (report) => reviewsDimension(report, "design");
 /** An unreadable or malformed json is neither full nor design-reviewed: it proves nothing ran. */
 const readReport = (dir, base) => fs.readFile(path.join(dir, `${base}.json`), "utf8").then((t) => JSON.parse(t) ?? {}).catch(() => ({}));
 /** The bases retention keeps: the newest full report (the monthly audit) and the newest design-reviewed one (the Steward). */
