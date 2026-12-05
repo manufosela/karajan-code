@@ -93,7 +93,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
       try { sealPanel({ projectDir, coder: coderRole.provider, host: ranBy, honoured: ranBy === coderRole.provider }); }
       catch (err) { logger.warn(`panel: no se pudo sellar quién escribió (${err.message}) — el trabajo del coder no se toca`); }
     }
-    const weakened = weakenedAssertions(projectDir, logger);
+    const weakened = weakenedAssertions(projectDir, logger, contract);
     if (weakened.length > 0) {
       const listed = weakened.map((f) => `  ${f.file}:${f.line} ${f.text}`).join("\n");
       const cardFlag = card ? ` --card ${card.huId}` : "";
@@ -176,9 +176,11 @@ function coderLinesMeasure(projectDir, logger) {
 }
 
 /** HU-4872: assertions the coder removed from existing tests, read off the tree against HEAD. */
-function weakenedAssertions(projectDir, logger) {
+function weakenedAssertions(projectDir, logger, contract) {
+  // HU-5422: the tester's contract files may drop assertions on purpose; contractDrift guards them.
+  const contractFiles = new Set((contract?.files ?? []).map((f) => f.path));
   try {
-    return diffFacts(treeDiff(projectDir)).filter((f) => f.kind === "test-weakened");
+    return diffFacts(treeDiff(projectDir)).filter((f) => f.kind === "test-weakened" && !contractFiles.has(f.file));
   } catch (err) {
     logger.warn(`test-weakened: the coder's change could not be checked, git cannot diff here (${err.message.split("\n")[0]})`);
     return [];

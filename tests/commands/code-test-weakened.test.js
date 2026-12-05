@@ -81,6 +81,78 @@ describe("kj code and a weakened test (HU-4872)", () => {
       expect((await run()).ok).toBe(true);
       expect(logger.info).toHaveBeenCalledWith(expect.stringContaining(said));
     });
+
+    describe("when contract files dropped assertions against HEAD (HU-5422)", () => {
+      const DROPPED = "it(\"adds\", () => {\n  done();\n});\n";
+      const EXTRA = "it(\"extra\", () => {\n  expect(extra()).toBe(1);\n  done();\n});\n";
+      const EXTRA_DROPPED = "it(\"extra\", () => {\n  done();\n});\n";
+      const sha = (body) => createHash("sha256").update(body).digest("hex");
+      const recordFiles = (files, red = "verified") => {
+        mkdirSync(join(repo, ".karajan/harness/test-contract"), { recursive: true });
+        writeFileSync(join(repo, ".karajan/harness/test-contract/HU-9.json"), JSON.stringify({ card: "HU-9", ranBy: "codex", red, files }));
+      };
+
+      beforeEach(() => {
+        logger.error.mockClear();
+        logger.info.mockClear();
+      });
+
+      it("does not report as weakened the assertions intact contract files dropped against HEAD", async () => {
+        mkdirSync(join(repo, "tests/sub"), { recursive: true });
+        writeFileSync(join(repo, "tests/sub/more.test.js"), EXTRA);
+        git("add", "tests/sub/more.test.js");
+        git("commit", "-q", "-m", "add second test");
+        writeFileSync(join(repo, "tests/sum.test.js"), DROPPED);
+        writeFileSync(join(repo, "tests/sub/more.test.js"), EXTRA_DROPPED);
+        recordFiles([
+          { path: "tests/sum.test.js", sha256: sha(DROPPED) },
+          { path: "tests/sub/more.test.js", sha256: sha(EXTRA_DROPPED) },
+        ]);
+        keeps();
+        const result = await run();
+        expect(result.ok).toBe(true);
+        expect(result.weakened).toBeUndefined();
+        expect(process.exitCode).toBe(exitBefore);
+        expect(logger.error).not.toHaveBeenCalled();
+        expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+      });
+
+      it("still reports as weakened an assertion the coder removes outside the tester's contract", async () => {
+        writeFileSync(join(repo, "tests/other.test.js"), EXTRA);
+        git("add", "tests/other.test.js");
+        git("commit", "-q", "-m", "add outside test");
+        writeFileSync(join(repo, "tests/sum.test.js"), DROPPED);
+        recordFiles([{ path: "tests/sum.test.js", sha256: sha(DROPPED) }]);
+        createAgent.mockReturnValue({
+          runTask: vi.fn(async () => {
+            writeFileSync(join(repo, "tests/other.test.js"), EXTRA_DROPPED);
+            return { ok: true, output: "done", exitCode: 0 };
+          }),
+        });
+        const result = await run();
+        expect(result.ok).toBe(false);
+        expect(process.exitCode).toBe(1);
+        expect(result.weakened).toEqual([expect.objectContaining({ kind: "test-weakened", file: "tests/other.test.js" })]);
+        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("tests/other.test.js:2 removes the assertion expect(extra()).toBe(1);"));
+        expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining("tests/sum.test.js"));
+        expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+      });
+
+      it.each([
+        ["edited after the tester dropped an assertion", DROPPED, `${DROPPED}// touched\n`],
+        ["weakened directly by the coder", SUM, DROPPED],
+      ])("still refuses as contract drift a contract file %s", async (_label, contractBody, coderBody) => {
+        writeFileSync(join(repo, "tests/sum.test.js"), contractBody);
+        recordFiles([{ path: "tests/sum.test.js", sha256: sha(contractBody) }]);
+        coderWrites(coderBody);
+        const result = await run();
+        expect(result).toEqual(expect.objectContaining({ ok: false, contractDrift: ["tests/sum.test.js"] }));
+        expect(result.weakened).toBeUndefined();
+        expect(process.exitCode).toBe(1);
+        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("the coder changed the tester's tests: tests/sum.test.js. Restore them and run: kj code --card HU-9 --retry"));
+        expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+      });
+    });
   });
 
   it("lets a coder that keeps its assertions through", async () => {
