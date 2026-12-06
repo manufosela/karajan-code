@@ -301,6 +301,19 @@ async function pruneAction(projectDir, flags) {
   return { pruned: res.removed, dryRun };
 }
 
+// KJC-BUG-0544: what the repo marks linguist-generated leaves Sonar and the budget.
+// HU-5201: the attributes are the base's (the range's, when given), so the diff cannot exempt or hide its
+// own files: `read` is what the gates read; the raw diff stays what the verdict hash binds to.
+async function diffContext({ config, projectDir, range, changedFiles }) {
+  const baseRef = `origin/${baseBranchFrom({ config, projectDir, announce: false })}`;
+  const attrBase = range ? (await sealBase(rawGit, range)) ?? "" : baseRef;
+  const read = await baseDiffReader({ base: attrBase, range, git: rawGit });
+  // KJC-BUG-0612: the configs kj harden writes are generated too.
+  const generated = await generatedFiles(changedFiles, { cwd: projectDir, source: attrBase, textOf: (file) => resultingContent(range, file, projectDir) });
+  const liveFiles = (await rawDiff(range, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
+  return { baseRef, read, generated, liveFiles };
+}
+
 /** A gate's rejection: said, exit 1, and the record the caller returns (KJC-TSK-1257). */
 function rejected(reviewer, issues) {
   process.exitCode = 1;
@@ -817,17 +830,8 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // se evaluan sobre lo que sigue VIVO tras el cambio (A, C, M, R y T, HU-4046); policy, LOC
   // y tests-with-code siguen viendo el diff entero, porque ahi un borrado si
   // cuenta. El borrado danino lo cubre la review cruzada, que lee todo el diff.
-  const liveFiles = (await rawDiff(flags.range, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
-
-  // KJC-BUG-0544: what the repo marks linguist-generated leaves Sonar and the budget.
-  // HU-5201: the attributes are the base's (the range's, when given), so the diff cannot exempt or hide its
-  // own files: `read` and `rendered` are what the gates read; `diff` stays what the verdict hash binds to.
-  const baseRef = `origin/${baseBranchFrom({ config, projectDir, announce: false })}`;
-  const attrBase = flags.range ? (await sealBase(rawGit, flags.range)) ?? "" : baseRef;
-  const read = await baseDiffReader({ base: attrBase, range: flags.range, git: rawGit });
+  const { baseRef, read, generated, liveFiles } = await diffContext({ config, projectDir, range: flags.range, changedFiles });
   const rendered = await read();
-  // KJC-BUG-0612: the configs kj harden writes are generated too.
-  const generated = await generatedFiles(changedFiles, { cwd: projectDir, source: attrBase, textOf: (file) => resultingContent(flags.range, file, projectDir) });
   const pol = loadPolicy({ projectDir });
   // KJC-TSK-1257: the pre-gates in their order; the first rejection ends the review.
   const preRejection = await prSizeGate({ projectDir, config, range: flags.range, generated, read })

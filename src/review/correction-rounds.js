@@ -16,15 +16,18 @@ export const correctionNote = (rounds) => (rounds > 0
 const SOLOMON_AFTER_REJECTIONS = 3;
 export const SOLOMON_DUE = "3 rejections, run kj solomon --position-file <file>";
 
-/** Rejections on the branch since its last approval or Solomon ruling, the current record aside. */
-export function rejectionsBeforeApproval(records, { branch, hash }) {
+/** HU-5497: the branch's rejected records since its last approval or Solomon ruling, oldest first, the current record aside. */
+export function currentLoop(records, { branch, hash }) {
   const mine = records
     .filter((r) => r.branch === branch && r.diffHash !== hash)
     .toSorted((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
-  let rounds = 0;
-  for (const r of mine) rounds = r.verdict === "approved" || r.arbitration ? 0 : rounds + 1;
-  return rounds;
+  let loop = [];
+  for (const r of mine) loop = r.verdict === "approved" || r.arbitration ? [] : [...loop, r];
+  return loop;
 }
+
+/** Rejections on the branch since its last approval or Solomon ruling, the current record aside. */
+export const rejectionsBeforeApproval = (records, key) => currentLoop(records, key).length;
 
 export async function branchOf(projectDir, run = runCommand) {
   const res = await run("git", ["-C", projectDir, "rev-parse", "--abbrev-ref", "HEAD"]);
@@ -47,15 +50,19 @@ export async function reviewCorrectionRounds(projectDir, record) {
   return rejectionsBeforeApproval(await reviewRecords(projectDir), { branch: record.branch, hash: record.diffHash });
 }
 
+/** HU-5497: the current branch and its review loop (no branch: none). */
+export async function loopOfBranch(projectDir) {
+  const branch = await branchOf(projectDir);
+  return { branch, loop: branch ? currentLoop(await reviewRecords(projectDir), { branch }) : [] };
+}
+
 /**
  * HU-5492: the refusal kj review --staged and kj code --retry give when the branch has 3 rejections
  * since its last approval or Solomon ruling, or null. Every project and agent, not configurable off.
  */
 export async function solomonDue(projectDir) {
-  const branch = await branchOf(projectDir);
-  if (!branch) return null;
-  const rounds = rejectionsBeforeApproval(await reviewRecords(projectDir), { branch });
-  return rounds >= SOLOMON_AFTER_REJECTIONS
-    ? `${SOLOMON_DUE}: ${rounds} rejected reviews on ${branch} since its last approval or Solomon ruling`
+  const { branch, loop } = await loopOfBranch(projectDir);
+  return loop.length >= SOLOMON_AFTER_REJECTIONS
+    ? `${SOLOMON_DUE}: ${loop.length} rejected reviews on ${branch} since its last approval or Solomon ruling`
     : null;
 }
