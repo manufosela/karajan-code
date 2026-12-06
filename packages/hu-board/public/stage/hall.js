@@ -10,6 +10,7 @@ import { createBelt } from './belt.js';
 import { gapDue, gapSince, leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
 import { CRANE, craneParkAt, hookAt, loadAt } from './crane.js';
 import { createWallDrone } from './wall-drone-mesh.js';
+import { BLOCK_DRONE_COLOURS } from './wall-drone-shape.js';
 import { createTrafficLightPost } from './traffic-light-post.js';
 import { LANE_LIGHT, SONAR_LIGHT } from './traffic-light.js';
 import { createSonarLight } from './sonar-light.js'; // KJC-TSK-1872
@@ -195,7 +196,7 @@ export function createHall(scene, lanes) {
   scene.add(desk.group);
   // KJC-TSK-1844: the drone always rests on its pad by the warehouse, which never moves.
   const park = craneParkAt();
-  const parked = createWallDrone(scene);
+  const parked = createWallDrone(scene, { colours: BLOCK_DRONE_COLOURS });
   parked.show({ ...park, carrying: null, docked: true }, 0);
   // KJC-BUG-0623: a workshop already standing slides to its new place; a new one stands there at once.
   let opening = true; // the workshops of the first state stand whole, with no fade in
@@ -227,7 +228,7 @@ export function createHall(scene, lanes) {
   const hoist = (lane, from, to, { fetched = false, start = null } = {}) => {
     const shop = shops.get(lane);
     shop.crane = { from, to, at: performance.now(), ...(fetched && { fetched }), ...(start && { start }) };
-    shop.hook ??= createWallDrone(scene, { pad: false });
+    shop.hook ??= createWallDrone(scene, { pad: false, colours: BLOCK_DRONE_COLOURS });
     // KJC-TSK-1844: it starts at the park, never out of nowhere; #5087: a turned-back trip keeps its drone.
     if (!fetched && !start) shop.hook.show({ ...park, carrying: null }, performance.now());
     scene.add(shop.hook.group);
