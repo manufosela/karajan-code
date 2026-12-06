@@ -146,14 +146,22 @@ See [Hardening Against AI → Layer 4](/guides/hardening-against-ai/#layer-4--se
 - Block force-push to `main`
 - Block deletion of `main`
 - Require at least one PR review (or status check) before merge
-- Your default `gh` token does **not** carry the `delete_repo` scope
+- The token your AI works with has **no admin power** over the repo
 
-Verify your token scopes:
+A classic token with the `repo` scope is not enough: on a repo you administer it can switch branch protection off, merge and switch it back. Give the agent a **fine-grained token** of your own account with only these repository permissions:
+
+- Contents, Pull requests, Issues and Workflows: read and write
+- Actions: read and write (to re-run failed checks)
+- Commit statuses and Metadata: read
+
+No account permissions, and none of Administration, Environments, Secrets, Variables or Deployments. Also turn on "Do not allow bypassing the above settings" in the branch protection of `main` (enforce admins), because the token still acts as you. Admin acts (protection, settings, Actions event policies) you do yourself in the browser. Revoke the admin-capable tokens left on the machine, such as the `gh` OAuth token with the `repo` scope. `kj doctor` warns when the token in use has admin power.
+
+Check which token `gh` is using:
 
 ```bash
 gh auth status
-# Token scopes: 'gist', 'read:org', 'repo', 'workflow'
-# (no delete_repo → good)
+# A fine-grained token shows no "Token scopes" line;
+# a classic token with 'repo' or 'admin:*' scopes has admin power: replace it
 ```
 
 ## 4. Per-agent permission policies
