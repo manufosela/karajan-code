@@ -1,6 +1,6 @@
 # kj checks the event policy through workflow runs, and kj harden names the two manual steps of a hardened repo
 
-Status: proposed
+Status: accepted
 Date: 2026-12-06
 
 ## Context
