@@ -2,6 +2,7 @@
 // call with that pinned token fails with 401 / Bad credentials it diagnoses the stale or revoked
 // stored token for that account and gh config dir instead of printing only the raw gh error.
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ if [ "$1" = "auth" ] && [ "$2" = "token" ]; then
   exit 0
 fi
 case "\${GH_TOKEN:-}" in
-  MARKER_STALE_OX_HU5350|MARKER_STALE_PERSONAL_HU5350|MARKER_EXPLICIT_HU5350)
+  MARKER_STALE_OX_HU5350|MARKER_STALE_PERSONAL_HU5350|MARKER_EXPLICIT_*)
     echo "\${KJ_FAKE_GH_ERR:-gh: Bad credentials (HTTP 401)}" >&2; exit 1 ;;
   *) [ "$1" = "issue" ] && echo "[]" || echo "{}" ;;
 esac
@@ -111,13 +112,14 @@ describe("HU-5350: stale pinned gh token", () => {
 
   it("does not blame gh's stored token when GH_TOKEN was supplied explicitly in the environment", () => {
     const dir = makeRepo({ name: "explicit", remote: "https://github.com/acme-org/app.git", repo: "acme-org/app", ghUser: "dev-ox", configDir: ghDir });
-    const res = runKj(dir, ["hu", "list"], { GH_TOKEN: "MARKER_EXPLICIT_HU5350" });
+    const explicitMarker = `MARKER_EXPLICIT_${randomUUID()}`;
+    const res = runKj(dir, ["hu", "list"], { GH_TOKEN: explicitMarker });
     const authCalls = res.calls.filter((c) => AUTH_TOKEN.test(c.args));
     const issueCalls = res.calls.filter((c) => c.args.startsWith("issue "));
     expect(res.status).not.toBe(0);
     expect(authCalls).toEqual([]);
     expect(issueCalls.length).toBeGreaterThan(0);
-    expect(issueCalls.every((c) => c.ghToken === "MARKER_EXPLICIT_HU5350")).toBe(true);
+    expect(issueCalls.every((c) => c.ghToken === explicitMarker)).toBe(true);
     expect(res.out).not.toMatch(/stale|revoked/i);
     expect(res.out).not.toMatch(/gh auth (?:refresh|login)/);
   });

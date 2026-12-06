@@ -23,7 +23,7 @@ describe("explainGhError", () => {
 
   it("single-quotes the gh config dir in the command, escaping a quote inside it", () => {
     pin.notePinnedGh("dev", { GH_CONFIG_DIR: "/cfg/it's gh" });
-    expect(pin.explainGhError("HTTP 401").split("\n")[2].trim()).toBe(String.raw`GH_CONFIG_DIR='/cfg/it'\''s gh' gh auth login --hostname github.com`);
+    expect(pin.explainGhError("gh pr view 1 failed: HTTP 401").split("\n")[2].trim()).toBe(String.raw`GH_CONFIG_DIR='/cfg/it'\''s gh' gh auth login --hostname github.com`);
   });
 
   it("does not blame the token for other gh errors", () => {
@@ -31,8 +31,14 @@ describe("explainGhError", () => {
     expect(pin.explainGhError("HTTP 403: Resource not accessible")).toBe("HTTP 403: Resource not accessible");
   });
 
+  it("does not blame the gh token for another service's 401, such as Sonar's", () => {
+    pin.notePinnedGh("dev-ox", { GH_CONFIG_DIR: "/cfg/gh-ox" });
+    const sonar = "SonarQube authentication failed (HTTP 401) even after auto-recovery.";
+    expect(pin.explainGhError(sonar)).toBe(sonar);
+  });
+
   it("falls back to gh's default config dir like gh does", () => {
     pin.notePinnedGh("dev", { XDG_CONFIG_HOME: "/xdg" });
-    expect(pin.explainGhError("HTTP 401")).toContain("for dev in /xdg/gh is stale");
+    expect(pin.explainGhError("gh pr view 1 failed: HTTP 401")).toContain("for dev in /xdg/gh is stale");
   });
 });
