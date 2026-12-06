@@ -135,6 +135,71 @@
         <li><b class="tag hint">Advice</b><span>About 150 lines per pull request; 200 is the limit a project can make hard.</span></li>
       </ul>
     </li>
+
+    <li class="step" id="sentinel">
+      <span class="n">07</span>
+      <h2>The Sentinel watches the whole time</h2>
+      <div>
+        <p class="what">Inside the agent's session, the Sentinel reads every command before it runs and blocks the forbidden one on the spot, with a link to the rule. At the end of a turn it does not let the agent stop with the method red.</p>
+        <a class="more" href="/docs/pieces/sentinel/">The Sentinel &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>No <code>--no-verify</code>, no <code>git add -A</code>, no edits in another session's lane.</span></li>
+        <li><b class="tag gate">Gate</b><span>Its own wiring changed? It blocks until it is reinstalled.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="record">
+      <span class="n">08</span>
+      <h2>Everything decided leaves a trace</h2>
+      <div>
+        <p class="what">Every policy decision is written to a log where each entry carries the hash of the one before, so a rewritten past shows. And trust expires: the Steward re-checks the project's guarantees, because evidence goes stale.</p>
+        <a class="more" href="/docs/pieces/steward/">The Steward &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>A broken chain fails <code>kj policy report</code>, and <code>kj policy anchor</code> refuses to seal it.</span></li>
+        <li><b class="tag hint">Advice</b><span>The Steward informs; a project can make vulnerable dependencies and a red main block.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="human">
+      <span class="n">09</span>
+      <h2>What only a person can do</h2>
+      <div>
+        <p class="what">Some acts belong to a person: sealing the rules, approving a release, enrolling the phone that signs. Karajan refuses them when an agent launches them, however it tries.</p>
+        <p class="cmd"><span class="ps">$</span> kj release approve 5501</p>
+        <a class="more" href="/docs/pieces/human-acts/">Human acts &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>A real terminal, no agent among its parent processes, a code typed back.</span></li>
+        <li><b class="tag gate">Gate</b><span>A phone signature for the acts that change who governs.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="release">
+      <span class="n">10</span>
+      <h2>The release</h2>
+      <div>
+        <p class="what">An agent proposes the release in an issue, contributors answer, and after four hours silence counts as no objection. A person approves it, which creates the tag, and the CI verifies that tag before anything is published.</p>
+        <p class="cmd"><span class="ps">$</span> kj release propose 5.51.0</p>
+        <a class="more" href="/docs/guides/coordinated-release/">Coordinated release &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>A hold from any contributor blocks it.</span></li>
+        <li><b class="tag gate">Gate</b><span>No tag without a person's approval.</span></li>
+      </ul>
+    </li>
+
+    <li class="step next" id="next">
+      <span class="n">+</span>
+      <h2>Coming: <em>three AIs, one notebook.</em></h2>
+      <div>
+        <p class="what">On cards that are not trivial, the coder, the reviewer and Solomon will work as one team from minute zero: a notebook per card where they plan the use cases, the edge cases and the security before any test; one writes the tests from that plan, another reviews with the whole conversation in view, and Solomon brings two views together when they differ. Not a contest over who is smartest: synergy.</p>
+      </div>
+      <ul class="rules">
+        <li><b class="tag soon">Coming</b><span>Trivial cards keep the simple review.</span></li>
+      </ul>
+    </li>
   </ol>
 </main>
 
