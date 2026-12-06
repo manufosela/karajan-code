@@ -1,0 +1,76 @@
+// HU-5481: in the HEAD copy a workspace package's own (untracked) node_modules is mirrored: its dependencies resolve, a workspace one to the copy; any package installed in the project and kept as the original, a nested or transitive one too, that declares a workspace package, which it would import from the working tree, leaves the red check unverified.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
+import { testAuthorCommand } from "../../src/commands/test-author.js";
+
+const [CARD_ID, TEST, CONTRACT, OLD_TEST] = ["HU-8", "packages/app/tests/app.test.js", ".karajan/harness/test-contract/HU-8.json", "// OLD\n"];
+const card = { huId: CARD_ID, title: "t", section: `## Card ${CARD_ID}`, acceptanceTests: [{ type: "gherkin", content: "Then x" }] };
+const RED = expect.objectContaining({ ok: true, red: "verified" });
+let repo, extraDir, exitBefore;
+const put = (path, text) => { mkdirSync(join(repo, path, ".."), { recursive: true }); writeFileSync(join(repo, path), text); };
+const link = (target, path) => { mkdirSync(join(repo, path, ".."), { recursive: true }); symlinkSync(target, join(repo, path)); };
+const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8" });
+const retry = async (see) => { // kj test --retry whose red run calls see(copy): [the result, what see returned, the warnings]
+  let seen = null;
+  const runTestFiles = vi.fn(({ args, cwd }) => {
+    seen = see(cwd);
+    const outputFile = args.find((a) => a.startsWith("--outputFile=")).slice(13);
+    writeFileSync(outputFile, JSON.stringify({ testResults: [{ name: join(cwd, TEST), status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["AssertionError: red against HEAD"] }] }] }));
+    return { exitCode: 1, output: "" };
+  });
+  const deps = {
+    resolveCardContext: vi.fn(async () => card), assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), runTestFiles, takeCard: vi.fn(),
+    createAgent: vi.fn(() => ({ runTask: vi.fn(async () => { put(TEST, "// NEW\n"); return { ok: true, output: "done", exitCode: 0, provider: "agy" }; }) })),
+  };
+  const config = { projectDir: repo, coder: "claude", roles: { coder: { provider: "claude" }, solomon: { provider: "agy", model: "gemini-3-pro" } } };
+  const logger = createNoopLoggerWithContext();
+  const result = await testAuthorCommand({ config, logger, flags: { card: CARD_ID, retry: true, taskFile: join(extraDir, "findings.md") }, deps });
+  return [result, seen, logger.warn.mock.calls];
+};
+
+beforeEach(() => {
+  exitBefore = process.exitCode;
+  [repo, extraDir] = [mkdtempSync(join(tmpdir(), "kj-retry-pkgmod-")), mkdtempSync(join(tmpdir(), "kj-retry-pkgmod-ext-"))];
+  git("init", "-q");
+  put("package.json", JSON.stringify({ workspaces: ["packages/*"], devDependencies: { vitest: "^4" } }));
+  put(".gitignore", "node_modules/\n.karajan/\n");
+  put("packages/app/package.json", JSON.stringify({ name: "@acme/app" }));
+  git("add", "-A");
+  git("commit", "-qm", "init");
+  put("packages/app/node_modules/own-dep/index.js", 'module.exports = "OWN_DEP";\n');
+  put("node_modules/unreadable/package.json", "{"); // a dependency whose package.json cannot be read declares nothing
+  link("../../packages/app", "node_modules/@acme/app");
+  put(TEST, OLD_TEST);
+  put(CONTRACT, JSON.stringify({ card: CARD_ID, files: [{ path: TEST, sha256: createHash("sha256").update(OLD_TEST).digest("hex") }], red: "verified" }));
+  writeFileSync(join(extraDir, "findings.md"), "finding\n");
+});
+afterEach(() => { process.exitCode = exitBefore; rmSync(repo, { recursive: true, force: true }); rmSync(extraDir, { recursive: true, force: true }); });
+
+describe("kj test --retry package node_modules in the HEAD copy (HU-5481)", () => {
+  it("lets a workspace package in the copy resolve its own dependencies", async () => {
+    const ownDep = (cwd) => createRequire(join(cwd, "node_modules/@acme/app/index.js"))("own-dep");
+    expect(await retry(ownDep)).toEqual([RED, "OWN_DEP", []]);
+  });
+  it("resolves a workspace dependency in a package's own node_modules to the copy, also through links that loop", async () => {
+    put("packages/core/index.js", 'module.exports = "HEAD_CORE";\n');
+    git("add", "packages/core");
+    git("commit", "-qm", "core");
+    put("packages/core/index.js", 'module.exports = "CODER_CORE";\n');
+    link("../../../core", "packages/app/node_modules/@acme/core");
+    link("../../../app", "packages/core/node_modules/@acme/app");
+    link("..", "node_modules/self");
+    const core = (cwd) => createRequire(join(cwd, "packages/app/index.js"))("@acme/core");
+    expect(await retry(core)).toEqual([RED, "HEAD_CORE", []]);
+  });
+  const DECLARING = [["node_modules/ext/node_modules/inner", "dependencies"], ["node_modules/.pnpm/@x+ext@1.0.0/node_modules/@x/ext", "optionalDependencies"], ["node_modules/.pnpm/node_modules/ext", "dependencies"], ["packages/app/node_modules/ext/node_modules/@x/inner", "peerDependencies"]]; // a package kept as the original that a dependency loads, nested in its node_modules or only in pnpm's store or its hoisted node_modules, and where it declares a workspace package
+  it.each(DECLARING)("leaves the retry unverified, running no test, when the transitive dependency %s declares a workspace package in its %s", async (dir, field) => {
+    put(`${dir}/package.json`, JSON.stringify({ [field]: { "@acme/app": "^1" } }));
+    expect(await retry(() => "ran")).toEqual([expect.objectContaining({ ok: true, red: "unverified" }), null, [["The tests stay unverified: a dependency imports a workspace package from the working tree (HU-5481)."]]]);
+  });
+});

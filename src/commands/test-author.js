@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { createAgent } from "../agents/index.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
@@ -86,13 +86,12 @@ async function redAndUnchanged({ projectDir, base, paths, logger, deps, inHeadCo
   return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files };
 }
 async function redInHeadCopy({ projectDir, base, paths, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made), with only its files copied over, always removed
-  if (linksIntoTree(projectDir)) return unverified(logger, "workspace packages would resolve to the working tree (HU-5481)");
   const [wt, git] = [fs.mkdtempSync(join(os.tmpdir(), "kj-red-head-")), (args) => spawnSync("git", args, { cwd: projectDir, encoding: "utf8" })];
   try {
     const added = git(["worktree", "add", "--detach", wt, base]);
     if (added.status !== 0) return { error: `could not make the temporary copy of ${base}: ${added.stderr}` };
     for (const p of paths) { fs.mkdirSync(dirname(join(wt, p)), { recursive: true }); fs.copyFileSync(join(projectDir, p), join(wt, p)); }
-    if (fs.existsSync(join(projectDir, "node_modules"))) fs.symlinkSync(join(projectDir, "node_modules"), join(wt, "node_modules"), "dir");
+    if (!linkModules({ projectDir, wt })) return unverified(logger, "a dependency imports a workspace package from the working tree (HU-5481)");
     const [red, copyChanged] = await watching(wt, base, () => checkRed({ projectDir, cwd: wt, paths, logger, deps })); // the copy as the run finds it: a copied test or a source file the run changes is refused
     return { ...red, copyChanged };
   } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
@@ -109,9 +108,30 @@ async function runTester({ config, flags, card, tester, logger, deps, findings }
 
 const changedSince = (before, dir, base) => { const after = fingerprint(dir, base); return [...new Set(before.keys()).union(after)].filter((path) => before.get(path) !== after.get(path)).toSorted(); };
 const watching = async (dir, base, run) => { const before = fingerprint(dir, base); return [await run(), changedSince(before, dir, base)]; }; // what run returns, and the paths of dir it changed
-const fingerprint = (dir, base) => new Map(treeChanges(dir, base).map((c) => [c.path, c.status !== "D" && fs.statSync(join(dir, c.path)).isFile() ? sha256Of(join(dir, c.path)) : c.status])); // no file, no hash: a path gone ("D") or a directory, like the copy's node_modules link that a node_modules/ rule does not ignore
-const modulesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatMap((name) => (name.startsWith("@") ? modulesIn(join(dir, name)) : [join(dir, name)])); // node_modules' entries, those in its @scope dirs too
-const linksIntoTree = (dir, root = fs.realpathSync(dir)) => modulesIn(join(dir, "node_modules")).some((p) => fs.existsSync(p) && !relative(root, fs.realpathSync(p)).split(sep).some((s) => s === ".." || s === "node_modules")); // HU-5481: a workspace package's real path is in the project, outside node_modules
+const fingerprint = (dir, base) => new Map(treeChanges(dir, base).map((c) => [c.path, c.status !== "D" && fs.statSync(join(dir, c.path)).isFile() ? sha256Of(join(dir, c.path)) : c.status])); // no file, no hash: a path gone ("D") or a directory, like a link in a node_modules mirror of the copy that no ignore rule covers
+const modulesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatMap((name) => (name.startsWith("@") ? modulesIn(join(dir, name)) : [join(dir, name)])).filter((entry) => fs.existsSync(entry)); // node_modules' entries, those in its @scope dirs too; a dangling link is none
+const isWorkspacePackage = (rel) => !rel.split(sep).some((s) => s === ".." || s === "node_modules"); // HU-5481: a workspace package's real path is in the project, outside node_modules
+const manifestOf = (dir) => readReport(join(dir, "package.json")) ?? {}; // like a report, a missing or unreadable package.json reads as none: it names and declares nothing
+const declaredBy = (pkg) => new Set(["dependencies", "optionalDependencies", "peerDependencies"].flatMap((field) => Object.keys(pkg[field] ?? {}))); // the packages a dependency may import
+function linkModules({ projectDir, wt }) { // HU-5481: false, linking nothing, when a package installed in the project that is not a workspace one declares a workspace package: run from the original, it would import it from the working tree. Else the copy's node_modules, the root's and each workspace package's, are real directories mirroring the working tree's: none links back whole
+  const root = fs.realpathSync(projectDir);
+  const found = new Set([root]); // every package directory installed under the project, by real path
+  for (const dir of found) modulesDirsOf(dir).flatMap(modulesIn).forEach((entry) => found.add(fs.realpathSync(entry))); // the walk: a Set takes each path once and also visits those added while it is walked, so it reaches the whole installed graph, nested and transitive dependencies too, and a cycle of links ends
+  const { workspace, kept = [] } = Object.groupBy(found, (dir) => (isWorkspacePackage(relative(root, dir)) ? "workspace" : "kept"));
+  const names = new Set(workspace.map((dir) => manifestOf(dir).name)); // also of a package the commit lacks: a kept one would still find it in the working tree
+  if (kept.some((dir) => !names.isDisjointFrom(declaredBy(manifestOf(dir))))) return false;
+  workspace.filter((dir) => fs.existsSync(join(wt, relative(root, dir)))).forEach((dir) => mirrorModules(root, wt, dir)); // a workspace package the commit lacks gets nothing in the copy
+  return true;
+}
+const modulesDirsOf = (dir) => [join(dir, "node_modules"), ...(basename(dir) === ".pnpm" ? fs.readdirSync(dir).map((name) => join(dir, name, "node_modules")) : [])]; // where a package's own dependencies are installed: its node_modules; pnpm's store (node_modules/.pnpm) also has one in each of its entries
+const mirrorModules = (root, wt, dir) => modulesIn(join(dir, "node_modules")).forEach((entry) => linkEntry(root, wt, entry, join(wt, relative(root, entry)))); // each entry of a package's node_modules gets its link at the same place in the copy
+function linkEntry(root, wt, entry, link) { // a workspace package links to the copy's own, anything else to the original entry
+  const rel = relative(root, fs.realpathSync(entry));
+  const target = isWorkspacePackage(rel) ? join(wt, rel) : entry;
+  if (!fs.existsSync(target)) return; // a package the commit does not have: it must not resolve to the working tree
+  fs.mkdirSync(dirname(link), { recursive: true });
+  fs.symlinkSync(target, link, "dir");
+}
 async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) { // HU-5332: the new tests must fail before the code exists; tests that already pass pin nothing new.
   if ((await deps.pinnedCommands(projectDir)).test) return unverified(logger, "the pinned test command's output cannot be read reliably");
   const dir = fs.mkdtempSync(join(os.tmpdir(), "kj-red-check-"));
