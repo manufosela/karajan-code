@@ -414,7 +414,7 @@ function showPanel(panel, factories) {
   note.hidden = shown.length > 0;
   note.textContent = live.length ? `No project has a session of ${account} open.` : 'No project has a session on. Every factory, stopped ones too: the Every factory link.';
   const items = shown.map((entry) => {
-    const link = Object.assign(document.createElement('a'), { href: factoryHref(panelHref(entry.project)) });
+    const link = Object.assign(document.createElement('a'), { href: factoryHref(panelHref(entry.project), location.search) });
     link.dataset.project = entry.project;
     if (entry.current) link.setAttribute('aria-current', 'page');
     // KJC-TSK-1613: from one factory, a plain click switches to the other in the same page.

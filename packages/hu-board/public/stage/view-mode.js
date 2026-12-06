@@ -42,9 +42,15 @@ export function viewHref(search, next) {
 /**
  * A link that opens a factory (path with query): it always carries `view=factory`, from the list or the map,
  * so the remembered list does not bring the page back to the list (codex on #5486). The list stays remembered.
+ * When the current address (`search`) carries the board's `token` (as `token.js` reads it, given only in the
+ * address over the LAN), the link carries it too, or the next page answers 401 (codex on #5486). Nothing else is copied.
  */
-export function factoryHref(href) {
+export function factoryHref(href, search) {
   const at = href.indexOf('?');
   const path = at === -1 ? href : href.slice(0, at);
-  return `${path}${viewHref(at === -1 ? '' : href.slice(at), 'factory')}`;
+  const params = new URLSearchParams(at === -1 ? '' : href.slice(at));
+  params.set('view', 'factory');
+  const token = new URLSearchParams(search).get('token');
+  if (token) params.set('token', token);
+  return `${path}?${params}`;
 }
