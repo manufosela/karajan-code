@@ -39,7 +39,7 @@ import { traceMethod } from "../review/method-trace.js";
 import { loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
 import { policyFileHash, recordGateDecision } from "../policy/decisions.js";
 import { evaluatePolicyGate } from "../review/policy-gate.js";
-import { correctionNote, reviewCorrectionRounds } from "../review/correction-rounds.js";
+import { correctionNote, reviewCorrectionRounds, solomonDue } from "../review/correction-rounds.js";
 import { cooldownAdvisories, cooldownGate, DEFAULT_COOLDOWN_HOURS, formatCooldown } from "../review/dep-cooldown.js";
 import { branchOverlaps, formatOverlaps } from "../review/branch-overlap.js";
 import { gateHookStatus } from "../review/gate-hook.js";
@@ -790,6 +790,13 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
 
   const card = await enforceCardFirst({ config, projectDir });
   if (!card.ok) return { verdict: "rejected", reviewer: "card-first", issues: [{ severity: "high", description: card.reason }] };
+
+  // HU-5492: 3 rejections on the branch since its last approval or Solomon ruling: Solomon before another review.
+  const solomon = flags.staged && !flags.range && !flags.check ? await solomonDue(projectDir) : null;
+  if (solomon) {
+    console.log(`✗ ${solomon}`);
+    return rejected("solomon-due", [{ severity: "high", description: solomon }]);
+  }
 
   // KJC-TSK-1086: the Steward's block at commit too, not only where Edit starts work.
   const steward = stewardBlocking({ projectDir, config });

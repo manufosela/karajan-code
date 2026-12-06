@@ -9,6 +9,7 @@ export const GATE_REVIEWERS = Object.freeze(new Set([
   "pr-size",
   "privacy",
   "rag-first",
+  "solomon-due",
   "sonar",
   "steward",
   "tests-with-code",

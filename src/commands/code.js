@@ -9,6 +9,7 @@ import { composeTask, ragQueryText, resolveMailContext, resolveRagContext } from
 import { resolveRole } from "../config.js";
 import { routedCoderConfig } from "../hu/coder-routing.js";
 import { rejectedReview } from "../review/retry-findings.js";
+import { solomonDue } from "../review/correction-rounds.js";
 // KJC-TSK-0859: the agents no longer substitute a dead model behind your back,
 // so the command needs the declared chain, with the one-shot policy a command
 // deserves (KJC-BUG-0194 moved it to its own module: audit needs the same).
@@ -27,6 +28,9 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
   const projectDir = config?.projectDir || process.cwd();
   return withCliRunLog("code", { projectDir, logger }, async ({ runLog }) => {
     const coderRole = resolveRole(config, "coder");
+    // HU-5492: 3 rejections on the branch since its last approval or Solomon ruling: Solomon before another retry.
+    const solomon = flags.retry ? await solomonDue(projectDir) : null;
+    if (solomon) return failCoder({ logger, runLog, provider: coderRole.provider, card: null, message: solomon });
     // KJC-TSK-0864: no quota, not authenticated or simply absent? This THROWS
     // with the agent named. The one thing it never does is quietly fall back
     // to whoever happens to be reachable.
