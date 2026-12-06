@@ -7,7 +7,7 @@ const publicDir = new URL("../../apps/landing/public/", import.meta.url);
 const docsDir = new URL("../../apps/landing/docs/src/content/docs/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, publicDir), "utf8");
 const html = read("method.html");
-const STEPS = ["card", "test", "code", "review", "solomon", "commit"];
+const STEPS = ["card", "test", "code", "review", "solomon", "commit", "sentinel", "record", "human", "release", "next"];
 const TAGS = ["gate", "hint", "soon"];
 
 const steps = [...html.matchAll(/<li class="step[^"]*" id="([\w-]+)">([\s\S]*?)<\/li>\s*(?=<li class="step|<\/ol>)/g)]
@@ -41,6 +41,15 @@ describe("How it works (method.html)", () => {
     const version = read("index.html").match(/\/css\/landing\.css\?v=([\d.]+)/)[1];
     expect(html).toContain(`/css/landing.css?v=${version}`);
     expect(html).toContain(`/css/how.css?v=${version}`);
+  });
+
+  it("only describes what is being built under the coming tag", () => {
+    const { body } = steps.find((s) => s.id === "next");
+    expect([...body.matchAll(/<b class="tag (\w+)">/g)].map(([, tag]) => tag)).toEqual(["soon"]);
+  });
+
+  it("is where How it works in the home menu leads", () => {
+    expect(read("index.html")).toMatch(/<nav aria-label="Main">\s*<a href="\/method">How it works<\/a>/);
   });
 
   it("writes no em dash", () => {
