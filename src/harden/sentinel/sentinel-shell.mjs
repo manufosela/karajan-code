@@ -207,7 +207,7 @@ export const stripTextOnlyCommandValues = (cmd) => {
 };
 
 /** Segments and the ; && || | between them, cut only outside quotes (the pieces join back to cmd). */
-function splitOutsideQuotes(cmd) {
+export function splitOutsideQuotes(cmd) {
   const parts = [];
   let start = 0;
   let quote = null;

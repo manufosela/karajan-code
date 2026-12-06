@@ -44,7 +44,7 @@ const touchedPaths = (call, parent) => {
   const named = [input.file_path, input.path, input.notebook_path].filter((p) => typeof p === "string" && p);
   const cmd = call.tool_name === "Bash" ? String(input.command ?? "") : "";
   // A file it writes may have no slash (cp a/f notes.md); a ~/ one is already a path token, home expanded.
-  const writes = shellSegments(cmd).flatMap(shellWrites).filter((w) => !w.startsWith("~/"));
+  const writes = shellSegments(cmd).flatMap((words) => shellWrites(words)).filter((w) => !w.startsWith("~/"));
   const words = [...named, ...pathTokens(cmd, process.env.HOME).map((t) => t.path), ...writes];
   const all = runDirs(cmd, cwd).flatMap((dir) => [...words.map((w) => resolve(dir, w)), ...entryWords(cmd, dir)]);
   return all.length > 0 ? [...new Set(all)] : [cwd];

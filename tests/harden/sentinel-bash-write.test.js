@@ -12,8 +12,8 @@ import { declareTestIdentity } from "./_test-identity.js";
 
 let dir, pre, idEnv;
 const gitEnv = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
-const bash = (command) => spawnSync("node", [pre], { input: JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command } }),
-  encoding: "utf8", cwd: dir, env: { ...process.env, ...idEnv } });
+const bash = (command, shell = {}) => spawnSync("node", [pre], { input: JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command }, cwd: shell.cwd }),
+  encoding: "utf8", cwd: dir, env: { ...process.env, ...idEnv, ...shell.env } });
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-bash-write-"));
@@ -67,5 +67,10 @@ describe("bash-write guard (PreToolUse Bash)", () => {
       "tee /tmp/out < src/errors.py", "touch -- /tmp/file", "node -e \"console.log(process.version)\"", "python3 -c 'print(1)'","find src -name '*.py'", "ls | xargs echo", "tee -a /tmp/out <<< hi", "git commit -m 'of=src/file'", "echo x >&2", "ls 3>&-", "npm test >/tmp/t.log 2>&1 && echo ok",
     ];
     for (const cmd of cmds) expect(bash(cmd).status, cmd).toBe(0);
+  });
+
+  it("judges an interpreter's stdin script where it runs: after a cd into the repo from a transversal shell outside it (HU-5430)", () => {
+    const run = (body) => bash(`cd ${path.basename(dir)} && python3 - <<'EOF'\n${body}\nEOF`, { cwd: path.dirname(dir), env: { KJ_TRANSVERSAL_PARENT: path.dirname(dir) } });
+    expect([run("open('src/errors.py', 'w').write('x')"), run("print(open('src/errors.py').read())")].map((r) => [r.status, /Edit\/Write/.test(r.stderr)])).toEqual([[2, true], [0, false]]);
   });
 });

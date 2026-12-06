@@ -16,7 +16,7 @@ import { doc, CODE, TESTS, ROOT, BASE_BRANCHES, CARD, STATE, branchOf, cardOf, e
 // KJC-TSK-0915 (ADR 0014): the shell reader is a real, unit-tested module copied here as is.
 import { commitStaging, isGhIssueCreate, isPublishCommand, isReadOnlyCommand, onlyReads, optionValues, pathTokens, shellSegments, stripInertQuotes, stripTextOptionValues, stripTextOnlyCommandValues } from "./sentinel-shell.mjs";
 import { DISCARD_VERBS, discardOf, foreignLost, removedFiles } from "./sentinel-discard.mjs";
-import { landsOn, realRelatives, sandboxCovers, shellWrites, writesRepo } from "./sentinel-bash-write.mjs";
+import { landsOn, realRelatives, sandboxCovers, shellWrites, stdinScripts, writesRepo } from "./sentinel-bash-write.mjs";
 import { blockingDeny, pendingHandoffs } from "./sentinel-handoffs.mjs";
 import { karajanHome, sentinelLang, t } from "./sentinel-i18n.mjs";
 const EDIT_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
@@ -516,9 +516,10 @@ process.stdin.on("end", () => {
       // $( ) and backticks run even inside double quotes: their bodies, read from the raw text, are commands too.
       const raw = String(input.command || "");
       const subs = [...[...raw.matchAll(/[$][(]([^()]*)[)]/g)].map((m) => m[1]), ...raw.split(String.fromCharCode(96)).filter((_, k) => k % 2 === 1)];
+      const fed = stdinScripts(raw); // HU-5430: an interpreter's stdin script is judged in its own segment, after any cd before it
       for (const words of [...shellSegments(raw), ...subs.flatMap((s) => shellSegments(s))]) {
         if (["cd", "pushd", "popd"].includes(words[0])) moved = true;
-        const inRepo = shellWrites(words).filter((t) => writesRepo(t, ROOT, shellDir(cwd) ?? ROOT) || (moved && !t.startsWith("/")));
+        const inRepo = shellWrites(words, fed).filter((t) => writesRepo(t, ROOT, shellDir(cwd) ?? ROOT) || (moved && !t.startsWith("/")));
         if (inRepo.length === 0) continue;
         console.error(t("bash_write_repo", lang, { files: inRepo.slice(0, 3).join(", ") }) + doc("bash-write"));
         process.exit(2);

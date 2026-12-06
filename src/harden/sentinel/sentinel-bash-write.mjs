@@ -5,12 +5,27 @@
 import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { headIndex, shellSegments, withoutRedirections } from "./sentinel-shell.mjs";
+import { headIndex, shellSegments, splitOutsideQuotes, withoutRedirections } from "./sentinel-shell.mjs";
 
 const WRITES = ["tee", "touch", "truncate", "cp", "mv", "install", "ln", "sed", "perl", "dd", "sh", "bash", "zsh", "dash", "eval"];
 const RUNNERS = ["xargs", "find", "node", "python3", "python", "ruby", "php", "deno", "bun"];
 // touch/truncate -s SIZE, -r REF, -d DATE, -t STAMP: the value is not a file it writes.
 const VALUED = ["-s", "--size", "-r", "--reference", "-d", "--date", "-t"];
+const WRITE_API = /write|append|copy|rename|truncate|unlink|mkdir|symlink|O_(?:WRONLY|RDWR|CREAT|TRUNC)/i;
+// HU-5430: an open() reads only when sure: first a path, a literal that is no write mode or a name (p.open(m) takes a
+// mode, so a method's name needs a literal mode after it), then literal r/b/t modes or encoding/errors/newline.
+const LITERAL = /^(['"])[^'"]*\1$/;
+const WRITE_MODE = /^(['"])[rbtU]*[wax+][rwaxbtU+]*\1$/;
+const READ_ARG = /^(?:(?:mode=)?(['"])[rbt]+\1|(?:encoding|errors|newline)=(['"])[^'"]*\2)$/;
+const readOnlyOpen = ([path, ...rest], bare) => rest.every((a) => READ_ARG.test(a))
+  && (LITERAL.test(path) ? !WRITE_MODE.test(path) : /^[\w.$]*$/.test(path) && (bare || LITERAL.test(rest[0]) || path === ""));
+/** Does a script write files: a write API, or an open() not surely read-only (any in Perl: open(FH) takes its mode from $FH)? */
+const scriptWrites = (script, head) => WRITE_API.test(script) || [...script.matchAll(/([.\w]?)open(?:Sync)?\s*(?:\(([^()\n]*)\))?/gi)]
+  .some(([, before, args]) => head === "perl" || args === undefined || !readOnlyOpen(args.split(",").map((a) => a.trim()), !before));
+// HU-5430: an interpreter takes its script on stdin unless its first argument is the script: a script file or its inline flag.
+const INLINE = /^(?:python[\d.]*:-c|php:-r|(?:node|bun|ruby|perl):-e)$/;
+const takesStdin = (head, [first = ""]) => !/^[^-].*\.(?:py|[cm]?[jt]s|rb|pl|php)$/.test(first) && !INLINE.test(`${head}:${first}`);
+const scriptsFedTo = (fed, words) => fed.filter((f) => f.words.join(" ") === words.join(" ")).map((f) => f.script);
 
 /** Redirection targets: >&N and >&- duplicate or close a descriptor; >& FILE and >&FILE write FILE. */
 const redirections = (words) => {
@@ -47,9 +62,10 @@ const inPlace = (rest, plain) => {
  * The files a simple command (a word list) writes from the shell. "$(...)"
  * marks a target that only exists at run time: unknowable, so writesRepo denies it.
  * @param {string[]} words
+ * @param {{ words: string[], script: string }[]} [fed] HU-5430: the scripts its command line feeds on stdin (stdinScripts)
  * @returns {string[]}
  */
-export const shellWrites = (words) => {
+export const shellWrites = (words, fed = []) => {
   const out = redirections(words);
   const i = headIndex(words, [...WRITES, ...RUNNERS]);
   const head = (words[i] || "").split("/").at(-1);
@@ -67,12 +83,48 @@ export const shellWrites = (words) => {
   // sh -c / eval run a script of their own: its writes are this command's writes.
   if (["sh", "bash", "zsh", "dash"].includes(head) && rest.includes("-c")) for (const seg of shellSegments(rest[rest.indexOf("-c") + 1] || "")) out.push(...shellWrites(seg));
   if (head === "eval") for (const seg of shellSegments(rest.join(" "))) out.push(...shellWrites(seg));
-  // An inline script (node -e, python -c...) that names a write API.
+  // An inline script (node -e, python -c...) or one fed on stdin that names a write API or an open() not surely read-only.
   const inline = rest[rest.findIndex((w) => ["-e", "-c", "--eval", "-p", "-r"].includes(w)) + 1] || "";
-  if (/^(node|deno|bun|python[\d.]*|ruby|perl|php)$/.test(head) && /write|append|open|copy|rename|truncate|unlink|mkdir|symlink/i.test(inline)) out.push(`$(${head})`);
+  const stdin = takesStdin(head, rest) ? scriptsFedTo(fed, words) : [];
+  if (/^(node|deno|bun|python[\d.]*|ruby|perl|php)$/.test(head) && [inline, ...stdin].some((s) => scriptWrites(s, head))) out.push(`$(${head})`);
   if (["cp", "mv", "install", "ln"].includes(head)) out.push(...destination(rest, plain));
   if (head === "sed" || head === "perl") out.push(...inPlace(rest, plain));
   return out.filter(Boolean);
+};
+
+/** Each heredoc (<<WORD, <<-WORD, quoted or not) with the command it feeds and the lines up to its delimiter. */
+const heredocs = (cmd) => {
+  const lines = String(cmd).split("\n");
+  const out = [];
+  let at = 0;
+  while (at < lines.length) {
+    const ops = shellSegments(lines[at++]).flatMap((words) => words.map((w, k) => ({ words, m: /^\d*<<(?!<)(-?)(.*)$/.exec(w), next: words[k + 1] })));
+    for (const { words, m, next } of ops.filter((o) => o.m)) {
+      const stop = lines.keys().find((j) => j >= at && (m[1] ? lines[j].replace(/^\t+/, "") : lines[j]) === (m[2] || next)) ?? lines.length;
+      out.push({ words, script: lines.slice(at, stop).join("\n") });
+      at = stop + 1;
+    }
+  }
+  return out;
+};
+
+/** Each here-string (<<< "text", glued or not) with the command it feeds. */
+const hereStrings = (cmd) => shellSegments(cmd).flatMap((words) => words.flatMap((w, k) =>
+  (/^\d*<<</.test(w) ? [{ words, script: w.replace(/^\d*<<</, "") || words[k + 1] || "" }] : [])));
+
+/** A pipe into a command and the literal text it gets: echo/printf words, the text cat was fed; other producers are opaque. */
+const pipes = (cmd, fed) => splitOutsideQuotes(String(cmd)).flatMap((p, j, parts) => {
+  const from = parts[j - 1] === "|" ? shellSegments(parts[j - 2]).at(-1) ?? [] : [];
+  const i = headIndex(from, ["echo", "printf", "cat"]);
+  const head = from[i]?.split("/").at(-1);
+  const texts = head === "cat" ? scriptsFedTo(fed, from) : [from.slice(i + 1).join(" ")];
+  return ["echo", "printf", "cat"].includes(head) ? texts.map((script) => ({ words: shellSegments(p)[0] ?? [], script })) : [];
+});
+
+/** HU-5430: what a command line feeds on stdin (heredocs, here-strings, literal pipes), with the words fed. @param {string} cmd */
+export const stdinScripts = (cmd) => {
+  const fed = [...heredocs(cmd), ...hereStrings(cmd)];
+  return [...fed, ...pipes(cmd, fed)];
 };
 
 /**
