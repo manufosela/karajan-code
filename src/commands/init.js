@@ -31,6 +31,7 @@ import { registerQmdCollections } from "../utils/qmd-collection.js";
 import { isGitRepo } from "../harden/harden-engine.js";
 import { assertNothingTracked } from "../harden/personal-mode.js";
 import { isPhoneEnrolled } from "../harden/phone-sign.js";
+import { printManualSteps } from "../harden/manual-steps.js";
 import { identityCommand } from "./identity.js";
 import { installKarajanCommands } from "./init-atril.js";
 import { ensureCoderRules } from "./init-coder-rules.js";
@@ -997,6 +998,8 @@ export async function initCommand({ logger, flags = {} }) {
   } else {
     logger.warn("Quality harness NOT installed: this is not a git repository and `git init` failed — Karajan's guarantees live in git hooks. Fix git, then run `kj harden`.");
   }
+  // ADR 0075: kj harden above already named the two manual steps; without it, init names them.
+  if (!hardened) await printManualSteps({ projectDir: process.cwd(), logger });
   // HU-5206: opt-in and per project, so after the repository exists.
   await setupAiTrash({ flags, interactive: interactive && !teamRepo, confirm: askOnce, logger, projectDir: process.cwd() });
 
