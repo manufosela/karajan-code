@@ -73,6 +73,68 @@
         <li><b class="tag hint">Advice</b><span>Writing the tests first is advised: Karajan checks the red with vitest only.</span></li>
       </ul>
     </li>
+
+    <li class="step" id="code">
+      <span class="n">03</span>
+      <h2>The coder writes, after reading the project</h2>
+      <div>
+        <p class="what">The panel's coder writes the change in a clean context, on the model the tier asks for. Before touching a file, the agent asks the project memory what the code really does, instead of guessing.</p>
+        <p class="cmd"><span class="ps">$</span> kj rag query "where are tokens validated"
+<span class="ps">$</span> kj code --card HU-412 --brief</p>
+        <a class="more" href="/docs/pieces/rag/">Project memory &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>A source the memory never returned cannot be edited.</span></li>
+        <li><b class="tag gate">Gate</b><span>If <code>kj code</code> removes an assertion from an existing test, its run fails.</span></li>
+        <li><b class="tag hint">Advice</b><span>The host agent is reminded once per card to hand the code to the panel.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="review">
+      <span class="n">04</span>
+      <h2>A different AI reviews the exact diff</h2>
+      <div>
+        <p class="what">Before any model reads it, the diff goes through fixed checks: size, personal data, tests, the project's policy, SonarQube. A check that rejects ends the review there. Then an AI that did not write it reviews it, and the verdict is bound to the diff's sha256: change one byte and it no longer counts.</p>
+        <p class="cmd"><span class="ps">$</span> kj review --staged</p>
+        <a class="more" href="/docs/pieces/cross-review/">Cross-review &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>No commit without an approved verdict for that exact diff.</span></li>
+        <li><b class="tag gate">Gate</b><span>A blocker or critical SonarQube issue on new lines is rejected.</span></li>
+        <li><b class="tag gate">Gate</b><span>A verdict expires after 14 days.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="solomon">
+      <span class="n">05</span>
+      <h2>When they disagree, a third AI decides</h2>
+      <div>
+        <p class="what">If the coder thinks the reviewer is wrong, it states why and Solomon, an AI different from both, rules on that same diff. A rejection is not an insult: it is the method working, and the coder fixes it or retries with the findings.</p>
+        <p class="cmd"><span class="ps">$</span> kj solomon --position "the token is checked upstream"</p>
+        <a class="more" href="/docs/pieces/cross-review/">Arbitration &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>A security finding never reaches arbitration.</span></li>
+        <li><b class="tag soon">Coming</b><span>After three rejections on a branch, only Solomon can unblock it.</span></li>
+        <li><b class="tag soon">Coming</b><span>Solomon looks for the best solution, not a winner: it can side with either, or propose a third way that answers both.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="commit">
+      <span class="n">06</span>
+      <h2>The commit and the pull request</h2>
+      <div>
+        <p class="what">The git hooks check what the session cannot fake: the verdict, the message, who signs. The CI checks again that every commit of the pull request has its verdict, so a skipped hook is still caught.</p>
+        <p class="cmd"><span class="ps">$</span> git commit -m "fix(auth): refuse expired tokens (HU-412)"</p>
+        <a class="more" href="/docs/v4/gates/">The gates &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>No commit on the base branch. No AI attribution.</span></li>
+        <li><b class="tag gate">Gate</b><span>Conventional header of 100 characters at most.</span></li>
+        <li><b class="tag gate">Gate</b><span>Security findings are never overridable, by anyone.</span></li>
+        <li><b class="tag hint">Advice</b><span>About 150 lines per pull request; 200 is the limit a project can make hard.</span></li>
+      </ul>
+    </li>
   </ol>
 </main>
 

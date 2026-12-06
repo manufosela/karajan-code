@@ -7,7 +7,7 @@ const publicDir = new URL("../../apps/landing/public/", import.meta.url);
 const docsDir = new URL("../../apps/landing/docs/src/content/docs/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, publicDir), "utf8");
 const html = read("method.html");
-const STEPS = ["card", "test"];
+const STEPS = ["card", "test", "code", "review", "solomon", "commit"];
 const TAGS = ["gate", "hint", "soon"];
 
 const steps = [...html.matchAll(/<li class="step[^"]*" id="([\w-]+)">([\s\S]*?)<\/li>\s*(?=<li class="step|<\/ol>)/g)]
