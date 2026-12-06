@@ -182,11 +182,11 @@ export const CARDS = [
     calledBy: 'kj handoff add.',
     marks: [{ mark: 'Amber glow, blinking', means: 'Something waits for you.' }],
   },
-  // KJC-TSK-1844: the crane stands by the warehouse.
+  // KJC-TSK-1879: the block drone replaces the crane; it rests on its pad by the warehouse.
   {
-    id: 'crane', kind: 'thing', name: 'Crane',
+    id: 'block-drone', kind: 'thing', name: 'Block drone',
     does: 'Carries a workshop from the hall to the warehouse, or back from it.',
-    when: 'Always, by the warehouse, its hook parked over the rack; it flies out to carry a workshop and flies back.',
+    when: 'Always, on its pad on the floor by the warehouse; it flies out to carry a workshop over its top and flies back to its pad.',
     calledBy: 'A lane stored in the warehouse or brought back from it.',
     marks: [],
   },

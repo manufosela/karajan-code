@@ -62,7 +62,7 @@ const ES = {
   release: ['Listo para release', 'Una mesa con las cards hechas desde la última release, y el contador con esa release.', 'Siempre; la pila crece con cada card hecha.', 'Las cards hechas. Una release la vacía.', []],
   drone: ['Dron de la release', 'Levanta la pila de «Ready to release» y se la lleva volando.', 'Cuando se publica una release.', 'Una release.', []],
   mailbox: ['Buzón', 'Guarda lo que los agentes te han dejado por hacer (handoffs).', 'Siempre, al final de la fila de Karajan.', 'Los agentes, con kj handoff add.', [['Brillo ámbar, parpadeando', 'Algo te espera.']]],
-  crane: ['Grúa', 'Lleva un taller de la nave al almacén, o lo trae de vuelta.', 'Siempre, junto al almacén, con el gancho aparcado sobre la estantería; sale volando a llevar un taller y vuelve.', 'Un carril que se guarda en el almacén o que vuelve de él.', []],
+  'block-drone': ['Dron de bloques', 'Lleva un taller de la nave al almacén, o lo trae de vuelta.', 'Siempre, en su plataforma en el suelo junto al almacén; sale volando a llevar un taller por encima y vuelve a su plataforma.', 'Un carril que se guarda en el almacén o que vuelve de él.', []],
 };
 
 /** The legend's cards in `lang` (English when there is no other). */

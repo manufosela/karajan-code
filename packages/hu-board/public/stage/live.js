@@ -93,7 +93,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     shelf = shelfNow(shelf, stored, at);
     rack.show(shelf);
   };
-  /** KJC-TSK-1705: where a stored lane's slab stands, for the crane; KJC-TSK-1858: slot 0 if it is not on the wall. */
+  /** KJC-TSK-1705: where a stored lane's slab stands, for the drone;KJC-TSK-1858: slot 0 if it is not on the wall. */
   const slabOf = (lane) => rackSpot(Math.max(0, shelf.indexOf(lane)));
   /** A stored lane with activity of its own comes back (from its slab); its idle clock starts again. */
   const unstore = (lane) => {
@@ -115,7 +115,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     ({ store: stored, since: storeSince } = held);
     if (!instant) for (const lane of leaving) storedAt.set(lane, Date.now());
     shelve();
-    // KJC-TSK-1705: the crane carries each one between its slab and its slot.
+    // KJC-TSK-1705: the drone carries each one between its slab and its slot.
     const away = leaving.map((lane) => hall.remove(lane, { instant, to: slabOf(lane) }));
     // KJC-BUG-0644: on opening the busy workshops close up, or they stay rows ahead, out of view.
     if (instant) hall.pack();
@@ -358,7 +358,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       // A lane seen for the first time gets its workshop (KJC-TSK-1433).
       // KJC-TSK-1623: a folded lane comes back only when its status says it works again.
       // KJC-TSK-1704: one stored in the warehouse comes back to the hall with any activity of its own.
-      // KJC-TSK-1705: the crane brings it from its slab.
+      // KJC-TSK-1705: the drone brings it from its slab.
       const from = event.lane && stored.has(event.lane) ? unstore(event.lane) : undefined;
       if (event.lane && !folded.has(event.lane) && hall.ensure(event.lane, { from })) refit({ glide: true });
       // An agent at work flashes no piece (KJC-TSK-1430): its robot walks in or out instead.

@@ -223,7 +223,7 @@ export function createHall(scene, lanes) {
     slots = leaveSlot(slots, last, lane);
     relayout();
   };
-  /** KJC-TSK-1705: the crane takes a workshop from where it hangs now to `to` (its slot, or its slab). */
+  /** KJC-TSK-1705: the drone takes a workshop from where it hangs now to `to` (its slot, or its slab). */
   const hoist = (lane, from, to, { fetched = false, start = null } = {}) => {
     const shop = shops.get(lane);
     shop.crane = { from, to, at: performance.now(), ...(fetched && { fetched }), ...(start && { start }) };
@@ -241,9 +241,9 @@ export function createHall(scene, lanes) {
     if (pose.carrying) return hoist(lane, hanging(old), slotOf(lane), { fetched: true });
     hoist(lane, hanging(old), slotOf(lane), { start: { x: pose.x, y: pose.y, z: pose.z } });
   };
-  /** Adds the lane's workshop; KJC-TSK-1705: `from` its slab on the warehouse's shelves, carried in by the crane. */
+  /** Adds the lane's workshop; KJC-TSK-1705: `from` its slab on the warehouse's shelves, carried in by the drone. */
   const ensure = (lane, { from } = {}) => {
-    // KJC-BUG-0623: one fading out that comes back fades in again where it stands; one on the crane turns back.
+    // KJC-BUG-0623: one fading out that comes back fades in again where it stands; one on the drone turns back.
     const old = shops.get(lane);
     if (old?.leaving) {
       old.leaving = null;
@@ -291,7 +291,7 @@ export function createHall(scene, lanes) {
     // KJC-TSK-1704: one stored while the stage opens was never seen in the hall: it goes at once.
     if (instant) drop(lane);
     else shop.leaving = { at: performance.now(), crane: Boolean(to) };
-    // KJC-TSK-1705: one stored while the stage is open is carried to its slab by the crane.
+    // KJC-TSK-1705: one stored while the stage is open is carried to its slab by the drone.
     if (to && !instant) hoist(lane, hanging(shop), { ...to, scale: CRANE.small });
     return true;
   };

@@ -64,28 +64,12 @@ const standOf = () => createStand('atril', [['atril', 'skills'], ...STATIONS.map
 const SAMPLE = [['HU-1', 'pending'], ['HU-2', 'running'], ['HU-3', 'done'], ['HU-4', 'done']]
   .map(([id, status]) => ({ id, title: 'A card', status, lane: 'main', at: '2026-11-14T08:00:00.000Z' }));
 
-/** KJC-TSK-1844: hall.js keeps its crane to itself, so the portrait's is a mast, a beam and a hook. */
-function craneOf() {
-  const box = ([w, h, d], [x, y], color) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.1 }));
-    mesh.position.set(x, y, 0);
-    return mesh;
-  };
-  const steel = 0x5f6b7a;
-  const group = new THREE.Group();
-  group.add(box([0.3, 8, 0.3], [2, 4], steel), box([4.3, 0.25, 0.3], [0, 8.12], steel),
-    box([0.6, 0.3, 0.6], [-1.5, 7.85], 0xf0b429), box([0.04, 3, 0.04], [-1.5, 6.2], 0x8a96a6),
-    box([0.3, 0.2, 0.3], [-1.5, 4.6], 0x8a96a6));
-  return group;
-}
-
 function thingOf(id) {
-  if (id === 'crane') return craneOf();
   const group = new THREE.Group();
   if (id === 'wall') createWall(group).show(SAMPLE);
   if (id === 'release') createReleaseTable(group).show(SAMPLE.filter((card) => card.status === 'done'), null);
   if (id === 'drone') createDrone(group).show({ x: 0, y: 0, z: 0, carrying: true }, 0);
-  if (id === 'wall-drone') createWallDrone(group).show({ x: 0, y: 0, z: 0, carrying: null, docked: true }, 0);
+  if (id === 'wall-drone' || id === 'block-drone') createWallDrone(group).show({ x: 0, y: 0, z: 0, carrying: null, docked: true }, 0);
   const mailbox = id === 'mailbox' ? createMailbox() : null;
   mailbox?.light(1);
   if (mailbox) group.add(mailbox.group);
