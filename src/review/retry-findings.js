@@ -19,6 +19,17 @@ const findingLine = (i) => {
 
 const unverifiedLine = (f) => `${findingLine(f)} (reason: ${f.reason})`;
 
+/** HU-5484: a sonar finding has no `file`; its path sits in the description as `[<path>:line]` or `[<path>]`. */
+const descriptionNamesFile = (description, file) => {
+  const text = String(description ?? "");
+  return text.includes(`[${file}:`) || text.includes(`[${file}]`);
+};
+
+/** HU-5466 + HU-5484: keeps a finding on one of the tester's files (by `file`, or by the path in its description). */
+const onTesterFiles = (files) => (i) => (i.file === undefined
+  ? files.some((file) => descriptionNamesFile(i.description, file))
+  : files.includes(i.file));
+
 /** HU-4843: what holds goes to the coder; a verdict saved before the split is anchored now. */
 const anchoredSplit = (verdict, projectDir, diff) => {
   if (Array.isArray(verdict.unanchored)) return { blocking: verdict.issues ?? [], unanchored: verdict.unanchored };
@@ -40,7 +51,7 @@ export async function rejectedReview({ projectDir, run = runCommand, files = nul
   const verdict = await loadVerdict(projectDir, diffHash(res.stdout));
   if (verdict?.verdict !== "rejected") throw new Error(NO_REJECTION);
   const { blocking, unanchored } = anchoredSplit(verdict, projectDir, res.stdout);
-  const keep = (list) => (files ? list.filter((i) => files.includes(i.file)) : list); // HU-5466: the tester sees only the findings on its files
+  const keep = (list) => (files ? list.filter(onTesterFiles(files)) : list); // HU-5466: the tester sees only the findings on its files
   const items = keep(blocking).map(findingLine);
   const section = [
     "## The review rejected the previous attempt",
