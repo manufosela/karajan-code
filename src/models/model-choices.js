@@ -1,7 +1,7 @@
 // HU-5437 (ADR 0074): accept writes a proposal to the personal config, dismiss hides it (KARAJAN_HOME), a daily notice.
 import fs from "node:fs";
 import path from "node:path";
-import { parse, parseDocument } from "yaml";
+import { isAlias, parse, parseDocument, visit } from "yaml";
 import { getConfigPath, getLocalConfigPath, getProjectConfigPath, loadConfig } from "../config.js";
 import { getKarajanHome } from "../utils/paths.js";
 import { CLAUDE_ALIASES, effectiveRoleTables, modelRadar, readCodexModels } from "./radar.js";
@@ -21,6 +21,24 @@ export const overridingLayer = (layers, { agent, role }, levels) =>
   layers.find(([, config]) => Object.keys([...ROLE_KEYS[role], agent].reduce((node, key) => node?.[key], config) ?? {}).some((level) => levels.includes(level)))?.[0];
 /** YAML `source` with `model` at each of `levels` under `keys`; its comments, layout and other entries stay as written. */
 export const withModelLevels = (source, keys, levels, model) => { const doc = parseDocument(source); levels.forEach((level) => doc.setIn([...keys, level], model)); return doc.toString({ lineWidth: 0 }); };
+/** The anchor names some alias in `doc` points to. */
+const aliasedAnchors = (doc) => {
+  const anchors = new Set();
+  visit(doc, { Alias: (_, alias) => { anchors.add(alias.source); } });
+  return anchors;
+};
+/**
+ * True when writing `levels` under `keys` would change another entry too: a node on the way (the root, each map above
+ * `keys`, the map at `keys`) is an alias or carries an anchor some alias points to, or a written level's model carries one.
+ * An alias at a level is not shared: the write replaces it and leaves the anchored model as is.
+ */
+export const sharedThroughAnchor = (source, keys, levels = []) => {
+  const doc = parseDocument(source);
+  const aliased = aliasedAnchors(doc);
+  const carriesAliasedAnchor = (node) => aliased.has(node?.anchor);
+  const onTheWay = Array.from({ length: keys.length + 1 }, (_, depth) => doc.getIn(keys.slice(0, depth), true));
+  return onTheWay.some((node) => isAlias(node) || carriesAliasedAnchor(node)) || levels.some((level) => carriesAliasedAnchor(doc.getIn([...keys, level], true)));
+};
 /** Writes `proposed` for every level of the role's effective table holding the model it replaces; refused when a higher config sets one. */
 export async function acceptProposal(choice, { cwd = process.cwd(), radar = modelRadar, file = getConfigPath() } = {}) {
   const { agent, role, proposed } = validateChoice(choice);
@@ -30,7 +48,9 @@ export async function acceptProposal(choice, { cwd = process.cwd(), radar = mode
   const levels = Object.entries(tables[role][agent] ?? {}).filter(([, model]) => currents.includes(model)).map(([level]) => level);
   const overriding = overridingLayer([getLocalConfigPath(cwd), getProjectConfigPath(cwd)].map((layer) => [layer, parse(readText(layer), { merge: true }) ?? {}]), choice, levels);
   if (overriding) throw new Error(`${overriding} sets ${[...ROLE_KEYS[role], agent].join(".")}, which takes precedence over the personal config: change it there`);
-  writeEnsuringDir(file, withModelLevels(readText(file), [...ROLE_KEYS[role], agent], levels, proposed)); // a fresh install has no personal config dir yet
+  const roleKeys = [...ROLE_KEYS[role], agent];
+  if (sharedThroughAnchor(readText(file), roleKeys, levels)) throw new Error(`${file} shares ${roleKeys.join(".")} or one of its models with another entry through a YAML anchor: split it by hand before accepting`);
+  writeEnsuringDir(file, withModelLevels(readText(file), roleKeys, levels, proposed)); // a fresh install has no personal config dir yet
   return `kj models: ${agent} ${role} now uses ${proposed} (${levels.join(", ")}) in ${file}`;
 }
 export function dismissProposal(choice, { home = getKarajanHome() } = {}) {
