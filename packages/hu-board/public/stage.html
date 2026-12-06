@@ -90,6 +90,11 @@
       #stage-projects.stage-projects-open { display: block; }
       #stage-projects-toggle { display: inline-block; }
     }
+    /* KJC-TSK-1892: the list view, the projects panel in the centre on every screen (after the narrow rules, so it wins there too). */
+    body[data-view="list"] #stage-projects { display: block; top: 72px; bottom: 16px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); padding: 16px; border: 1px solid #2a3a4e; border-radius: 12px; }
+    body[data-view="list"] #stage-projects-toggle { display: none; }
+    body[data-view="list"] #stage-projects strong { font-size: 18px; }
+    body[data-view="list"] #stage-projects small { font-size: 15px; }
     /* KJC-TSK-1570: the avatar panel. */
     header button { font: inherit; color: #e2e8f0; background: #1a2332; border: 1px solid #2a3a4e; border-radius: 8px; padding: 4px 12px; cursor: pointer; }
     /* KJC-TSK-1624 (the maintainer, 2026-11-14): Avatar and Cast, bigger and each in its own colour. */
@@ -199,6 +204,7 @@
     <a href="/">← Board</a>
     <strong id="stage-project">kj stage</strong>
     <button type="button" id="stage-projects-toggle" aria-controls="stage-projects" aria-expanded="false">Projects</button>
+    <button type="button" id="stage-view"></button>
     <a href="/stage.html?map=1">Every factory</a>
     <button type="button" id="stage-avatar" hidden><span aria-hidden="true">🎒</span>Avatar</button>
     <button type="button" id="stage-cast" aria-controls="stage-cast-panel" hidden><span aria-hidden="true">🃏</span>Cast</button>

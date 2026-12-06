@@ -146,14 +146,22 @@ Mira [Blindar frente a IA → Layer 4](/es/guides/hardening-against-ai/#layer-4-
 - Bloquear force-push a `main`
 - Bloquear deletion de `main`
 - Exigir al menos una review (o status check) antes de merge
-- Tu token de `gh` por defecto **no** lleva el scope `delete_repo`
+- El token con el que trabaja tu IA **no tiene poder de administración** sobre el repo
 
-Verifica los scopes:
+Un token clásico con el scope `repo` no basta: en un repo que administras puede quitar la protección de la rama, mergear y volver a ponerla. Dale al agente un **token fine-grained** de tu propia cuenta con solo estos permisos de repositorio:
+
+- Contents, Pull requests, Issues y Workflows: lectura y escritura
+- Actions: lectura y escritura (para relanzar checks fallidos)
+- Commit statuses y Metadata: lectura
+
+Ningún permiso de cuenta, y ninguno de Administration, Environments, Secrets, Variables ni Deployments. Activa además "Do not allow bypassing the above settings" en la protección de `main` (enforce admins), porque el token sigue actuando como tú. Los actos de administración (protección, ajustes, políticas de eventos de Actions) los haces tú en el navegador. Revoca los tokens con poder de administración que queden en la máquina, como el token OAuth de `gh` con el scope `repo`. `kj doctor` avisa cuando el token en uso tiene poder de administración.
+
+Comprueba qué token usa `gh`:
 
 ```bash
 gh auth status
-# Token scopes: 'gist', 'read:org', 'repo', 'workflow'
-# (sin delete_repo → bien)
+# Un token fine-grained no muestra la línea "Token scopes";
+# un token clásico con scopes 'repo' o 'admin:*' tiene poder de administración: cámbialo
 ```
 
 ## 4. Políticas de permisos por agente
