@@ -68,7 +68,8 @@
       </div>
       <ul class="rules">
         <li><b class="tag gate">Gate</b><span>If the coder edits the sealed tests, the run fails.</span></li>
-        <li><b class="tag gate">Gate</b><span>Code without tests, or an existing test weakened, does not pass review.</span></li>
+        <li><b class="tag gate">Gate</b><span>The review runs the tests the diff touches: a red one rejects it.</span></li>
+        <li><b class="tag hint">Advice</b><span>Code that changes no test only warns, unless the project sets it to block.</span></li>
         <li><b class="tag hint">Advice</b><span>Writing the tests first is advised: Karajan checks the red with vitest only.</span></li>
       </ul>
     </li>
