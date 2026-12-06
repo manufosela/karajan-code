@@ -32,9 +32,10 @@ export function panelEntries(factories, current) {
 
 /**
  * KJC-TSK-1690 (the maintainer, 2026-11-18): only the factories with a session on, an agent in them
- * working or waiting; and the one on screen, even stopped, so it is never lost from the list.
+ * working or waiting; and the one on screen, even stopped, so it is never lost from the list; and
+ * any project with notices waiting for the person, even with no session open (codex, PR #5507).
  */
-export const liveEntries = (entries) => entries.filter((entry) => entry.working > 0 || entry.resting > 0 || entry.done > 0 || entry.current);
+export const liveEntries = (entries) => entries.filter((entry) => entry.working > 0 || entry.resting > 0 || entry.done > 0 || entry.waiting > 0 || entry.current);
 
 /** KJC-TSK-1605: the badge of a factory that needs the human: its count and what it says aloud; none otherwise. */
 export const panelBadge = ({ waiting }) => (waiting ? { text: String(waiting), label: `${waiting} waiting for you` } : null);

@@ -57,6 +57,13 @@ describe('liveEntries', () => {
     expect(liveEntries.length).toBe(1);
     expect(liveEntries([entry('a', 2), entry('b', 0)], { map: true }).map((e) => e.project)).toEqual(['a']);
   });
+
+  // Codex, PR #5507: with the map gone, a stopped project whose handoffs wait for the person must stay
+  // in the list (and in the tab's count), or its notices are lost.
+  it('keeps a stopped project that has notices waiting for the person', () => {
+    const entries = [entry('a', 0), { ...entry('b', 0), waiting: 2 }];
+    expect(liveEntries(entries).map((e) => e.project)).toEqual(['b']);
+  });
 });
 
 describe('panelLine', () => {
