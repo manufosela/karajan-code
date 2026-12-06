@@ -15,23 +15,37 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const fakeRun = ({ visibility = "public", policies = [] } = {}) => async (cmd, args) => {
+const wfRun = (file, { event = "pull_request_target", created_at = "2026-12-03T10:00:00Z", id = 42 } = {}) => ({
+  id, name: "Policy", path: `.github/workflows/${file}`, event, status: "completed", conclusion: "success", created_at,
+  html_url: `https://github.com/acme/app/actions/runs/${id}`,
+});
+const fakeRun = ({ visibility = "public", policies = [], runs = [] } = {}) => async (cmd, args) => {
   if (cmd === "git") return { exitCode: 0, stdout: "git@github.com:acme/app.git\n" };
-  return { exitCode: 0, stdout: JSON.stringify(args[1].endsWith("/actions/policies") ? { policies } : { visibility }) };
+  if (args[1].endsWith("/actions/policies")) return typeof policies === "function" ? policies() : { exitCode: 0, stdout: JSON.stringify({ policies }) };
+  if (args[1].includes("/actions/runs")) return { exitCode: 0, stdout: JSON.stringify({ workflow_runs: runs }) };
+  return { exitCode: 0, stdout: JSON.stringify({ visibility }) };
 };
 const allowed = [{ enforcement: "active", rules: [{ type: "restrict_action_events", parameters: { allowed_events: ["pull_request_target"] } }] }];
+const denied = () => ({ exitCode: 1, stdout: "", stderr: "HTTP 403" });
 const identity = () => {};
 const doctorReport = async (run) => (await runChecks([createEventPolicyCheck({ projectDir: dir, run, identity })], { config: {} }, { mode: "check-only" })).checks;
 
 describe("kj doctor: Actions event policy check", () => {
-  it("warns (not fails) without the policy or when it cannot be read, with the instructions as the fix", async () => {
-    const [missing] = await doctorReport(fakeRun());
+  it("warns (not fails) without the policy, with the instructions as the fix, even if a past run exists", async () => {
+    const [missing] = await doctorReport(fakeRun({ policies: [], runs: [wfRun("kj-policy.yml")] }));
     expect([missing.label, missing.status]).toEqual(["Actions event policy", "WARN"]);
     expect(missing.fix).toContain("https://github.com/acme/app/settings/actions");
-    const denied = async (cmd, args) => (args[1]?.endsWith("/actions/policies") ? { exitCode: 1, stderr: "HTTP 403" } : fakeRun()(cmd, args));
-    const [unverified] = await doctorReport(denied);
-    expect(unverified.status).toBe("WARN");
-    expect(unverified.fix).toContain("HTTP 403");
+  });
+  it("reports ok confirmed by run on 403 with a qualifying run, and informative non-warning pending without one", async () => {
+    const [confirmed] = await doctorReport(fakeRun({ policies: denied, runs: [wfRun("kj-policy.yml")] }));
+    expect(confirmed.status).toBe("OK");
+    expect(confirmed.detail).toMatch(/confirm/i);
+    expect(confirmed.detail).toMatch(/run/i);
+    const [pending] = await doctorReport(fakeRun({ policies: denied, runs: [] }));
+    expect(pending.status).toBe("OK");
+    expect(pending.detail).toMatch(/PR/i);
+    expect(pending.detail).toMatch(/confirm/i);
+    expect(pending.detail).not.toContain("403");
   });
   it("passes with the policy and is not listed for a private repo", async () => {
     expect((await doctorReport(fakeRun({ policies: allowed })))[0].status).toBe("OK");
@@ -40,9 +54,9 @@ describe("kj doctor: Actions event policy check", () => {
 });
 
 describe("kj check: Actions event policy line", () => {
-  const output = async (run) => {
+  const output = async (run, json = false) => {
     const lines = [];
-    await checkCommand({ projectDir: dir, logger: { info: (m) => lines.push(m), error: () => {} }, eventPolicyDeps: { run, identity } });
+    await checkCommand({ projectDir: dir, json, logger: { info: (m) => lines.push(m), error: () => {} }, eventPolicyDeps: { run, identity } });
     return lines.join("\n");
   };
   it("shows the warning without the policy, nothing for a private repo, no warning with the policy", async () => {
@@ -51,5 +65,22 @@ describe("kj check: Actions event policy line", () => {
     const allowedText = await output(fakeRun({ policies: allowed }));
     expect(allowedText).not.toContain("⚠ event policy");
     expect(allowedText).toContain("pull_request_target is allowed");
+  });
+  it("never warns on a 403 from the policy endpoint: reports confirmation by run or pending PR hint", async () => {
+    const confirmedRun = fakeRun({ policies: denied, runs: [wfRun("kj-policy.yml")] });
+    const confirmedJson = JSON.parse(await output(confirmedRun, true));
+    expect(confirmedJson.eventPolicy.status).toBe("ok");
+    expect(confirmedJson.eventPolicy.lines.join("\n")).toMatch(/confirm/i);
+    expect(confirmedJson.eventPolicy.lines.join("\n")).toMatch(/run/i);
+    expect(await output(confirmedRun)).not.toContain("⚠ event policy");
+
+    const pendingRun = fakeRun({ policies: denied, runs: [] });
+    const pendingJson = JSON.parse(await output(pendingRun, true));
+    expect(pendingJson.eventPolicy.status).toBe("pending");
+    expect(pendingJson.eventPolicy.lines.join("\n")).toMatch(/PR/i);
+    expect(pendingJson.eventPolicy.lines.join("\n")).toMatch(/confirm/i);
+    const pendingText = await output(pendingRun);
+    expect(pendingText).not.toContain("⚠ event policy");
+    expect(pendingText).not.toContain("HTTP 403");
   });
 });

@@ -25,7 +25,7 @@ export function createEventPolicyCheck({ projectDir = process.cwd(), run, identi
       const notice = await withTimeout(eventPolicyNotice({ projectDir, run, identity }), TIMEOUT_MS, "event-policy")
         .catch((err) => ({ status: "unverified", lines: [`could not check it: ${err.message}`] }));
       if (!notice) return { ok: true, hidden: true, detail: "not a public GitHub repo running pull_request_target" };
-      if (notice.status === "ok") return { ok: true, detail: "pull_request_target is allowed" };
+      if (notice.status === "ok" || notice.status === "pending") return { ok: true, detail: notice.lines.map((l) => l.replace(/^\s*•\s*event policy:\s*/, "")).join(" ") };
       const detail = notice.status === "missing" ? "no policy allows pull_request_target" : "the policies could not be read";
       return { ok: false, severity: "warn", detail, fix: notice.lines.map((l) => l.trim()).join(" ") };
     },

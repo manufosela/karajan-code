@@ -12,6 +12,7 @@ import { assertGhIdentity } from "../hu/gh-identity.js";
 import { GITHUB_REMOTE } from "./branch-protection.js";
 
 const EVENT = "pull_request_target";
+const BLOCK_DATE = "2026-12-02";
 function triggers(on) {
   if (typeof on === "string") return [on];
   if (Array.isArray(on)) return on;
@@ -54,6 +55,19 @@ function warnInstructions({ logger, owner, repo, events, workflows, reason }) {
   logger.warn?.(`      allowing ${events.join(", ")}: that rule permits only the events it lists, so every event the workflows use must be in it.`);
 }
 
+/** ADR 0075: with the policy unreadable (403 or any error), a run of the event since the block is the proof. */
+async function confirmByRuns({ run, logger, owner, repo, events, workflows }) {
+  const { workflow_runs: runs } = await ghJson(run, `repos/${owner}/${repo}/actions/runs?event=${EVENT}&per_page=100`);
+  const hit = (runs ?? []).find((r) => r.event === EVENT && r.created_at >= BLOCK_DATE
+    && workflows.includes(path.basename(r.path ?? "")));
+  if (hit) {
+    logger.info?.(`  • event policy: ${EVENT} is confirmed by run ${hit.id} of ${path.basename(hit.path)} (${hit.created_at})`);
+    return { status: "ok", events, workflows };
+  }
+  logger.info?.(`  • event policy: could not read it; open a PR to confirm that ${EVENT} runs (no run of it since ${BLOCK_DATE})`);
+  return { status: "pending", events, workflows };
+}
+
 /** kj harden: on a public GitHub repo, whether pull_request_target is allowed by an event policy. Never mutates. */
 export async function adviseEventPolicy({ projectDir, logger, run = runCommand, identity = assertGhIdentity }) {
   const all = projectWorkflows(projectDir);
@@ -67,8 +81,9 @@ export async function adviseEventPolicy({ projectDir, logger, run = runCommand, 
   try {
     identity({ projectDir });
     if ((await ghJson(run, `repos/${owner}/${repo}`)).visibility !== "public") return null;
-    const { policies } = await ghJson(run, `repos/${owner}/${repo}/actions/policies`);
-    if (allows(policies)) {
+    const read = await ghJson(run, `repos/${owner}/${repo}/actions/policies`).then((r) => ({ policies: r.policies }), () => null);
+    if (!read) return await confirmByRuns({ run, logger, owner, repo, events, workflows });
+    if (allows(read.policies)) {
       logger.info?.(`  • event policy: ${EVENT} is allowed`);
       return { status: "ok", events, workflows };
     }
