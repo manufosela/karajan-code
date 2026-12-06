@@ -3,18 +3,24 @@
 // The crane stands by the warehouse all the time, its hook parked over the rack. To move a workshop,
 // the hook flies out from there to it, carries it as before, and flies back to park. It never appears
 // out of nowhere and never vanishes where it set a workshop down.
+// KJC-TSK-1879 (the maintainer, 2026-12-05: «La grua cuando coge un bloque, sale volando, mejor entonces
+// que sea un dron»): a drone, not a hook, does it. It rests on its pad on the floor just right of the
+// warehouse and flies over the workshop it holds, DRONE.above over its floor at full size.
 import { describe, expect, it } from 'vitest';
 
-import { CRANE, CRANE_MS, CRANE_TRIP_MS, FETCH_MS, RETURN_MS, craneParkAt, hookAt, loadAt } from '../public/stage/crane.js';
-import { SHELF_SIZE, rackSpot, rackX } from '../public/stage/warehouse.js';
+import { CRANE, CRANE_MS, CRANE_TRIP_MS, DRONE, FETCH_MS, RETURN_MS, craneParkAt, droneOver, hookAt, loadAt } from '../public/stage/crane.js';
+import { SHELF_SIZE, rackSpot, rackWidth, rackX } from '../public/stage/warehouse.js';
+import { DOCK_ABOVE } from '../public/stage/wall-drone.js';
+import { PAD } from '../public/stage/wall-drone-shape.js';
 
 const park = craneParkAt(3);
 const trip = { from: { x: -10, y: 0, z: 2.2, scale: 1 }, to: { x: 20, y: 1, z: 2.2, scale: CRANE.small }, at: 1000 };
 
 describe('the crane always in sight', () => {
-  it('parks its hook over the warehouse rack, at the height it carries at', () => {
-    expect(park.x).toBeCloseTo(rackX()); // KJC-TSK-1858: over the middle of the wall
-    expect(park.y).toBeCloseTo(CRANE.top);
+  it('parks the drone on its pad on the floor, just right of the warehouse wall', () => {
+    expect(park.x - PAD.radius).toBeGreaterThan(rackX() + rackWidth() / 2);
+    expect(park.x - PAD.radius).toBeLessThan(rackX() + rackWidth() / 2 + 1);
+    expect(park.y).toBeCloseTo(DOCK_ABOVE);
     expect(park.z).toBeCloseTo((rackSpot(0).z + rackSpot(SHELF_SIZE - 1).z) / 2); // KJC-TSK-1861
   });
 
@@ -22,11 +28,11 @@ describe('the crane always in sight', () => {
     expect(hookAt(trip, trip.at, park)).toMatchObject({ x: park.x, y: park.y, z: park.z, carrying: false });
     expect(loadAt(trip, trip.at + FETCH_MS / 2)).toMatchObject({ x: trip.from.x, y: trip.from.y, z: trip.from.z });
     // Over the workshop it comes down to it before taking it: no jump when the carry starts.
-    expect(hookAt(trip, trip.at + FETCH_MS * 0.6, park).y).toBeCloseTo(CRANE.top, 0);
+    expect(hookAt(trip, trip.at + FETCH_MS * 0.6, park).y).toBeCloseTo(CRANE.top + DRONE.above * trip.from.scale, 0);
     const before = hookAt(trip, trip.at + FETCH_MS - 1, park);
     const after = hookAt(trip, trip.at + FETCH_MS + 1, park);
     for (const axis of ['x', 'y', 'z']) expect(Math.abs(after[axis] - before[axis])).toBeLessThan(0.05);
-    expect(before.y).toBeCloseTo(trip.from.y, 1);
+    expect(before.y).toBeCloseTo(droneOver(trip.from).y, 1);
   });
 
   it('rises from the workshop it set down before flying back: no jump when the carry ends', () => {
@@ -40,14 +46,14 @@ describe('the crane always in sight', () => {
     const now = trip.at + FETCH_MS + CRANE.liftMs + CRANE.carryMs / 2;
     const load = loadAt(trip, now);
     expect(load.y).toBeCloseTo(CRANE.top);
-    expect(hookAt(trip, now, park)).toMatchObject({ x: load.x, z: load.z, carrying: true });
+    expect(hookAt(trip, now, park)).toMatchObject({ x: load.x, y: load.y + DRONE.above * load.scale, z: load.z, carrying: true });
     expect(loadAt(trip, trip.at + FETCH_MS + CRANE_MS)).toMatchObject({ x: trip.to.x, y: trip.to.y, z: trip.to.z });
   });
 
   // #5087 (codex): a trip turned back while the hook already holds the workshop goes on from there.
   it('turned back while carrying, the hook keeps hold and carries at once, with no new fetch', () => {
     const turned = { ...trip, fetched: true };
-    expect(hookAt(turned, turned.at, park)).toMatchObject({ x: trip.from.x, y: trip.from.y, z: trip.from.z, carrying: true });
+    expect(hookAt(turned, turned.at, park)).toMatchObject({ ...droneOver(trip.from), carrying: true });
     expect(loadAt(turned, turned.at + CRANE.liftMs)).toMatchObject({ y: CRANE.top });
     expect(hookAt(turned, turned.at + CRANE_MS + RETURN_MS, park)).toBeNull();
   });
@@ -58,6 +64,14 @@ describe('the crane always in sight', () => {
     const turned = { ...trip, start };
     expect(hookAt(turned, turned.at, park)).toMatchObject({ ...start, carrying: false });
     expect(hookAt(turned, turned.at + FETCH_MS - 1, park).x).toBeCloseTo(trip.from.x, 1);
+  });
+
+  it('flies over the workshop it holds, lower over a small slab than over a whole workshop', () => {
+    expect(DRONE.above).toBeGreaterThan(2);
+    expect(droneOver({ x: 1, y: 1, z: 2, scale: 1 })).toEqual({ x: 1, y: 1 + DRONE.above, z: 2 });
+    expect(droneOver({ x: 1, y: 1, z: 2, scale: CRANE.small }).y).toBeCloseTo(1 + DRONE.above * CRANE.small);
+    const end = trip.at + FETCH_MS + CRANE_MS;
+    expect(hookAt(trip, end + 1, park).y).toBeCloseTo(droneOver(trip.to).y, 1);
   });
 
   it('flies the hook back to park after setting the workshop down, and only then is done', () => {
