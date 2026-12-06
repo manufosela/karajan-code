@@ -119,6 +119,87 @@
         <li><b class="tag soon">En camino</b><span>Solomon busca la mejor solución, no un ganador: puede dar la razón a cualquiera de los dos o proponer una tercera vía que responda a ambos.</span></li>
       </ul>
     </li>
+
+    <li class="step" id="commit">
+      <span class="n">06</span>
+      <h2>El commit y la pull request</h2>
+      <div>
+        <p class="what">Los hooks de git comprueban lo que la sesión no puede falsear: el veredicto, el mensaje, quién firma. La CI vuelve a comprobar que cada commit de la pull request tiene su veredicto, así que un hook saltado se caza igual.</p>
+        <p class="cmd"><span class="ps">$</span> git commit -m "fix(auth): rechazar tokens caducados (HU-412)"</p>
+        <a class="more" href="/docs/es/v4/gates/">Las guardas &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>No hay commit en la rama base. Sin atribución a IA.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Cabecera convencional de 100 caracteres como máximo.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Los hallazgos de seguridad no los anula nadie.</span></li>
+        <li><b class="tag hint">Consejo</b><span>Unas 150 líneas por pull request; 200 es el límite que un proyecto puede hacer obligatorio.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="sentinel">
+      <span class="n">07</span>
+      <h2>El Sentinel vigila todo el rato</h2>
+      <div>
+        <p class="what">Dentro de la sesión del agente, el Sentinel lee cada comando antes de que se ejecute y bloquea el prohibido en el momento, con un enlace a la regla. Al final de un turno no deja que el agente se pare con el método en rojo.</p>
+        <a class="more" href="/docs/es/pieces/sentinel/">El Sentinel &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Ni <code>--no-verify</code>, ni <code>git add -A</code>, ni editar en el carril de otra sesión.</span></li>
+        <li><b class="tag gate">Guarda</b><span>¿Han cambiado su propio cableado? Bloquea hasta que se reinstala.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="record">
+      <span class="n">08</span>
+      <h2>Todo lo decidido deja rastro</h2>
+      <div>
+        <p class="what">Cada decisión de política se escribe en un registro donde cada entrada lleva el hash de la anterior, así que un pasado reescrito se nota. Y la confianza caduca: el Steward vuelve a comprobar las garantías del proyecto, porque la evidencia envejece.</p>
+        <a class="more" href="/docs/es/pieces/steward/">El Steward &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Una cadena rota hace fallar <code>kj policy report</code>, y <code>kj policy anchor</code> se niega a sellarla.</span></li>
+        <li><b class="tag hint">Consejo</b><span>El Steward informa; un proyecto puede hacer que bloqueen las dependencias vulnerables y un main en rojo.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="human">
+      <span class="n">09</span>
+      <h2>Lo que solo puede hacer una persona</h2>
+      <div>
+        <p class="what">Algunos actos son de una persona: sellar las reglas, aprobar una release, dar de alta el móvil que firma. Karajan los rechaza cuando los lanza un agente, lo intente como lo intente.</p>
+        <p class="cmd"><span class="ps">$</span> kj release approve 5501</p>
+        <a class="more" href="/docs/es/pieces/human-acts/">Actos humanos &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Un terminal real, ningún agente entre sus procesos padre, un código que se teclea de vuelta.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Una firma con el móvil para los actos que cambian quién gobierna.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="release">
+      <span class="n">10</span>
+      <h2>La release</h2>
+      <div>
+        <p class="what">Un agente propone la release en una issue, los contribuidores responden y, pasadas cuatro horas, el silencio cuenta como que no hay objeción. Una persona la aprueba, lo que crea el tag, y la CI verifica ese tag antes de publicar nada.</p>
+        <p class="cmd"><span class="ps">$</span> kj release propose 5.51.0</p>
+        <a class="more" href="/docs/es/guides/coordinated-release/">Release coordinada &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Un bloqueo de cualquier contribuidor la detiene.</span></li>
+        <li><b class="tag gate">Guarda</b><span>No hay tag sin la aprobación de una persona.</span></li>
+      </ul>
+    </li>
+
+    <li class="step next" id="next">
+      <span class="n">+</span>
+      <h2>En camino: <em>tres IAs, un cuaderno.</em></h2>
+      <div>
+        <p class="what">En las cards que no son triviales, el coder, el revisor y Solomon trabajarán como un solo equipo desde el minuto cero: un cuaderno por card donde planifican los casos de uso, los casos límite y la seguridad antes de ningún test; uno escribe los tests a partir de ese plan, otro revisa con toda la conversación a la vista, y Solomon junta dos visiones cuando difieren. No es un concurso sobre quién es más listo: es sinergia.</p>
+      </div>
+      <ul class="rules">
+        <li><b class="tag soon">En camino</b><span>Las cards triviales mantienen la revisión simple.</span></li>
+      </ul>
+    </li>
   </ol>
 </main>
 
