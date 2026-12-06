@@ -8,8 +8,8 @@ export function createBenchNotes(scene) {
   const notes = new Map();
   return {
     /** Puts each card in progress at the front of its pad (KJC-TSK-1860); `carried` are the ids a robot still holds. */
-    frame(cards, xOf, carried, zOf) {
-      const spots = benchSpots(cards, xOf, carried, zOf);
+    frame(cards, xOf, carried, zOf, waiting) {
+      const spots = benchSpots(cards, xOf, carried, zOf, waiting);
       const here = new Set(spots.map((s) => s.id));
       for (const [id, note] of notes) {
         if (here.has(id)) continue;

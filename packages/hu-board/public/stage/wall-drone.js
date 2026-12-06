@@ -48,30 +48,56 @@ export function droneTrips(trips) {
   });
 }
 
+// KJC-BUG-0701: the first three legs of an errand, until the drone holds the card.
+const APPROACH_MS = 1500;
+const DESCEND_MS = 700;
+const GRAB_MS = 450;
+export const PICKUP_MS = APPROACH_MS + DESCEND_MS + GRAB_MS;
+
+/** An earlier trip of the same card (one that starts before `trip`) is still flying at `now`. */
+const earlierTripUnderWay = (scheduled, trip, now) =>
+  scheduled.some((t) => t.id === trip.id && t.start < trip.start && now < t.start + WALL_DRONE_TRIP_MS);
+
+/**
+ * KJC-BUG-0701: ids of the lane-to-wall trips whose card the drone has not taken yet: it stays on its bench.
+ * Codex, PR #5476 (KJC-BUG-0701): a card moved to running and then done has a queued outbound trip while its
+ * inbound trip still brings it down from the wall; it waits only once that earlier trip is over.
+ */
+export const awaitingPickup = (scheduled, now) =>
+  new Set(
+    scheduled
+      .filter((t) => t.out && now < t.start + PICKUP_MS && !earlierTripUnderWay(scheduled, t, now))
+      .map((t) => t.id),
+  );
+
 const ease = (k) => k * k * (3 - 2 * k);
 const high = (p) => ({ ...p, y: CRUISE });
 
 /** The legs of an errand: where each ends, how long it takes, and whether the card is held after it. */
-function legsOf(trip, xOf, zOf, n) {
-  const lane = { x: xOf(trip.lane), y: LOW, z: zOf(trip.lane) };
+function legsOf(trip, xOf, zOf, n, spotOf) {
+  const spot = spotOf(trip) ?? { x: xOf(trip.lane), z: zOf(trip.lane) }; // KJC-BUG-0701: the card's note, or the lane's centre
+  const lane = { x: spot.x, y: LOW, z: spot.z };
   const at = wallAt(n);
   const wall = { x: at.x, y: at.y + at.height - 0.1, z: at.z + 0.6 }; // the top of the cards, in sight above the lane rows
   const [from, to] = trip.out ? [lane, wall] : [wall, lane];
   return [
-    [high(from), 1500, false], [from, 700, false], [from, 450, true], [high(from), 700, true],
+    [high(from), APPROACH_MS, false], [from, DESCEND_MS, false], [from, GRAB_MS, true], [high(from), 700, true],
     [high(to), 2000, true], [to, 700, true], [to, 450, false], [high(to), 700, false], [dockAt(n), 1800, false],
   ];
 }
 
-/** Where the drone is at `now` and the card it holds (an id, or null); `scheduled` is droneTrips' answer, `n` the lanes. */
-export function wallDroneAt(scheduled, now, xOf, zOf, n = 1) {
+/**
+ * Where the drone is at `now` and the card it holds (an id, or null); `scheduled` is droneTrips' answer, `n` the lanes.
+ * KJC-BUG-0701: `spotOf(trip)`, the `{ x, z }` of the trip's card on its bench (noteSpotOf), or null.
+ */
+export function wallDroneAt(scheduled, now, xOf, zOf, n = 1, spotOf = () => null) {
   const dock = dockAt(n);
   const trip = scheduled.find((t) => now >= t.start && now < t.start + WALL_DRONE_TRIP_MS);
   if (!trip) return { ...dock, carrying: null, docked: true };
   let left = now - trip.start;
   let from = dock;
   let carrying = null;
-  for (const [to, ms, holds] of legsOf(trip, xOf, zOf, n)) {
+  for (const [to, ms, holds] of legsOf(trip, xOf, zOf, n, spotOf)) {
     if (left < ms) {
       const k = ease(left / ms);
       const at = (axis) => from[axis] + (to[axis] - from[axis]) * k;
