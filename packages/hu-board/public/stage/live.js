@@ -6,7 +6,7 @@ import { createDirector, cueLevel, cueFor, cueMayLight } from './director.js';
 import { restState, withEvent } from './rest.js';
 import { createAgentsFloor, typeOn } from './agents-floor.js';
 import { RAGAN_ACCENT } from './crew.js';
-import { WALL_DRONE_TRIP_MS, droneTrips, tripFor, wallDroneAt } from './wall-drone.js';
+import { WALL_DRONE_TRIP_MS, awaitingPickup, droneTrips, tripFor, wallDroneAt } from './wall-drone.js';
 import { createWallDrone } from './wall-drone-mesh.js';
 import { beamAt } from './sentinel-beam.js';
 import { createSentinelBeam } from './sentinel-beam-mesh.js';
@@ -14,6 +14,7 @@ import { lookoutBeamAt, withLookoutBeam } from './lookout-beams.js'; // KJC-TSK-
 import { createPlumbersFloor } from './plumbers-floor.js';
 import { createCoffeeFloor } from './coffee-floor.js';
 import { createBenchNotes } from './bench-notes.js';
+import { noteSpotOf } from './bench-notes-layout.js';
 import { atHome, freshCards } from './cards.js';
 import { closedCards, deskSigns } from './desk-signs.js';
 import { turnAt, turnFrom } from './workers.js';
@@ -405,14 +406,19 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       tags.push(...movePieces(now), ...moveReviews(now, busy));
       const scheduled = droneTrips(errands);
       errands = scheduled.filter((trip) => now < trip.start + WALL_DRONE_TRIP_MS);
-      wallDrone.show(wallDroneAt(scheduled, now, hall.xOf, hall.zOf, hall.count()), now);
+      // KJC-BUG-0701: one bench layout for the notes and the wall drone, which takes and leaves each card where its note is.
+      const benchOf = {
+        cards: atHome(state.cards ?? [], hall.names()), xOf: hall.xOf, zOf: hall.zOf,
+        carried: new Set(errands.map((trip) => trip.id)), waiting: awaitingPickup(scheduled, now),
+      };
+      wallDrone.show(wallDroneAt(scheduled, now, hall.xOf, hall.zOf, hall.count(), (trip) => noteSpotOf(trip, benchOf)), now);
       hall.frameBelts(now); // KJC-TSK-1639
       // KJC-BUG-0623: workshops fade in and out, and slide to their places; KJC-TSK-1870: a closed gap shortens the row.
       if (hall.frame(now)) refit({ glide: true });
       plumbers.frame(now, hall.xOf, hall.zOf, boothAt(hall.count())); // KJC-TSK-1642
       coffee.update(floor.hosts(now), now); // KJC-TSK-1663: a cup for a host that waits, taken back when it works
       coffee.frame(now, boothAt(hall.count()));
-      benchNotes.frame(atHome(state.cards ?? [], hall.names()), hall.xOf, new Set(errands.map((trip) => trip.id)), hall.zOf);
+      benchNotes.frame(benchOf.cards, hall.xOf, benchOf.carried, hall.zOf, benchOf.waiting);
       tags.push(...showSigns());
       const sentinel = sentinelAt(watch, now, hall.xOf, hall.zOf);
       pieces.sentinel.group.position.set(sentinel.x, sentinel.y, sentinel.z);
