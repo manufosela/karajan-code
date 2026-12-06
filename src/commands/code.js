@@ -107,7 +107,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     }
     const changedTests = contract ? contractDrift(projectDir, contract) : [];
     if (changedTests.length > 0) {
-      const message = `The coder failed: the coder changed the tester's tests: ${changedTests.join(", ")}. Restore them and run: kj code --card ${card.huId} --retry`;
+      const message = `The coder failed: the coder changed the tester's tests: ${changedTests.join(", ")}. Restore them and run: kj code --card ${card.huId} --retry. For review findings on them run: kj test --card ${card.huId} --retry`;
       return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { contractDrift: changedTests } });
     }
     // The work is in the tree, not committed: the gate is the next step and a

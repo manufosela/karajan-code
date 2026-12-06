@@ -96,6 +96,8 @@ export function registerPipeline(program, { pkgVersion }) {
   program.command("test")
     .description("Have the tester (roles.tester, else Solomon's agent; never the coder) write a card's failing tests")
     .requiredOption("--card <ref>", "Card/HU whose acceptance criteria the tests encode")
+    .option("--retry", "Dirty tree: send the last rejected review's findings on the tester's files back to the tester")
+    .option("--task-file <path>", "With --retry: a file with the findings, instead of the last review's")
     .option("--brief", "For the agent that orchestrates: no live stream")
     .action(async (flags) => withConfig(pkgVersion, "test", flags, ({ config, logger }) => testAuthorCommand({ config, logger, flags })));
 

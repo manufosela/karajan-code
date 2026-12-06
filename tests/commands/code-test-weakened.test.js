@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
+import { saveVerdict } from "../../src/review/verdict-store.js";
 
 vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
 vi.mock("../../src/agents/availability.js", () => ({ assertAgentsAvailable: vi.fn() }));
@@ -74,6 +75,21 @@ describe("kj code and a weakened test (HU-4872)", () => {
       expect(await run()).toEqual(expect.objectContaining({ ok: false, contractDrift: ["tests/sum.test.js"] }));
       expect(process.exitCode).toBe(1);
       expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("the coder changed the tester's tests: tests/sum.test.js. Restore them and run: kj code --card HU-9 --retry"));
+    });
+
+    it("on --retry keeps refusing changes to the tester's files and points to kj test --card <id> --retry (HU-5466)", async () => {
+      logger.error.mockClear(); logger.info.mockClear();
+      recordContract(createHash("sha256").update(SUM).digest("hex"));
+      writeFileSync(join(repo, "src.js"), "export const sum = (a, b) => a + b;\n"); git("add", "src.js");
+      await saveVerdict(repo, git("diff", "--cached").toString("utf8"), { verdict: "rejected", reviewer: "codex", unanchored: [], issues: [{ id: "R-1", severity: "high", file: "tests/sum.test.js", line: 1, description: "MARKER_REVIEW_FINDING", suggested_fix: "update test" }] });
+      coderWrites(`${SUM}// touched on retry\n`);
+      resolveCardContext.mockResolvedValueOnce({ huId: "HU-9", title: "sum" });
+      const result = await codeCommand({ task: "t", config: config(), logger, flags: { card: "HU-9", retry: true } });
+      expect(result).toEqual(expect.objectContaining({ ok: false, contractDrift: ["tests/sum.test.js"] }));
+      expect(process.exitCode).toBe(1);
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("tests/sum.test.js"));
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("kj test --card HU-9 --retry"));
+      expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
     });
 
     it.each([["unverified", "red was not verified"], [null, "no tester contract for HU-9: run kj test --card HU-9 first to have another model write the tests"]])("lets a coder that keeps it through (red %s)", async (red, said) => {
