@@ -73,4 +73,17 @@ describe("rejectedReview", () => {
     await saveVerdict(dir, git("diff --cached"), { verdict: "approved", reviewer: "codex", issues: [] });
     await expect(rejectedReview({ projectDir: dir })).rejects.toThrow(/--retry/);
   });
+
+  // HU-5484: a sonar finding has no file; its path sits in the description, so the tester filter reads it there.
+  it("with files, keeps a file-less finding whose description names one of them as [path:line] or [path]", async () => {
+    const named = { severity: "high", file: undefined, description: "(HIGH) [tests/a.test.js:4] rule — add assertion" };
+    const bare = { severity: "high", file: undefined, description: "(HIGH) [tests/b.test.js] rule — whole file" };
+    const other = { severity: "high", file: undefined, description: "(HIGH) [tests/a.test.js.extra:4] rule — other suffix" };
+    await saveVerdict(dir, git("diff --cached"), { verdict: "rejected", reviewer: "sonar", issues: [named, bare, other] });
+    const review = await rejectedReview({ projectDir: dir, files: ["tests/a.test.js", "tests/b.test.js"] });
+    expect(review.count).toBe(2);
+    expect(review.section).toMatch(/add assertion/);
+    expect(review.section).toMatch(/whole file/);
+    expect(review.section).not.toMatch(/other suffix/);
+  });
 });
