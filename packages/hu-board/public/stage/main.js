@@ -59,7 +59,6 @@ const statusFold = document.getElementById('stage-status-fold');
 mountStatusFold({ button: statusFold, list: status, storage: () => localStorage });
 // KJC-TSK-1613: the factory on screen, which the panel switches without reloading the page.
 let project = projectOf(location.search);
-const wantsMap = new URLSearchParams(location.search).get('map') === '1';
 /** KJC-TSK-1613: the factory drawn now: how to stop it, and what a saved avatar dresses. */
 let current = null;
 /** KJC-TSK-1613: the old canvas goes with every listener on it; the new one takes its place. */
@@ -142,7 +141,7 @@ function buildScene(lanes, signal) {
   };
   addEventListener('resize', () => refit(), { signal });
   listenZoom(canvas, (k) => { zoom = k; refit(); }, undefined, (delta) => { elevation = tiltBy(elevation, delta); refit(); });
-  // KJC-TSK-1592: dragging walks over the hall at any zoom, as on the map, and stops at its edge.
+  // KJC-TSK-1592: dragging walks over the hall at any zoom, and stops at its edge.
   listenPan(canvas, (dx, dy) => {
     const metresPerPx = (2 * camera.position.distanceTo(target) * Math.tan((camera.fov * Math.PI) / 360)) / innerHeight;
     pan = panTarget(pan, dx, dy, metresPerPx, hallSpan(hall.count()));
@@ -259,8 +258,7 @@ async function start(signal) {
   // KJC-TSK-1893: 30 frames a second while something moves, about 6 at rest; the opening settles at full pace.
   const pacer = createPacer();
   pacer.wake(performance.now(), EVENT_BUSY_MS);
-  // KJC-BUG-0578: the factory's mailbox at the front right of its hall, lit while handoffs wait
-  // (the map draws its own for each factory).
+  // KJC-BUG-0578: the factory's mailbox at the front right of its hall, lit while handoffs wait.
   const mailbox = createMailbox();
   scene.scene.add(mailbox.group);
   const play = (ms) => {
@@ -338,32 +336,9 @@ async function start(signal) {
   if (!still) requestAnimationFrame(frame);
 }
 
-/** KJC-TSK-1452 (ADR 0049): the map of every factory, from the board's list of them. */
-async function startMapView() {
-  document.getElementById('stage-project').textContent = 'kj stage · every factory';
-  try {
-    const res = await fetch('/api/stage/map', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    const body = await res.json();
-    if (!res.ok) { tell([`The board cannot draw the map: ${body.error}`]); return; }
-    if (!body.length) { tell(['The board knows no project with a folder on this machine: there is no factory to show.']); return; }
-    const { startMap } = await import('./map.js');
-    const map = startMap({ canvas, factories: body, token, tell, counts: document.getElementById('stage-counts'), avatar: await fetchAvatar() });
-    offerAvatarPanel(map);
-    // KJC-BUG-0557: every minute, each factory checks itself against the board's state.
-    setInterval(async () => {
-      const again = await fetch('/api/stage/map', { headers: token ? { Authorization: `Bearer ${token}` } : {} }).catch(() => null);
-      if (again?.ok) map.resync(await again.json());
-    }, RESYNC_MS);
-    status.classList.add('stage-unseen'); // KJC-TSK-1466: once the map is up its lines only speak to screen readers
-    statusFold.hidden = true; // KJC-TSK-1694: with nothing shown, nothing to fold
-  } catch (err) {
-    tell([`The board did not answer (${err.message})`]);
-  }
-}
-
 /**
  * KJC-TSK-1590: the side panel of projects; each opens its factory alone. It folds on a narrow
- * screen behind its button. The map's request also tells what goes on in each.
+ * screen behind its button.
  */
 async function mountProjectPanel() {
   const panel = document.getElementById('stage-projects');
@@ -428,14 +403,14 @@ function showPanel(panel, factories) {
   for (const dd of census.querySelectorAll('dd')) dd.textContent = lines[dd.dataset.census];
   census.hidden = false;
   lastFactories = factories;
-  const live = liveEntries(panelEntries(factories, project), { map: wantsMap });
+  const live = liveEntries(panelEntries(factories, project));
   const shown = byAccount(live, account); // KJC-TSK-1862
   // KJC-TSK-1892: the tab tells the notices, to see them from another tab.
   document.title = noticeTitle(pageTitle, shown);
   showAccountFilter(panel, filterChoices(live, account));
   const note = panel.querySelector('p');
   note.hidden = shown.length > 0;
-  note.textContent = live.length ? `No project has a session of ${account} open.` : 'No project has a session on. Every factory, stopped ones too: the Every factory link.';
+  note.textContent = live.length ? `No project has a session of ${account} open.` : 'No project has a session on.';
   const items = shown.map((entry) => {
     const link = Object.assign(document.createElement('a'), { href: factoryHref(panelHref(entry.project), location.search) });
     link.dataset.project = entry.project;
@@ -443,7 +418,7 @@ function showPanel(panel, factories) {
     // KJC-TSK-1613: from one factory, a plain click switches to the other in the same page.
     // KJC-TSK-1892: from the list view the link is followed, so no 3D factory starts behind it.
     link.addEventListener('click', (event) => {
-      if (wantsMap || view === 'list' || !opensInPlace(event)) return;
+      if (view === 'list' || !opensInPlace(event)) return;
       event.preventDefault();
       if (entry.project === project) return;
       history.pushState(null, '', link.href);
@@ -471,7 +446,7 @@ async function showFactory() {
   current?.abort();
   current = new AbortController();
   if (project) await start(current.signal);
-  else tell(['Pick a project in the panel to open its factory. Every factory at once: the Every factory link.']);
+  else tell(['Pick a project in the panel to open its factory.']);
 }
 
 /** KJC-TSK-1613: leaves the factory on screen for `next`'s, in the same page and canvas place. */
@@ -488,18 +463,16 @@ function switchTo(next) {
   return showFactory();
 }
 
-/** The map, one factory, or the word to pick one in the panel. */
+/** One factory, or the word to pick one in the panel. */
 async function startStage() {
-  if (!document.createElement('canvas').getContext('webgl2')) tell(['This browser has no WebGL2, so the 3D stage cannot be drawn.']);
-  else if (wantsMap) await startMapView();
-  else {
+  if (document.createElement('canvas').getContext('webgl2')) {
     // KJC-TSK-1613: back and forward walk the factories the panel opened, without reloading either.
     addEventListener('popstate', () => switchTo(projectOf(location.search)));
     await showFactory();
-  }
+  } else tell(['This browser has no WebGL2, so the 3D stage cannot be drawn.']);
 }
 
-// KJC-TSK-1617: the Cast button, in the factory and on the map alike. KJC-TSK-1618: each card's
+// KJC-TSK-1617: the Cast button, in the factory. KJC-TSK-1618: each card's
 // portrait, drawn the first time the legend opens, in this person's avatar; none without WebGL2.
 let portraits = null;
 const portraitOf = async (card) => {
