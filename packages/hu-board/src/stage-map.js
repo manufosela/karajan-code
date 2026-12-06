@@ -1,23 +1,19 @@
 /**
- * KJC-TSK-1446 (ADR 0049): the map of kj stage, one factory per project of the
- * user. A project is on the map when the board knows it, it is not a test
- * project and its directory resolves (ADR 0011). Factories with robots at work
- * go first; the rest keep the board's order (latest activity first).
+ * What the projects panel of kj stage reads, one entry per project of the user. KJC-TSK-1652: the
+ * light summary, read from the lanes' traces alone. KJC-BUG-0705: the map of every factory is gone
+ * (no 3D map on the stage page, no endpoint for it), so only this summary is left.
  */
 import { basename } from 'node:path';
 
 import { getProjects } from './db.js';
 import { projectDirForSlug } from './project-dir.js';
 import { sessionAccounts } from './session-accounts.js';
-import { watchLanes as watchProjectLanes } from './stage-feed.js';
 import { laneStates } from './stage-state.js';
-import { teamCards, withTeam } from './stage-team.js';
 
-const withDefaults = ({ projects, dirOf, lanesOf, teamOf }) => ({
+const withDefaults = ({ projects, dirOf, lanesOf }) => ({
   projects: projects ?? getProjects(),
   dirOf: dirOf ?? projectDirForSlug,
   lanesOf: lanesOf ?? laneStates,
-  teamOf: teamOf ?? teamCards,
 });
 
 const factories = ({ projects, dirOf }) => projects
@@ -26,18 +22,6 @@ const factories = ({ projects, dirOf }) => projects
     const dir = dirOf(p.id);
     return dir ? [{ project: p.id, dir }] : [];
   });
-
-const atWork = (factory) => factory.lanes.reduce((n, lane) => n + (lane.working?.length ?? 0), 0);
-
-/** @returns {Array<{project: string, name: string, lanes: object[]}>} every factory with the state of its lanes. */
-export function stageMap(options = {}) {
-  const deps = withDefaults(options);
-  return factories(deps)
-    // KJC-TSK-1482: the factory is called after its folder; the slug spells the whole path.
-    // KJC-TSK-1564 (ADR 0056): the teammates' cards in progress are lanes of the same factory.
-    .map(({ project, dir }) => ({ project, name: basename(dir), lanes: withTeam(dir, deps.lanesOf(dir), deps.teamOf) }))
-    .toSorted((a, b) => atWork(b) - atWork(a));
-}
 
 /**
  * KJC-TSK-1652 (the maintainer, 2026-11-16): "it overloads the browser… and I see the amber numbers
@@ -63,10 +47,4 @@ export function stageSummary(options = {}) {
       mail,
     })),
   }));
-}
-
-/** Watches the lanes of every factory; each event comes tagged with its project and lane. */
-export function watchMap(send, { watchLanes = watchProjectLanes, ...options } = {}) {
-  const stops = factories(withDefaults(options)).map(({ project, dir }) => watchLanes(dir, send, { project }));
-  return () => stops.forEach((stop) => stop());
 }
