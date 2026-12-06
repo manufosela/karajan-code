@@ -15,6 +15,7 @@ import { mapName } from './cards.js';
 import { MARK_MS, MAX_QUEUED } from './marks.js';
 import { glowAt, mailboxOf, mailTotal, withMail } from './mail.js';
 import { createMailbox } from './mailbox.js';
+import { EVENT_BUSY_MS, INPUT_BUSY_MS, MAX_PIXEL_RATIO, createPacer } from './frame-pace.js';
 
 const NAME_OVER = new THREE.Vector3(0, 2.5, -8.5); // the factory's name stands at the back of its floor
 const MAP_ZOOM = { min: 0.06, max: 1.3 }; // the closest shows one workshop whole
@@ -27,7 +28,7 @@ const MAILBOX_INSET = 1.5; // metres from the floor's front right corner
 function buildMap(canvas, factories, { instant, onView }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
   const { scene, camera, target } = createFactory(renderer, { floor: false, far: 3000 });
   // KJC-TSK-1467: each lot as wide as its own hall, packed in rows; its floor just under the hall.
   // KJC-TSK-1564 (ADR 0056): a teammate's cards are lanes of the repository's one factory.
@@ -117,15 +118,19 @@ function buildMap(canvas, factories, { instant, onView }) {
     flight = { from: { x: target.x, z: target.z, zoom }, to, start: performance.now() - (instant ? FLIGHT_MS : 0) };
     onView();
   });
-  /** Moves the camera along the flight at `now`; the wheel picks up from where it landed. */
+  /**
+   * Moves the camera along the flight at `now`; the wheel picks up from where it landed.
+   * Returns whether the camera is still flying (the flight that just landed is the last one).
+   */
   const step = (now) => {
     const at = flightAt(flight, now);
-    if (!at) return;
+    if (!at) return false;
     target.set(at.x, 0, at.z);
     zoom = at.zoom;
     wheel.set(zoom);
     if (at.done) flight = null;
     refit();
+    return !at.done;
   };
   refit();
   /** What a factory calls when its row of workshops changed: the map packed again, and the camera. */
@@ -141,6 +146,9 @@ export function startMap({ canvas, factories, token, tell, counts, avatar = null
   // ADR 0048, as on one factory: nothing moves without a real event, and someone who
   // asked for no motion gets one frame per event and another once its mark has gone.
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // KJC-TSK-1893: the same pace as one factory; the opening settles at full pace.
+  const pacer = createPacer();
+  pacer.wake(performance.now(), EVENT_BUSY_MS);
   const { placed, camera, render, refit, step, zoomNow } = buildMap(canvas, factories, {
     instant: still,
     onView: () => { if (still) draw(performance.now()); },
@@ -169,7 +177,7 @@ export function startMap({ canvas, factories, token, tell, counts, avatar = null
   const names = document.createElement('div');
   counts.append(names);
   function draw(ms) {
-    step(ms);
+    if (step(ms)) pacer.wake(ms, INPUT_BUSY_MS); // KJC-TSK-1893: a flight plays at full pace
     // KJC-TSK-1455: from far away only the factories' names; their labels as the camera comes closer.
     const near = zoomNow() < LABELS_BELOW;
     for (const { live, own, box, mailbox } of lives.values()) {
@@ -189,18 +197,20 @@ export function startMap({ canvas, factories, token, tell, counts, avatar = null
     names.replaceChildren(...placed.map(named));
     render();
   }
+  for (const type of ['pointermove', 'pointerdown', 'wheel']) canvas.addEventListener(type, () => pacer.wake(performance.now(), INPUT_BUSY_MS), { passive: true });
   const events = new EventSource(withToken('/api/events?map=1', token));
   events.onmessage = ({ data }) => {
     const event = JSON.parse(data);
     const factory = lives.get(event.project); // a project not on the map has no factory
     if (factory) factory.box = withMail(factory.box, event);
     factory?.live.push(event, performance.now());
+    pacer.wake(performance.now(), EVENT_BUSY_MS);
     if (!still) return;
     draw(performance.now());
     // KJC-TSK-1711: the marks queue one after another, so a still map redraws at each turn.
     for (let turn = 1; turn <= MAX_QUEUED + 1; turn += 1) setTimeout(() => draw(performance.now()), turn * MARK_MS + 50);
   };
-  const loop = (ms) => { draw(ms); requestAnimationFrame(loop); };
+  const loop = (ms) => { requestAnimationFrame(loop); if (pacer.due(ms, document.hidden)) draw(ms); };
   if (still) draw(performance.now());
   else requestAnimationFrame(loop);
   tellAll();
