@@ -7,7 +7,7 @@ const RULES = `## Rules
 - Sentinel values a test checks for use a MARKER_ prefix (e.g. MARKER_CODE_HU7): never SECRET, TOKEN, KEY or PASSWORD prefixes nor high-entropy literals, which secret scanners flag and nobody may rename later.`;
 
 /** @param {{card: {huId: string, section: string, acceptanceTests: Array<{content: string}>}, rag: string|null}} args */
-export function buildTesterPrompt({ card, rag }) {
+export function buildTesterPrompt({ card, rag, findings = null }) {
   const criteria = card.acceptanceTests.map((t) => t.content.trim()).join("\n\n");
-  return [`You are the TESTER of card ${card.huId}. Another agent, the coder, builds the behaviour after you and may not change your tests.`, card.section, "## Acceptance criteria", criteria, rag, RULES].filter(Boolean).join("\n\n");
+  return [`You are the TESTER of card ${card.huId}. Another agent, the coder, builds the behaviour after you and may not change your tests.`, card.section, "## Acceptance criteria", criteria, findings && `## Retry: fix these findings in your tests\n${findings}`, rag, RULES].filter(Boolean).join("\n\n");
 }

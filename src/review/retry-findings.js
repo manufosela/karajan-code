@@ -33,19 +33,20 @@ const unverifiedSection = (unanchored) => (unanchored.length === 0 ? [] : [
 ]);
 
 /** The rejecting review of the staged diff as a section for the coder's task; throws when there is none. */
-export async function rejectedReview({ projectDir, run = runCommand }) {
+export async function rejectedReview({ projectDir, run = runCommand, files = null }) {
   // Raw git always (KJC-BUG-0115): the verdict is keyed by the exact staged diff.
   const res = await run("git", ["diff", "--cached"], { cwd: projectDir });
   if (res.exitCode !== 0) throw new Error(res.stderr?.trim() || "git diff --cached failed");
   const verdict = await loadVerdict(projectDir, diffHash(res.stdout));
   if (verdict?.verdict !== "rejected") throw new Error(NO_REJECTION);
   const { blocking, unanchored } = anchoredSplit(verdict, projectDir, res.stdout);
-  const items = blocking.map(findingLine);
+  const keep = (list) => (files ? list.filter((i) => files.includes(i.file)) : list); // HU-5466: the tester sees only the findings on its files
+  const items = keep(blocking).map(findingLine);
   const section = [
     "## The review rejected the previous attempt",
     `${verdict.reviewer} found these blocking issues in the staged work: fix them and keep the rest of it.`,
     ...items,
-    ...unverifiedSection(unanchored),
+    ...unverifiedSection(keep(unanchored)),
   ].join("\n");
   return { reviewer: verdict.reviewer, count: items.length, findings: items, section };
 }

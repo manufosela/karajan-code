@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { createAgent } from "../agents/index.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
@@ -16,6 +16,8 @@ import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines } from "../test/red-check.js";
+import { contractDrift, readContract } from "../test/contract.js";
+import { rejectedReview } from "../review/retry-findings.js";
 
 const runTestFiles = ({ command, args, cwd }) => { // argv, no shell: a file name is never interpolated
   const r = spawnSync(command, args, { cwd, env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" }, timeout: 5 * 60 * 1000, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -31,8 +33,10 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   const projectDir = config?.projectDir || process.cwd();
   const card = await d.resolveCardContext({ projectDir, ref: flags.card || null });
   if (!/^[\w-]+$/.test(card?.huId ?? "")) return refuse(logger, `not a card id kj can name a file after: ${card?.huId}`);
-  if (!treeIsClean(projectDir)) return refuse(logger, "kj test needs a clean tree: commit or set aside your changes first");
+  if (!flags.retry && !treeIsClean(projectDir)) return refuse(logger, "kj test needs a clean tree: commit or set aside your changes first"); // HU-5466: a retry works on the coder's dirty tree
   if (!card.acceptanceTests?.length) return refuse(logger, "the card has no acceptance criteria: write them first");
+  const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile }) : null;
+  if (prior?.error) return refuse(logger, prior.error);
   const tester = resolveTester(config);
   if (tester.refused) return refuse(logger, `${tester.refused}: set roles.tester.provider (and model) to an agent other than the coder`);
   await d.assertAgentsAvailable([tester.provider]);
@@ -40,29 +44,62 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   await d.takeCard({ config: { ...config, projectDir }, card, logger });
   let recorded = null; // the tester runs outside the sandbox (kj test *): from here on only a contract kj writes survives
   try {
-    const base = headCommit(projectDir); // the tree is clean: every change from here on is the tester's, even one it commits
-    const result = await runTester({ config, flags, card, tester, logger, deps: d });
+    const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
+    const [result, changed] = await watching(projectDir, base, () => runTester({ config, flags, card, tester, logger, deps: d, findings: prior?.findings }));
     if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`);
     const ranBy = result.provider ?? tester.provider;
     if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`);
-    const written = testerChanges(projectDir, base);
-    const ran = written.error ? written : await redAndUnchanged({ projectDir, base, paths: written.paths, logger, deps: d });
+    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, logger, deps: d }) : await firstRun({ projectDir, base, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error);
     recorded = record({ projectDir, logger, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString() } });
     return recorded;
-  } finally { if (!recorded) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); }
+  } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
 }
-function testerChanges(projectDir, base) {
+async function retryInput({ projectDir, cardId, taskFile }) { // HU-5466: the contract as kj recorded it, with the last rejected review's findings on its files or the --task-file text
+  const contract = readContract(projectDir, cardId);
+  if (!contract) return { error: `no tester contract for ${cardId}: run kj test --card ${cardId} first` };
+  const drift = contractDrift(projectDir, contract);
+  if (drift.length) return { error: `the tester's tests changed since kj test recorded them: ${drift.join(", ")}. Restore them, then run kj test --card ${cardId} --retry` };
+  if (taskFile) return { contract, findings: fs.readFileSync(taskFile, "utf8") };
+  const review = await rejectedReview({ projectDir, files: contract.files.map((f) => f.path) }).catch((err) => ({ count: 0, error: err.message }));
+  return review.count ? { contract, findings: review.section } : { error: review.error ?? "the last rejected review has no findings on the tester's files: nothing to send back (or pass --task-file)" };
+}
+async function retryRun({ projectDir, base, changed, contract, logger, deps }) { // only test files change; the red check runs in a throwaway copy of the commit the tester started from, never in the coder's tree
+  const paths = [...new Set(contract.files.map((f) => f.path)).union(new Set(changed))].toSorted();
+  const refused = paths.filter((p) => !isTestFile(p) || !fs.existsSync(join(projectDir, p)));
+  if (refused.length) return { error: `the tester touched non-test files or deleted tests, nothing recorded: ${refused.join(", ")}` };
+  return changed.length ? redAndUnchanged({ projectDir, base, paths, logger, deps, inHeadCopy: true }) : { error: "the tester changed no test, nothing recorded" };
+}
+async function firstRun({ projectDir, base, logger, deps }) { // the tree was clean: every change since base is the tester's
   const changes = treeChanges(projectDir, base);
   const notTests = changes.filter((c) => !isTestFile(c.path)).map((c) => c.path);
   if (notTests.length) return { error: `the tester touched non-test files, nothing recorded: ${notTests.join(", ")}` };
   const deleted = changes.filter((c) => c.status === "D").map((c) => c.path);
   if (deleted.length) return { error: `the tester deleted test files, nothing recorded: ${deleted.join(", ")}` };
-  return changes.length ? { paths: changes.map((c) => c.path) } : { error: "the tester wrote no test, nothing recorded" };
+  return changes.length ? redAndUnchanged({ projectDir, base, paths: changes.map((c) => c.path), logger, deps }) : { error: "the tester wrote no test, nothing recorded" };
+}
+async function redAndUnchanged({ projectDir, base, paths, logger, deps, inHeadCopy = false }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing
+  const files = paths.map((path) => ({ path, sha256: sha256Of(join(projectDir, path)) })); // each file as it is on disk now, never an old hash
+  const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base, paths, logger, deps }) : checkRed({ projectDir, paths, logger, deps })));
+  if (red.error) return red;
+  const all = [...new Set([...(red.copyChanged ?? []), ...changed])].toSorted();
+  return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files };
+}
+async function redInHeadCopy({ projectDir, base, paths, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made), with only its files copied over, always removed
+  if (linksIntoTree(projectDir)) return unverified(logger, "workspace packages would resolve to the working tree (HU-5481)");
+  const [wt, git] = [fs.mkdtempSync(join(os.tmpdir(), "kj-red-head-")), (args) => spawnSync("git", args, { cwd: projectDir, encoding: "utf8" })];
+  try {
+    const added = git(["worktree", "add", "--detach", wt, base]);
+    if (added.status !== 0) return { error: `could not make the temporary copy of ${base}: ${added.stderr}` };
+    for (const p of paths) { fs.mkdirSync(dirname(join(wt, p)), { recursive: true }); fs.copyFileSync(join(projectDir, p), join(wt, p)); }
+    if (fs.existsSync(join(projectDir, "node_modules"))) fs.symlinkSync(join(projectDir, "node_modules"), join(wt, "node_modules"), "dir");
+    const [red, copyChanged] = await watching(wt, base, () => checkRed({ projectDir, cwd: wt, paths, logger, deps })); // the copy as the run finds it: a copied test or a source file the run changes is refused
+    return { ...red, copyChanged };
+  } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
 }
 
-async function runTester({ config, flags, card, tester, logger, deps }) { // one attempt, no fallback chain: a fallback could hand the tests to the coder's agent
-  const prompt = buildTesterPrompt({ card, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
+async function runTester({ config, flags, card, tester, logger, deps, findings }) { // one attempt, no fallback chain: a fallback could hand the tests to the coder's agent
+  const prompt = buildTesterPrompt({ card, findings, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
   const agent = deps.createAgent(tester.provider, withRoleModel(config, "tester", tester.provider, tester.model), logger);
   const progress = createCliProgressReporter({ role: "tester", quiet: Boolean(flags.brief) });
   const result = await agent.runTask({ prompt, onOutput: progress.onOutput, role: "tester" }).catch((err) => { progress.finish("failed"); throw err; });
@@ -70,19 +107,12 @@ async function runTester({ config, flags, card, tester, logger, deps }) { // one
   return result;
 }
 
-// HU-5332: the red verdict is about the tree as the tester left it: a run that changes any path or hash records nothing.
-async function redAndUnchanged({ projectDir, base, paths, logger, deps }) {
-  const before = fingerprint(projectDir, base);
-  const red = await checkRed({ projectDir, paths, logger, deps });
-  if (red.error) return red;
-  const after = fingerprint(projectDir, base);
-  const changed = [...new Set(before.keys()).union(after)].filter((path) => before.get(path) !== after.get(path)).toSorted();
-  if (changed.length) return { error: `the tests changed files while running: ${changed.join(", ")}` };
-  return { red: red.status, files: paths.map((path) => ({ path, sha256: before.get(path) })) };
-}
-const fingerprint = (dir, base) => new Map(treeChanges(dir, base).map((c) => [c.path, c.status === "D" ? "D" : sha256Of(join(dir, c.path))]));
-// HU-5332: the new tests must fail before the code exists; tests that already pass pin nothing new.
-async function checkRed({ projectDir, paths, logger, deps }) {
+const changedSince = (before, dir, base) => { const after = fingerprint(dir, base); return [...new Set(before.keys()).union(after)].filter((path) => before.get(path) !== after.get(path)).toSorted(); };
+const watching = async (dir, base, run) => { const before = fingerprint(dir, base); return [await run(), changedSince(before, dir, base)]; }; // what run returns, and the paths of dir it changed
+const fingerprint = (dir, base) => new Map(treeChanges(dir, base).map((c) => [c.path, c.status !== "D" && fs.statSync(join(dir, c.path)).isFile() ? sha256Of(join(dir, c.path)) : c.status])); // no file, no hash: a path gone ("D") or a directory, like the copy's node_modules link that a node_modules/ rule does not ignore
+const modulesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatMap((name) => (name.startsWith("@") ? modulesIn(join(dir, name)) : [join(dir, name)])); // node_modules' entries, those in its @scope dirs too
+const linksIntoTree = (dir, root = fs.realpathSync(dir)) => modulesIn(join(dir, "node_modules")).some((p) => fs.existsSync(p) && !relative(root, fs.realpathSync(p)).split(sep).some((s) => s === ".." || s === "node_modules")); // HU-5481: a workspace package's real path is in the project, outside node_modules
+async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) { // HU-5332: the new tests must fail before the code exists; tests that already pass pin nothing new.
   if ((await deps.pinnedCommands(projectDir)).test) return unverified(logger, "the pinned test command's output cannot be read reliably");
   const dir = fs.mkdtempSync(join(os.tmpdir(), "kj-red-check-"));
   try {
@@ -90,8 +120,8 @@ async function checkRed({ projectDir, paths, logger, deps }) {
     const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), reportFile }, paths);
     if (!runner) return unverified(logger, "no test runner kj can read (vitest, jest or pytest) in this project");
     if (!runner.command) return unverified(logger, `red is verified for vitest projects; ${runner.name} comes in HU-5340`);
-    const { exitCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, cwd: projectDir });
-    const { verdict, reason } = classify({ exitCode, report: readReport(reportFile), files: paths, root: projectDir });
+    const { exitCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, cwd });
+    const { verdict, reason } = classify({ exitCode, report: readReport(reportFile), files: paths, root: cwd });
     if (verdict === "red") return { status: "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));

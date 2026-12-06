@@ -5,6 +5,7 @@ import { buildTesterPrompt } from "../../src/prompts/tester.js";
 it("carries the card, its criteria and the RAG, and allows only test files that fail now", () => {
   const card = { huId: "HU-7", section: "## Card HU-7", acceptanceTests: [{ type: "gherkin", content: "When slugified Then it is kebab-case" }] };
   for (const text of ["## Card HU-7", "Then it is kebab-case", "## RAG hits", "ONLY test files", "Never touch non-test source", "must fail now"]) expect(buildTesterPrompt({ card, rag: "## RAG hits" })).toContain(text);
+  expect(buildTesterPrompt({ card, rag: "## RAG hits" })).not.toContain("## Retry"); // HU-5466: only a retry carries review findings
 });
 
 it("asks for marker strings that secret scanners do not flag (HU-5448)", () => {
