@@ -32,6 +32,9 @@ import { EVENT_BUSY_MS, INPUT_BUSY_MS, MAX_PIXEL_RATIO, createPacer, shadowDue }
 
 // KJC-TSK-1892: the list view starts no 3D; switching reloads the page so nothing of it stays running.
 const view = viewOf(location.search, () => localStorage);
+// ADR 0048: nothing moves without a real event. The frames only play what events
+// set going; someone who asked for no motion gets the lights and the list only.
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // KJC-TSK-1892: the title the page has without notices; the tab adds their count to it.
 const pageTitle = document.title;
 const viewButton = document.getElementById('stage-view');
@@ -83,6 +86,7 @@ function buildScene(lanes, signal) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
   const { scene, camera, target, floor: ground } = createFactory(renderer);
   // KJC-TSK-1893: the shadows are redone at most every SHADOW_EVERY_MS, not on every frame.
+  // With no motion there is no loop to redo them later, so every render redoes them (codex, PR #5503).
   renderer.shadowMap.autoUpdate = false;
   let floor = ground;
   let laidFloor = null;
@@ -91,7 +95,7 @@ function buildScene(lanes, signal) {
   let shadowAt = -Infinity;
   const render = () => {
     const now = performance.now();
-    if (shadowDue(shadowAt, now)) { renderer.shadowMap.needsUpdate = true; shadowAt = now; }
+    if (still || shadowDue(shadowAt, now)) { renderer.shadowMap.needsUpdate = true; shadowAt = now; }
     renderer.render(scene, camera);
   };
   // The camera pulls back as the hall grows or the screen narrows, so every workshop
@@ -252,9 +256,6 @@ async function start(signal) {
   if (signal.aborted) return;
   tellState(live.settle().ordered);
   offerAvatarPanel(live);
-  // ADR 0048: nothing moves without a real event. The frames only play what events
-  // set going; someone who asked for no motion gets the lights and the list only.
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // KJC-TSK-1893: 30 frames a second while something moves, about 6 at rest; the opening settles at full pace.
   const pacer = createPacer();
   pacer.wake(performance.now(), EVENT_BUSY_MS);

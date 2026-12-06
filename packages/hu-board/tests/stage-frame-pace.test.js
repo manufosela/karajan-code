@@ -81,6 +81,13 @@ describe('the factory page', () => {
     expect(main).toMatch(/shadowMap\.needsUpdate = true/);
   });
 
+  // Codex, PR #5503: with no motion there is no loop to redo a throttled shadow later.
+  it('redoes the shadows on every render when the person asked for no motion', () => {
+    expect(main.indexOf("const still = matchMedia('(prefers-reduced-motion: reduce)').matches;")).toBeLessThan(main.indexOf('function buildScene'));
+    expect(main.match(/const still = matchMedia/g)).toHaveLength(1);
+    expect(main).toMatch(/if \(still \|\| shadowDue\(shadowAt, now\)\)/);
+  });
+
   it('wakes the pace on every event, on the pointer, on the wheel and while the camera glides', () => {
     expect(main).toMatch(/const pacer = createPacer\(\)/);
     expect(main).toMatch(/pacer\.wake\(performance\.now\(\), EVENT_BUSY_MS\)/);
