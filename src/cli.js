@@ -23,6 +23,7 @@ import { printWelcomeScreen } from "./utils/welcome.js";
 import { migrateKjToKarajan } from "./utils/home-migration.js";
 import { pinGitDiffFormat } from "./utils/git-diff-format.js";
 import { pinGhAccount } from "./utils/gh-account.js";
+import { explainGhError } from "./utils/gh-pin.js";
 import { applyDeclaredGhConfig } from "./hu/gh-identity.js";
 
 // KJC-BUG-0408: every git kj runs prints a/ and b/, whatever the user's gitconfig says.
@@ -192,6 +193,6 @@ try {
   } else logActsEnd([...attempted].map(actIdOf), process.exitCode); // HU-5262: a non-zero exit code without a throw is a failed act too
 } catch (error) {
   for (const label of attempted) logAct({ act: actIdOf(label), step: "error", outcome: "failed", reason: error.typed ? typedReason(error.typed) : error.message });
-  console.error(error.message);
+  console.error(explainGhError(error.message)); // HU-5350: a rejected pinned gh token says how to renew it
   process.exit(1);
 }
