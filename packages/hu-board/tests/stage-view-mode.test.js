@@ -12,22 +12,16 @@ const memory = (item = null) => {
 const blocked = () => { throw new Error('storage blocked'); };
 
 describe('viewOf', () => {
-  it('is the factory by default', () => {
+  it('is the factory by default, the list when this browser remembers it', () => {
     expect(viewOf('', () => memory())).toBe('factory');
     expect(viewOf('?project=karajan', () => memory())).toBe('factory');
-  });
-
-  it('is the list when this browser remembers it', () => {
     expect(viewOf('', () => memory('list'))).toBe('list');
     expect(viewOf('?project=karajan', () => memory('list'))).toBe('list');
   });
 
-  it('takes the view in the address over the remembered one', () => {
+  it('takes a valid view in the address over the remembered one, and ignores an unknown one', () => {
     expect(viewOf('?view=list', () => memory())).toBe('list');
     expect(viewOf('?view=factory', () => memory('list'))).toBe('factory');
-  });
-
-  it('ignores an unknown view, in the address or remembered', () => {
     expect(viewOf('?view=wall', () => memory())).toBe('factory');
     expect(viewOf('?view=wall', () => memory('list'))).toBe('list');
     expect(viewOf('', () => memory('wall'))).toBe('factory');
@@ -45,29 +39,24 @@ describe('viewOf', () => {
 });
 
 describe('rememberView', () => {
-  it('remembers the list, and forgets it for the factory', () => {
+  it('remembers the list, forgets it for the factory, and never throws', () => {
     const store = memory();
     rememberView(() => store, 'list');
     expect(store.items.get(VIEW_ITEM)).toBe('list');
     expect(viewOf('', () => store)).toBe('list');
     rememberView(() => store, 'factory');
     expect(store.items.has(VIEW_ITEM)).toBe(false);
-  });
-
-  it('does not throw when the storage cannot be written', () => {
     expect(() => rememberView(blocked, 'list')).not.toThrow();
   });
 });
 
-describe('viewSwitch', () => {
+describe('the switch', () => {
   it('offers the other view, named for the button', () => {
     expect(viewSwitch('factory')).toEqual({ next: 'list', label: 'List' });
     expect(viewSwitch('list')).toEqual({ next: 'factory', label: 'Factory' });
   });
-});
 
-describe('viewHref', () => {
-  it('puts the view in the address and keeps the rest of it', () => {
+  it('viewHref puts the view in the address and keeps the rest of it', () => {
     expect(viewHref('', 'list')).toBe('?view=list');
     expect(viewHref('?project=karajan', 'list')).toBe('?project=karajan&view=list');
     expect(viewHref('?view=list&project=karajan', 'factory')).toBe('?view=factory&project=karajan');
@@ -76,12 +65,9 @@ describe('viewHref', () => {
 });
 
 describe('factoryHref', () => {
-  it('a project link always opens its factory in the factory view, from the list or the map (codex on #5486)', () => {
+  it('opens the factory view from the list or the map, keeping only the address token (codex on #5486)', () => {
     expect(factoryHref('/stage.html?project=karajan', '')).toBe('/stage.html?project=karajan&view=factory');
     expect(factoryHref('/stage.html?project=karajan', '?view=list&project=ox')).toBe('/stage.html?project=karajan&view=factory');
-  });
-
-  it('keeps the token of the address, so the page it opens is still let in (codex on #5486)', () => {
     expect(factoryHref('/stage.html?project=karajan', '?view=list&token=s3cr%26t')).toBe('/stage.html?project=karajan&view=factory&token=s3cr%26t');
     expect(factoryHref('/stage.html?project=karajan', '?map=1&token=abc')).toBe('/stage.html?project=karajan&view=factory&token=abc');
   });
