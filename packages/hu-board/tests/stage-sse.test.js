@@ -1,5 +1,5 @@
 // KJC-TSK-1403 (ADR 0046): /api/events?project=<slug> adds that project's stage feed.
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,16 +64,10 @@ describe('GET /api/events?project=<slug>', () => {
   });
 });
 
-// KJC-TSK-1446 (ADR 0049): the map lists every factory and streams them all through one connection.
-describe('the map of every factory', () => {
-  it('lists the factory of a known project and streams its events tagged with project and lane', async () => {
-    const { closeDb, initDb, upsertProject } = await import('../src/db.js');
-    initDb();
-    onTestFinished(() => closeDb());
-    upsertProject({ id: slug });
-    const map = await (await fetch(`http://localhost:${port}/api/stage/map`)).json();
-    expect(map.map((f) => [f.project, f.lanes.map((l) => l.lane)])).toEqual([[slug, ['main']]]);
-    const { event } = await firstDataFrame('/api/events?map=1');
-    expect(event).toEqual({ type: 'sentinel-deny', at: 't', tool: 'Bash', why: 'no', project: slug, lane: 'main' });
+// KJC-BUG-0705 (the maintainer, 2026-12-06): the map of every factory is gone, and so is what only fed it.
+describe('no map of every factory', () => {
+  it('has no map endpoint any more', async () => {
+    const res = await fetch(`http://localhost:${port}/api/stage/map`);
+    expect(res.status).toBe(404);
   });
 });

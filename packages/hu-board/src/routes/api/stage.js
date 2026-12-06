@@ -8,7 +8,7 @@ import { readAvatar, saveAvatar } from '../../stage-avatar.js';
 import { requestProjectDir } from '../../project-dir.js';
 import { sessionAccounts, withAccounts } from '../../session-accounts.js';
 import { ownLogin } from '../../room/rooms.js';
-import { stageMap, stageSummary } from '../../stage-map.js';
+import { stageSummary } from '../../stage-map.js';
 import { laneStates } from '../../stage-state.js';
 import { withTeam } from '../../stage-team.js';
 
@@ -47,12 +47,6 @@ router.get('/stage/me', (_req, res) => {
 });
 router.put('/stage/me', (req, res) => {
   try { res.json(saveAvatar(getKjHome(), req.body)); } catch (err) { res.status(500).json({ error: err.message }); }
-});
-
-/** GET /api/stage/map - KJC-TSK-1446 (ADR 0049): every factory of the user with the state of its lanes. */
-router.get('/stage/map', (_req, res) => {
-  res.set('Cache-Control', 'no-store');
-  try { res.json(stageMap()); } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 // KJC-TSK-1652: what the projects panel shows of every factory, light enough to ask for every 30 s.
