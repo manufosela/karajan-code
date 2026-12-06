@@ -73,6 +73,17 @@ describe('waitOf', () => {
     // Only the words that say so are left out, never what follows them in their clause.
     expect(waitOf('Me paro porque no te necesito para nada salvo para que apruebes el sello.')).toBe('person');
     expect(waitOf('Me paro porque no necesito nada de ti excepto tu respuesta sobre el nombre.')).toBe('person');
+    // "excepto que" / "salvo que" + a verb in the second person asks the person, as "a que" does.
+    expect(waitOf('Me paro porque no necesito nada de ti excepto que ejecutes el script.')).toBe('person');
+    expect(waitOf('Me paro porque no te necesito salvo que quieras otro nombre.')).toBe('person');
+    expect(waitOf('Me paro por esperar el CI, salvo que las pruebas fallen.')).toBe('process');
+    // An adverb is no verb: what follows it says who acts.
+    expect(waitOf('Me paro por esperar el despliegue, salvo que antes termine el CI.')).toBe('process');
+    expect(waitOf('Me paro por esperar a que después acabe el deploy.')).toBe('process');
+    expect(waitOf('Me paro porque no te necesito salvo que antes revises el nombre.')).toBe('person');
+    // Every "que" + verb of the line counts, not only the first one.
+    expect(waitOf('Me paro por el CI salvo que las pruebas fallen y espero a que revises el informe.')).toBe('person');
+    expect(waitOf('Me paro por esperar, salvo que antes termine el CI, a que revises el informe.')).toBe('person');
     // "nada de ti" or "nada por tu parte" inside a clause says what it waits for, not that it needs nothing.
     expect(waitOf('Me paro porque aún no he recibido nada de ti.')).toBe('person');
     expect(waitOf('Me paro porque aún no he recibido nada por tu parte.')).toBe('person');
