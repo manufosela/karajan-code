@@ -27,10 +27,12 @@ import { mountHuPanel } from './hu-panel.js';
 import { mountWallPanel } from './wall-panel.js';
 import { mountMailPanel } from './mail-panel.js';
 import { panelCells } from './governance-card.js';
-import { factoryHref, rememberView, viewHref, viewOf, viewSwitch } from './view-mode.js';
+import { factoryHref, noticeTitle, panelEvery, rememberView, viewHref, viewOf, viewSwitch } from './view-mode.js';
 
 // KJC-TSK-1892: the list view starts no 3D; switching reloads the page so nothing of it stays running.
 const view = viewOf(location.search, () => localStorage);
+// KJC-TSK-1892: the title the page has without notices; the tab adds their count to it.
+const pageTitle = document.title;
 const viewButton = document.getElementById('stage-view');
 viewButton.textContent = viewSwitch(view).label;
 viewButton.addEventListener('click', () => {
@@ -349,8 +351,8 @@ async function mountProjectPanel() {
     toggle.setAttribute('aria-expanded', String(open));
     panel.classList.toggle('stage-projects-open', open);
   });
-  // KJC-TSK-1652 (the maintainer, 2026-11-16): a light summary, not the whole map, asked again every
-  // PANEL_MS so its amber numbers go once the notices are resolved.
+  // KJC-TSK-1652 (the maintainer, 2026-11-16): a light summary, not the whole map, asked again at the
+  // pace of its view (KJC-TSK-1892) so its amber numbers go once the notices are resolved.
   const summary = () => fetch('/api/stage/summary', { headers: token ? { Authorization: `Bearer ${token}` } : {} }).catch(() => null);
   const res = await summary();
   if (!res?.ok) { panel.querySelector('p').textContent = 'The board did not list its projects.'; return; }
@@ -360,11 +362,8 @@ async function mountProjectPanel() {
   setInterval(async () => {
     const again = await summary();
     if (again?.ok) showPanel(panel, await again.json());
-  }, PANEL_MS);
+  }, panelEvery(view));
 }
-
-/** KJC-TSK-1652: how often the projects panel asks for its summary again. */
-const PANEL_MS = 30_000;
 
 // KJC-TSK-1862: the account the panel filters by, and the factories to draw again on a new choice.
 let account = rememberedAccount(() => localStorage);
@@ -409,6 +408,8 @@ function showPanel(panel, factories) {
   lastFactories = factories;
   const live = liveEntries(panelEntries(factories, project), { map: wantsMap });
   const shown = byAccount(live, account); // KJC-TSK-1862
+  // KJC-TSK-1892: the tab tells the notices, to see them from another tab.
+  document.title = noticeTitle(pageTitle, shown);
   showAccountFilter(panel, filterChoices(live, account));
   const note = panel.querySelector('p');
   note.hidden = shown.length > 0;

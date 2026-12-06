@@ -29,6 +29,21 @@ export function rememberView(storage, view) {
   } catch { /* the choice lasts this visit */ }
 }
 
+/**
+ * KJC-TSK-1892: how often the projects panel asks for its summary. The list is there to watch the notices,
+ * so it asks every 5 s (a light request); the factory keeps KJC-TSK-1652's 30 s pace.
+ */
+export const panelEvery = (view) => (view === 'list' ? 5_000 : 30_000);
+
+/**
+ * KJC-TSK-1892: the tab's title with the notices waiting for the person, summed over the panel's `entries`
+ * (a missing `waiting` counts as 0). Nothing waiting leaves the title as it is.
+ */
+export function noticeTitle(base, entries) {
+  const waiting = entries.reduce((sum, entry) => sum + (entry.waiting ?? 0), 0);
+  return waiting > 0 ? `(${waiting}) ${base}` : base;
+}
+
 /** The other view, named for the header button. */
 export const viewSwitch = (view) => (view === 'list' ? { next: 'factory', label: 'Factory' } : { next: 'list', label: 'List' });
 
