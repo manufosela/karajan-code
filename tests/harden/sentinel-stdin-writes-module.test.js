@@ -22,6 +22,12 @@ describe("an interpreter's stdin script (stdinScripts, shellWrites)", () => {
     expect([...writes("python3 <<< 'json.load(open(p))'"), ...shellWrites(["node", "-e", "fs.openSync(p, 'r')"])]).toEqual([]);
   });
 
+  it("counts an open that runs a command (os.popen, any xopen, Ruby open('|cmd')) and still passes a whole-name read open()", () => {
+    expect([shellWrites(["python3", "-c", "import os; os.popen('touch src/new.py').read()"]), writes("python3 <<< \"fopen('f')\"")]).toEqual([["$(python3)"], ["$(python3)"]]);
+    expect([writes("ruby <<<\"open('|touch src/new.py')\""), shellWrites(["ruby", "-e", "open(\"|touch src/new.py\").read"])]).toEqual([["$(ruby)"], ["$(ruby)"]]);
+    expect([writes("python3 <<< \"json.load(open('x.json'))\""), shellWrites(["python3", "-c", "json.load(io.open('x.json'))"])]).toEqual([[], []]);
+  });
+
   it("judges the stdin script unless the first argument is the script (a script file, the inline flag): an option or subcommand never hides it", () => {
     expect(writes("node --require ./x.js <<'EOF'\nrequire('node:fs').writeFileSync('src/a.js', 'x')\nEOF")).toEqual(["$(node)"]);
     const fed = (c) => writes(`${c} <<'EOF'\nopen('src/errors.py', 'w')\nEOF`);

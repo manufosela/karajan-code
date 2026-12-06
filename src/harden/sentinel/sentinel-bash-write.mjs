@@ -18,10 +18,10 @@ const LITERAL = /^(['"])[^'"]*\1$/;
 const WRITE_MODE = /^(['"])[rbtU]*[wax+][rwaxbtU+]*\1$/;
 const READ_ARG = /^(?:(?:mode=)?(['"])[rbt]+\1|(?:encoding|errors|newline)=(['"])[^'"]*\2)$/;
 const readOnlyOpen = ([path, ...rest], bare) => rest.every((a) => READ_ARG.test(a))
-  && (LITERAL.test(path) ? !WRITE_MODE.test(path) : /^[\w.$]*$/.test(path) && (bare || LITERAL.test(rest[0]) || path === ""));
-/** Does a script write files: a write API, or an open() not surely read-only (any in Perl: open(FH) takes its mode from $FH)? */
+  && (LITERAL.test(path) ? !WRITE_MODE.test(path) && !/^['"]\|/.test(path) : /^[\w.$]*$/.test(path) && (bare || LITERAL.test(rest[0]) || path === ""));
+/** Does a script write files: a write API, or an open() not surely read-only (popen/any xopen, a '|cmd' literal, any Perl open)? */
 const scriptWrites = (script, head) => WRITE_API.test(script) || [...script.matchAll(/([.\w]?)open(?:Sync)?\s*(?:\(([^()\n]*)\))?/gi)]
-  .some(([, before, args]) => head === "perl" || args === undefined || !readOnlyOpen(args.split(",").map((a) => a.trim()), !before));
+  .some(([, before, args]) => head === "perl" || /\w/.test(before) || args === undefined || !readOnlyOpen(args.split(",").map((a) => a.trim()), !before));
 // HU-5430: an interpreter takes its script on stdin unless its first argument is the script: a script file or its inline flag.
 const INLINE = /^(?:python[\d.]*:-c|php:-r|(?:node|bun|ruby|perl):-e)$/;
 const takesStdin = (head, [first = ""]) => !/^[^-].*\.(?:py|[cm]?[jt]s|rb|pl|php)$/.test(first) && !INLINE.test(`${head}:${first}`);
