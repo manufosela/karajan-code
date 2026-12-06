@@ -1,0 +1,48 @@
+/* How it works (method.html): the life of one card. Builds on the tokens of landing.css. */
+.page .top { position: static; color-scheme: inherit; --text: inherit; --text-muted: inherit; --line: inherit; }
+.how-head { padding-block: clamp(3rem, 8vw, 6.5rem) clamp(2rem, 5vw, 3.5rem); max-width: 52rem; }
+.how-head h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(2.6rem, 5vw, 4.4rem); line-height: 1; letter-spacing: -0.015em; margin-block: 0.9rem 1.2rem; }
+.how-head h1 em { color: var(--gold-ink); }
+.how-head .lede { max-width: 40rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 1.2rem; margin-top: 1.6rem; font-size: 0.88rem; color: var(--text-muted); }
+.legend span { display: inline-flex; align-items: center; gap: 0.45rem; }
+
+.tag { justify-self: start; font: 600 0.68rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 0.28rem 0.5rem; border-radius: 4px; border: 1px solid; white-space: nowrap; }
+.tag.gate { color: var(--gold-ink); border-color: color-mix(in oklab, var(--gold-ink) 55%, transparent); }
+.tag.hint { color: var(--steel-ink); border-color: color-mix(in oklab, var(--steel-ink) 55%, transparent); }
+.tag.soon { color: var(--verdict-ink); border-color: color-mix(in oklab, var(--verdict-ink) 55%, transparent); }
+
+.life { list-style: none; position: relative; padding-bottom: 4rem; }
+.life::before { content: ''; position: absolute; left: 1.35rem; top: 0.6rem; bottom: 4rem; width: 1px; background: var(--line); }
+.step { position: relative; display: grid; grid-template-columns: 2.7rem minmax(0, 1fr) minmax(0, 23rem); gap: 0 clamp(1.5rem, 4vw, 3.5rem);
+  padding-block: clamp(2rem, 4vw, 3rem); border-top: 1px solid var(--line); scroll-margin-top: 1rem; }
+.step:first-child { border-top: 0; }
+.step .n { grid-row: 1 / span 3; position: relative; z-index: 1; width: 2.7rem; height: 2.7rem; border-radius: 50%; display: grid; place-items: center;
+  background: var(--bg); border: 1px solid var(--line); font: 500 0.8rem var(--mono); color: var(--gold-ink); }
+.step h2 { font-family: var(--serif); font-weight: 400; font-size: clamp(1.7rem, 2.6vw, 2.3rem); line-height: 1.1; }
+.step .what { color: var(--text-muted); max-width: 38rem; margin-top: 0.7rem; }
+.step .what code, .rules code { font: 0.88em var(--mono); color: var(--text); }
+.step .more { display: inline-block; margin-top: 0.9rem; font: 0.82rem var(--mono); color: var(--steel-ink); text-underline-offset: 3px; }
+.rules { grid-column: 3; grid-row: 1 / span 3; list-style: none; display: flex; flex-direction: column; gap: 0.85rem; align-self: start;
+  border-left: 1px solid var(--line); padding-left: 1.4rem; font-size: 0.92rem; }
+.rules li { display: grid; grid-template-columns: 4.6rem 1fr; gap: 0.7rem; align-items: baseline; }
+.cmd { margin-top: 1.1rem; display: block; width: fit-content; max-width: 100%; overflow-x: auto; white-space: pre;
+  background: #0b1018; color: #d7dee7; border: 1px solid var(--line); border-radius: 8px; font: 0.84rem/1.6 var(--mono); padding: 0.55rem 0.9rem; }
+.cmd .ps { color: #e8b04b; }
+.step.next .n { color: var(--verdict-ink); border-style: dashed; }
+.step.next h2 em { color: var(--verdict-ink); }
+.page > footer { display: flex; justify-content: space-between; gap: 1rem; padding-block: 2rem 3rem; border-top: 1px solid var(--line); color: var(--text-muted); font-size: 0.88rem; }
+.page > footer a { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 960px) {
+  .step { grid-template-columns: 2.7rem minmax(0, 1fr); }
+  .rules { grid-column: 2; grid-row: auto; border-left: 0; padding-left: 0; margin-top: 1.4rem; }
+}
+@media (max-width: 560px) {
+  .life::before { display: none; }
+  .step { grid-template-columns: minmax(0, 1fr); }
+  .step .n { grid-row: auto; margin-bottom: 0.8rem; }
+  .rules { grid-column: 1; }
+  .rules li { grid-template-columns: 1fr; gap: 0.3rem; }
+  .page .top nav a:not(.keep) { display: none; }
+}

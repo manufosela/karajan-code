@@ -27,7 +27,30 @@ describe("landing accessibility", () => {
 });
 
 // KJL-BUG-0011 (1.4.3, 1.4.1): the method and family pages.
-describe.each(["method.html", "es/method.html", "family.html", "es/family.html"])("%s", (page) => {
+// KJL-TSK-0177: method.html is How it works and wears the site's styles, so its contrast and
+// footer cues live in landing.css and how.css.
+describe("method.html", () => {
+  const html = read("method.html");
+  const css = read("css/landing.css");
+
+  it("keeps the light theme's gold text at 4.5:1 on its backgrounds", () => {
+    const deep = css.match(/\[data-theme="light"\] \{[^}]*--gold-ink: (#[0-9a-f]{6})/)[1];
+    expect(contrast(deep, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(deep, "#f4f7f9")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("underlines the footer links, so colour is not the only cue", () => {
+    expect(read("css/how.css")).toMatch(/\.page > footer a \{[^}]*text-decoration: underline/);
+  });
+
+  it("exposes the theme button as a toggle with its state", () => {
+    expect(html).toMatch(/<button[^>]*id="theme"[^>]*aria-pressed=/);
+    expect(html).toContain("theme.setAttribute('aria-pressed'");
+    expect(html).not.toMatch(/onclick=|\bvar [a-z]/);
+  });
+});
+
+describe.each(["es/method.html", "family.html", "es/family.html"])("%s", (page) => {
   const html = read(page);
 
   it("keeps the light theme's gold text at 4.5:1 on its backgrounds", () => {
