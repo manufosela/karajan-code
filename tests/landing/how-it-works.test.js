@@ -6,23 +6,34 @@ import { describe, expect, it } from "vitest";
 const publicDir = new URL("../../apps/landing/public/", import.meta.url);
 const docsDir = new URL("../../apps/landing/docs/src/content/docs/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, publicDir), "utf8");
-const html = read("method.html");
 const STEPS = ["card", "test", "code", "review", "solomon", "commit", "sentinel", "record", "human", "release", "next"];
 const TAGS = ["gate", "hint", "soon"];
+// KJL-TSK-0180: the Spanish page tells the same steps and links the Spanish docs.
+const PAGES = [
+  { page: "method.html", docs: "/docs/", steps: STEPS },
+  { page: "es/method.html", docs: "/docs/es/", steps: STEPS.slice(0, 5) },
+];
 
-const steps = [...html.matchAll(/<li class="step[^"]*" id="([\w-]+)">([\s\S]*?)<\/li>\s*(?=<li class="step|<\/ol>)/g)]
+const stepsOf = (html) => [...html.matchAll(/<li class="step[^"]*" id="([\w-]+)">([\s\S]*?)<\/li>\s*(?=<li class="step|<\/ol>)/g)]
   .map(([, id, body]) => ({ id, body }));
 const docsPage = (href) => {
   const path = href.replace(/^\/docs\//, "").replace(/#.*$/, "").replace(/\/$/, "") || "index";
   return [".md", ".mdx", "/index.md", "/index.mdx"].some((ext) => existsSync(new URL(path + ext, docsDir)));
 };
 
-describe("How it works (method.html)", () => {
+it("is where How it works in the home menu leads", () => {
+  expect(read("index.html")).toMatch(/<nav aria-label="Main">\s*<a href="\/method">How it works<\/a>/);
+});
+
+describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS }) => {
+  const html = read(page);
+  const steps = stepsOf(html);
+
   it("tells the life of a card in order", () => {
-    expect(steps.map((s) => s.id)).toEqual(STEPS);
+    expect(steps.map((s) => s.id)).toEqual(STEP_IDS);
   });
 
-  it.each(STEPS)("%s: a title, what happens, and its rules tagged gate, advice or coming", (id) => {
+  it.each(STEP_IDS)("%s: a title, what happens, and its rules tagged gate, advice or coming", (id) => {
     const { body } = steps.find((s) => s.id === id);
     expect(body).toMatch(/<h2>[^<]+/);
     expect(body).toMatch(/<p class="what">/);
@@ -31,10 +42,10 @@ describe("How it works (method.html)", () => {
     expect(tags.filter((tag) => !TAGS.includes(tag))).toEqual([]);
   });
 
-  it("links only to docs pages that exist", () => {
+  it("links only to docs pages that exist, in its own language", () => {
     const links = [...html.matchAll(/href="(\/docs\/[^"]*)"/g)].map(([, href]) => href);
     expect(links.length).toBeGreaterThan(0);
-    expect(links.filter((href) => !docsPage(href))).toEqual([]);
+    expect(links.filter((href) => !docsPage(href) || !href.startsWith(docs))).toEqual([]);
   });
 
   it("loads the site's styles with the home's cache key", () => {
@@ -43,13 +54,9 @@ describe("How it works (method.html)", () => {
     expect(html).toContain(`/css/how.css?v=${version}`);
   });
 
-  it("only describes what is being built under the coming tag", () => {
+  it.runIf(STEP_IDS.includes("next"))("only describes what is being built under the coming tag", () => {
     const { body } = steps.find((s) => s.id === "next");
     expect([...body.matchAll(/<b class="tag (\w+)">/g)].map(([, tag]) => tag)).toEqual(["soon"]);
-  });
-
-  it("is where How it works in the home menu leads", () => {
-    expect(read("index.html")).toMatch(/<nav aria-label="Main">\s*<a href="\/method">How it works<\/a>/);
   });
 
   it("writes no em dash", () => {

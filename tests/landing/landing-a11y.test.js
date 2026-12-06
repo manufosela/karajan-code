@@ -29,8 +29,8 @@ describe("landing accessibility", () => {
 // KJL-BUG-0011 (1.4.3, 1.4.1): the method and family pages.
 // KJL-TSK-0177: method.html is How it works and wears the site's styles, so its contrast and
 // footer cues live in landing.css and how.css.
-describe("method.html", () => {
-  const html = read("method.html");
+describe.each(["method.html", "es/method.html"])("%s", (page) => {
+  const html = read(page);
   const css = read("css/landing.css");
 
   it("keeps the light theme's gold text at 4.5:1 on its backgrounds", () => {
@@ -50,7 +50,7 @@ describe("method.html", () => {
   });
 });
 
-describe.each(["es/method.html", "family.html", "es/family.html"])("%s", (page) => {
+describe.each(["family.html", "es/family.html"])("%s", (page) => {
   const html = read(page);
 
   it("keeps the light theme's gold text at 4.5:1 on its backgrounds", () => {
