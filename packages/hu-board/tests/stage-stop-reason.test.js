@@ -52,6 +52,32 @@ describe('waitOf', () => {
     expect(waitOf('Me paro por el merge, que corre en segundo plano.')).toBe('process');
   });
 
+  // KJC-BUG-0706 (HU-5517, the maintainer, 2026-12-06: "No debe avisarme a mí con la ! porque luego no lo
+  // veo y me mosquea"): naming the person only to say they are not needed asks them nothing.
+  it('a clause that says the person is not needed asks them nothing', () => {
+    expect(waitOf('Me paro por esperar la revisión de Codex sobre HU-5497 (me avisará). No necesito nada de ti.')).toBe('process');
+    expect(waitOf('Me paro por esperar al CI, que me avisará; no te necesito.')).toBe('process');
+    expect(waitOf('Me paro por esperar a que pase el CI: no tienes que hacer nada.')).toBe('process');
+    expect(waitOf('Me paro por esperar el deploy, nada por tu parte.')).toBe('process');
+    expect(waitOf('Me paro por esperar el deploy; no hace falta que hagas nada.')).toBe('process');
+  });
+
+  it('the rest of the line still asks the person when it does', () => {
+    expect(waitOf('Me paro por esperar tu decisión. No necesito nada más.')).toBe('person');
+    expect(waitOf('Me paro porque necesito que apruebes el sello; no hace falta nada más.')).toBe('person');
+    expect(waitOf('Me paro por esperar tu respuesta; del CI no te necesito.')).toBe('person');
+    // A connector opens another clause: only the one that says so is left out.
+    expect(waitOf('Me paro porque no te necesito para el merge pero espero tu decisión.')).toBe('person');
+    expect(waitOf('Me paro porque no hace falta nada para el CI y espero tu respuesta sobre el nombre.')).toBe('person');
+    expect(waitOf('Me paro por esperar al CI y no te necesito.')).toBe('process');
+    // Only the words that say so are left out, never what follows them in their clause.
+    expect(waitOf('Me paro porque no te necesito para nada salvo para que apruebes el sello.')).toBe('person');
+    expect(waitOf('Me paro porque no necesito nada de ti excepto tu respuesta sobre el nombre.')).toBe('person');
+    // "nada de ti" or "nada por tu parte" inside a clause says what it waits for, not that it needs nothing.
+    expect(waitOf('Me paro porque aún no he recibido nada de ti.')).toBe('person');
+    expect(waitOf('Me paro porque aún no he recibido nada por tu parte.')).toBe('person');
+  });
+
   // KJC-TSK-1811 (the maintainer, 2026-11-27): no work left is not a wait, it is done.
   it('done when no work is left, nothing when there is no stop line', () => {
     expect(waitOf('Me paro porque no me queda trabajo en este carril.')).toBe('done');

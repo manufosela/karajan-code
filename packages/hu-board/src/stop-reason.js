@@ -40,6 +40,11 @@ const waitsForYou = (line) => {
   return !(PLURAL.has(pronoun?.toLowerCase()) && pluralVerbIn(line.slice(found.index + said.length)));
 };
 const asksPerson = (line) => YOU.test(line) || ASKS.test(line) || waitsForYou(line);
+// KJC-BUG-0706 (HU-5517): only those words are left out ("No necesito nada de ti", "no te necesito"),
+// never the clause that follows them. "nada por tu parte" counts only right after a clause boundary; a
+// standalone "nada de ti" inside a clause names what it waits for ("no he recibido nada de ti"), so it stays.
+const NOT_NEEDED = /\bno (?:te )?necesito(?: nada)?(?: (?:de ti|por tu parte))?|\bno tienes que hacer nada|\bno hace falta que hagas nada|(?:^|[,;:.(]\s*)nada por tu parte/giu;
+const askedPart = (line) => line.replaceAll(NOT_NEEDED, ' ');
 // PR #5334: a finished phrase counts only when affirmative: never after "no " in its clause.
 const NEGATED = /(?:^|\s)no\s/i;
 const affirms = (line, said) => {
@@ -62,6 +67,6 @@ export function waitOf(text) {
   const line = stopLine(text);
   if (!line) return null;
   if (NOTHING.some((said) => said.test(line))) return 'done';
-  if (asksPerson(line)) return 'person';
+  if (asksPerson(askedPart(line))) return 'person';
   return FINISHED.some((said) => affirms(line, said)) ? 'done' : 'process';
 }
