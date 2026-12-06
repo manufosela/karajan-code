@@ -27,6 +27,17 @@ import { mountHuPanel } from './hu-panel.js';
 import { mountWallPanel } from './wall-panel.js';
 import { mountMailPanel } from './mail-panel.js';
 import { panelCells } from './governance-card.js';
+import { factoryHref, rememberView, viewHref, viewOf, viewSwitch } from './view-mode.js';
+
+// KJC-TSK-1892: the list view starts no 3D; switching reloads the page so nothing of it stays running.
+const view = viewOf(location.search, () => localStorage);
+const viewButton = document.getElementById('stage-view');
+viewButton.textContent = viewSwitch(view).label;
+viewButton.addEventListener('click', () => {
+  const { next } = viewSwitch(view);
+  rememberView(() => localStorage, next);
+  location.assign(viewHref(location.search, next));
+});
 
 /** KJC-TSK-1627: the task wall, large, on a click. */
 const openWall = mountWallPanel({ dialog: document.getElementById('stage-wall-panel') });
@@ -403,12 +414,13 @@ function showPanel(panel, factories) {
   note.hidden = shown.length > 0;
   note.textContent = live.length ? `No project has a session of ${account} open.` : 'No project has a session on. Every factory, stopped ones too: the Every factory link.';
   const items = shown.map((entry) => {
-    const link = Object.assign(document.createElement('a'), { href: panelHref(entry.project) });
+    const link = Object.assign(document.createElement('a'), { href: factoryHref(panelHref(entry.project), location.search) });
     link.dataset.project = entry.project;
     if (entry.current) link.setAttribute('aria-current', 'page');
     // KJC-TSK-1613: from one factory, a plain click switches to the other in the same page.
+    // KJC-TSK-1892: from the list view the link is followed, so no 3D factory starts behind it.
     link.addEventListener('click', (event) => {
-      if (wantsMap || !opensInPlace(event)) return;
+      if (wantsMap || view === 'list' || !opensInPlace(event)) return;
       event.preventDefault();
       if (entry.project === project) return;
       history.pushState(null, '', link.href);
@@ -474,4 +486,17 @@ const portraitOf = async (card) => {
 const canDraw = Boolean(document.createElement('canvas').getContext('webgl2'));
 mountLegend({ button: document.getElementById('stage-cast'), dialog: document.getElementById('stage-cast-panel'), portraitOf: canDraw ? portraitOf : null });
 // KJC-TSK-1590: the panel and the scene load side by side; neither waits for the other.
-await Promise.all([mountProjectPanel(), startStage()]);
+/** KJC-TSK-1892: the list view, with no WebGL, render loop or factory event stream. */
+function showListOnly() {
+  document.body.dataset.view = 'list';
+  canvas.hidden = true;
+  loading.hidden = true;
+  document.getElementById('stage-log').hidden = true;
+  document.getElementById('stage-projects-toggle').setAttribute('aria-expanded', 'true');
+  document.getElementById('stage-projects').classList.add('stage-projects-open');
+}
+
+if (view === 'list') {
+  showListOnly();
+  await mountProjectPanel();
+} else await Promise.all([mountProjectPanel(), startStage()]);
