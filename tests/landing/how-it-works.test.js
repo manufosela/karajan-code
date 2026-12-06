@@ -1,0 +1,49 @@
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+// KJL-TSK-0177 (epic KJL-PCS-0009): method.html is the How it works page. It tells the life
+// of one card, step by step, and every rule says whether it refuses or only warns.
+const publicDir = new URL("../../apps/landing/public/", import.meta.url);
+const docsDir = new URL("../../apps/landing/docs/src/content/docs/", import.meta.url);
+const read = (path) => readFileSync(new URL(path, publicDir), "utf8");
+const html = read("method.html");
+const STEPS = ["card", "test"];
+const TAGS = ["gate", "hint", "soon"];
+
+const steps = [...html.matchAll(/<li class="step[^"]*" id="([\w-]+)">([\s\S]*?)<\/li>\s*(?=<li class="step|<\/ol>)/g)]
+  .map(([, id, body]) => ({ id, body }));
+const docsPage = (href) => {
+  const path = href.replace(/^\/docs\//, "").replace(/#.*$/, "").replace(/\/$/, "") || "index";
+  return [".md", ".mdx", "/index.md", "/index.mdx"].some((ext) => existsSync(new URL(path + ext, docsDir)));
+};
+
+describe("How it works (method.html)", () => {
+  it("tells the life of a card in order", () => {
+    expect(steps.map((s) => s.id)).toEqual(STEPS);
+  });
+
+  it.each(STEPS)("%s: a title, what happens, and its rules tagged gate, advice or coming", (id) => {
+    const { body } = steps.find((s) => s.id === id);
+    expect(body).toMatch(/<h2>[^<]+/);
+    expect(body).toMatch(/<p class="what">/);
+    const tags = [...body.matchAll(/<b class="tag (\w+)">/g)].map(([, tag]) => tag);
+    expect(tags.length).toBeGreaterThan(0);
+    expect(tags.filter((tag) => !TAGS.includes(tag))).toEqual([]);
+  });
+
+  it("links only to docs pages that exist", () => {
+    const links = [...html.matchAll(/href="(\/docs\/[^"]*)"/g)].map(([, href]) => href);
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.filter((href) => !docsPage(href))).toEqual([]);
+  });
+
+  it("loads the site's styles with the home's cache key", () => {
+    const version = read("index.html").match(/\/css\/landing\.css\?v=([\d.]+)/)[1];
+    expect(html).toContain(`/css/landing.css?v=${version}`);
+    expect(html).toContain(`/css/how.css?v=${version}`);
+  });
+
+  it("writes no em dash", () => {
+    expect(html).not.toMatch(/—|&mdash;/);
+  });
+});
