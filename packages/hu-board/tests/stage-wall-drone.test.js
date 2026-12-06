@@ -54,6 +54,15 @@ describe('wallDroneAt', () => {
     expect(awaitingPickup(scheduled, second.start + PICKUP_MS + 1)).toEqual(new Set());
   });
 
+  // KJC-BUG-0701 (#5476, codex): a card started and closed at once is still on its way down from the wall:
+  // it waits on the bench only once the trip bringing it is over, never on the bench and in the gripper at once.
+  it('does not wait a card on the bench while an earlier trip of the same card is still under way', () => {
+    const scheduled = droneTrips([tripFor(card({ action: 'move', status: 'running' }), 0), tripFor(card({ action: 'move', status: 'done' }), 1000)]);
+    expect(scheduled[1].start).toBe(WALL_DRONE_TRIP_MS);
+    expect(awaitingPickup(scheduled, 3000)).toEqual(new Set());
+    expect(awaitingPickup(scheduled, WALL_DRONE_TRIP_MS)).toEqual(new Set(['HU-1']));
+  });
+
   // KJC-BUG-0701 (codex, kj review): it takes the card where its note is on the bench, not at the lane's centre.
   it('comes down to the card\'s own spot when the stage names it, at the lane\'s centre otherwise', () => {
     const spot = { x: xOf('a') + 3.3, z: zOf('a') + 1.2 };

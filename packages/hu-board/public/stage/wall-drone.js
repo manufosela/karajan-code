@@ -54,9 +54,21 @@ const DESCEND_MS = 700;
 const GRAB_MS = 450;
 export const PICKUP_MS = APPROACH_MS + DESCEND_MS + GRAB_MS;
 
-/** KJC-BUG-0701: ids of the lane-to-wall trips whose card the drone has not taken yet: it stays on its bench. */
+/** An earlier trip of the same card (one that starts before `trip`) is still flying at `now`. */
+const earlierTripUnderWay = (scheduled, trip, now) =>
+  scheduled.some((t) => t.id === trip.id && t.start < trip.start && now < t.start + WALL_DRONE_TRIP_MS);
+
+/**
+ * KJC-BUG-0701: ids of the lane-to-wall trips whose card the drone has not taken yet: it stays on its bench.
+ * Codex, PR #5476 (KJC-BUG-0701): a card moved to running and then done has a queued outbound trip while its
+ * inbound trip still brings it down from the wall; it waits only once that earlier trip is over.
+ */
 export const awaitingPickup = (scheduled, now) =>
-  new Set(scheduled.filter((t) => t.out && now < t.start + PICKUP_MS).map((t) => t.id));
+  new Set(
+    scheduled
+      .filter((t) => t.out && now < t.start + PICKUP_MS && !earlierTripUnderWay(scheduled, t, now))
+      .map((t) => t.id),
+  );
 
 const ease = (k) => k * k * (3 - 2 * k);
 const high = (p) => ({ ...p, y: CRUISE });
