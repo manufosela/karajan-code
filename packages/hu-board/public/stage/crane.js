@@ -4,8 +4,9 @@
 // KJC-TSK-1879 (the maintainer, 2026-12-05: "La grua cuando coge un bloque, sale volando, mejor
 // entonces que sea un dron"): a drone does the carrying, not a hook on a crane.
 // Pure: hall.js moves the workshop and its drone with what this says.
-import { SHELF_SIZE, rackSpot, rackWidth, rackX } from './warehouse.js';
+import { SHELF_SIZE, rackDepth, rackSpot, rackX } from './warehouse.js';
 import { DOCK_ABOVE } from './wall-drone.js';
+import { PAD } from './wall-drone-shape.js';
 
 /** How long it lifts, carries and lowers; the height it carries at; a workshop's size as a slab. */
 export const CRANE = { liftMs: 500, carryMs: 1600, lowerMs: 500, top: 4.2, small: 0.27 };
@@ -34,17 +35,28 @@ export const FETCH_MS = 1200;
 export const RETURN_MS = 1200;
 export const CRANE_TRIP_MS = FETCH_MS + CRANE_MS + RETURN_MS;
 
-/** How far over a workshop's floor the drone flies at full size, and how far right of the wall's edge its pad stands. */
-export const DRONE = { above: 2.6, padGap: 1.2 };
+/** How far over a workshop's floor the drone flies at full size, and how far in front of the warehouse's wall the pad's edge stands. */
+export const DRONE = { above: 2.6, padGap: 0.5 };
 
 /** Where the drone flies to carry a thing hanging at `pose`: DRONE.above (scaled) over it. */
 export const droneOver = ({ x, y, z, scale = 1 }) => ({ x, y: y + DRONE.above * scale, z });
 
-/** Where the drone rests: its pad on the floor, right of the warehouse's wall, halfway along its depth. */
+/** The z of the rack's front edge: the nearest shelf's z, plus half a bay (the bays' depth less the shelves' span). */
+const rackFrontZ = () => {
+  const zs = Array.from({ length: SHELF_SIZE }, (_, i) => rackSpot(i).z);
+  const nearest = Math.max(...zs);
+  return nearest + (rackDepth() - (nearest - Math.min(...zs))) / 2;
+};
+const RACK_FRONT_Z = rackFrontZ();
+
+/**
+ * KJC-TSK-1894, in front of the warehouse's wall so the rack never hides it (it stood right of the wall,
+ * behind the slabs from the camera). Where the drone rests: its pad on the floor, centred on the wall.
+ */
 export const craneParkAt = () => ({
-  x: rackX() + rackWidth() / 2 + DRONE.padGap,
+  x: rackX(),
   y: DOCK_ABOVE,
-  z: (rackSpot(0).z + rackSpot(SHELF_SIZE - 1).z) / 2,
+  z: RACK_FRONT_Z + DRONE.padGap + PAD.radius,
 });
 
 const FETCH_FLY = 0.6;

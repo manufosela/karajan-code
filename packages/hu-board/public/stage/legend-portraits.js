@@ -18,6 +18,7 @@ import { TEAMMATE, recipeOf } from './portrait-recipes.js';
 import { createReleaseTable } from './release-table.js';
 import { createWall } from './wall.js';
 import { createWallDrone } from './wall-drone-mesh.js';
+import { BLOCK_DRONE_COLOURS } from './wall-drone-shape.js';
 
 const SIZE = { width: 440, height: 320 };
 const FOV = 30;
@@ -69,7 +70,8 @@ function thingOf(id) {
   if (id === 'wall') createWall(group).show(SAMPLE);
   if (id === 'release') createReleaseTable(group).show(SAMPLE.filter((card) => card.status === 'done'), null);
   if (id === 'drone') createDrone(group).show({ x: 0, y: 0, z: 0, carrying: true }, 0);
-  if (id === 'wall-drone' || id === 'block-drone') createWallDrone(group).show({ x: 0, y: 0, z: 0, carrying: null, docked: true }, 0);
+  if (id === 'wall-drone') createWallDrone(group).show({ x: 0, y: 0, z: 0, carrying: null, docked: true }, 0);
+  if (id === 'block-drone') createWallDrone(group, { colours: BLOCK_DRONE_COLOURS }).show({ x: 0, y: 0, z: 0, carrying: null, docked: true }, 0);
   const mailbox = id === 'mailbox' ? createMailbox() : null;
   mailbox?.light(1);
   if (mailbox) group.add(mailbox.group);
