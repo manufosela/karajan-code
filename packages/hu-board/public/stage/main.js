@@ -28,9 +28,13 @@ import { mountWallPanel } from './wall-panel.js';
 import { mountMailPanel } from './mail-panel.js';
 import { panelCells } from './governance-card.js';
 import { factoryHref, noticeTitle, panelEvery, rememberView, viewHref, viewOf, viewSwitch } from './view-mode.js';
+import { EVENT_BUSY_MS, INPUT_BUSY_MS, MAX_PIXEL_RATIO, createPacer, shadowDue } from './frame-pace.js';
 
 // KJC-TSK-1892: the list view starts no 3D; switching reloads the page so nothing of it stays running.
 const view = viewOf(location.search, () => localStorage);
+// ADR 0048: nothing moves without a real event. The frames only play what events
+// set going; someone who asked for no motion gets the lights and the list only.
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // KJC-TSK-1892: the title the page has without notices; the tab adds their count to it.
 const pageTitle = document.title;
 const viewButton = document.getElementById('stage-view');
@@ -79,13 +83,21 @@ const tell = (lines) => { status.replaceChildren(...lines.map((line) => Object.a
 function buildScene(lanes, signal) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
   const { scene, camera, target, floor: ground } = createFactory(renderer);
+  // KJC-TSK-1893: the shadows are redone at most every SHADOW_EVERY_MS, not on every frame.
+  // With no motion there is no loop to redo them later, so every render redoes them (codex, PR #5503).
+  renderer.shadowMap.autoUpdate = false;
   let floor = ground;
   let laidFloor = null;
   const HALL_CENTRE_Z = target.z;
   const { crew, pieces, stand, showRowAgents, rowPosts, hall, wall, releaseTable, versionBoard } = buildFactory(scene, lanes);
-  const render = () => renderer.render(scene, camera);
+  let shadowAt = -Infinity;
+  const render = () => {
+    const now = performance.now();
+    if (still || shadowDue(shadowAt, now)) { renderer.shadowMap.needsUpdate = true; shadowAt = now; }
+    renderer.render(scene, camera);
+  };
   // The camera pulls back as the hall grows or the screen narrows, so every workshop
   // fits; the wheel or a pinch brings it closer or further (KJC-TSK-1433).
   let zoom = 1;
@@ -120,12 +132,13 @@ function buildScene(lanes, signal) {
     camera.updateProjectionMatrix();
     render();
   };
-  /** KJC-TSK-1655: one step of the camera's glide at `now`, if it glides. */
+  /** KJC-TSK-1655: one step of the camera's glide at `now`; returns whether it is still gliding. */
   const glideCamera = (now) => {
     const at = glideAt(glide, now);
     if (!at && glide) look(glide.to.pos, glide.to.target);
-    if (!at) { glide = null; return; }
+    if (!at) { glide = null; return false; }
     look(at.pos, at.target);
+    return true;
   };
   addEventListener('resize', () => refit(), { signal });
   listenZoom(canvas, (k) => { zoom = k; refit(); }, undefined, (delta) => { elevation = tiltBy(elevation, delta); refit(); });
@@ -243,15 +256,15 @@ async function start(signal) {
   if (signal.aborted) return;
   tellState(live.settle().ordered);
   offerAvatarPanel(live);
-  // ADR 0048: nothing moves without a real event. The frames only play what events
-  // set going; someone who asked for no motion gets the lights and the list only.
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // KJC-TSK-1893: 30 frames a second while something moves, about 6 at rest; the opening settles at full pace.
+  const pacer = createPacer();
+  pacer.wake(performance.now(), EVENT_BUSY_MS);
   // KJC-BUG-0578: the factory's mailbox at the front right of its hall, lit while handoffs wait
   // (the map draws its own for each factory).
   const mailbox = createMailbox();
   scene.scene.add(mailbox.group);
   const play = (ms) => {
-    scene.glideCamera(ms); // KJC-TSK-1655
+    if (scene.glideCamera(ms)) pacer.wake(ms, INPUT_BUSY_MS); // KJC-TSK-1655
     live.frame(ms);
     const at = mailboxSpot(scene.hall.count());
     mailbox.group.position.set(at.x, 0, at.z);
@@ -264,9 +277,16 @@ async function start(signal) {
   // full label; without motion, each pointing draws one frame.
   const pointAt = (at) => { live.point(at); if (still) { play(performance.now()); scene.render(); } };
   let pressed = null;
-  canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') pointAt({ left: e.clientX, top: e.clientY }); });
+  canvas.addEventListener('pointermove', (e) => {
+    pacer.wake(performance.now(), INPUT_BUSY_MS);
+    if (e.pointerType === 'mouse') pointAt({ left: e.clientX, top: e.clientY });
+  });
   canvas.addEventListener('pointerleave', () => pointAt(null));
-  canvas.addEventListener('pointerdown', (e) => { pressed = { left: e.clientX, top: e.clientY }; });
+  canvas.addEventListener('pointerdown', (e) => {
+    pacer.wake(performance.now(), INPUT_BUSY_MS);
+    pressed = { left: e.clientX, top: e.clientY };
+  });
+  canvas.addEventListener('wheel', () => pacer.wake(performance.now(), INPUT_BUSY_MS), { passive: true });
   // KJC-TSK-1620: the workshop under the pointer says its whole name and its HU; KJC-TSK-1621: a
   // tap or a click that does not drag opens that HU.
   let cards = state.cards ?? [];
@@ -280,6 +300,7 @@ async function start(signal) {
   signal.addEventListener('abort', () => events.close());
   events.onmessage = ({ data }) => {
     live.push(JSON.parse(data), performance.now());
+    pacer.wake(performance.now(), EVENT_BUSY_MS);
     // Without motion, each event still draws one frame: its lights, marks and gates, and
     // another once its mark has expired, so nothing stays lit (KJC-TSK-1437).
     if (still) {
@@ -309,9 +330,10 @@ async function start(signal) {
   signal.addEventListener('abort', () => clearInterval(resync));
   const frame = (ms) => {
     if (signal.aborted) return;
+    requestAnimationFrame(frame);
+    if (!pacer.due(ms, document.hidden)) return;
     play(ms);
     scene.render();
-    requestAnimationFrame(frame);
   };
   if (!still) requestAnimationFrame(frame);
 }
