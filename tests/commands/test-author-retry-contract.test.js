@@ -1,4 +1,4 @@
-// HU-5466: kj test --retry refuses tests changed since kj recorded them, records the hash of each file as it is on disk, and its red check runs on the commit the tester started from, never reads (HU-5481) nor changes the coder's tree or any file of its copy.
+// HU-5466 / HU-5481: kj test --retry refuses tests changed since kj recorded them, records the hash of each file as it is on disk, and its red check runs on the commit the tester started from, resolving workspace packages in that copy and never changing the coder's tree or its copy.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -32,7 +32,8 @@ it("red-checks a copy of the commit the tester started from, also when it commit
   d.runTestFiles = ({ args, cwd }) => { seen = read(SRC, cwd); writeFileSync(join(cwd, TEST), "// MARKER_RUN\n"); writeFileSync(join(cwd, SRC), "// MARKER_RUN\n"); writeFileSync(join(repo, "run.txt"), "x"); writeFileSync(args.find((a) => a.startsWith("--outputFile=")).slice(13), JSON.stringify({ testResults: [{ name: join(cwd, TEST), status: "failed", assertionResults: [{ status: "failed", failureMessages: ["AssertionError"] }] }] })); return { exitCode: 1, output: "" }; };
   expect([await retry(d), read(CONTRACT), seen]).toMatchObject([{ ok: false, error: `the tests changed files while running: run.txt, ${SRC}, ${TEST}` }, contract, BASE_SRC]);
 });
-it("records the retry unverified and runs no test when node_modules links a workspace package into the project (HU-5481)", async () => {
-  put("package.json", VITEST); put("packages/p/index.js", ""); mkdirSync(join(repo, "node_modules/@s"), { recursive: true }); symlinkSync("../../packages/p", join(repo, "node_modules/@s/p")); const [d, warn] = [deps("// MARKER_NEW\n"), vi.fn()];
-  expect([await retry(d, warn), d.runTestFiles.mock.calls, warn.mock.calls.flat()]).toMatchObject([{ ok: true, red: "unverified" }, [], [expect.stringContaining("workspace packages would resolve to the working tree (HU-5481)")]]);
+it("runs the red check against HEAD when node_modules links a workspace package into the project (HU-5481)", async () => {
+  put("package.json", VITEST); put("packages/p/index.js", BASE_SRC); git("add", "packages/p/index.js"); git("commit", "-qm", "pkg"); put("packages/p/index.js", "// MARKER_CODER_PKG\n"); mkdirSync(join(repo, "node_modules/@s"), { recursive: true }); symlinkSync("../../packages/p", join(repo, "node_modules/@s/p")); const [d, warn] = [deps("// MARKER_NEW\n"), vi.fn()]; let seen;
+  d.runTestFiles = ({ args, cwd }) => { seen = read("node_modules/@s/p/index.js", cwd); writeFileSync(args.find((a) => a.startsWith("--outputFile=")).slice(13), JSON.stringify({ testResults: [{ name: join(cwd, TEST), status: "failed", assertionResults: [{ status: "failed", failureMessages: ["AssertionError"] }] }] })); return { exitCode: 1, output: "" }; };
+  expect([await retry(d, warn), seen, warn.mock.calls.flat(), read("packages/p/index.js")]).toMatchObject([{ ok: true, red: "verified" }, BASE_SRC, [], "// MARKER_CODER_PKG\n"]);
 });
