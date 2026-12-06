@@ -43,6 +43,7 @@ import { detectStackRoots } from "../harden/stack-roots.js";
 import { detectPackageManager, installWorkflows, plannedQualityBody, resolveKjPin } from "../harden/workflow-engine.js";
 import { adviseBranchProtection, baseBranchRequiredChecks } from "../harden/branch-protection.js";
 import { adviseEventPolicy } from "../harden/event-policy.js";
+import { printManualSteps } from "../harden/manual-steps.js";
 import { detectTestFramework } from "../utils/project-detect.js";
 import { ensureIdentity } from "../identity/bootstrap.js";
 import { commitContractReviewed, contractChanges } from "../environment/contract-commit.js";
@@ -259,6 +260,7 @@ export async function hardenCommand({
   printHardenSummary({ out, result, profile, dryRun, logger });
   if (result.sentinelHooks === "wired") printSandboxNotice({ projectDir, asked: sandbox, logger });
   if (!dryRun) await afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, personal, logger });
+  if (!dryRun) await printManualSteps({ projectDir, logger });
   return out;
 }
 
