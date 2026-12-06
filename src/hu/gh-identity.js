@@ -4,16 +4,15 @@
 // .karajan/identity.local.yml (ADR 0005): with a declaration, the active account must be it.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import yaml from "js-yaml";
 import { readIdentity } from "../identity/store.js";
+import { ghConfigDir, notePinnedGh } from "../utils/gh-pin.js";
 import { BoardRejectedError } from "./github-board.js";
 
 /** Where gh keeps its accounts, honouring the same overrides gh does. */
 export function ghHostsPath(env = process.env) {
-  const dir = env.GH_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "gh");
-  return join(dir, "hosts.yml");
+  return join(ghConfigDir(env), "hosts.yml");
 }
 
 /**
@@ -72,5 +71,6 @@ export function pinGhIdentity({ projectDir, env = process.env, tokenOf = ghToken
   const token = tokenOf(declared, env);
   if (!token) throw new BoardRejectedError(`gh has no login for ${declared}, the account this clone declares: run gh auth login and retry`);
   env.GH_TOKEN = token;
+  notePinnedGh(declared, env);
   return { declared, pinned: true };
 }
