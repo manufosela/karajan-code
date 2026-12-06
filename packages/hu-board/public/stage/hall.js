@@ -9,7 +9,7 @@ import { deskParts } from './desk-layout.js';
 import { createBelt } from './belt.js';
 import { gapDue, gapSince, leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
 import { CRANE, craneParkAt, hookAt, loadAt } from './crane.js';
-import { rackWidth } from './warehouse.js';
+import { createWallDrone } from './wall-drone-mesh.js';
 import { createTrafficLightPost } from './traffic-light-post.js';
 import { LANE_LIGHT, SONAR_LIGHT } from './traffic-light.js';
 import { createSonarLight } from './sonar-light.js'; // KJC-TSK-1872
@@ -174,44 +174,6 @@ const PASS = 0x2fd27a;
 const BOUNCE = 0xe0484f;
 
 /** The row of workshops; `xOf(lane)` is the centre of a lane's workshop. */
-/** KJC-TSK-1705: the crane's rail height, and how far over the workshop's floor its hook hangs. */
-const HOOK_TOP = 8;
-const HOOK_DY = 0.9;
-/** The crane's hook: a cable up from over the workshop to a trolley on the rail (hall.js stretches it). */
-function hookMesh() {
-  const steel = matte(0x8a96a6);
-  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 6).translate(0, 0.5, 0), steel);
-  cable.position.y = HOOK_DY;
-  const trolley = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.3, 0.6), matte(0xf0b429));
-  const hook = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.3), steel);
-  hook.position.y = HOOK_DY;
-  const group = new THREE.Group();
-  group.add(cable, trolley, hook);
-  return group;
-}
-
-/** KJC-TSK-1844: puts a hook at `pose` and stretches its cable and trolley up to the rail. */
-function placeHook(group, pose) {
-  group.position.set(pose.x, pose.y, pose.z);
-  const [cable, trolley] = group.children;
-  cable.scale.y = HOOK_TOP - pose.y - HOOK_DY;
-  trolley.position.y = HOOK_TOP - pose.y;
-}
-
-/** KJC-TSK-1844: the crane by the warehouse: a mast just right of the wall and a beam over all of it (x relative to its middle). */
-function craneTower() {
-  const steel = matte(0x5f6b7a);
-  const mastX = rackWidth() / 2 + 0.6; // KJC-TSK-1861
-  const mast = new THREE.Mesh(new THREE.BoxGeometry(0.3, HOOK_TOP, 0.3), steel);
-  mast.position.set(mastX, HOOK_TOP / 2, 0);
-  const reach = rackWidth() + 0.6;
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(reach + 0.3, 0.25, 0.3), steel);
-  beam.position.set(mastX - reach / 2, HOOK_TOP + 0.125, 0);
-  const group = new THREE.Group();
-  group.add(mast, beam);
-  return group;
-}
-
 export function createHall(scene, lanes) {
   const shops = new Map();
   const shown = new Map(); // KJC-TSK-1540: each lane's status line, repainted only when it changes
@@ -231,13 +193,10 @@ export function createHall(scene, lanes) {
   scene.add(booth());
   const desk = boothConsole(); // KJC-TSK-1659
   scene.add(desk.group);
-  // KJC-TSK-1844: the crane always by the warehouse, its hook parked over the wall, which never moves.
+  // KJC-TSK-1844: the drone always rests on its pad by the warehouse, which never moves.
   const park = craneParkAt();
-  const tower = craneTower();
-  tower.position.set(park.x, 0, park.z);
-  const parked = hookMesh();
-  placeHook(parked, park);
-  scene.add(tower, parked);
+  const parked = createWallDrone(scene);
+  parked.show({ ...park, carrying: null, docked: true }, 0);
   // KJC-BUG-0623: a workshop already standing slides to its new place; a new one stands there at once.
   let opening = true; // the workshops of the first state stand whole, with no fade in
   const relayout = (now = performance.now()) => order().forEach((lane) => {
@@ -268,14 +227,14 @@ export function createHall(scene, lanes) {
   const hoist = (lane, from, to, { fetched = false, start = null } = {}) => {
     const shop = shops.get(lane);
     shop.crane = { from, to, at: performance.now(), ...(fetched && { fetched }), ...(start && { start }) };
-    shop.hook ??= hookMesh();
-    // KJC-TSK-1844: it starts at the park, never out of nowhere; #5087: a turned-back trip keeps its hook.
-    if (!fetched && !start) placeHook(shop.hook, park);
-    scene.add(shop.hook);
+    shop.hook ??= createWallDrone(scene, { pad: false });
+    // KJC-TSK-1844: it starts at the park, never out of nowhere; #5087: a turned-back trip keeps its drone.
+    if (!fetched && !start) shop.hook.show({ ...park, carrying: null }, performance.now());
+    scene.add(shop.hook.group);
   };
   const slotOf = (lane) => ({ ...at(lane), y: 0, scale: 1 });
   const hanging = ({ group }) => ({ x: group.position.x, y: group.position.y, z: group.position.z, scale: group.scale.x });
-  /** KJC-TSK-1844 (#5087): a trip turned back goes on from where its hook is: carrying keeps hold, else it fetches from there. */
+  /** KJC-TSK-1844 (#5087): a trip turned back goes on from where its drone is: carrying keeps hold, else it fetches from there. */
   const turnBack = (lane, old) => {
     const pose = hookAt(old.crane, performance.now(), park);
     if (!pose) return hoist(lane, hanging(old), slotOf(lane));
@@ -336,21 +295,21 @@ export function createHall(scene, lanes) {
     if (to && !instant) hoist(lane, hanging(shop), { ...to, scale: CRANE.small });
     return true;
   };
-  /** KJC-TSK-1705: moves a workshop and its hook along the crane's trip; false once it is set down. */
+  /** KJC-TSK-1705: moves a workshop and its drone along the trip; false once it is set down. */
   const carry = (lane, shop, now) => {
-    // KJC-TSK-1844: the hook flies out from the park and back; the workshop follows what loadAt says.
+    // KJC-TSK-1844: the drone flies out from the park and back; the workshop follows what loadAt says.
     const hook = shop.crane && hookAt(shop.crane, now, park);
     if (hook) {
       const load = loadAt(shop.crane, now);
       shop.group.position.set(load.x, load.y, load.z);
       shop.group.scale.setScalar(load.scale);
-      placeHook(shop.hook, hook);
+      shop.hook.show({ x: hook.x, y: hook.y, z: hook.z, carrying: null }, now);
       return true;
     }
     if (!shop.crane) return false;
     const { to } = shop.crane;
     shop.crane = null;
-    scene.remove(shop.hook);
+    scene.remove(shop.hook.group);
     if (shop.leaving) drop(lane);
     else {
       shop.group.position.set(to.x, 0, to.z);
@@ -383,8 +342,8 @@ export function createHall(scene, lanes) {
       if (slid) shop.group.position.set(slid.x, 0, slid.z);
       if (slid && slid.x === shop.move.to.x && slid.z === shop.move.to.z) shop.move = null;
     }
-    // KJC-TSK-1844: the parked hook shows only while no trip's hook is out.
-    parked.visible = ![...shops.values()].some((shop) => shop.crane);
+    // KJC-TSK-1844: the parked drone shows only while no trip's drone is out.
+    parked.group.visible = ![...shops.values()].some((shop) => shop.crane);
     return closeGap(now);
   };
   const standing = () => order().filter((lane) => !shops.get(lane).leaving);

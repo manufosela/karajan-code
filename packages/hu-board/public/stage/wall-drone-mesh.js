@@ -99,13 +99,13 @@ export function placePad(pad, dock) {
 }
 
 /** Mounts the drone on `parent`; `show(pose, now)` flies it, holding the note of `pose.carrying`. */
-export function createWallDrone(parent) {
+export function createWallDrone(parent, { pad: withPad = true } = {}) {
   const drone = new THREE.Group();
   const mats = droneMaterials();
   drone.add(...buildBody(mats), ...buildGripper(mats));
   const rotors = buildRotors(drone, mats);
-  const pad = buildPad();
-  parent.add(pad);
+  const pad = withPad ? buildPad() : null;
+  if (pad) parent.add(pad);
   let note = null;
   let noted = null;
   const hold = (id) => {
@@ -128,7 +128,7 @@ export function createWallDrone(parent) {
     group: drone,
     show(pose, now) {
       drone.position.set(pose.x, pose.y, pose.z);
-      if (pose.docked) placePad(pad, pose); // docked pose is the dock: the pad stays under it
+      if (pose.docked && pad) placePad(pad, pose); // docked pose is the dock: the pad stays under it
       else for (const rotor of rotors) rotor.rotation.y = now / 30; // rotors spin only when flying
       hold(pose.carrying);
     },

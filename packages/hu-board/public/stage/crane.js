@@ -1,8 +1,11 @@
 // KJC-TSK-1705 (the maintainer, 2026-11-19): "pensar algo para que tenga sentido que se muevan... no
-// quiero que aparezcan y desaparezcan bloques". A crane carries a workshop between its slab on the
+// quiero que aparezcan y desaparezcan bloques". A workshop is carried between its slab on the
 // warehouse's shelves and its slot in the hall: up, across over everyone (growing or shrinking), down.
-// Pure: hall.js moves the workshop and its hook with what this says.
-import { SHELF_SIZE, rackSpot, rackX } from './warehouse.js';
+// KJC-TSK-1879 (the maintainer, 2026-12-05: "La grua cuando coge un bloque, sale volando, mejor
+// entonces que sea un dron"): a drone does the carrying, not a hook on a crane.
+// Pure: hall.js moves the workshop and its drone with what this says.
+import { SHELF_SIZE, rackSpot, rackWidth, rackX } from './warehouse.js';
+import { DOCK_ABOVE } from './wall-drone.js';
 
 /** How long it lifts, carries and lowers; the height it carries at; a workshop's size as a slab. */
 export const CRANE = { liftMs: 500, carryMs: 1600, lowerMs: 500, top: 4.2, small: 0.27 };
@@ -24,19 +27,29 @@ export function craneAt({ from, to, at }, now) {
   return { ...to, y: lerp(CRANE.top, to.y, smooth((t - CRANE.liftMs - CRANE.carryMs) / CRANE.lowerMs)) };
 }
 
-// KJC-TSK-1844 (the maintainer, 2026-11-28: "no quiero que aparezcan cosas de la nada"): the crane
-// stands by the warehouse all the time. Its hook flies out from the park to the workshop, carries it
+// KJC-TSK-1844 (the maintainer, 2026-11-28: "no quiero que aparezcan cosas de la nada"): the drone
+// rests by the warehouse all the time. It flies out from its pad to the workshop, carries it
 // as above, and flies back to park. Nothing appears out of nowhere.
 export const FETCH_MS = 1200;
 export const RETURN_MS = 1200;
 export const CRANE_TRIP_MS = FETCH_MS + CRANE_MS + RETURN_MS;
 
-/** Where the hook rests: KJC-TSK-1861, over the middle of the warehouse's wall, halfway along its depth. */
-export const craneParkAt = () => ({ x: rackX(), y: CRANE.top, z: (rackSpot(0).z + rackSpot(SHELF_SIZE - 1).z) / 2 });
+/** How far over a workshop's floor the drone flies at full size, and how far right of the wall's edge its pad stands. */
+export const DRONE = { above: 2.6, padGap: 1.2 };
+
+/** Where the drone flies to carry a thing hanging at `pose`: DRONE.above (scaled) over it. */
+export const droneOver = ({ x, y, z, scale = 1 }) => ({ x, y: y + DRONE.above * scale, z });
+
+/** Where the drone rests: its pad on the floor, right of the warehouse's wall, halfway along its depth. */
+export const craneParkAt = () => ({
+  x: rackX() + rackWidth() / 2 + DRONE.padGap,
+  y: DOCK_ABOVE,
+  z: (rackSpot(0).z + rackSpot(SHELF_SIZE - 1).z) / 2,
+});
 
 const FETCH_FLY = 0.6;
 const RETURN_RISE = 0.4;
-const overhead =({ x, z }) => ({ x, y: CRANE.top, z });
+const aloft = (pose) => droneOver({ ...pose, y: CRANE.top });
 const between = (a, b, k) => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k) });
 
 /** Where the workshop of `trip` hangs at `now`: waiting while the hook comes, carried, then set down (never null). */
@@ -56,21 +69,18 @@ export function hookAt(trip, now, park) {
   if (t >= fetch + CRANE_MS + RETURN_MS) return null;
   // KJC-TSK-1844 (#5087): a trip turned back mid-flight fetches from where the hook is (`start`), not the park.
   if (fetch && t <= fetch) return { ...fetchAt(trip.from, trip.start ?? park, t / fetch), carrying: false };
-  if (t < fetch + CRANE_MS) {
-    const { x, y, z } = loadAt(trip, now);
-    return { x, y, z, carrying: true };
-  }
+  if (t < fetch + CRANE_MS) return { ...droneOver(loadAt(trip, now)), carrying: true };
   return { ...returnAt(trip.to, park, (t - fetch - CRANE_MS) / RETURN_MS), carrying: false };
 }
 
-/** Fetch: park to over `from` in the first 60 %, then down onto it. */
+/** Fetch: park to aloft over `from` in the first 60 %, then down to the drone's height over it. */
 function fetchAt(from, park, k) {
-  if (k < FETCH_FLY) return between(park, overhead(from), smooth(k / FETCH_FLY));
-  return { x: from.x, y: lerp(CRANE.top, from.y, smooth((k - FETCH_FLY) / (1 - FETCH_FLY))), z: from.z };
+  if (k < FETCH_FLY) return between(park, aloft(from), smooth(k / FETCH_FLY));
+  return between(aloft(from), droneOver(from), smooth((k - FETCH_FLY) / (1 - FETCH_FLY)));
 }
 
-/** Return: up from `to` in the first 40 %, then over to the park. */
+/** Return: up from over `to` in the first 40 %, then straight to the park. */
 function returnAt(to, park, k) {
-  if (k < RETURN_RISE) return { x: to.x, y: lerp(to.y, CRANE.top, smooth(k / RETURN_RISE)), z: to.z };
-  return between(overhead(to), park, smooth((k - RETURN_RISE) / (1 - RETURN_RISE)));
+  if (k < RETURN_RISE) return between(droneOver(to), aloft(to), smooth(k / RETURN_RISE));
+  return between(aloft(to), park, smooth((k - RETURN_RISE) / (1 - RETURN_RISE)));
 }
