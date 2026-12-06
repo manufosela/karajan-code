@@ -39,9 +39,11 @@ export function viewHref(search, next) {
   return `?${params}`;
 }
 
-/** A panel link (path with query): from the list view it opens that factory in the factory view. */
-export function factoryHref(href, view) {
-  if (view !== 'list') return href;
+/**
+ * A link that opens a factory (path with query): it always carries `view=factory`, from the list or the map,
+ * so the remembered list does not bring the page back to the list (codex on #5486). The list stays remembered.
+ */
+export function factoryHref(href) {
   const at = href.indexOf('?');
   const path = at === -1 ? href : href.slice(0, at);
   return `${path}${viewHref(at === -1 ? '' : href.slice(at), 'factory')}`;

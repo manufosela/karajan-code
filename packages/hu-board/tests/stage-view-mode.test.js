@@ -76,12 +76,8 @@ describe('viewHref', () => {
 });
 
 describe('factoryHref', () => {
-  it('from the list, a project opens in the factory view', () => {
-    expect(factoryHref('/stage.html?project=karajan', 'list')).toBe('/stage.html?project=karajan&view=factory');
-  });
-
-  it('from the factory, a project link stays as it is', () => {
-    expect(factoryHref('/stage.html?project=karajan', 'factory')).toBe('/stage.html?project=karajan');
+  it('a project link always opens its factory in the factory view, from the list or the map (codex on #5486)', () => {
+    expect(factoryHref('/stage.html?project=karajan')).toBe('/stage.html?project=karajan&view=factory');
   });
 });
 
@@ -114,6 +110,6 @@ describe('the stage page', () => {
 
   it('never switches the factory in place from the list view', () => {
     expect(main).toMatch(/if \(wantsMap \|\| view === 'list' \|\| !opensInPlace\(event\)\) return;/);
-    expect(main).toMatch(/factoryHref\(panelHref\(entry\.project\), view\)/);
+    expect(main).toMatch(/factoryHref\(panelHref\(entry\.project\)\)/);
   });
 });
