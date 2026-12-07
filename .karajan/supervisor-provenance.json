@@ -1,6 +1,6 @@
 {
-  "kj_version": "5.50.0",
-  "generated_at": "2026-12-05T08:12:32.298Z",
+  "kj_version": "5.51.0",
+  "generated_at": "2026-12-07T19:01:50.546Z",
   "generation": {
     "profile": "standard",
     "cmds": {
@@ -28,7 +28,7 @@
   "files": [
     {
       "file": ".claude/settings.local.json",
-      "sha256": "0ded15a9e4bfa661457530db9dd44b1fc85efa862fbc2d81d46f7f2ad9ca8e79",
+      "sha256": "f945637d6ae95c7a0fdc6aa8ea0effee0676062f170f7b7f2abce7f8b8cb2541",
       "local": true
     },
     {
@@ -61,7 +61,7 @@
     },
     {
       "file": ".github/workflows/kj-policy.yml",
-      "sha256": "cdcdf6eac04860c4f10a99ea87d10b8f854afec503f52b2a144cef3d7a89c58b"
+      "sha256": "64c6233e7ae1295dae15ea20b01535843421b9370cda4319ab8dd72f733b32e7"
     },
     {
       "file": ".github/workflows/kj-quality.yml",
@@ -69,11 +69,11 @@
     },
     {
       "file": ".github/workflows/kj-secrets.yml",
-      "sha256": "e6a277037ae89524557fa87c2783dc9d336eb3c0f06335de9a45f86742962e42"
+      "sha256": "ce724edfa355d494d24df3a89e4b4c0ac185d96c6fe47fb6d8663405b86d3b9d"
     },
     {
       "file": ".github/workflows/kj-verdicts.yml",
-      "sha256": "f17b12cabb7a880bc9a43c9c1accb4e6ca1c652ff752adc219db462e0e711fd0"
+      "sha256": "dbec1b18d92de11b0b85c241000c40df8f7964fd41ee38384a017893438caee6"
     },
     {
       "file": ".github/workflows/nightly.yml",
@@ -193,18 +193,18 @@
     }
   ],
   "signature": {
-    "cid": "78cd2d4e83fcba49de5e1af6cbd421d0",
-    "nonce": "9128b0e71721b7d68b4b1adb34f051f9",
+    "cid": "19e67d24af44bc00b1047176efa8e31d",
+    "nonce": "51c4763e18d7326effdd1c3d2aced59f",
     "project": "manufosela/karajan-code",
-    "filesHash": "46e0fb7b1e3f82d49e277f19f524c14d1d3e5061ce2fa89e505cfdf45af6bc7c",
+    "filesHash": "6c872fb1b48d6fced02e1c4eba58af58512e613cf63c62f9dd2ee532a1eb2c4f",
     "v": 2,
-    "kjVersion": "5.50.0",
-    "issuedMs": 1796458314778,
-    "expiresMs": 1796458464778,
+    "kjVersion": "5.51.0",
+    "issuedMs": 1796670082656,
+    "expiresMs": 1796670232656,
     "type": "webauthn",
     "credentialId": "xWJyPFF0_V2TTKDp65cesw",
     "authenticatorData": "rXNnteqvZsxVFoAzmjFmd-OrJ0TSokRWHcqrVw7x-rQdAAAAAA",
-    "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiXzY1MDR1eFRDUlY3TFhWejBCUTVNdFBab24zZWs0NFI4emwzOHg5cWMwbyIsIm9yaWdpbiI6Imh0dHBzOi8va2FyYWphbmNvZGUuY29tIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
-    "signature": "MEUCICWRMayubjhfMTQR1iL5MZpm46uJBc63rjKpaP9THuBCAiEA88_J9BTfVNL5cdL8Re5nNwr41KmFCUm2eMi3Ct2FsmU"
+    "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibFZiV0pMeXZLcm8zWjhCSkVKRlgtdTY5V1hWMmcxVDJTR3dCeHlVdWRQNCIsIm9yaWdpbiI6Imh0dHBzOi8va2FyYWphbmNvZGUuY29tIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+    "signature": "MEQCIFKs7QMg61x_6etQYAjC2eiHmWHczT8kfQY2htVDSPhHAiAfJwkrk6nSsm3FZd5LtpWaqQwzuAuaOciClyU7kjFM_w"
   }
 }
