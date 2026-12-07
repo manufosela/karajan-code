@@ -14,6 +14,7 @@
  */
 import { findBoardHu } from "../hu/board-lookup.js";
 import { tierOfHu } from "../hu/hu-tier.js";
+import { normaliseAcceptanceTests } from "../plan/plan-schema.js";
 
 /** Ids minted by the HU Board; anything else belongs to an external board. */
 const LOCAL_HU = /^HU-/i;
@@ -41,7 +42,7 @@ const localSection = (hu) => {
 /**
  * @param {{projectDir: string, ref: string|null, deps?: {getHu?: Function}}} args
  * @returns {Promise<null|{huId: string, title: string|null, section: string,
- *   acceptanceTests: Array|null, external: boolean}>}
+ *   acceptanceTests: Array|null, tests?: Array<{type: string, content: string}>, external: boolean}>}
  */
 export async function resolveCardContext({ projectDir, ref, deps = {} }) {
   if (!ref?.trim()) return null;
@@ -58,6 +59,8 @@ export async function resolveCardContext({ projectDir, ref, deps = {} }) {
     title: hu.title,
     section: localSection(hu),
     acceptanceTests: criteria ? [{ type: "gherkin", content: criteria }] : null,
+    // HU-5497: the card's own acceptance tests (kj hu add --tests), apart from its criteria: Solomon reads both.
+    tests: normaliseAcceptanceTests(hu.acceptance_tests),
     external: false,
     // HU-3533: what kj code routes the coder by: the tier it was planned with, a model set on the board.
     tier: tierOfHu(hu),

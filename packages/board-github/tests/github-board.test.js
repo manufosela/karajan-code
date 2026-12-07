@@ -99,8 +99,8 @@ describe("listHus", () => {
     const { run, calls } = fakeGh({ "issue list": { exitCode: 0, stdout: JSON.stringify(issues) } });
     // KJC-BUG-0443: the tracker reference kj hu add --ref wrote in the body comes back.
     expect(await listHus({ repo: REPO, run })).toEqual([
-      { short_id: "HU-7", number: 7, title: "A", status: "running", claimed_by: "jorgecasar", ref: null, tier: null, acceptance_criteria: [] },
-      { short_id: "HU-8", number: 8, title: "B", status: "done", claimed_by: null, ref: "KJC-TSK-0042", tier: null, acceptance_criteria: [] },
+      { short_id: "HU-7", number: 7, title: "A", status: "running", claimed_by: "jorgecasar", ref: null, tier: null, acceptance_criteria: [], acceptance_tests: [] },
+      { short_id: "HU-8", number: 8, title: "B", status: "done", claimed_by: null, ref: "KJC-TSK-0042", tier: null, acceptance_criteria: [], acceptance_tests: ["t"] },
     ]);
     expect(calls[0]).toEqual(expect.arrayContaining(["--label", "kj:hu", "--state", "all"]));
   });
@@ -122,6 +122,24 @@ describe("listHus", () => {
     expect(await criteria("Ref: KJC-TSK-0042\n\n<!-- kj:hu -->")).toEqual([]);
     expect(await criteria("## Acceptance criteria\n- a\n\n## Tests\n- t\n\n<!-- kj:hu -->")).toEqual(["a"]);
     expect(await criteria(undefined)).toEqual([]);
+  });
+
+  // HU-5531: what createHu wrote for kj hu add --ac / --tests is what the card read from the board carries.
+  it("reads back the criteria and the tests createHu wrote in the body", async () => {
+    const created = fakeGh({
+      "label list": { exitCode: 0, stdout: "[]" },
+      "issue create": { exitCode: 0, stdout: "https://github.com/acme/app/issues/5\n" },
+      "issue view": LABELLED,
+    });
+    const tests = ["npm test", "npx vitest run tests/a.test.js"];
+    await createHu({ repo: REPO, title: "T", acceptanceCriteria: ["Given a"], tests, ref: "KJC-TSK-0042", run: created.run });
+    const create = created.calls.find((a) => a[0] === "issue" && a[1] === "create");
+    const body = create[create.indexOf("--body") + 1];
+    const issue = { number: 5, title: "T", state: "OPEN", labels: [{ name: "kj:hu" }, { name: "kj:pending" }], assignees: [], body };
+    const listed = fakeGh({ "issue list": { exitCode: 0, stdout: JSON.stringify([issue]) } });
+    const [hu] = await listHus({ repo: REPO, run: listed.run });
+    expect(hu.acceptance_criteria).toEqual(["Given a"]);
+    expect(hu.acceptance_tests).toEqual(tests);
   });
 
   it("fails loudly on an issue with no status label or two of them", async () => {

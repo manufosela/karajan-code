@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { diffHash, saveVerdict, loadVerdict, checkVerdict } from "../../src/review/verdict-store.js";
+import { diffHash, saveVerdict, saveVerdictAt, loadVerdict, checkVerdict } from "../../src/review/verdict-store.js";
 
 const DIFF = "diff --git a/a.js b/a.js\n+const x = 1;\n";
 
@@ -53,5 +53,22 @@ describe("verdict store", () => {
     const res = await checkVerdict(dir, DIFF);
     expect(res.ok).toBe(false);
     expect(res.missing).toBe(true);
+  });
+
+  // HU-5497: at the 3-rejection gate Solomon reads the diff the loop's last review rejected.
+  it("a rejected verdict keeps the diff it was given, generated files summarized; an approved one keeps none", async () => {
+    const lock = "diff --git a/package-lock.json b/package-lock.json\n+{\n+}\n";
+    const rejected = await saveVerdict(dir, `${DIFF}${lock}`, { verdict: "rejected", reviewer: "codex", issues: [] });
+    const approved = await saveVerdict(dir, DIFF, { verdict: "approved", reviewer: "codex", issues: [] });
+    expect(rejected.diff).toContain("+const x = 1;");
+    expect(rejected.diff).toContain("package-lock.json: generated file, +2 -0 lines");
+    expect(rejected.diff).not.toContain("+{");
+    expect(approved.diff).toBeUndefined();
+  });
+
+  it("saveVerdictAt records under a known diff hash and refuses anything that is not one", async () => {
+    const saved = await saveVerdictAt(dir, diffHash(DIFF), { verdict: "approved", reviewer: "solomon:gemini", issues: [] });
+    expect((await loadVerdict(dir, diffHash(DIFF))).reviewer).toBe(saved.reviewer);
+    await expect(saveVerdictAt(dir, "../escape", { verdict: "approved" })).rejects.toThrow(/not a diff hash/);
   });
 });
