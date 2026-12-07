@@ -21,7 +21,13 @@ const ASKS = /apruebes|decidas|elijas|confirmes|teclees|firmes|respondas|\bOTP\b
 // KJC-TSK-1810: "a que" + a verb in the second person (revises, compruebes, estés, me digas): it waits
 // for the person. An article is no verb, and neither is the subject a plural verb follows in its clause
 // ("a que las validaciones terminen", "las pruebas de integración terminen"): "las" was its article.
-const FOR_YOU = /\ba que (?:(me|nos|lo|la|le|los|las|les|se) )?(\p{L}+(?:es|as|és|ás))(?!\p{L})/iu;
+// KJC-BUG-0706 (HU-5517): "salvo que" and "excepto que" too ("excepto que ejecutes el script").
+// KJC-BUG-0706: an adverb after "que" is no verb; the verb after it says who acts ("salvo que antes termine el CI").
+const ADVERBS = ['antes', 'después', 'luego', 'ya', 'mientras', 'entonces', 'además', 'apenas', 'quizás'];
+const FOR_YOU = new RegExp(
+  String.raw`\b(?:a|salvo|excepto) que (?:(?:${ADVERBS.join('|')}) )?(?:(me|nos|lo|la|le|los|las|les|se) )?(\p{L}+(?:es|as|és|ás))(?!\p{L})`,
+  'giu',
+);
 const ARTICLES = new Set(['las', 'les', 'unas']);
 const PLURAL = new Set(['los', 'las', 'les']);
 const PLURAL_VERB = /^\p{L}{2,}(?<!i)(?:en|an|én|án)$/u;
@@ -33,13 +39,23 @@ const CLAUSE_END = /[,.;:!?]|\s(?:y|o|ni|cuando|mientras|si|hasta|antes|después
 const SUBJECT_WORDS = 3;
 const pluralVerbIn = (rest) => rest.split(CLAUSE_END)[0].trim().split(/\s+/).slice(0, SUBJECT_WORDS)
   .some((word) => PLURAL_VERB.test(word.toLowerCase()) && !NOT_A_VERB.test(word.toLowerCase()));
-const waitsForYou = (line) => {
-  const found = line.match(FOR_YOU);
-  const [said, pronoun, verb] = found ?? [];
-  if (!verb || ARTICLES.has(verb.toLowerCase())) return false;
+// KJC-BUG-0706 (HU-5517): one match is no verdict. An earlier "salvo que" can be rejected and hide a later
+// "a que revises", so every match is checked on its own.
+// KJC-BUG-0707 (HU-0115): a capitalised word after "que" is a name, not a second-person verb.
+const PROPER_NAME = /^\p{Lu}\p{Ll}+$/u;
+const asksInMatch = (line, found) => {
+  const [said, pronoun, verb] = found;
+  if (!verb || ARTICLES.has(verb.toLowerCase()) || ADVERBS.includes(verb.toLowerCase())) return false;
+  if (PROPER_NAME.test(verb)) return false;
   return !(PLURAL.has(pronoun?.toLowerCase()) && pluralVerbIn(line.slice(found.index + said.length)));
 };
+const waitsForYou = (line) => [...line.matchAll(FOR_YOU)].some((found) => asksInMatch(line, found));
 const asksPerson = (line) => YOU.test(line) || ASKS.test(line) || waitsForYou(line);
+// KJC-BUG-0706 (HU-5517): only those words are left out ("No necesito nada de ti", "no te necesito"),
+// never the clause that follows them. "nada por tu parte" counts only right after a clause boundary; a
+// standalone "nada de ti" inside a clause names what it waits for ("no he recibido nada de ti"), so it stays.
+const NOT_NEEDED = /\bno (?:te )?necesito(?: nada)?(?: (?:de ti|por tu parte))?|\bno tienes que hacer nada|\bno hace falta que hagas nada|(?:^|[,;:.(]\s*)nada por tu parte/giu;
+const askedPart = (line) => line.replaceAll(NOT_NEEDED, ' ');
 // PR #5334: a finished phrase counts only when affirmative: never after "no " in its clause.
 const NEGATED = /(?:^|\s)no\s/i;
 const affirms = (line, said) => {
@@ -62,6 +78,6 @@ export function waitOf(text) {
   const line = stopLine(text);
   if (!line) return null;
   if (NOTHING.some((said) => said.test(line))) return 'done';
-  if (asksPerson(line)) return 'person';
+  if (asksPerson(askedPart(line))) return 'person';
   return FINISHED.some((said) => affirms(line, said)) ? 'done' : 'process';
 }

@@ -1,8 +1,7 @@
 // KJC-TSK-1620: the pointer over a workshop shows a tooltip with its whole name and its HU.
 // workshop-info.js says which workshop and what.
 import * as THREE from 'three';
-import { groundAt } from './flight.js';
-import { huOfLane, laneAtPoint, tipOf } from './workshop-info.js';
+import { groundAt, huOfLane, laneAtPoint, tipOf } from './workshop-info.js';
 import { rectOf, thingAt, thingBoxes, thingTip } from './hall-things.js';
 import { mailboxSpot } from './layout.js';
 import { onScreen } from './screen.js';

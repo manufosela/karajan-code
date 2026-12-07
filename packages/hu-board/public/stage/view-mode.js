@@ -10,14 +10,14 @@ const VIEWS = new Set(['list', 'factory']);
 const remembered = (storage) => { try { return storage().getItem(VIEW_ITEM); } catch { return null; } };
 
 /**
- * `list` or `factory`: a valid view in the address wins; then the map of every factory (`map=1`) is the factory,
- * 3D by nature, so its link opens it with the list remembered (codex on HU-5483); then the remembered list, else the factory.
+ * `list` or `factory`: a valid view in the address wins; then an old map address (`map=1`) opens the list of
+ * every project (KJC-BUG-0705: the map is gone); then the remembered list, else the factory.
  */
 export function viewOf(search, storage) {
   const params = new URLSearchParams(search);
   const asked = params.get('view');
   if (VIEWS.has(asked)) return asked;
-  if (params.get('map') === '1') return 'factory';
+  if (params.get('map') === '1') return 'list';
   return remembered(storage) === 'list' ? 'list' : 'factory';
 }
 

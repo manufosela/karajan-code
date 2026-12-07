@@ -19,12 +19,6 @@ const byDir = new Map(); // folder of a repository -> its team
 /** The team of the room of the repository at `dir`, or none. */
 export const teamOfDir = (dir) => byDir.get(dir) ?? null;
 
-/** Calls `send(event, dir)` for every teammate's event of every room, until the returned stop. */
-export function listenEveryTeam(send) {
-  const stops = [...byDir].map(([dir, team]) => team.listen((event) => send(event, dir)));
-  return () => stops.forEach((stop) => stop());
-}
-
 export function runTeam(room, {
   meshOf = (deps) => createMesh({ ...deps, rtc: nodeRtc }), relayOf = createRelay,
   watch = watchLanes, lanesOf = laneStates, avatar = () => readAvatar(getKjHome()), repeatMs = REPEAT_MS, log = console,
