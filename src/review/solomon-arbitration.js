@@ -68,7 +68,9 @@ function bindingReason(verdict, disputed) {
  * read through its card context; null without any. One entry left out is a criterion Solomon rules without seeing.
  */
 async function cardCriteria(projectDir, card) {
-  const context = card?.ref ? await resolveCardContext({ projectDir, ref: card.ref }) : null;
+  // HU-5537: card-first's `id` is the local HU it matched, whichever ref (external too) the branch names.
+  const ref = card?.id ?? card?.ref;
+  const context = ref ? await resolveCardContext({ projectDir, ref, local: Boolean(card.id) }) : null;
   const entries = [...(context?.acceptanceTests ?? []), ...(context?.tests ?? [])];
   return entries.length > 0 ? entries.map((entry) => entry.content).join("\n\n") : null;
 }

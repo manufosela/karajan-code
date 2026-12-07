@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { runCommand } from "../utils/process.js";
-import { checkVerdict, diffHash, loadVerdict, pruneVerdicts, saveVerdict } from "../review/verdict-store.js";
+import { checkVerdict, diffHash, loadVerdict, pruneVerdicts, saveVerdict, saveVerdictAt } from "../review/verdict-store.js";
 import { runOneShotReview } from "../review/one-shot-review.js";
 import { runSolomonArbitration } from "../review/solomon-arbitration.js";
 import { ensureGateTrackable } from "../review/gate-gitignore.js";
@@ -39,7 +39,7 @@ import { traceMethod } from "../review/method-trace.js";
 import { loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
 import { policyFileHash, recordGateDecision } from "../policy/decisions.js";
 import { evaluatePolicyGate } from "../review/policy-gate.js";
-import { correctionNote, reviewCorrectionRounds, solomonDue } from "../review/correction-rounds.js";
+import { correctionNote, loopOfBranch, reviewCorrectionRounds, SOLOMON_AFTER_REJECTIONS, solomonDue } from "../review/correction-rounds.js";
 import { cooldownAdvisories, cooldownGate, DEFAULT_COOLDOWN_HOURS, formatCooldown } from "../review/dep-cooldown.js";
 import { branchOverlaps, formatOverlaps } from "../review/branch-overlap.js";
 import { gateHookStatus } from "../review/gate-hook.js";
@@ -273,12 +273,29 @@ async function arbitrateDiff({ config, logger, projectDir, flags, diff, files, p
   const gate = own?.verdict === "rejected"
     ? await bindingGates({ config, projectDir, range: flags.range, changedFiles: files })
     : null;
-  if (gate) return gateRefusal(gate);
+  if (gate) return refuseByGate({ projectDir, own, gate, position });
   const card = await branchCard({ config, projectDir });
   return runSolomonArbitration({ diff, position, config, logger, projectDir, findingId: flags.finding || null, card });
 }
 
-/** HU-5497: a deterministic gate's rejection, as kj solomon's answer: no ruling skips it, and nothing is recorded. */
+/**
+ * HU-5537: at the 3-rejection gate the refusal is recorded on the disputed review as a rejecting arbitration, with
+ * the gate's finding: the loop restarts and kj code --retry gets it. Below the gate nothing is recorded.
+ */
+async function refuseByGate({ projectDir, own, gate, position }) {
+  const refusal = gateRefusal(gate);
+  const { loop } = await loopOfBranch(projectDir);
+  if (loop.length < SOLOMON_AFTER_REJECTIONS) return refusal;
+  const record = await saveVerdictAt(projectDir, own.diffHash, {
+    ...own,
+    issues: [...gate.issues, ...(own.issues ?? [])],
+    unanchored: own.unanchored ?? [],
+    arbitration: { position, ruling: refusal.ruling, reasoning: refusal.reasoning, solomon: null },
+  });
+  return { ...refusal, record };
+}
+
+/** HU-5497: a deterministic gate's rejection, as kj solomon's answer: no ruling skips it. */
 const gateRefusal = (gate) => ({
   ruling: "reject",
   solomon: null,

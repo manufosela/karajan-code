@@ -40,14 +40,15 @@ const localSection = (hu) => {
 };
 
 /**
- * @param {{projectDir: string, ref: string|null, deps?: {getHu?: Function}}} args
+ * @param {{projectDir: string, ref: string|null, local?: boolean, deps?: {getHu?: Function}}} args
+ *   local: the ref is the id of a local HU, whatever its shape (HU-5537)
  * @returns {Promise<null|{huId: string, title: string|null, section: string,
  *   acceptanceTests: Array|null, tests?: Array<{type: string, content: string}>, external: boolean}>}
  */
-export async function resolveCardContext({ projectDir, ref, deps = {} }) {
+export async function resolveCardContext({ projectDir, ref, local = false, deps = {} }) {
   if (!ref?.trim()) return null;
   const id = ref.trim();
-  if (!LOCAL_HU.test(id)) {
+  if (!local && !LOCAL_HU.test(id)) {
     return { huId: id, title: null, section: externalSection(id), acceptanceTests: null, external: true };
   }
   // A missing local HU is an error, never an empty context: the caller asked
