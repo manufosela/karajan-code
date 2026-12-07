@@ -62,6 +62,11 @@ describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS }) =
     expect(new Set(tags)).toEqual(new Set(["soon"]));
   });
 
+  it("keeps the coming tag for the coming block: what is released is never coming", () => {
+    const tagged = steps.filter((s) => s.id !== "next" && s.body.includes('class="tag soon"'));
+    expect(tagged.map((s) => s.id)).toEqual([]);
+  });
+
   it("writes no em dash", () => {
     expect(html).not.toMatch(/—|&mdash;/);
   });
