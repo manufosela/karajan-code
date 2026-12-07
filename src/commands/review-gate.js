@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { runCommand } from "../utils/process.js";
-import { checkVerdict, diffHash, pruneVerdicts, saveVerdict } from "../review/verdict-store.js";
+import { checkVerdict, diffHash, loadVerdict, pruneVerdicts, saveVerdict } from "../review/verdict-store.js";
 import { runOneShotReview } from "../review/one-shot-review.js";
 import { runSolomonArbitration } from "../review/solomon-arbitration.js";
 import { ensureGateTrackable } from "../review/gate-gitignore.js";
@@ -50,7 +50,7 @@ import { tierOfHu } from "../hu/hu-tier.js";
 import { reviewerModelForTier } from "../utils/model-selector.js";
 import { resolveRole } from "../config/role-resolver.js";
 
-/** The branch's card as card-first resolves it, read only. */
+/** The branch's card as card-first resolves it, read only (HU-5497: kj solomon reads its acceptance criteria). */
 async function branchCard({ config, projectDir }) {
   const branchRes = await runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
   return checkCardFirst({ config, projectDir, branch: branchRes.stdout?.trim() || "HEAD" });
@@ -219,7 +219,11 @@ function printVerdict(record, rounds = 0) {
 /**
  * `kj solomon --position "<why>"` (AB-E, KJC-TSK-0651) — the brain asks a
  * third AI to arbitrate a rejected verdict it disagrees with. Exit 0 =
- * approve (gate opens), 1 = reject (obey the reviewer and fix).
+ * Solomon ruled for the brain: the gate opens when the ruling is on the
+ * staged diff's own review; on the loop's last rejection (HU-5497) it
+ * restarts the loop, and the staged diff still needs `kj review --staged`.
+ * Exit 1 = reject (obey the reviewer and fix) or new_approach (HU-5497:
+ * the next kj code --retry implements it).
  */
 export async function solomonCommand({ config, logger = null, flags = {} }) {
   const projectDir = config?.projectDir || process.cwd();
@@ -254,20 +258,46 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
     process.exitCode = 1;
     return { ruling: "reject", reasoning: "security-class policy denial — not arbitrable" };
   }
-  const res = await runSolomonArbitration({ diff, position, config, logger, projectDir, findingId: flags.finding || null });
-  printRuling(res, { finding: flags.finding });
+  const res = await arbitrateDiff({ config, logger, projectDir, flags, diff, files, position });
+  printRuling(res, { finding: flags.finding, stagedHash: diffHash(diff) });
   process.exitCode = res.ruling === "approve" ? 0 : 1;
   return res;
 }
 
-/** What kj solomon says of a ruling. */
-function printRuling(res, { finding }) {
+/**
+ * HU-5497: Solomon never sits in the reviewer's seat. A ruling that can open the gate for this diff (its own
+ * rejection) first passes the deterministic gates no ruling skips; one without a review gets no ruling at all.
+ */
+async function arbitrateDiff({ config, logger, projectDir, flags, diff, files, position }) {
+  const own = await loadVerdict(projectDir, diffHash(diff));
+  const gate = own?.verdict === "rejected"
+    ? await bindingGates({ config, projectDir, range: flags.range, changedFiles: files })
+    : null;
+  if (gate) return gateRefusal(gate);
+  const card = await branchCard({ config, projectDir });
+  return runSolomonArbitration({ diff, position, config, logger, projectDir, findingId: flags.finding || null, card });
+}
+
+/** HU-5497: a deterministic gate's rejection, as kj solomon's answer: no ruling skips it, and nothing is recorded. */
+const gateRefusal = (gate) => ({
+  ruling: "reject",
+  solomon: null,
+  reasoning: `${gate.reviewer} rejects the diff deterministically, and no ruling skips it: ${String(gate.issues[0]?.description).split("\n")[0]}`,
+});
+
+/** What kj solomon says of a ruling; one recorded on the loop's last rejection opens no gate for the staged diff (HU-5497). */
+function printRuling(res, { finding, stagedHash }) {
   const who = res.solomon ? ` (${res.solomon})` : "";
-  if (res.ruling === "approve" && res.remaining?.length > 0) {
+  const onStaged = !res.record || res.record.diffHash === stagedHash;
+  if (res.ruling === "approve" && finding && res.remaining?.length > 0) {
     // KJC-TSK-1379: one finding arbitrated; the rest still block the gate.
     console.log(`⚖ Solomon${who} rules for the brain on ${finding}; still blocking: ${res.remaining.join(", ")}.`);
-  } else if (res.ruling === "approve") {
+  } else if (res.ruling === "approve" && onStaged) {
     console.log(`⚖ Solomon${who} rules for the brain — verdict recorded, the gate is open.`);
+  } else if (res.ruling === "approve") {
+    console.log(`⚖ Solomon${who} rules for the brain on the loop's last rejected review; the staged diff has no review yet: run kj review --staged.`);
+  } else if (res.ruling === "new_approach") {
+    console.log(`⚖ Solomon${who} rules a new approach that answers both sides; the next kj code --retry gets it as its task:\n  ${res.approach}`);
   } else {
     console.log(`⚖ Solomon${who} rules for the reviewer — obey and fix:`);
   }
@@ -321,6 +351,19 @@ async function diffContext({ config, projectDir, range, changedFiles }) {
   const generated = await generatedFiles(changedFiles, { cwd: projectDir, source: attrBase, textOf: (file) => resultingContent(range, file, projectDir) });
   const liveFiles = (await rawDiff(range, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
   return { baseRef, read, generated, liveFiles };
+}
+
+const sizeBinding = (config) => ({ ...config, method_gates: { ...config?.method_gates, pr_size: "block" } });
+
+/**
+ * HU-5497: the deterministic gates no ruling that opens the gate for the staged (or range) diff skips: the line
+ * limit (blocking, whatever pr_size says), tests with code, the diff's own tests.
+ */
+async function bindingGates({ config, projectDir, range, changedFiles }) {
+  const { read, generated, liveFiles } = await diffContext({ config, projectDir, range, changedFiles });
+  return await prSizeGate({ projectDir, config: sizeBinding(config), range, generated, read })
+    ?? await testsWithCodeGate({ config, projectDir, range, changedFiles, generated, read })
+    ?? (await diffTestsGate({ projectDir, liveFiles })).rejection;
 }
 
 /** A gate's rejection: said, exit 1, and the record the caller returns (KJC-TSK-1257). */
