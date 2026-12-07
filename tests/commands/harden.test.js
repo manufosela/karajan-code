@@ -223,7 +223,8 @@ describe("hardenCommand", () => {
     writeFileSync(join(repo, ".gitignore"), "node_modules/\n.karajan/\n");
     await hardenCommand({ projectDir: repo, profile: "standard", ci: false, guidelines: false, logger });
     const ignore = readFileSync(join(repo, ".gitignore"), "utf8");
-    expect(ignore).toContain("!.karajan/kj.config.yml");
+    expect(ignore).toContain("!.karajan/coder-rules.md");
+    expect(ignore).not.toContain("!.karajan/kj.config.yml");
     expect(ignore).not.toMatch(/^\.karajan\/$/m);
     expect(ignore).toContain("node_modules/");
   });
