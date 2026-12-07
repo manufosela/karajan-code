@@ -85,11 +85,12 @@ describe("lo que kj deja en .karajan/", () => {
     }
   });
 
-  it("el contrato re-incluye lo comun del equipo (ADR 0032): sus reglas, su config y atril", () => {
-    // kj.config.yml viaja porque el pre-commit generado lo rechaza con un secreto dentro (KJC-TSK-1234).
-    for (const shared of ["!.karajan/coder-rules.md", "!.karajan/review-rules.md", "!.karajan/kj.config.yml", "!.karajan/atril.json", "!.karajan/atril.lock.json"]) {
+  it("el contrato re-incluye lo comun del equipo (ADR 0032): sus reglas y atril, no kj.config.yml", () => {
+    // HU-5556 (ADR 0077): kj.config.yml es por instalacion y se queda ignorado por .karajan/*.
+    for (const shared of ["!.karajan/coder-rules.md", "!.karajan/review-rules.md", "!.karajan/atril.json", "!.karajan/atril.lock.json"]) {
       expect(CONTRACT_BLOCK, shared).toContain(shared);
     }
+    expect(CONTRACT_BLOCK).not.toContain("!.karajan/kj.config.yml");
     // Los planes compartidos viajan por .karajan-shared/ (kj plan share); .karajan/plans es local.
     expect(CONTRACT_BLOCK).not.toContain("!.karajan/plans/");
     // Lo personal nunca: kj.config.local.yml queda ignorado por .karajan/*.

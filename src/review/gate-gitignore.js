@@ -56,8 +56,6 @@ export const CONTRACT_BLOCK = [
   // apply and atril's config with its lockfile. Shared plans travel in .karajan-shared/.
   "!.karajan/coder-rules.md",
   "!.karajan/review-rules.md",
-  // KJC-TSK-1234: the project config, once the pre-commit refuses it with a secret in it.
-  "!.karajan/kj.config.yml",
   "!.karajan/atril.json",
   "!.karajan/atril.lock.json",
   // KJC-BUG-0525: after the re-includes, so the harness state stays out of git.
@@ -92,9 +90,9 @@ const LOCAL_ARTIFACTS = [
   // KJC-BUG-0220: lo que kj escribe DENTRO de .karajan/ y NO viaja. Sin esto
   // se quedaba en tierra de nadie (ni versionado ni ignorado) y salia como `??`
   // en cada git status del equipo. Se enumera en vez de ignorar .karajan/
-  // entero a proposito: kj.config.yml y las reglas del agente son del equipo, y
-  // esconderselas seria decidir por ellos. Los ficheros del supervisor viajan
-  // por su cauce sellado (ADR 0009) y tampoco entran aqui.
+  // entero a proposito: las reglas del agente son del equipo, y esconderselas
+  // seria decidir por ellos (kj.config.yml ya lo ignora .karajan/*, ADR 0077).
+  // Los ficheros del supervisor viajan por su cauce sellado (ADR 0009).
   ".karajan/harness/",            // el arnes del anfitrion: cada maquina lo regenera
   ".karajan/policy-decisions.jsonl",
   ".karajan/policy-exceptions.jsonl",
@@ -138,19 +136,41 @@ export async function excludeLocalArtifacts(projectDir, run = runCommand, entrie
 
 const SHADOWING = new Set(["review-rules.md", "coder-rules.md"]);
 
+const isRootExclude = (l) => {
+  const t = l.trim();
+  return t === ".karajan/" || t === ".karajan" || t === ".karajan/*";
+};
+
+// HU-5556 (ADR 0077): re-includes an earlier kj wrote and the contract no longer holds. Each
+// goes; where no .karajan root exclude ignores its file, its own exclude takes its place.
+const RETIRED = new Map([["!.karajan/kj.config.yml", ".karajan/kj.config.yml"]]);
+
+async function retireLines(file, text) {
+  const lines = text.split("\n");
+  const rooted = lines.some(isRootExclude);
+  const retire = (l) => {
+    const exclude = RETIRED.get(l.trim());
+    if (exclude === undefined) return [l];
+    if (rooted) return [];
+    // Only a CRLF ending stays: a leading blank would make the exclude a literal pattern.
+    return [l.endsWith("\r") ? `${exclude}\r` : exclude];
+  };
+  const next = lines.flatMap(retire).join("\n");
+  if (next !== text) await fs.writeFile(file, next);
+  return next;
+}
+
 export async function ensureGateTrackable(projectDir) {
   const file = path.join(projectDir, ".gitignore");
-  let text;
-  try { text = await fs.readFile(file, "utf8"); } catch { return { changed: false }; }
+  let original;
+  try { original = await fs.readFile(file, "utf8"); } catch { return { changed: false }; }
+  const text = await retireLines(file, original);
+  const retired = text !== original;
 
   // Already migrated only when EVERY re-include of the contract is present —
   // a partial state (e.g. a hand-written marker re-include without the hook
   // ones) must still be completed, not silently accepted.
   const reIncludes = CONTRACT_BLOCK.filter((l) => l.startsWith("!"));
-  const isRootExclude = (l) => {
-    const t = l.trim();
-    return t === ".karajan/" || t === ".karajan" || t === ".karajan/*";
-  };
   const lines = text.split("\n");
   const idx = lines.findIndex(isRootExclude);
   // ADR 0032: a bare rules line an older kj wrote after its re-include (or with none) undoes
@@ -164,8 +184,8 @@ export async function ensureGateTrackable(projectDir) {
   };
   // KJC-BUG-0525: an older block without the harness state ignores is completed too.
   const hasState = HARNESS_STATE.every((s) => lines.some((l) => l.trim() === s));
-  if (hasState && reIncludes.every((l) => text.includes(l)) && lines.every((l, i) => placed(l, i) === "keep")) return { changed: false };
-  if (idx === -1) return { changed: false };
+  if (hasState && reIncludes.every((l) => text.includes(l)) && lines.every((l, i) => placed(l, i) === "keep")) return { changed: retired };
+  if (idx === -1) return { changed: retired };
 
   // Drop EVERY .karajan root exclude (a later duplicate would override the
   // re-includes — last match wins in gitignore) and every pre-existing

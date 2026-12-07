@@ -51,6 +51,15 @@ describe("ensureGateTrackable", () => {
     expect(fs.readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(once);
   });
 
+  // HU-5556 (ADR 0077): retiring the config re-include never leaves the config committable.
+  it("HU-5556: with no .karajan root exclude, the retired config re-include becomes its exclude", async () => {
+    fs.writeFileSync(path.join(dir, ".gitignore"), "dist/\r\n!.karajan/kj.config.yml\r\n*.log\r\n");
+    expect((await ensureGateTrackable(dir)).changed).toBe(true);
+    expect(fs.readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe("dist/\r\n.karajan/kj.config.yml\r\n*.log\r\n");
+    expect(ignored(".karajan/kj.config.yml")).toBe(true);
+    expect((await ensureGateTrackable(dir)).changed).toBe(false);
+  });
+
   it("no .gitignore at all → nothing to do", async () => {
     const res = await ensureGateTrackable(dir);
     expect(res.changed).toBe(false);
