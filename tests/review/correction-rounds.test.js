@@ -25,10 +25,10 @@ describe("rejectionsBeforeApproval", () => {
       rec("c", "rejected", "2026-10-14T04:00:00Z"),
       rec("d", "rejected", "2026-10-14T03:00:00Z"),
       rec("o", "rejected", "2026-10-14T03:30:00Z", "feat/other"),
-      rec("e", "approved", "2026-10-14T05:00:00Z"),
+      { ...rec("e", "approved", "2026-10-14T05:00:00Z"), eventId: "e1" },
     ];
-    expect(rejectionsBeforeApproval(records, { branch: "feat/x", hash: "e" })).toBe(2);
-    expect(currentLoop(records, { branch: "feat/x", hash: "e" }).map((r) => r.diffHash)).toEqual(["d", "c"]); // HU-5497: oldest first
+    expect(rejectionsBeforeApproval(records, { branch: "feat/x", currentId: "e1" })).toBe(2);
+    expect(currentLoop(records, { branch: "feat/x", currentId: "e1" }).map((r) => r.diffHash)).toEqual(["d", "c"]); // HU-5497: oldest first
   });
 });
 

@@ -16,6 +16,7 @@ import { runCommand } from "../utils/process.js";
 import { kjStamp, stampDiffers, stampLabel } from "./kj-provenance.js";
 import { sourceFilesOf } from "./tests-with-code.js";
 import { summarizeGeneratedFiles } from "./prompt-diff.js";
+import { appendReviewEvent, logOverwrittenVerdict, nextSeq, pruneReviewEvents } from "./review-events.js";
 
 const STORE_DIR = path.join(".karajan", "reviews");
 const HASH = /^[a-f0-9]{64}$/;
@@ -52,13 +53,22 @@ export async function saveVerdictAt(projectDir, hash, verdict) {
     kj: kjStamp(), // KJC-TSK-0886: que kj lo emitio; nunca lo dicta quien llama
     diffHash: hash,
     timestamp: new Date().toISOString(),
+    eventId: crypto.randomUUID(), // HU-5501: tells this review from the earlier ones of the same diff
+    seq: nextSeq(), // HU-5501: orders this review among the ones saved in the same millisecond
   };
   const file = verdictPath(projectDir, hash);
+  await logOverwrittenVerdict(projectDir, file); // HU-5501: a later review of this diff overwrites the verdict file, never its event
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, `${JSON.stringify(record, null, 2)}\n`);
+  await appendReviewEvent(projectDir, record); // HU-5501: logged only once its verdict is saved
   // KJC-BUG-0173: a review is the natural moment to shed dead verdicts.
   // Best-effort — hygiene must never break a save.
   try { await pruneVerdicts({ projectDir }); } catch { /* hygiene, not correctness */ }
+  try {
+    await pruneReviewEvents(projectDir, { maxAgeDays: VERDICT_TTL_DAYS });
+  } catch {
+    // hygiene, not correctness: a prune that fails keeps every event
+  }
   return record;
 }
 
