@@ -14,7 +14,7 @@
  * planId, in routes/api.js).
  */
 
-import { existsSync, mkdirSync, openSync, readdirSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -110,6 +110,11 @@ function spawnKj(command, built) {
     // the same flag.
     env: { ...process.env, CLAUDECODE: undefined, KJ_INSIDE_BOARD: "1" },
   });
+  // The child holds its own copies of the log descriptors; the board keeps none, or each run leaks two.
+  closeSync(out);
+  closeSync(err);
+  // A failed spawn is an 'error' event on the child; unhandled, it would take the board down.
+  child.on("error", () => {});
   child.unref();
   return { ok: true, commandId, pid: child.pid ?? 0, logPath };
 }
