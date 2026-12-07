@@ -44,7 +44,7 @@ import { policyAddCommand } from "../policy/add.js";
 import { withConfig } from "./_shared.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { verifySentinelScripts, resolveSentinelRoot } from "../harden/sentinel-hooks.js";
+import { verifyReportLines, verifySentinelScripts, resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { runGuard } from "../harden/sentinel-guards.js";
 import { boardGate } from "../review/board-pending.js";
 import { panelDeviation } from "../environment/panel.js";
@@ -896,12 +896,7 @@ export function registerMeta(program, { pkgVersion }) {
     .action((flags) => {
       const res = verifySentinelScripts();
       if (flags.json) process.stdout.write(`${JSON.stringify(res)}\n`);
-      // KJC-BUG-0197: manipulación y desfase son hechos distintos y se leen
-      // distinto. Un desfase no es un defecto: los guardias que corren están
-      // sellados, solo son más viejos que las plantillas de este árbol.
-      else if (res.regenerated?.length && res.ok && !res.drift?.length) console.log(`sentinel verify: ${res.reason}`);
-      else if (res.drift?.length && res.ok) console.log(`sentinel verify: scripts sellados, con desfase (${res.drift.join(", ")}) — ${res.reason}`);
-      else console.log(res.ok ? "sentinel verify: scripts intactos" : `sentinel verify: modificados fuera de kj harden: ${res.mismatched.join(", ")} — restaura con kj harden`);
+      else console.log(verifyReportLines(res).join("\n"));
       process.exitCode = res.ok ? 0 : 1;
     });
   // KJC-TSK-1204 (ADR 0030): the single-file binary has no kj-hook, so its

@@ -131,7 +131,7 @@ function writeInstalledRecord(dir) {
 }
 
 /**
- * @returns {{ok: boolean, mismatched: string[], drift?: string[], regenerated?: string[], reason?: string}}
+ * @returns {{ok: boolean, mismatched: string[], drift?: string[], regenerated?: string[], outdated?: string[], reason?: string}}
  *   `mismatched` is TAMPERING: a guard holds content nobody sealed, and that is
  *   what the hooks block on. `drift` is a sealed guard whose templates have
  *   moved on, which `kj harden` applies and which is not a defect.
@@ -142,10 +142,17 @@ export function verifySentinelScripts({ projectDir, readFileFn = readFileSync, g
   // the installed kj's, so the wiring is what can be tampered with and is checked.
   // The governing guards; the tool gate (Write over an existing file) is a convenience.
   const wiring = wiringState({ projectDir: root, entries: GOVERNING_WIRING });
+  // HU-5540: a guard kj wired under a matcher its entry now replaces is outdated, never tampered.
+  const withOutdated = (res) => (wiring.outdated?.length ? { ...res, outdated: wiring.outdated } : res);
   if (wiring.missing.length > 0) {
-    return { ok: false, mismatched: wiring.missing, wiring: true, reason: "hooks de .claude/settings.json que ya no llaman a su guardia — restaura con kj harden" };
+    return withOutdated({ ok: false, mismatched: wiring.missing, wiring: true, reason: "hooks de .claude/settings.json que ya no llaman a su guardia — restaura con kj harden" });
   }
-  if (wiring.mode === "wiring") return { ok: true, mismatched: [], wiring: true };
+  if (wiring.mode === "wiring") return withOutdated({ ok: true, mismatched: [], wiring: true });
+  return withOutdated(verifyHarnessFiles(root, readFileFn, gitShowFn));
+}
+
+/** The project's guard copies, live while some hook still runs them: tampered, drifted or regenerated. */
+function verifyHarnessFiles(root, readFileFn, gitShowFn) {
   const dir = join(root, ".karajan", "harness");
   const installed = new Map();
   const mismatched = [];
@@ -203,6 +210,17 @@ export function verifySentinelScripts({ projectDir, readFileFn = readFileSync, g
     // es `kj harden --commit`, y es acto del humano.
     reason: "el harness instalado está sellado y las plantillas de este árbol van por delante — no es manipulación, y `kj harden` lo deja como está a propósito: quien lo avanza es el humano con `kj harden --commit`",
   };
+}
+
+/** What `kj sentinel verify` prints: tampering and drift read apart (KJC-BUG-0197), outdated wiring on its own line (HU-5540). */
+export function verifyReportLines(res) {
+  const lines = [];
+  if (!res.ok) lines.push(`sentinel verify: modificados fuera de kj harden: ${res.mismatched.join(", ")} — restaura con kj harden`);
+  else if (res.drift?.length) lines.push(`sentinel verify: scripts sellados, con desfase (${res.drift.join(", ")}) — ${res.reason}`);
+  else if (res.regenerated?.length) lines.push(`sentinel verify: ${res.reason}`);
+  else if (!res.outdated?.length) lines.push("sentinel verify: scripts intactos");
+  if (res.outdated?.length) lines.push(`sentinel verify: cableado desfasado (${res.outdated.join(", ")}): lo dejó un kj anterior bajo un matcher ya sustituido; ejecuta kj harden para ponerlo al día`);
+  return lines;
 }
 
 /**
