@@ -50,14 +50,18 @@ import { tierOfHu } from "../hu/hu-tier.js";
 import { reviewerModelForTier } from "../utils/model-selector.js";
 import { resolveRole } from "../config/role-resolver.js";
 
+/** The branch's card as card-first resolves it, read only. */
+async function branchCard({ config, projectDir }) {
+  const branchRes = await runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
+  return checkCardFirst({ config, projectDir, branch: branchRes.stdout?.trim() || "HEAD" });
+}
+
 // KJC-TSK-0686 (MG-A): card-first is a gate, not a habit. Runs on --staged
 // (before spending sonar/reviewer effort) AND on --check — the pre-commit
 // hook already calls --check, so existing projects gain the gate with a
 // simple package update, no hook regeneration.
 async function enforceCardFirst({ config, projectDir }) {
-  const branchRes = await runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
-  const branch = branchRes.stdout?.trim() || "HEAD";
-  const checked = await checkCardFirst({ config, projectDir, branch });
+  const checked = await branchCard({ config, projectDir });
   // KJC-TSK-1885 (ADR 0073): a pending card is taken here, or the gate blocks.
   const card = await takeIfPending({ config: { ...config, projectDir }, card: checked });
   if (card.mode === "warn") console.log(`⚠ card-first: ${card.reason}`);
@@ -251,18 +255,23 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
     return { ruling: "reject", reasoning: "security-class policy denial — not arbitrable" };
   }
   const res = await runSolomonArbitration({ diff, position, config, logger, projectDir, findingId: flags.finding || null });
+  printRuling(res, { finding: flags.finding });
+  process.exitCode = res.ruling === "approve" ? 0 : 1;
+  return res;
+}
+
+/** What kj solomon says of a ruling. */
+function printRuling(res, { finding }) {
+  const who = res.solomon ? ` (${res.solomon})` : "";
   if (res.ruling === "approve" && res.remaining?.length > 0) {
     // KJC-TSK-1379: one finding arbitrated; the rest still block the gate.
-    console.log(`⚖ Solomon (${res.solomon}) rules for the brain on ${flags.finding}; still blocking: ${res.remaining.join(", ")}.`);
+    console.log(`⚖ Solomon${who} rules for the brain on ${finding}; still blocking: ${res.remaining.join(", ")}.`);
   } else if (res.ruling === "approve") {
-    console.log(`⚖ Solomon (${res.solomon}) rules for the brain — verdict recorded, the gate is open.`);
+    console.log(`⚖ Solomon${who} rules for the brain — verdict recorded, the gate is open.`);
   } else {
-    const who = res.solomon ? ` (${res.solomon})` : "";
     console.log(`⚖ Solomon${who} rules for the reviewer — obey and fix:`);
   }
   if (res.reasoning) console.log(`  ${res.reasoning}`);
-  process.exitCode = res.ruling === "approve" ? 0 : 1;
-  return res;
 }
 
 async function installGateAction(projectDir) {
