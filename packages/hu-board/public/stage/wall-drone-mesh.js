@@ -30,9 +30,9 @@ export function cardNote(id) {
   return new THREE.Mesh(new THREE.PlaneGeometry(NOTE.height * 1.6, NOTE.height), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
 }
 
-// KJC-TSK-1845: the same kind of materials cast/robot.js builds, in Karajan's colours.
-function droneMaterials() {
-  const { shell, trim } = DRONE_SHAPE.colours;
+// KJC-TSK-1845: the same kind of materials cast/robot.js builds, in the given `{ shell, trim }` colours (KJC-TSK-1894).
+function droneMaterials(colours) {
+  const { shell, trim } = colours;
   const coat = (color, extra = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.15, ...extra });
   return {
     white: coat(shell),
@@ -82,11 +82,11 @@ function buildGripper(mats) {
   return prongs;
 }
 
-/** The round dark pad with a green rim the drone rests on; `placePad` puts it under a dock. */
-export function buildPad() {
+/** The round dark pad, its rim in `colours.trim` (KJC-TSK-1894), the drone rests on; `placePad` puts it under a dock. */
+export function buildPad(colours = DRONE_SHAPE.colours) {
   const pad = new THREE.Group();
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(PAD.radius, PAD.radius, PAD.height, 40), new THREE.MeshStandardMaterial({ color: 0x1b1f27, roughness: 0.6 }));
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(PAD.radius, 0.03, 8, 48), new THREE.MeshStandardMaterial({ color: DRONE_SHAPE.colours.trim, emissive: DRONE_SHAPE.colours.trim, emissiveIntensity: 0.4 }));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(PAD.radius, 0.03, 8, 48), new THREE.MeshStandardMaterial({ color: colours.trim, emissive: colours.trim, emissiveIntensity: 0.4 }));
   rim.rotation.x = Math.PI / 2;
   rim.position.y = PAD.height / 2;
   pad.add(disc, rim);
@@ -98,13 +98,13 @@ export function placePad(pad, dock) {
   pad.position.set(dock.x, dock.y - DRONE_SHAPE.body.radius - PAD.height / 2, dock.z);
 }
 
-/** Mounts the drone on `parent`; `show(pose, now)` flies it, holding the note of `pose.carrying`. */
-export function createWallDrone(parent, { pad: withPad = true } = {}) {
+/** Mounts the drone on `parent`; `show(pose, now)` flies it, holding the note of `pose.carrying`. `colours` (`{ shell, trim }`) dress the drone and its pad (KJC-TSK-1894). */
+export function createWallDrone(parent, { pad: withPad = true, colours = DRONE_SHAPE.colours } = {}) {
   const drone = new THREE.Group();
-  const mats = droneMaterials();
+  const mats = droneMaterials(colours);
   drone.add(...buildBody(mats), ...buildGripper(mats));
   const rotors = buildRotors(drone, mats);
-  const pad = withPad ? buildPad() : null;
+  const pad = withPad ? buildPad(colours) : null;
   if (pad) parent.add(pad);
   let note = null;
   let noted = null;

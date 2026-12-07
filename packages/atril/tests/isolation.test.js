@@ -53,7 +53,7 @@ describe("pack smoke", () => {
   it("the packed tarball installs in an empty directory and runs", () => {
     const tgz = execFileSync("npm", ["pack", "--silent", "--pack-destination", dir], { cwd: PKG_DIR, encoding: "utf8" }).trim();
     execFileSync("npm", ["init", "-y"], { cwd: dir, stdio: "ignore" });
-    execFileSync("npm", ["install", "--offline", "--no-audit", "--no-fund", join(dir, tgz)], { cwd: dir, stdio: "ignore" });
+    execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", join(dir, tgz)], { cwd: dir, stdio: "ignore" });
     const installed = join(dir, "node_modules", "@karajan-family", "atril");
     const out = execFileSync(process.execPath, [join(installed, "bin", "atril.js"), "--version"], { encoding: "utf8" });
     expect(out.trim()).toBe(VERSION);

@@ -1,249 +1,215 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>El método Karajan, evidencia donde había una afirmación</title>
-  <meta name="description" content="Las siete piezas del método Karajan, explicadas una a una: revisión cruzada, reglas como mecanismo, el Sentinel, afirmaciones con fuente, acta encadenada, la confianza que caduca y la memoria del proyecto.">
-  <link rel="icon" href="/img/logo-120.png">
-  <link rel="alternate" hreflang="en" href="https://karajancode.com/method">
-  <link rel="alternate" hreflang="es" href="https://karajancode.com/es/method">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap">
-  <style>
-    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-    :root {
-      --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      --mono: 'JetBrains Mono', 'SF Mono', monospace;
-      --serif: 'Instrument Serif', Georgia, serif;
-      --baton-gold: #e8b04b; --baton-gold-deep: #8a5f14;
-      --verdict-green: #34d399; --reject-red: #f87171;
-      --brand-steel: #6b8fa3; --brand-steel-light: #8cb4c9;
-    }
-    :root, [data-theme="dark"] {
-      --bg: #0f1520; --bg-card: #1a2332; --border: #2a3a4e;
-      --text: #e2e8f0; --text-muted: #a4aeb6; --text-dim: #94a4ac;
-      --gold-ink: var(--baton-gold); --steel-ink: var(--brand-steel-light);
-      --verdict-ink: var(--verdict-green); --accent: var(--baton-gold); color-scheme: dark;
-    }
-    @media (prefers-color-scheme: light) {
-      :root:not([data-theme="dark"]) {
-        --bg: #f4f7f9; --bg-card: #ffffff; --border: #d0dbe3;
-        --text: #1a2a35; --text-muted: #424c52; --text-dim: #4b555b;
-        --gold-ink: var(--baton-gold-deep); --steel-ink: #4d6a79;
-        --verdict-ink: #059669; --accent: var(--baton-gold-deep); color-scheme: light;
-      }
-    }
-    [data-theme="light"] {
-      --bg: #f4f7f9; --bg-card: #ffffff; --border: #d0dbe3;
-      --text: #1a2a35; --text-muted: #424c52; --text-dim: #4b555b;
-      --gold-ink: var(--baton-gold-deep); --steel-ink: #4d6a79;
-      --verdict-ink: #059669; --accent: var(--baton-gold-deep); color-scheme: light;
-    }
-    body { font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.6; -webkit-font-smoothing: antialiased; }
-    a { color: var(--accent); }
-    .wrap { max-width: 940px; margin: 0 auto; padding: 0 1.5rem; }
-    .top { display: flex; align-items: center; justify-content: space-between; padding: 1.4rem 0; }
-    .top a.home { font-family: var(--mono); font-size: 0.82rem; color: var(--text-dim); text-decoration: none; }
-    .top a.home:hover { color: var(--accent); }
-    .top-right { display: flex; align-items: center; gap: 0.8rem; }
-    .top-right a.lang { font-family: var(--mono); font-size: 0.78rem; color: var(--text-dim); text-decoration: none; }
-    .top-right a.lang:hover { color: var(--accent); }
-    .theme-toggle { background: none; border: 1px solid var(--border); border-radius: 8px; color: var(--text-dim); width: 40px; height: 34px; cursor: pointer; font-size: 1rem; }
-    .theme-toggle:hover { border-color: var(--accent); color: var(--accent); }
-    .head { text-align: center; padding: 2rem 0 1rem; }
-    .head .eyebrow { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.28em; color: var(--gold-ink); text-transform: uppercase; }
-    .head h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); font-weight: 700; letter-spacing: -0.02em; margin: 0.6rem 0; }
-    .head h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; color: var(--gold-ink); }
-    .head p { color: var(--text-muted); max-width: 580px; margin: 0 auto; }
-    .m { padding: 2.5rem 0 4rem; display: flex; flex-direction: column; gap: 1.2rem; }
-    .m-row {
-      display: grid; grid-template-columns: 44% 1fr; gap: 2rem; align-items: center;
-      border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); padding: 2rem; scroll-margin-top: 1.5rem;
-    }
-    .m-row:nth-child(even) .m-art { order: 2; }
-    .m-art { display: flex; align-items: center; justify-content: center; }
-    .m-art svg { width: 100%; max-width: 260px; height: auto; }
-    .m-num { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.2em; color: var(--gold-ink); font-weight: 700; }
-    .m-body h2 { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.01em; margin: 0.4rem 0 0.7rem; }
-    .m-body p { color: var(--text-dim); margin: 0 0 1rem; font-size: 0.95rem; }
-    .m-more { font-family: var(--mono); font-size: 0.8rem; text-decoration: none; }
-    .m-more:hover { text-decoration: underline; }
-    .foot { text-align: center; padding: 1rem 0 3rem; color: var(--text-dim); font-size: 0.85rem; }
-    .foot a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-    .foot .tagline { font-family: var(--serif); font-style: italic; font-size: 1.1rem; color: var(--text-muted); margin-bottom: 1.2rem; }
-    @media (max-width: 760px) {
-      .m-row { grid-template-columns: 1fr; gap: 1.3rem; padding: 1.5rem; }
-      .m-row:nth-child(even) .m-art { order: 0; }
-      .m-art svg { max-width: 200px; }
-    }
-  </style>
-  <script>
-    const savedTheme = localStorage.getItem('theme') ?? localStorage.getItem('starlight-theme');
-    if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
-  </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cómo funciona Karajan: la vida de una card</title>
+<meta name="description" content="Cómo gobierna Karajan Code a tu agente de IA, paso a paso por la vida de una card, y qué reglas rechazan y cuáles solo avisan.">
+<link rel="icon" type="image/png" sizes="48x48" href="/img/favicon-48.png">
+<link rel="alternate" hreflang="en" href="https://karajancode.com/method">
+<link rel="alternate" hreflang="es" href="https://karajancode.com/es/method">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<script>
+  const savedTheme = localStorage.getItem('theme') ?? localStorage.getItem('starlight-theme');
+  if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
+</script>
+<link rel="stylesheet" href="/css/landing.css?v=5.0.9">
+<link rel="stylesheet" href="/css/how.css?v=5.0.9">
 </head>
-<body>
-  <div class="wrap">
-    <div class="top">
-      <a class="home" href="/es/">&larr; karajancode.com</a>
-      <div class="top-right">
-        <a class="lang" href="/method" hreflang="en">English</a>
-        <button type="button" class="theme-toggle" id="theme" aria-label="Tema oscuro" aria-pressed="true">&#9789;</button>
+<body class="page">
+<a class="skip-link" href="#main">Saltar al contenido</a>
+<header class="wrap top">
+  <a class="brand" href="/es/"><img src="/img/logo-320.webp" alt="" width="30" height="30">Karajan Code</a>
+  <nav aria-label="Principal">
+    <a href="/es/method" aria-current="page">Cómo funciona</a>
+    <a href="/es/#family">Familia</a>
+    <a href="/es/factory/">Factory</a>
+    <a href="/docs/es/">Docs</a>
+    <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+    <a class="keep" href="/method" lang="en">EN</a>
+    <button class="ghost-btn" type="button" id="theme" aria-label="Tema oscuro" aria-pressed="true">◐</button>
+  </nav>
+</header>
+
+<main id="main" class="wrap">
+  <header class="how-head">
+    <p class="kicker">Cómo funciona</p>
+    <h1>La vida de una card, <em>de la idea al merge.</em></h1>
+    <p class="lede">Tu agente sigue haciendo el trabajo. Karajan está en cada puerta por la que tiene que pasar, y cada puerta dice claro lo que hace: unas son guardas que rechazan, otras son consejos que solo avisan.</p>
+    <p class="legend"><span><b class="tag gate">Guarda</b> rechaza hasta que se cumple</span><span><b class="tag hint">Consejo</b> avisa, decides tú</span><span><b class="tag soon">En camino</b> se está construyendo</span></p>
+  </header>
+
+  <ol class="life">
+    <li class="step" id="card">
+      <span class="n">01</span>
+      <h2>Primero, la card</h2>
+      <div>
+        <p class="what">Todo trabajo es una card en el board, con sus criterios de aceptación y un nivel: trivial, estándar o profundo. Al empezarla se abre un carril propio, un worktree aparte, para que dos tareas nunca compartan árbol.</p>
+        <p class="cmd"><span class="ps">$</span> kj hu add "Rechazar tokens caducados" --tier standard
+<span class="ps">$</span> kj hu start HU-412</p>
+        <a class="more" href="/docs/es/pieces/board/">El board &rarr;</a>
       </div>
-    </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>No se edita código en <code>main</code> ni en una rama sin id de card.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Un diff en una rama sin card no se revisa.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Una card mergeada hay que moverla antes del siguiente commit.</span></li>
+      </ul>
+    </li>
 
-    <header class="head">
-      <p class="eyebrow">El método</p>
-      <h1>El método Karajan, en <em>siete piezas</em></h1>
-      <p>Lo que aporta un sénior es criterio y disciplina. El criterio no lo garantiza ningún sistema; la disciplina sí. Cada pieza de abajo convierte un hábito de un buen equipo en un mecanismo que no puedes saltarte.</p>
-    </header>
+    <li class="step" id="test">
+      <span class="n">02</span>
+      <h2>Un test que falla, escrito por otro</h2>
+      <div>
+        <p class="what">Un tester, nunca el coder, convierte los criterios de aceptación en tests que fallan. Karajan sella esos ficheros con su hash: el contrato que el código tendrá que cumplir.</p>
+        <p class="cmd"><span class="ps">$</span> kj test --card HU-412</p>
+        <a class="more" href="/docs/es/pieces/quality/">Calidad &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Si el coder toca los tests sellados, la ejecución falla.</span></li>
+        <li><b class="tag gate">Guarda</b><span>La revisión ejecuta los tests que toca el diff: uno en rojo lo rechaza.</span></li>
+        <li><b class="tag hint">Consejo</b><span>Código que no cambia ningún test solo avisa, salvo que el proyecto lo haga bloquear.</span></li>
+        <li><b class="tag hint">Consejo</b><span>Escribir antes los tests es lo recomendado: Karajan comprueba el rojo solo con vitest.</span></li>
+      </ul>
+    </li>
 
-    <main class="m">
-      <article class="m-row" id="cross-review">
-        <div class="m-art">
-          <svg viewBox="0 0 220 170" role="img" aria-label="Dos IAs distintas: una escribe y otra distinta revisa, con el veredicto atado al hash del diff">
-            <rect x="14" y="34" width="74" height="46" rx="9" fill="none" stroke="var(--steel-ink)" stroke-width="2"/>
-            <text x="51" y="62" font-family="var(--mono)" font-size="13" fill="var(--steel-ink)" text-anchor="middle">escribe</text>
-            <rect x="132" y="34" width="74" height="46" rx="9" fill="none" stroke="var(--verdict-ink)" stroke-width="2"/>
-            <text x="169" y="62" font-family="var(--mono)" font-size="13" fill="var(--verdict-ink)" text-anchor="middle">revisa</text>
-            <path d="M92 57 H128" stroke="var(--text-dim)" stroke-width="2" marker-end="url(#a)"/>
-            <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="var(--text-dim)"/></marker></defs>
-            <rect x="60" y="108" width="100" height="30" rx="15" fill="none" stroke="var(--gold-ink)" stroke-width="2"/>
-            <text x="110" y="128" font-family="var(--mono)" font-size="12" fill="var(--gold-ink)" text-anchor="middle">diff 82a5504</text>
-          </svg>
-        </div>
-        <div class="m-body">
-          <span class="m-num">01</span>
-          <h2>Revisión cruzada obligatoria</h2>
-          <p>Cada cambio lo revisa una IA distinta de la que lo escribió. El veredicto se ata al sha256 del diff exacto: cambia una sola línea y el veredicto queda anulado, hace falta una revisión nueva. Nada entra autoaprobado, y un verde que no se ha ganado no puede existir.</p>
-          <a class="m-more" href="/docs/es/v4/gates/">Leer: las guardas de git &rarr;</a>
-        </div>
-      </article>
+    <li class="step" id="code">
+      <span class="n">03</span>
+      <h2>El coder escribe, después de leer el proyecto</h2>
+      <div>
+        <p class="what">El coder del panel escribe el cambio con un contexto limpio, en el modelo que pide el nivel. Antes de tocar un fichero, el agente pregunta a la memoria del proyecto qué hace de verdad el código, en vez de suponerlo.</p>
+        <p class="cmd"><span class="ps">$</span> kj rag query "dónde se validan los tokens"
+<span class="ps">$</span> kj code --card HU-412 --brief</p>
+        <a class="more" href="/docs/es/pieces/rag/">Memoria del proyecto &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>No se edita un fichero que la memoria nunca devolvió.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Si <code>kj code</code> quita una aserción de un test existente, su ejecución falla.</span></li>
+        <li><b class="tag hint">Consejo</b><span>Al agente anfitrión se le recuerda una vez por card que pase el código al panel.</span></li>
+      </ul>
+    </li>
 
-      <article class="m-row" id="rules">
-        <div class="m-art">
-          <svg viewBox="0 0 220 170" role="img" aria-label="Las reglas viven en una guarda de git: un commit solo cruza la puerta cuando la regla se cumple">
-            <line x1="40" y1="26" x2="40" y2="150" stroke="var(--steel-ink)" stroke-width="3"/>
-            <line x1="180" y1="26" x2="180" y2="150" stroke="var(--steel-ink)" stroke-width="3"/>
-            <rect x="40" y="30" width="140" height="16" rx="4" fill="var(--gold-ink)"/>
-            <rect x="94" y="70" width="32" height="26" rx="4" fill="none" stroke="var(--gold-ink)" stroke-width="2.5"/>
-            <path d="M100 70 v-8 a10 10 0 0 1 20 0 v8" fill="none" stroke="var(--gold-ink)" stroke-width="2.5"/>
-            <circle cx="110" cy="82" r="3.5" fill="var(--gold-ink)"/>
-            <text x="110" y="132" font-family="var(--mono)" font-size="12" fill="var(--text-dim)" text-anchor="middle">pasa, o no hay commit</text>
-          </svg>
-        </div>
-        <div class="m-body">
-          <span class="m-num">02</span>
-          <h2>Reglas como mecanismo</h2>
-          <p>Las normas no viven en el prompt, donde se olvidan. Viven en las guardas de git y en la política del proyecto: o pasa, o el commit no entra. Y lo marcado como <strong>seguridad</strong> no lo salta nadie, ni el arbitraje, ni el propio autor del sistema.</p>
-          <a class="m-more" href="/docs/es/guides/hardening-against-ai/">Leer: blindar contra la IA &rarr;</a>
-        </div>
-      </article>
+    <li class="step" id="review">
+      <span class="n">04</span>
+      <h2>Otra IA revisa el diff exacto</h2>
+      <div>
+        <p class="what">Antes de que lo lea ningún modelo, el diff pasa por comprobaciones fijas: tamaño, datos personales, tests, la política del proyecto, SonarQube. Si una rechaza, la revisión acaba ahí. Después lo revisa una IA que no lo escribió, y el veredicto queda atado al sha256 del diff: cambia un byte y deja de valer.</p>
+        <p class="cmd"><span class="ps">$</span> kj review --staged</p>
+        <a class="more" href="/docs/es/pieces/cross-review/">Revisión cruzada &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>No hay commit sin un veredicto aprobado para ese diff exacto.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Un problema blocker o critical de SonarQube en líneas nuevas se rechaza.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Un veredicto caduca a los 14 días.</span></li>
+      </ul>
+    </li>
 
-      <article class="m-row" id="sentinel">
-        <div class="m-art">
-          <svg viewBox="0 0 220 170" role="img" aria-label="El Sentinel: un escudo que vigila dentro de la sesión y bloquea la acción prohibida">
-            <path d="M110 22 L172 44 V92 C172 122 144 142 110 152 C76 142 48 122 48 92 V44 Z" fill="none" stroke="var(--steel-ink)" stroke-width="2.5"/>
-            <circle cx="110" cy="86" r="26" fill="none" stroke="var(--gold-ink)" stroke-width="2.5"/>
-            <circle cx="110" cy="86" r="9" fill="var(--gold-ink)"/>
-            <line x1="88" y1="108" x2="132" y2="64" stroke="var(--reject-red)" stroke-width="3"/>
-          </svg>
-        </div>
-        <div class="m-body">
-          <span class="m-num">03</span>
-          <h2>El Sentinel</h2>
-          <p>Un vigilante dentro de la sesión comprueba cada comando antes de ejecutarlo y bloquea la acción prohibida en el momento, no al final, cuando el daño ya está hecho. Y explica por qué, con un enlace a la regla exacta, para que el bloqueo enseñe en vez de solo detener.</p>
-          <a class="m-more" href="/docs/es/guides/sentinel/">Leer: el Sentinel &rarr;</a>
-        </div>
-      </article>
-      <article class="m-row" id="claims">
-        <div class="m-art">
-          <svg viewBox="0 0 220 170" role="img" aria-label="Una afirmación contrastada con su fuente: respaldada, o desmentida por el propio terminal de la sesión">
-            <rect x="46" y="30" width="96" height="86" rx="8" fill="none" stroke="var(--steel-ink)" stroke-width="2"/>
-            <line x1="62" y1="52" x2="126" y2="52" stroke="var(--text-dim)" stroke-width="3"/>
-            <line x1="62" y1="68" x2="126" y2="68" stroke="var(--text-dim)" stroke-width="3"/>
-            <line x1="62" y1="84" x2="104" y2="84" stroke="var(--text-dim)" stroke-width="3"/>
-            <circle cx="150" cy="112" r="22" fill="var(--bg-card)" stroke="var(--verdict-ink)" stroke-width="2.5"/>
-            <path d="M139 112 l8 8 l14 -17" fill="none" stroke="var(--verdict-ink)" stroke-width="3"/>
-          </svg>
-        </div>
-        <div class="m-body">
-          <span class="m-num">04</span>
-          <h2>Afirmaciones con fuente</h2>
-          <p>Cada dato firme que el agente va a publicar se contrasta con lo que su propia sesión ejecutó de verdad: respaldado, sin respaldo, o desmentido por su fuente. Un dato que su propio terminal desmiente es una alucinación probada, cazada y rechazada antes de salir.</p>
-          <a class="m-more" href="/docs/es/v4/working-with-your-agent/">Leer: trabajar con tu agente &rarr;</a>
-        </div>
-      </article>
+    <li class="step" id="solomon">
+      <span class="n">05</span>
+      <h2>Si no están de acuerdo, decide una tercera IA</h2>
+      <div>
+        <p class="what">Si el coder cree que el revisor se equivoca, explica por qué y Solomon, una IA distinta de las dos, decide sobre ese mismo diff. Un rechazo no es un insulto: es el método funcionando, y el coder lo arregla o reintenta con los hallazgos.</p>
+        <p class="cmd"><span class="ps">$</span> kj solomon --position "el token ya se comprueba antes"</p>
+        <a class="more" href="/docs/es/pieces/cross-review/">Arbitraje &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Un hallazgo de seguridad nunca llega al arbitraje.</span></li>
+        <li><b class="tag soon">En camino</b><span>Tras tres rechazos en una rama, solo Solomon puede desbloquearla.</span></li>
+        <li><b class="tag soon">En camino</b><span>Solomon busca la mejor solución, no un ganador: puede dar la razón a cualquiera de los dos o proponer una tercera vía que responda a ambos.</span></li>
+      </ul>
+    </li>
 
-      <article class="m-row" id="ledger">
-        <div class="m-art">
-          <svg viewBox="0 0 220 170" role="img" aria-label="Un acta encadenada por hash: cada entrada sellada lleva la huella de la anterior">
-            <g fill="none" stroke="var(--steel-ink)" stroke-width="2">
-              <rect x="18" y="58" width="50" height="50" rx="7"/>
-              <rect x="85" y="58" width="50" height="50" rx="7"/>
-              <rect x="152" y="58" width="50" height="50" rx="7"/>
-            </g>
-            <line x1="68" y1="83" x2="85" y2="83" stroke="var(--gold-ink)" stroke-width="3"/>
-            <line x1="135" y1="83" x2="152" y2="83" stroke="var(--gold-ink)" stroke-width="3"/>
-            <g fill="var(--gold-ink)"><circle cx="43" cy="83" r="6"/><circle cx="110" cy="83" r="6"/><circle cx="177" cy="83" r="6"/></g>
-            <text x="110" y="138" font-family="var(--mono)" font-size="12" fill="var(--text-dim)" text-anchor="middle">cada una liga la anterior</text>
-          </svg>
-        </div>
-        <div class="m-body">
-          <span class="m-num">05</span>
-          <h2>El acta encadenada</h2>
-          <p>Todo lo ejecutado y decidido, comandos, veredictos, excepciones, se sella en un acta donde cada entrada lleva la huella criptográfica de la anterior. Ni un agente ni un humano pueden reescribir lo que se hizo o se decidió sin romper la cadena, y una cadena rota se nota.</p>
-          <a class="m-more" href="/docs/es/guides/hu-board/">Leer: el HU-Board &rarr;</a>
-        </div>
-      </article>
+    <li class="step" id="commit">
+      <span class="n">06</span>
+      <h2>El commit y la pull request</h2>
+      <div>
+        <p class="what">Los hooks de git comprueban lo que la sesión no puede falsear: el veredicto, el mensaje, quién firma. La CI vuelve a comprobar que cada commit de la pull request tiene su veredicto, así que un hook saltado se caza igual.</p>
+        <p class="cmd"><span class="ps">$</span> git commit -m "fix(auth): rechazar tokens caducados (HU-412)"</p>
+        <a class="more" href="/docs/es/v4/gates/">Las guardas &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>No hay commit en la rama base. Sin atribución a IA.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Cabecera convencional de 100 caracteres como máximo.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Los hallazgos de seguridad no los anula nadie.</span></li>
+        <li><b class="tag hint">Consejo</b><span>Unas 150 líneas por pull request; 200 es el límite que un proyecto puede hacer obligatorio.</span></li>
+      </ul>
+    </li>
 
-      <article class="m-row" id="trust">
-        <div class="m-art">
-          <svg viewBox="0 0 220 170" role="img" aria-label="La confianza caduca: el Steward re-verifica las garantías del proyecto de forma periódica">
-            <circle cx="104" cy="86" r="44" fill="none" stroke="var(--steel-ink)" stroke-width="2.5"/>
-            <path d="M104 86 V54" stroke="var(--gold-ink)" stroke-width="3" stroke-linecap="round"/>
-            <path d="M104 86 L128 98" stroke="var(--gold-ink)" stroke-width="3" stroke-linecap="round"/>
-            <path d="M150 44 a20 20 0 0 1 6 14" fill="none" stroke="var(--verdict-ink)" stroke-width="2.5" marker-end="url(#rr)"/>
-            <defs><marker id="rr" markerWidth="9" markerHeight="9" refX="4" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="var(--verdict-ink)"/></marker></defs>
-          </svg>
-        </div>
-        <div class="m-body">
-          <span class="m-num">06</span>
-          <h2>La confianza caduca</h2>
-          <p>El proyecto declara sus garantías, la suite pasa, hay una auditoría reciente, y el Steward las re-verifica de forma periódica, así que la evidencia vieja deja de contar. Porque los proyectos no se pudren cuando alguien mira; se pudren justo cuando nadie lo hace.</p>
-          <a class="m-more" href="/docs/es/v4/working-with-your-agent/">Leer: trabajar con tu agente &rarr;</a>
-        </div>
-      </article>
+    <li class="step" id="sentinel">
+      <span class="n">07</span>
+      <h2>El Sentinel vigila todo el rato</h2>
+      <div>
+        <p class="what">Dentro de la sesión del agente, el Sentinel lee cada comando antes de que se ejecute y bloquea el prohibido en el momento, con un enlace a la regla. Al final de un turno no deja que el agente se pare con el método en rojo.</p>
+        <a class="more" href="/docs/es/pieces/sentinel/">El Sentinel &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Ni <code>--no-verify</code>, ni <code>git add -A</code>, ni editar en el carril de otra sesión.</span></li>
+        <li><b class="tag gate">Guarda</b><span>¿Han cambiado su propio cableado? Bloquea hasta que se reinstala.</span></li>
+      </ul>
+    </li>
 
-      <article class="m-row" id="rag">
-        <div class="m-art">
-          <svg viewBox="0 0 220 170" role="img" aria-label="Memoria del proyecto: el agente consulta el código indexado, con los secretos excluidos del índice">
-            <rect x="44" y="42" width="78" height="58" rx="6" fill="none" stroke="var(--steel-ink)" stroke-width="2"/>
-            <rect x="56" y="54" width="78" height="58" rx="6" fill="var(--bg-card)" stroke="var(--steel-ink)" stroke-width="2"/>
-            <line x1="70" y1="74" x2="120" y2="74" stroke="var(--text-dim)" stroke-width="3"/>
-            <line x1="70" y1="90" x2="108" y2="90" stroke="var(--text-dim)" stroke-width="3"/>
-            <circle cx="146" cy="112" r="17" fill="none" stroke="var(--gold-ink)" stroke-width="2.5"/>
-            <line x1="158" y1="124" x2="174" y2="140" stroke="var(--gold-ink)" stroke-width="3" stroke-linecap="round"/>
-            <rect x="150" y="46" width="24" height="18" rx="3" fill="none" stroke="var(--verdict-ink)" stroke-width="2"/>
-            <path d="M155 46 v-5 a7 7 0 0 1 14 0 v5" fill="none" stroke="var(--verdict-ink)" stroke-width="2"/>
-          </svg>
-        </div>
-        <div class="m-body">
-          <span class="m-num">07</span>
-          <h2>Memoria del proyecto (RAG)</h2>
-          <p>El agente consulta el código indexado antes de suponer, nunca adivina qué hace el código. Una política de sensibilidad decide qué modelo puede ver qué, y los secretos quedan excluidos del índice, así que la memoria ayuda sin filtrar nada.</p>
-          <a class="m-more" href="/docs/es/guides/mcp-server/">Leer: el servidor MCP &rarr;</a>
-        </div>
-      </article>
-    </main>
+    <li class="step" id="record">
+      <span class="n">08</span>
+      <h2>Todo lo decidido deja rastro</h2>
+      <div>
+        <p class="what">Cada decisión de política se escribe en un registro donde cada entrada lleva el hash de la anterior, así que un pasado reescrito se nota. Y la confianza caduca: el Steward vuelve a comprobar las garantías del proyecto, porque la evidencia envejece.</p>
+        <a class="more" href="/docs/es/pieces/steward/">El Steward &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Una cadena rota hace fallar <code>kj policy report</code>, y <code>kj policy anchor</code> se niega a sellarla.</span></li>
+        <li><b class="tag hint">Consejo</b><span>El Steward informa; un proyecto puede hacer que bloqueen las dependencias vulnerables y un main en rojo.</span></li>
+      </ul>
+    </li>
 
-    <footer class="foot">
-      <p class="tagline">Mecanismo donde había opinión. Evidencia donde había afirmación.</p>
-      <p>Karajan Code™ &nbsp;·&nbsp; Todo publicado bajo <a href="https://www.npmjs.com/org/karajan-family">@karajan-family</a> en npm. &nbsp;·&nbsp; <a href="/es/">Volver a karajancode.com</a></p>
-    </footer>
-  </div>
+    <li class="step" id="human">
+      <span class="n">09</span>
+      <h2>Lo que solo puede hacer una persona</h2>
+      <div>
+        <p class="what">Algunos actos son de una persona: sellar las reglas, aprobar una release, dar de alta el móvil que firma. Karajan los rechaza cuando los lanza un agente, lo intente como lo intente.</p>
+        <p class="cmd"><span class="ps">$</span> kj release approve 5501</p>
+        <a class="more" href="/docs/es/pieces/human-acts/">Actos humanos &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Un terminal real, ningún agente entre sus procesos padre, un código que se teclea de vuelta.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Una firma con el móvil para los actos que cambian quién gobierna.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="release">
+      <span class="n">10</span>
+      <h2>La release</h2>
+      <div>
+        <p class="what">Un agente propone la release en una issue, los contribuidores responden y, pasadas cuatro horas, el silencio cuenta como que no hay objeción. Una persona la aprueba, lo que crea el tag, y la CI verifica ese tag antes de publicar nada.</p>
+        <p class="cmd"><span class="ps">$</span> kj release propose 5.51.0</p>
+        <a class="more" href="/docs/es/guides/coordinated-release/">Release coordinada &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Un bloqueo de cualquier contribuidor la detiene.</span></li>
+        <li><b class="tag gate">Guarda</b><span>No hay tag sin la aprobación de una persona.</span></li>
+      </ul>
+    </li>
+
+    <li class="step next" id="next">
+      <span class="n">+</span>
+      <h2>En camino: <em>tres IAs, un cuaderno.</em></h2>
+      <div>
+        <p class="what">Decidido y en construcción: en cada card que no es trivial, Karajan abre un cuaderno de esa card, que se borra al cerrarla. Antes de ningún test ni línea de código, el coder, el revisor y Solomon planifican juntos en él: casos de uso, casos límite, seguridad y reglas, hasta ponerse de acuerdo. Ese acuerdo es el contrato de la card, y lo firman los tres. El tester escribe los primeros tests a partir de él, el coder escribe el código y el revisor revisa cada diff contra el contrato con todo el cuaderno a la vista. No es una competición: colaboran para el mejor resultado.</p>
+      </div>
+      <ul class="rules">
+        <li><b class="tag soon">En camino</b><span>Cada uno responde de su parte, y los tres del resultado.</span></li>
+        <li><b class="tag soon">En camino</b><span>Solomon no escribe ni revisa código. Si el bucle se para, da un informe breve con las causas, y el coder y el revisor añaden su punto de vista.</span></li>
+        <li><b class="tag soon">En camino</b><span>Salirse del contrato (reabrir lo acordado, debilitar un test, ignorar el plan) consta en el informe, y una persona decide si hace falta una regla nueva.</span></li>
+        <li><b class="tag soon">En camino</b><span>Las cards triviales siguen con la revisión de siempre, sin cuaderno.</span></li>
+      </ul>
+    </li>
+  </ol>
+</main>
+
+<footer class="wrap">
+  <span>Karajan Code™ · AGPL-3.0</span>
+  <a href="/es/">karajancode.com</a>
+</footer>
 
   <script>
     // The theme button is a toggle named "Tema oscuro": pressed while the dark theme is on.
