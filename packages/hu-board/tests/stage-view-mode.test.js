@@ -27,9 +27,11 @@ describe('viewOf', () => {
     expect(viewOf('', () => memory('wall'))).toBe('factory');
   });
 
-  it('opens the map of every factory in 3D even when the list is remembered (codex on HU-5483)', () => {
-    expect(viewOf('?map=1', () => memory('list'))).toBe('factory');
-    expect(viewOf('?map=1&view=list', () => memory())).toBe('list');
+  // KJC-BUG-0705: the map of every factory is gone; an old address to it opens the list of every project.
+  it('opens the list for an old address of the map of every factory', () => {
+    expect(viewOf('?map=1', () => memory())).toBe('list');
+    expect(viewOf('?map=1', () => memory('list'))).toBe('list');
+    expect(viewOf('?map=1&view=factory', () => memory())).toBe('factory');
   });
 
   it('is the factory when the storage cannot be read', () => {
@@ -101,7 +103,7 @@ describe('the stage page', () => {
   });
 
   it('never switches the factory in place from the list view', () => {
-    expect(main).toMatch(/if \(wantsMap \|\| view === 'list' \|\| !opensInPlace\(event\)\) return;/);
+    expect(main).toMatch(/if \(view === 'list' \|\| !opensInPlace\(event\)\) return;/);
     expect(main).toMatch(/factoryHref\(panelHref\(entry\.project\), location\.search\)/);
   });
 });

@@ -52,11 +52,17 @@ describe('liveEntries', () => {
     expect(liveEntries([entry('a', 0), entry('b', 0)])).toEqual([]);
   });
 
-  // KJC-BUG-0645 (the maintainer, 2026-11-19): "en la lista de every se ven en la pantalla más fábricas de
-  // las que salen en la lista". On the map of every factory the list names every factory it draws.
-  it('on the map of every factory keeps them all, as the map draws them', () => {
-    const entries = [entry('a', 2), entry('b', 0)];
-    expect(liveEntries(entries, { map: true })).toEqual(entries);
+  // KJC-BUG-0705: there is no map of every factory any more, so no option keeps the stopped ones.
+  it('takes no options: the stopped factories never come back', () => {
+    expect(liveEntries.length).toBe(1);
+    expect(liveEntries([entry('a', 2), entry('b', 0)], { map: true }).map((e) => e.project)).toEqual(['a']);
+  });
+
+  // Codex, PR #5507: with the map gone, a stopped project whose handoffs wait for the person must stay
+  // in the list (and in the tab's count), or its notices are lost.
+  it('keeps a stopped project that has notices waiting for the person', () => {
+    const entries = [entry('a', 0), { ...entry('b', 0), waiting: 2 }];
+    expect(liveEntries(entries).map((e) => e.project)).toEqual(['b']);
   });
 });
 
