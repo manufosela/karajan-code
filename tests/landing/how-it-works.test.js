@@ -55,9 +55,11 @@ describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS }) =
     expect(html).toContain(`/css/how.css?v=${version}`);
   });
 
-  it.runIf(STEP_IDS.includes("next"))("only describes what is being built under the coming tag", () => {
+  it.runIf(STEP_IDS.includes("next"))("tells the notebook rule by rule, all under the coming tag", () => {
     const { body } = steps.find((s) => s.id === "next");
-    expect([...body.matchAll(/<b class="tag (\w+)">/g)].map(([, tag]) => tag)).toEqual(["soon"]);
+    const tags = [...body.matchAll(/<b class="tag (\w+)">/g)].map(([, tag]) => tag);
+    expect(tags.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(tags)).toEqual(new Set(["soon"]));
   });
 
   it("writes no em dash", () => {
