@@ -115,8 +115,8 @@
       </div>
       <ul class="rules">
         <li><b class="tag gate">Gate</b><span>A security finding never reaches arbitration.</span></li>
-        <li><b class="tag soon">Coming</b><span>After three rejections on a branch, only Solomon can unblock it.</span></li>
-        <li><b class="tag soon">Coming</b><span>Solomon looks for the best solution, not a winner: it can side with either, or propose a third way that answers both.</span></li>
+        <li><b class="tag gate">Gate</b><span>After three rejected reviews on a branch, <code>kj review --staged</code> and <code>kj code --retry</code> refuse until Solomon rules; any ruling restarts the count.</span></li>
+        <li><b class="tag gate">Gate</b><span>Solomon reads the whole loop and rules approve, reject or a new approach. It never approves a diff nobody reviewed.</span></li>
       </ul>
     </li>
 
