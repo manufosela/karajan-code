@@ -41,9 +41,12 @@ const pluralVerbIn = (rest) => rest.split(CLAUSE_END)[0].trim().split(/\s+/).sli
   .some((word) => PLURAL_VERB.test(word.toLowerCase()) && !NOT_A_VERB.test(word.toLowerCase()));
 // KJC-BUG-0706 (HU-5517): one match is no verdict. An earlier "salvo que" can be rejected and hide a later
 // "a que revises", so every match is checked on its own.
+// KJC-BUG-0707 (HU-0115): a capitalised word after "que" is a name, not a second-person verb.
+const PROPER_NAME = /^\p{Lu}\p{Ll}+$/u;
 const asksInMatch = (line, found) => {
   const [said, pronoun, verb] = found;
   if (!verb || ARTICLES.has(verb.toLowerCase()) || ADVERBS.includes(verb.toLowerCase())) return false;
+  if (PROPER_NAME.test(verb)) return false;
   return !(PLURAL.has(pronoun?.toLowerCase()) && pluralVerbIn(line.slice(found.index + said.length)));
 };
 const waitsForYou = (line) => [...line.matchAll(FOR_YOU)].some((found) => asksInMatch(line, found));
