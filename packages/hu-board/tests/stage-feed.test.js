@@ -152,6 +152,7 @@ describe('watchStageFeed', () => {
     watcher.emit('change', decisions);
     writeFileSync(verdict, JSON.stringify({ verdict: 'approved', reviewer: 'agy', host: 'claude', diffHash: 'abc', timestamp: 't3' }));
     watcher.emit('add', verdict);
+    expect([verdict, join(dir, '.karajan', 'reviews', 'events', 'abc-1.json')].map((p) => watcher.opts.ignored(p))).toEqual([false, true]);
     const gate = join(dir, '.karajan', 'harness', 'commit-gate.jsonl');
     appendFileSync(gate, line({ at: 't5', outcome: 'pass', rule: 'ok' }));
     watcher.emit('add', gate);

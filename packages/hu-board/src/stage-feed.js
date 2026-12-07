@@ -184,7 +184,7 @@ export function watchStageFeed(projectDir, send, { project, watch = chokidarWatc
   const onFile = (file) => {
     if (logs.has(file)) {
       for (const raw of tails.get(file).read()) emit(logs.get(file)(raw), raw, file);
-    } else if (inReviews(file) && file.endsWith('.json')) {
+    } else if (inReviews(file)) {
       let raw;
       try { raw = readFileSync(file, 'utf8'); } catch { return; } // pruned before it was read
       emit(verdictEvent(raw), raw, file);
@@ -210,7 +210,7 @@ export function watchStageFeed(projectDir, send, { project, watch = chokidarWatc
   // chokidar misses a path that did not exist when the watch began, so it
   // watches the project and lets through only the way down to these records.
   const traceDirs = TRACE_DIRS.map((dir) => join(root, dir));
-  const inReviews = (p) => p.startsWith(`${reviews}${sep}`);
+  const inReviews = (p) => dirname(p) === reviews && p.endsWith('.json'); // HU-5501: a verdict file, never the review events under it
   const handoffs = join(projectDir, ...HANDOFFS_DIR);
   const inHandoffs = (p) => p.startsWith(`${handoffs}${sep}`) && p.endsWith('.json');
   const wanted = (p) => [projectDir, root, ...traceDirs, reviews, handoffs].includes(p) || logs.has(p) || notes.has(p) || inReviews(p) || inHandoffs(p);

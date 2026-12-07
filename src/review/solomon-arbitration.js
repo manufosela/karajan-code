@@ -26,6 +26,7 @@ import { detectAvailableAgents, detectHostAgent } from "../utils/agent-detect.js
 import { diffHash, loadVerdict, saveVerdictAt } from "./verdict-store.js";
 import { summarizeGeneratedFiles } from "./prompt-diff.js";
 import { loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "./correction-rounds.js";
+import { reviewId } from "./review-events.js";
 import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 
@@ -276,8 +277,8 @@ export async function runSolomonArbitration({
     const record = await saveVerdictAt(projectDir, hash, { ...verdict, arbitration });
     return { ruling: "reject", reasoning: binding, solomon: null, record };
   }
-  // HU-5497: the earlier rounds are context only, and none of the loop's reviewers arbitrates.
-  const earlier = loop.filter((r) => r.diffHash !== verdict.diffHash);
+  // HU-5497: the earlier rounds are context only, and none of the loop's reviewers arbitrates. HU-5501: the disputed review aside, not every review of its diff.
+  const earlier = loop.filter((r) => reviewId(r) !== reviewId(verdict));
   const reviewers = [...new Set([verdict.reviewer, ...loop.map((r) => r.reviewer)])];
   const solomon = await pickArbiter({ config, hostAgent, reviewers, detectAgents });
   if (!dispute.read) {
