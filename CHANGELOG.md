@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.51.0] - 2026-12-07
+
+Three rejected reviews call Solomon, team repos start in one step, and kj models keeps the panel's models current.
+
+### Added
+- **Solomon after three rejections**: after three rejected reviews on a branch, kj requires Solomon (#5499). Solomon reads the whole loop (every rejected review, the diff each one kept, the card's criteria and tests) and rules approve, reject or a new approach; it never approves a diff nobody reviewed, any ruling or gate refusal restarts the count, and security findings stay blocking (#5532, #5533, #5534, #5536, #5538). ADR 0076 records the card notebook the three agents will share (#5527).
+- **Team repos**: `kj init` detects a team repo from its tracked governance files, asks only the personal choices and sums up what was in place (#5409, #5418, #5432); `kj go` wires a team clone's git hooks once (#5426). `kj harden` and `kj init` name the two manual steps of a hardened repo (#5488).
+- **Cards are taken before the work**: `kj hu take` marks the card in progress or stops and names the replica and its board MCP; `kj code --card`, `kj test --card`, `kj review` and the first code edit take the branch card, and the replica moves to In Progress before a commit or PR (#5423, #5427, #5429, #5435, #5443, #5450, #5456).
+- **kj models**: lists the models each agent offers, proposes newer ones weighed by usage per role and the reviewer's rejection rate, flags retired and config-pinned ones; `accept` and `dismiss` with a daily notice of what is pending; a per-tier reviewer model that `kj review` honours (#5431, #5433, #5440, #5444, #5445, #5447, #5453, #5454).
+- **kj test --retry** gives the review and Sonar findings back to the tester (#5482, #5485).
+- **kj stage**: a list view that starts no 3D scene, with notices within seconds; a drone carries the work blocks; the factory draws at a steady pace with throttled shadows (#5473, #5474, #5486, #5489, #5503, #5504, #5507, #5516).
+- **Landing**: method.html tells how Karajan works, step by step, in English and Spanish (#5511, #5514, #5518, #5520, #5524, #5529).
+
+### Fixed
+- **The Stop hook no longer loops a session**: a turn held for a supervisor check the agent cannot fix is held once and then ends with the notice; wiring an older kj left under a replaced matcher is reported as outdated, not tampered (#5541, #5542).
+- **kj harden** confirms the event policy through a pull_request_target run when it cannot be read, ADR 0075 (#5470).
+- **The Sentinel** judges interpreter scripts fed through stdin and counts only real writes (#5469).
+- **The tester** asserts in every test body with each framework's own assertion and uses marker strings secret scanners do not flag; the weakened-test guard leaves its contract files alone (#5424, #5449, #5465).
+- **gh**: a rejected pinned token says how to renew it for its account (#5491). The GitHub board's cards carry their acceptance criteria (#5420). `kj audit` says nothing about cost (#5421).
+
 ## [5.50.0] - 2026-12-05
 
 kj audit keeps every report, the HU Board shows and schedules them, and the Steward watches design decay.
