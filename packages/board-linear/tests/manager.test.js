@@ -91,6 +91,15 @@ describe("Linear manager", () => {
     expect(calls.every((c) => c.headers.authorization === KEY && !c.query.includes("Login"))).toBe(true);
   });
 
+  // HU-5531: what create wrote for kj hu add --ac / --tests is what the card read from the board carries.
+  it("reads back the criteria and the tests create wrote in the description", async () => {
+    const manager = make(fakeLinear().fetch);
+    const { short_id } = await manager.create({ title: "t", acceptanceCriteria: ["a1", "a2"], tests: ["npm test"], ref: "KJC-TSK-9" });
+    const listed = (await manager.list()).find((h) => h.short_id === short_id);
+    expect(listed).toMatchObject({ acceptance_criteria: ["a1", "a2"], acceptance_tests: ["npm test"] });
+    expect(await manager.create({ title: "bare" })).toMatchObject({ acceptance_criteria: [], acceptance_tests: [] });
+  });
+
   it("pages the listing and creates the label once", async () => {
     const { fetch, backend, calls } = fakeLinear();
     const manager = make(fetch);

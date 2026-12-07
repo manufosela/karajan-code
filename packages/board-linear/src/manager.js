@@ -7,6 +7,17 @@ import { BoardRejectedError, HuClaimedError } from "./board-errors.js";
 
 const section = (title, items) => (items.length ? [`## ${title}\n${items.map((i) => `- ${i}`).join("\n")}`] : []);
 
+// HU-5531: the "- " bullets of a section create wrote, read back up to the first line that is not one.
+const bulletsOf = (description, title) => {
+  const lines = (description ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const start = lines.indexOf(`## ${title}`);
+  if (start === -1) return [];
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => !line.startsWith("- "));
+  const items = end === -1 ? rest : rest.slice(0, end);
+  return items.map((line) => line.slice(2).trim());
+};
+
 // HU-3408: Linear's workflow state types, for a state that linear.states does not declare.
 const STATUS_OF_TYPE = { triage: "pending", backlog: "pending", unstarted: "pending", started: "running", completed: "done", canceled: "failed" };
 
@@ -42,7 +53,17 @@ export function createLinearManager({ config: raw, apiKey, fetch, warn = console
     const status = statusOf(issue);
     if (!status) throw new BoardRejectedError(`${unmapped(issue)}: kj does not guess`);
     const email = issue.assignee?.email;
-    return { short_id: issue.identifier, title: issue.title, status, claimed_by: email ? (holders[email.toLowerCase()] ?? email) : null, ref: /^Ref: (\S.*)$/m.exec(issue.description ?? "")?.[1].trim() ?? null, url: issue.url };
+    return {
+      short_id: issue.identifier,
+      title: issue.title,
+      status,
+      claimed_by: email ? (holders[email.toLowerCase()] ?? email) : null,
+      ref: /^Ref: (\S.*)$/m.exec(issue.description ?? "")?.[1].trim() ?? null,
+      url: issue.url,
+      // HU-5531: a card read from the board carries the criteria and the tests kj hu add wrote.
+      acceptance_criteria: bulletsOf(issue.description, "Acceptance criteria"),
+      acceptance_tests: bulletsOf(issue.description, "Tests"),
+    };
   };
   const canonicalId = (ref) => {
     if (!idPattern.test(ref)) throw new BoardRejectedError(`"${ref}" is not a ${config.team} issue: use ${config.team}-<number>`);

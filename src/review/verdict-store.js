@@ -15,8 +15,10 @@ import path from "node:path";
 import { runCommand } from "../utils/process.js";
 import { kjStamp, stampDiffers, stampLabel } from "./kj-provenance.js";
 import { sourceFilesOf } from "./tests-with-code.js";
+import { summarizeGeneratedFiles } from "./prompt-diff.js";
 
 const STORE_DIR = path.join(".karajan", "reviews");
+const HASH = /^[a-f0-9]{64}$/;
 
 // KJC-BUG-0173: a verdict is keyed by one exact diff hash, so once that diff is
 // committed or changed its hash is never looked up again — anything older than
@@ -33,8 +35,18 @@ function verdictPath(projectDir, hash) {
   return path.join(projectDir, STORE_DIR, `${hash}.json`);
 }
 
+/**
+ * HU-5497: a rejected verdict keeps `diff`, the diff it was given with its generated files summarized (as
+ * Solomon reads it): at the 3-rejection gate Solomon rules on the loop's last rejection once the index moved on.
+ */
 export async function saveVerdict(projectDir, diff, verdict) {
-  const hash = diffHash(diff);
+  const kept = verdict.verdict === "rejected" ? { diff: summarizeGeneratedFiles(diff) } : {};
+  return saveVerdictAt(projectDir, diffHash(diff), { ...verdict, ...kept });
+}
+
+/** HU-5497: saves a verdict under a known diff hash, for a ruling on a review whose diff is no longer staged. */
+export async function saveVerdictAt(projectDir, hash, verdict) {
+  if (!HASH.test(String(hash))) throw new Error(`not a diff hash: ${hash}`);
   const record = {
     ...verdict,
     kj: kjStamp(), // KJC-TSK-0886: que kj lo emitio; nunca lo dicta quien llama
