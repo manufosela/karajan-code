@@ -49,7 +49,7 @@ The hold for waiting cards has its own count and steps aside the same way after 
 
 Stepping aside only lets the agent stop talking. It lets nothing into the repository: the commit still needs its verdict, and the CI still runs on the pull request.
 
-One block never steps aside: the Sentinel's wiring changed outside `kj harden` (or, in an older install, its scripts). That is not a Sentinel failure, it is tampering.
+One block works differently: the Sentinel's wiring changed outside `kj harden` (or, in an older install, its scripts). That is not a Sentinel failure, it is tampering. The agent cannot restore it, so the turn is held once; on the next try it ends with the same notice as its last line for you, and every tool stays governed until you run `kj harden`.
 
 ## How you use it
 

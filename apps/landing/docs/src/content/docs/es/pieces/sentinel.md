@@ -49,7 +49,7 @@ La retención por cards en espera lleva su propia cuenta y se aparta igual tras 
 
 Apartarse solo deja que el agente deje de hablar. No deja entrar nada en el repositorio: el commit sigue necesitando su veredicto, y el CI sigue corriendo en la pull request.
 
-Hay un bloqueo que nunca se aparta: la conexión del Sentinel cambiada fuera de `kj harden` (o, en una instalación antigua, sus scripts). Eso no es un fallo del Sentinel, es una manipulación.
+Hay un bloqueo que funciona distinto: la conexión del Sentinel cambiada fuera de `kj harden` (o, en una instalación antigua, sus scripts). Eso no es un fallo del Sentinel, es una manipulación. El agente no puede restaurarla, así que el turno se retiene una vez; al siguiente intento termina con el mismo aviso como última línea para ti, y todas las herramientas siguen gobernadas hasta que ejecutes `kj harden`.
 
 ## Cómo se usa
 

@@ -39,7 +39,7 @@ process.stdin.on("data", (d) => { raw += d; });
 process.stdin.on("end", () => {
   try {
     if (process.env.KJ_SENTINEL_OFF === "1") process.exit(0);
-    const { session_id: sid = "default", transcript_path: transcript = null, cwd = null } = JSON.parse(raw);
+    const { session_id: sid = "default", transcript_path: transcript = null, cwd = null, stop_hook_active: stopHookActive = false } = JSON.parse(raw);
     // KJC-TSK-1434 (ADR 0048): the turn stops, the host's work ends (if this stop blocks, its next tool starts it again).
     traceHost(ROOT, { session_id: sid, cwd }, "stop");
     const state = load();
@@ -58,7 +58,12 @@ process.stdin.on("end", () => {
       // fails open; the count stays as a record of how long it went unrestored.
       state.tamper_blocks = (state.tamper_blocks || 0) + 1;
       save(state);
-      console.error("karajan sentinel: scripts del supervisor modificados fuera de kj harden (" + tampered.join(", ") + ") — restaura con kj harden antes de terminar; si lo cambiaste tu (humano), reinstalar lo deja en verde." + doc("supervisor"));
+      const notice = "karajan sentinel: scripts del supervisor modificados fuera de kj harden (" + tampered.join(", ") + ") — restaura con kj harden antes de terminar; si lo cambiaste tu (humano), reinstalar lo deja en verde." + doc("supervisor");
+      // HU-5539: the agent cannot restore the supervisor itself, so the turn is held
+      // once; when Claude Code calls again (stop_hook_active) the turn ends with the
+      // same notice as its last line for the person. Tool use stays governed.
+      if (stopHookActive === true) { console.log(JSON.stringify({ systemMessage: notice })); process.exit(0); }
+      console.error(notice);
       process.exit(2);
     }
     state.tamper_blocks = 0;
