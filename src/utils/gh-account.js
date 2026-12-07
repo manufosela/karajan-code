@@ -6,6 +6,7 @@
  * configured one, or else the owner of the origin remote. A token already set is never touched.
  */
 import { execFileSync } from "node:child_process";
+import { notePinnedGh } from "./gh-pin.js";
 
 // The owner segment of github.com remotes: https, ssh and ssh host aliases
 // (github.com-work:owner/repo.git). Any other host is not gh's to answer for.
@@ -33,5 +34,6 @@ export function pinGhAccount({ env = process.env, cwd = process.cwd(), account =
   try { token = exec("gh", ["auth", "token", "--user", login], cwd); } catch { token = ""; }
   if (!token) return { account: null, reason: `gh has no logged-in account ${login}: gh calls use the active account` };
   env.GH_TOKEN = token;
+  notePinnedGh(login, env);
   return { account: login, reason: null };
 }

@@ -15,6 +15,13 @@ export function laneAtPoint(point, lanes, xOf, zOf) {
   }) ?? null;
 }
 
+/** Where a ray from `origin` along `dir` meets the floor (y = 0); null when it looks up or runs along the floor. */
+export function groundAt(origin, dir) {
+  if (dir.y >= 0) return null;
+  const t = -origin.y / dir.y;
+  return { x: origin.x + dir.x * t, z: origin.z + dir.z * t };
+}
+
 /** The HU a lane is named after (`HU-4295-…`), as the stage's cards know it; null for a lane without one. */
 export function huOfLane(lane, cards) {
   const id = /^HU-\d+/.exec(lane)?.[0];

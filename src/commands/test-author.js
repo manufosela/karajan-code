@@ -91,7 +91,8 @@ async function redInHeadCopy({ projectDir, base, paths, logger, deps }) { // HU-
     const added = git(["worktree", "add", "--detach", wt, base]);
     if (added.status !== 0) return { error: `could not make the temporary copy of ${base}: ${added.stderr}` };
     for (const p of paths) { fs.mkdirSync(dirname(join(wt, p)), { recursive: true }); fs.copyFileSync(join(projectDir, p), join(wt, p)); }
-    if (!linkModules({ projectDir, wt })) return unverified(logger, "a dependency imports a workspace package from the working tree (HU-5481)");
+    const why = linkModules({ projectDir, wt });
+    if (why) return unverified(logger, why);
     const [red, copyChanged] = await watching(wt, base, () => checkRed({ projectDir, cwd: wt, paths, logger, deps })); // the copy as the run finds it: a copied test or a source file the run changes is refused
     return { ...red, copyChanged };
   } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
@@ -113,15 +114,19 @@ const modulesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatM
 const isWorkspacePackage = (rel) => !rel.split(sep).some((s) => s === ".." || s === "node_modules"); // HU-5481: a workspace package's real path is in the project, outside node_modules
 const manifestOf = (dir) => readReport(join(dir, "package.json")) ?? {}; // like a report, a missing or unreadable package.json reads as none: it names and declares nothing
 const declaredBy = (pkg) => new Set(["dependencies", "optionalDependencies", "peerDependencies"].flatMap((field) => Object.keys(pkg[field] ?? {}))); // the packages a dependency may import
-function linkModules({ projectDir, wt }) { // HU-5481: false, linking nothing, when a package installed in the project that is not a workspace one declares a workspace package: run from the original, it would import it from the working tree. Else the copy's node_modules, the root's and each workspace package's, are real directories mirroring the working tree's: none links back whole
+const isWorkspaceEntry = (root, entry) => isWorkspacePackage(relative(root, fs.realpathSync(entry))); // an installed entry whose real path is a workspace package
+const exposesExecutables = (pkg) => pkg.bin !== undefined || pkg.directories?.bin !== undefined; // a package's executables reach a .bin, as a link or as a regular-file shim (pnpm), only if its manifest declares them
+function linkModules({ projectDir, wt }) { // HU-5481: why the red check is unverified, linking nothing, when a package installed in the project that is not a workspace one declares a workspace package (by its name or an installed link's), or a workspace package other than the root exposes executables: run from the original, it would use the working tree. Else null, and the copy's node_modules, the root's and each workspace package's, are real directories mirroring the working tree's: none links back whole
   const root = fs.realpathSync(projectDir);
   const found = new Set([root]); // every package directory installed under the project, by real path
   for (const dir of found) modulesDirsOf(dir).flatMap(modulesIn).forEach((entry) => found.add(fs.realpathSync(entry))); // the walk: a Set takes each path once and also visits those added while it is walked, so it reaches the whole installed graph, nested and transitive dependencies too, and a cycle of links ends
   const { workspace, kept = [] } = Object.groupBy(found, (dir) => (isWorkspacePackage(relative(root, dir)) ? "workspace" : "kept"));
-  const names = new Set(workspace.map((dir) => manifestOf(dir).name)); // also of a package the commit lacks: a kept one would still find it in the working tree
-  if (kept.some((dir) => !names.isDisjointFrom(declaredBy(manifestOf(dir))))) return false;
+  const aliases = [...found].flatMap(modulesDirsOf).flatMap(modulesIn).filter((entry) => isWorkspaceEntry(root, entry)).map((entry) => entry.split(`${sep}node_modules${sep}`).pop()); // a link to a workspace package names it too: the name it is imported by
+  const names = new Set([...workspace.map((dir) => manifestOf(dir).name), ...aliases]); // also of a package the commit lacks: a kept one would still find it in the working tree
+  if (kept.some((dir) => !names.isDisjointFrom(declaredBy(manifestOf(dir))))) return "a dependency imports a workspace package from the working tree (HU-5481)";
+  if (workspace.some((dir) => dir !== root && exposesExecutables(manifestOf(dir)))) return "a workspace package exposes executables (HU-5481)"; // a .bin stays the original's, so its executables would run from the working tree
   workspace.filter((dir) => fs.existsSync(join(wt, relative(root, dir)))).forEach((dir) => mirrorModules(root, wt, dir)); // a workspace package the commit lacks gets nothing in the copy
-  return true;
+  return null;
 }
 const modulesDirsOf = (dir) => [join(dir, "node_modules"), ...(basename(dir) === ".pnpm" ? fs.readdirSync(dir).map((name) => join(dir, name, "node_modules")) : [])]; // where a package's own dependencies are installed: its node_modules; pnpm's store (node_modules/.pnpm) also has one in each of its entries
 const mirrorModules = (root, wt, dir) => modulesIn(join(dir, "node_modules")).forEach((entry) => linkEntry(root, wt, entry, join(wt, relative(root, entry)))); // each entry of a package's node_modules gets its link at the same place in the copy
