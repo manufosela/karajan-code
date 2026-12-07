@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { correctionNote, rejectionsBeforeApproval, reviewCorrectionRounds } from "../../src/review/correction-rounds.js";
+import { correctionNote, rejectionsBeforeApproval, reviewCorrectionRounds, solomonDue } from "../../src/review/correction-rounds.js";
 import { renderPlaybook } from "../../src/environment/playbook.js";
 
 const rec = (diffHash, verdict, timestamp, branch = "feat/x") => ({ diffHash, verdict, timestamp, branch });
@@ -48,6 +48,24 @@ describe("reviewCorrectionRounds", () => {
 
   it("a record without a branch counts no rounds", async () => {
     expect(await reviewCorrectionRounds(dir, { diffHash: "e", verdict: "approved" })).toBe(0);
+  });
+
+  it("HU-5492: outside a git repository there is no branch, so Solomon is not due", async () => {
+    expect(await solomonDue(dir)).toBeNull();
+  });
+
+  it("HU-5492: a rejection after 3 arbitrated ones is 1, not 4", () => {
+    const arbitrated = { ...rec("c", "rejected", "2026-10-14T03:00:00Z"), arbitration: { ruling: "reject" } };
+    const records = [rec("a", "rejected", "2026-10-14T01:00:00Z"), rec("b", "rejected", "2026-10-14T02:00:00Z"), arbitrated, rec("d", "rejected", "2026-10-14T04:00:00Z")];
+    expect(rejectionsBeforeApproval(records, { branch: "feat/x" })).toBe(1);
+  });
+
+  it("HU-5492: a verdict file holding null is no record, the valid ones next to it still count", async () => {
+    const store = path.join(dir, ".karajan", "reviews");
+    fs.mkdirSync(store, { recursive: true });
+    fs.writeFileSync(path.join(store, "null.json"), "null");
+    fs.writeFileSync(path.join(store, "a.json"), JSON.stringify(rec("a", "rejected", "2026-10-14T01:00:00Z")));
+    expect(await reviewCorrectionRounds(dir, rec("e", "approved", "2026-10-14T05:00:00Z"))).toBe(1);
   });
 });
 

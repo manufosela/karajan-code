@@ -136,7 +136,8 @@ export async function runSolomonArbitration({
   else if (remaining.length > 0) record = await saveVerdict(projectDir, diff, { ...verdict, issues: remaining, arbitration });
   else {
     record = await saveVerdict(projectDir, diff, {
-      verdict: "approved", reviewer: `solomon:${solomon}`, host: hostAgent || null,
+      // HU-5492: the branch travels with the ruling, so it resets the branch's rejection count.
+      verdict: "approved", reviewer: `solomon:${solomon}`, host: hostAgent || null, branch: verdict.branch,
       issues: [], summary: `Arbitration overrode ${verdict.reviewer}'s rejection: ${parsed.reasoning || ""}`.trim(), arbitration, ...evidence,
     });
   }
