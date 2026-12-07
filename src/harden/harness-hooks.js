@@ -145,23 +145,31 @@ const danglingCalls = (projectDir) => harnessCalls(projectDir)
 /** A lane's `.git` is a file pointing at the common dir; any other dir has no main checkout to ask. */
 const laneMainCheckout = (dir) => (statSync(join(dir, ".git"), { throwIfNoEntry: false })?.isFile() ? mainCheckout(dir) : null);
 
+/** The hook commands of an event's entries whose matcher passes the test. */
+const commandsUnder = (list, test) => (Array.isArray(list) ? list : [])
+  .filter((e) => test(e?.matcher))
+  .flatMap((e) => (Array.isArray(e?.hooks) ? e.hooks : []));
+
 export function wiringState({ projectDir, entries, mainOf = laneMainCheckout }) {
   // A repo not migrated yet still has the wiring in settings.json: it counts until kj harden moves it.
   const hooks = effectiveHooks(projectDir, mainOf);
   const dangling = danglingCalls(projectDir);
-  if (!hooks) return { mode: "wiring", missing: [`${LOCAL_SETTINGS} (sin hooks legibles)`], dangling };
+  if (!hooks) return { mode: "wiring", missing: [`${LOCAL_SETTINGS} (sin hooks legibles)`], outdated: [], dangling };
   const missing = [];
+  const outdated = [];
   let legacy = false;
-  for (const { event, matcher, script } of entries) {
+  for (const { event, matcher, script, replaces } of entries) {
     const guard = script.replace(/\.mjs$/, "");
     const runner = [true, false].map((viaKj) => guardCommand(guard, { blocking: event === "PreToolUse", viaKj }));
     const old = `node ${join(".karajan", "harness", script)}`;
-    const here = (Array.isArray(hooks[event]) ? hooks[event] : []).filter((e) => e?.matcher === matcher).flatMap((e) => (Array.isArray(e?.hooks) ? e.hooks : []));
+    const here = commandsUnder(hooks[event], (m) => m === matcher);
     if (here.some((h) => runner.includes(h?.command))) continue;
     if (here.some((h) => h?.command === old)) legacy = true;
+    // HU-5540: kj's own guard under a matcher this entry replaces is an older kj's wiring, not tampering.
+    else if (Array.isArray(replaces) && commandsUnder(hooks[event], (m) => replaces.includes(m)).some((h) => runner.includes(h?.command))) outdated.push(`${event} → ${guard}`);
     else missing.push(`${event} → ${guard}`);
   }
-  return { mode: legacy ? "files" : "wiring", missing: [...new Set(missing)], dangling };
+  return { mode: legacy ? "files" : "wiring", missing: [...new Set(missing)], outdated: [...new Set(outdated)], dangling };
 }
 
 /**
