@@ -101,17 +101,51 @@ function assertionSubject(text) {
 }
 
 /**
- * HU-4872: an assertion an existing test loses. Added back as is to any test file of the diff (kept), it moved: no fact.
- * Another one added on its subject in the same file rewrites it: assertion-rewritten, for the reviewer. Neither: test-weakened.
+ * HU-5498: the assertion without the arguments of the first call in its subject (the input it checks), or null
+ * when there is no such call. Brackets inside string literals do not count.
  */
-function testWeakenedFacts(name, f, kept) {
+function assertionFrame(text) {
+  const line = text.trim();
+  const subject = assertionSubject(line);
+  // A template literal may nest others, which the mask below cannot follow: the end is not certain.
+  if (!subject || line.includes("`")) return null;
+  const head = ASSERTION.exec(line)[0].length;
+  const code = line.replaceAll(/(["'])(?:\\.|(?!\1)[^\\])*\1/g, (s) => "_".repeat(s.length));
+  const call = /[\w$]\(/.exec(code.slice(head, head + subject.length));
+  if (!call) return null;
+  const start = head + call.index + call[0].length;
+  let depth = 1;
+  for (let end = start; end < code.length; end += 1) {
+    if (code[end] === "(") depth += 1;
+    else if (code[end] === ")") depth -= 1;
+    // A slash up to here may open a regex or a comment whose brackets are not code: the end is not certain.
+    if (depth === 0) return code.slice(0, end).includes("/") ? null : `${line.slice(0, start)}${line.slice(end)}`;
+  }
+  return null;
+}
+
+/** HU-5498: takes from the pool the first added assertion that differs from the removed one only in its input. */
+function takeNewInput(addedByFrame, text) {
+  const frame = assertionFrame(text);
+  return frame ? addedByFrame.get(frame)?.shift() : undefined;
+}
+
+/**
+ * HU-4872: an assertion an existing test loses. Added back as is to any test file of the diff (kept), it moved: no fact.
+ * Another one added on its subject in the same file rewrites it: assertion-rewritten, for the reviewer.
+ * HU-5498: failing that, so does one that only changes its input. Each covers one removed assertion, and one on a subject
+ * the diff removes is that assertion moved or rewritten, never another one's new input. Neither: test-weakened.
+ */
+function testWeakenedFacts(name, f, kept, removedSubjects) {
   if (!TEST_FILE.test(name) || f.isNew) return [];
   const addedBySubject = Map.groupBy(f.added, (a) => assertionSubject(a.text));
+  const onNewSubject = f.added.filter((a) => !removedSubjects.has(assertionSubject(a.text)));
+  const addedByFrame = Map.groupBy(onNewSubject, (a) => assertionFrame(a.text));
   return f.removedLines.flatMap(({ line, text }) => {
     const subject = assertionSubject(text);
     const removed = text.trim();
     if (!subject || kept.has(removed)) return [];
-    const rewrite = addedBySubject.get(subject)?.[0].text.trim();
+    const rewrite = (addedBySubject.get(subject)?.[0] ?? takeNewInput(addedByFrame, text))?.text.trim();
     if (rewrite) return [{ kind: "assertion-rewritten", file: name, line, text: `rewrites the assertion ${removed} as ${rewrite}` }];
     return [{ kind: "test-weakened", file: name, line, text: `removes the assertion ${removed}` }];
   });
@@ -133,10 +167,12 @@ export function diffFacts(diff, { readFile = null, list } = {}) {
   if (code.length > 0 && !names.some((n) => TEST_FILE.test(n))) {
     facts.push({ kind: "no-tests", text: `code changes in ${code.length} file(s) and no test file is touched` });
   }
-  const kept = new Set([...files].filter(([n]) => TEST_FILE.test(n)).flatMap(([, f]) => f.added.map((a) => a.text.trim())));
+  const testFiles = [...files].filter(([n]) => TEST_FILE.test(n)).map(([, f]) => f);
+  const kept = new Set(testFiles.flatMap((f) => f.added.map((a) => a.text.trim())));
+  const removedSubjects = new Set(testFiles.flatMap((f) => f.removedLines.map((r) => assertionSubject(r.text))));
   for (const [name, f] of files) {
     facts.push(...dependencyFacts(name, f.added, readFile), ...dynamicImportFacts(name, f.added, readFile),
-      ...secretFacts(name, f.added, privacy), ...testWeakenedFacts(name, f, kept));
+      ...secretFacts(name, f.added, privacy), ...testWeakenedFacts(name, f, kept, removedSubjects));
   }
   return facts;
 }

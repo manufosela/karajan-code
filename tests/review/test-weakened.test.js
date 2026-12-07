@@ -85,4 +85,38 @@ describe("test-weakened (HU-4872)", () => {
     expect(weakened(newFile)).toEqual([]);
     expect(weakened(source)).toEqual([]);
   });
+
+  describe("when only the assertion's input changes (HU-5498)", () => {
+    const change = (before, after) => existingTest(["@@ -10,2 +10,2 @@", `-    ${before}`, `+    ${after}`]);
+
+    it.each([
+      ["an expect call", "expect(explainGhError(\"HTTP 401\")).toContain(\"gh auth login\");", "expect(explainGhError(\"gh pr view 1 failed: HTTP 401\")).toContain(\"gh auth login\");"],
+      ["a chained expect subject", "expect(explainGhError(\"HTTP 401\").split(\"\\n\")[2].trim()).toBe(\"gh auth login\");", "expect(explainGhError(\"gh pr view 1 failed: HTTP 401\").split(\"\\n\")[2].trim()).toBe(\"gh auth login\");"],
+      ["an assert call", "assert.strictEqual(explainGhError(\"HTTP 401\"), \"gh auth login\");", "assert.strictEqual(explainGhError(\"gh pr view 1 failed: HTTP 401\"), \"gh auth login\");"],
+    ])("is not test-weakened when only the input changes in %s", (_label, before, after) => {
+      expect(weakened(change(before, after))).toEqual([]);
+    });
+
+    it.each([
+      ["changes the matcher", "expect(explainGhError(\"HTTP 401\")).toContain(\"gh auth login\");", "expect(explainGhError(\"gh pr view 1 failed: HTTP 401\")).toBeTruthy();"],
+      ["negates the matcher", "expect(explainGhError(\"HTTP 401\")).toContain(\"gh auth login\");", "expect(explainGhError(\"gh pr view 1 failed: HTTP 401\")).not.toContain(\"gh auth login\");"],
+      ["changes the expected value", "expect(explainGhError(\"HTTP 401\")).toContain(\"gh auth login\");", "expect(explainGhError(\"gh pr view 1 failed: HTTP 401\")).toContain(\"MARKER_OTHER_EXPECTED\");"],
+      ["changes the assert matcher", "assert.strictEqual(explainGhError(\"HTTP 401\"), \"gh auth login\");", "assert.notStrictEqual(explainGhError(\"gh pr view 1 failed: HTTP 401\"), \"gh auth login\");"],
+      ["changes the assert expected value", "assert.strictEqual(explainGhError(\"HTTP 401\"), \"gh auth login\");", "assert.strictEqual(explainGhError(\"gh pr view 1 failed: HTTP 401\"), \"MARKER_OTHER_EXPECTED\");"],
+    ])("is still test-weakened when the diff %s along with the input", (_label, before, after) => {
+      expect(weakened(change(before, after))).toEqual([
+        { kind: "test-weakened", file: "tests/sum.test.js", line: 10, text: `removes the assertion ${before}` },
+      ]);
+    });
+
+    it("still reports assertion-rewritten when the expected value changes on the same input", () => {
+      const before = "expect(explainGhError(\"HTTP 401\")).toContain(\"gh auth login\");";
+      const after = "expect(explainGhError(\"HTTP 401\")).toContain(\"MARKER_OTHER_EXPECTED\");";
+      const diff = change(before, after);
+      expect(weakened(diff)).toEqual([]);
+      expect(diffFacts(diff, { list }).filter((f) => f.kind === "assertion-rewritten")).toEqual([
+        { kind: "assertion-rewritten", file: "tests/sum.test.js", line: 10, text: `rewrites the assertion ${before} as ${after}` },
+      ]);
+    });
+  });
 });

@@ -178,4 +178,43 @@ describe("kj code and a weakened test (HU-4872)", () => {
     expect(result.ok).toBe(true);
     expect(process.exitCode).toBe(exitBefore);
   });
+
+  describe("when the coder only changes an assertion's input (HU-5498)", () => {
+    const ORIGINAL = "it(\"explains 401\", () => {\n  expect(explainGhError(\"HTTP 401\")).toContain(\"gh auth login\");\n});\n";
+    const coderWritesGh = (body) => createAgent.mockReturnValue({
+      runTask: vi.fn(async () => { writeFileSync(join(repo, "tests/gh.test.js"), body); return { ok: true, output: "done", exitCode: 0 }; }),
+    });
+
+    beforeEach(() => {
+      logger.error.mockClear();
+      logger.info.mockClear();
+      writeFileSync(join(repo, "tests/gh.test.js"), ORIGINAL);
+      git("add", "tests/gh.test.js");
+      git("commit", "-q", "-m", "add gh test");
+    });
+
+    it("does not report a removed assertion when only the checked input changes with the same matcher and expected value", async () => {
+      coderWritesGh("it(\"explains 401\", () => {\n  expect(explainGhError(\"gh pr view 1 failed: HTTP 401\")).toContain(\"gh auth login\");\n});\n");
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(true);
+      expect(result.weakened).toBeUndefined();
+      expect(process.exitCode).toBe(exitBefore);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+    });
+
+    it.each([
+      ["removes the assertion", "it(\"explains 401\", () => {\n  explainGhError(\"gh pr view 1 failed: HTTP 401\");\n});\n"],
+      ["changes its matcher", "it(\"explains 401\", () => {\n  expect(explainGhError(\"gh pr view 1 failed: HTTP 401\")).toBeTruthy();\n});\n"],
+      ["changes its expected value", "it(\"explains 401\", () => {\n  expect(explainGhError(\"gh pr view 1 failed: HTTP 401\")).toContain(\"MARKER_OTHER_EXPECTED\");\n});\n"],
+    ])("still reports a removed assertion when the coder %s", async (_label, body) => {
+      coderWritesGh(body);
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(false);
+      expect(process.exitCode).toBe(1);
+      expect(result.weakened).toEqual([expect.objectContaining({ kind: "test-weakened", file: "tests/gh.test.js" })]);
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("tests/gh.test.js:2 removes the assertion expect(explainGhError(\"HTTP 401\")).toContain(\"gh auth login\");"));
+      expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+    });
+  });
 });
