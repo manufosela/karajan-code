@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { teamCards, teamOf } from '../src/stage-team.js';
-import { stageMap } from '../src/stage-map.js';
+import { teamCards, teamOf, withTeam } from '../src/stage-team.js';
 
 const hu = (n, status, claimed_by, title = `card ${n}`) => ({ short_id: `HU-${n}`, title, status, claimed_by });
 const hus = [
@@ -54,16 +53,13 @@ describe('teamCards', () => {
   });
 });
 
-describe('stageMap with the team', () => {
-  it('gives each factory its teammates, from the cards of its own lanes, as lanes of it (KJC-TSK-1564)', () => {
+describe('withTeam', () => {
+  it('gives a factory its teammates, from the cards of its own lanes, as lanes of it (KJC-TSK-1564)', () => {
     const seen = [];
-    const map = stageMap({
-      projects: [{ id: 'kc' }],
-      dirOf: () => '/w/kc',
-      lanesOf: () => [{ lane: 'main', working: [], cards: [{ id: 'HU-1' }] }, { lane: 'x', working: [], cards: [{ id: 'HU-2' }] }],
-      teamOf: (dir, ids) => { seen.push([dir, ids]); return [{ person: 'jorgecasar', cards: [{ id: 'HU-9', title: 'nine' }], at: 't' }]; },
-    });
+    const lanes = [{ lane: 'main', working: [], cards: [{ id: 'HU-1' }] }, { lane: 'x', working: [], cards: [{ id: 'HU-2' }] }];
+    const team = (dir, ids) => { seen.push([dir, ids]); return [{ person: 'jorgecasar', cards: [{ id: 'HU-9', title: 'nine' }], at: 't' }]; };
+    const withMates = withTeam('/w/kc', lanes, team, () => []);
     expect(seen).toEqual([['/w/kc', ['HU-1', 'HU-2']]]);
-    expect(map[0].lanes.map((l) => l.lane)).toEqual(['main', 'x', 'HU-9@jorgecasar']);
+    expect(withMates.map((l) => l.lane)).toEqual(['main', 'x', 'HU-9@jorgecasar']);
   });
 });
