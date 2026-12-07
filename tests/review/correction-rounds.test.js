@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { correctionNote, rejectionsBeforeApproval, reviewCorrectionRounds, solomonDue } from "../../src/review/correction-rounds.js";
+import { correctionNote, currentLoop, rejectionsBeforeApproval, reviewCorrectionRounds, solomonDue } from "../../src/review/correction-rounds.js";
 import { renderPlaybook } from "../../src/environment/playbook.js";
 
 const rec = (diffHash, verdict, timestamp, branch = "feat/x") => ({ diffHash, verdict, timestamp, branch });
@@ -28,6 +28,7 @@ describe("rejectionsBeforeApproval", () => {
       rec("e", "approved", "2026-10-14T05:00:00Z"),
     ];
     expect(rejectionsBeforeApproval(records, { branch: "feat/x", hash: "e" })).toBe(2);
+    expect(currentLoop(records, { branch: "feat/x", hash: "e" }).map((r) => r.diffHash)).toEqual(["d", "c"]); // HU-5497: oldest first
   });
 });
 
