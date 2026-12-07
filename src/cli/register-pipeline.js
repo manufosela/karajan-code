@@ -76,7 +76,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--card <ref>", "Card/HU the work belongs to — its statement and criteria reach the coder")
     .option("--coder-model <name>")
     .option("--brief", "For the agent that orchestrates: no live stream, only the end of the coder's answer")
-    .option("--retry", "After kj review --staged rejected the staged work: the coder gets its findings, on the most capable model")
+    .option("--retry", "After a rejected kj review --staged (or with a review as --task-file): the coder gets the findings, on the most capable model")
     .action(async (task, flags) => {
       if (flags.agent && flags.coder && flags.agent !== flags.coder) {
         console.error(`kj code: --agent ${flags.agent} and --coder ${flags.coder} name different agents — pick one`);
@@ -89,6 +89,8 @@ export function registerPipeline(program, { pkgVersion }) {
         const resolvedTask = writtenTask
           ? await resolveTaskInput({ task, taskFile: flags.taskFile, projectDir: config.projectDir, logger })
           : null;
+        // HU-5521: a positional task wins over --task-file, so an ignored file is no review for --retry.
+        if (task) delete flags.taskFile;
         await codeCommand({ task: resolvedTask, config, logger, flags });
       });
     });
