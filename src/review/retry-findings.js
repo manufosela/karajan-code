@@ -71,13 +71,19 @@ async function reviewToRetry(projectDir, staged) {
   return ruledForCoder ? { verdict: latest, diff: latest.diff ?? "" } : {};
 }
 
-/** The rejecting review of the staged diff as a section for the coder's task; throws when there is none. */
-export async function rejectedReview({ projectDir, run = runCommand, files = null }) {
+/**
+ * The rejecting review of the staged diff as a section for the coder's task; throws when there is none.
+ * HU-5521: with `optional` (the findings are already the retry's task) there being none gives null.
+ */
+export async function rejectedReview({ projectDir, run = runCommand, files = null, optional = false }) {
   // Raw git always (KJC-BUG-0115): the verdict is keyed by the exact staged diff.
   const res = await run("git", ["diff", "--cached"], { cwd: projectDir });
   if (res.exitCode !== 0) throw new Error(res.stderr?.trim() || "git diff --cached failed");
   const { verdict, diff } = await reviewToRetry(projectDir, res.stdout);
-  if (verdict?.verdict !== "rejected") throw new Error(NO_REJECTION);
+  if (verdict?.verdict !== "rejected") {
+    if (optional) return null;
+    throw new Error(NO_REJECTION);
+  }
   const { blocking, unanchored } = anchoredSplit(verdict, projectDir, diff);
   const keep = (list) => (files ? list.filter(onTesterFiles(files)) : list); // HU-5466: the tester sees only the findings on its files
   const items = keep(blocking).map(findingLine);
