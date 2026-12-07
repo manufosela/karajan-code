@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.50.0: kj audit guarda sus informes y el HU Board los muestra (actual)
+### v5.51.0: tres revisiones rechazadas llaman a Solomon, y los repos de equipo arrancan en un paso (actual)
+
+Tras tres revisiones rechazadas en una rama, kj exige a Solomon. Solomon lee el bucle entero y decide aprobar, rechazar o un enfoque nuevo; nunca aprueba un cambio que nadie ha revisado, y tras su fallo el bucle vuelve a empezar. `kj init` en un repo de equipo pregunta solo lo personal, y `kj go` cablea una vez los hooks de un clon de equipo. `kj models` lista los modelos que ofrece cada agente, sopesa los nuevos y avisa de los retirados o fijados. `kj test --retry` devuelve al tester los hallazgos de la revisión. kj stage estrena una vista de lista que no arranca la escena 3D. Una sesión ya no puede embuclarse en un Stop que no puede arreglar: el turno se retiene una vez y luego termina con el aviso.
+
+### v5.50.0: kj audit guarda sus informes y el HU Board los muestra
 
 `kj audit` guarda ahora cada informe en el proyecto, y la página Audit del HU Board muestra el último y las ejecuciones anteriores. El board lanza los audits por su cuenta, el gratuito cada semana y el completo con la revisión de diseño de la IA cada mes, y su menú cuenta los proyectos con hallazgos críticos o altos. El Steward avisa cuando la última revisión de diseño es antigua o cuando crecen los hallazgos de diseño y arquitectura.
 
