@@ -117,7 +117,8 @@ function assertionFrame(text) {
   for (let end = start; end < code.length; end += 1) {
     if (code[end] === "(") depth += 1;
     else if (code[end] === ")") depth -= 1;
-    if (depth === 0) return `${line.slice(0, start)}${line.slice(end)}`;
+    // A slash up to here may open a regex or a comment whose brackets are not code: the end is not certain.
+    if (depth === 0) return code.slice(0, end).includes("/") ? null : `${line.slice(0, start)}${line.slice(end)}`;
   }
   return null;
 }

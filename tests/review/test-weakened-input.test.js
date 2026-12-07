@@ -17,6 +17,11 @@ describe("an assertion whose input changes (HU-5498)", () => {
       .toEqual(["assertion-rewritten"]);
   });
 
+  it("is still test-weakened when a regex literal hides where the input ends", () => {
+    expect(kinds(["-assert.strictEqual(count(/\\(/), 1);", "+assert.strictEqual(count(/x\\(/), 0);"]))
+      .toEqual(["test-weakened"]);
+  });
+
   it("is still test-weakened when the subject has no call to take an input", () => {
     expect(kinds(["-expect(result).toBe(0);", "+expect(other).toBe(0);"])).toEqual(["test-weakened"]);
   });
