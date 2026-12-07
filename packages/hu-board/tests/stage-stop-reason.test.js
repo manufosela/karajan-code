@@ -89,6 +89,20 @@ describe('waitOf', () => {
     expect(waitOf('Me paro porque aún no he recibido nada por tu parte.')).toBe('person');
   });
 
+  // KJC-BUG-0707 (HU-0115): a capitalised word after "que" is a name, not a verb in the second person:
+  // the person it waits for is someone else.
+  it('a proper name after "que" is someone else, not the person', () => {
+    expect(waitOf('Me paro por esperar a que Mercedes confirme el cambio.')).toBe('process');
+    expect(waitOf('Me paro por esperar a que Andrés revise el informe.')).toBe('process');
+    expect(waitOf('Me paro por esperar a que Lucas apruebe la PR.')).toBe('process');
+    expect(waitOf('Me paro por esperar a que Tomás termine el deploy.')).toBe('process');
+    expect(waitOf('Me paro porque no te necesito salvo que Dolores pida otro nombre.')).toBe('process');
+    expect(waitOf('Me paro por esperar, salvo que antes Matías acabe, el CI.')).toBe('process');
+    // The verb in the second person still asks the person, wherever it is on the line.
+    expect(waitOf('Me paro por esperar a que Mercedes confirme y a que revises el informe.')).toBe('person');
+    expect(waitOf('Me paro por esperar a que lo revises con Andrés.')).toBe('person');
+  });
+
   // KJC-TSK-1811 (the maintainer, 2026-11-27): no work left is not a wait, it is done.
   it('done when no work is left, nothing when there is no stop line', () => {
     expect(waitOf('Me paro porque no me queda trabajo en este carril.')).toBe('done');
