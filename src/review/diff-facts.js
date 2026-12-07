@@ -107,9 +107,10 @@ function assertionSubject(text) {
 function assertionFrame(text) {
   const line = text.trim();
   const subject = assertionSubject(line);
-  if (!subject) return null;
+  // A template literal may nest others, which the mask below cannot follow: the end is not certain.
+  if (!subject || line.includes("`")) return null;
   const head = ASSERTION.exec(line)[0].length;
-  const code = line.replaceAll(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, (s) => "_".repeat(s.length));
+  const code = line.replaceAll(/(["'])(?:\\.|(?!\1)[^\\])*\1/g, (s) => "_".repeat(s.length));
   const call = /[\w$]\(/.exec(code.slice(head, head + subject.length));
   if (!call) return null;
   const start = head + call.index + call[0].length;

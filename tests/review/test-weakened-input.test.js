@@ -22,6 +22,11 @@ describe("an assertion whose input changes (HU-5498)", () => {
       .toEqual(["test-weakened"]);
   });
 
+  it("is still test-weakened when a template literal hides where the input ends", () => {
+    expect(kinds(["-assert.strictEqual(count(`a${`(`}`), 1);", "+assert.strictEqual(count(`ab${`(`}`), 0);"]))
+      .toEqual(["test-weakened"]);
+  });
+
   it("is still test-weakened when the subject has no call to take an input", () => {
     expect(kinds(["-expect(result).toBe(0);", "+expect(other).toBe(0);"])).toEqual(["test-weakened"]);
   });
