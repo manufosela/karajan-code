@@ -227,6 +227,19 @@ describe("runSolomonArbitration", () => {
       await expect(runSolomonArbitration({ ...base, projectDir: dir, diff: DIFF, position: "p", findingId: "Z9", createAgentFn: () => agent }))
         .rejects.toThrow(/Z9.*C1, C2, S1/);
     });
+
+    // HU-5497: the veto covers the disputed findings; an undisputed security finding is not arbitrated and keeps blocking.
+    it("appealing a correctness finding beside an undisputed security one: Solomon is asked, and kj review --check still refuses the diff", async () => {
+      await seedRejected([{ ...two[1], category: "correctness" }, { id: "S1", severity: "high", category: "security", file: "a.js", line: 1, description: "x" }]);
+      const agent = ruling("approve");
+      const res = await runSolomonArbitration({ ...base, projectDir: dir, diff: DIFF, position: "C2 is cosmetic", findingId: "C2", createAgentFn: () => agent });
+      expect(agent.reviewTask).toHaveBeenCalledTimes(1);
+      expect(res.ruling).toBe("approve");
+      expect(res.remaining).toEqual(["S1"]);
+      const check = await checkVerdict(dir, DIFF);
+      expect(check.ok).toBe(false);
+      expect(check.verdict.issues.map((i) => i.id)).toEqual(["S1"]);
+    });
   });
 
   it("errors without a prior rejected verdict (nothing to arbitrate)", async () => {

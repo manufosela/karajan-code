@@ -40,13 +40,14 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     await takeCard({ config: { ...config, projectDir }, card, logger });
     if (card?.external) logger.warn(`card ${card.huId} lives on a board kj cannot read — passing the reference, not its text`);
     else if (card) logger.info(`Card ${card.huId}: ${card.title}`);
-    const effectiveTask = taskOrCardTitle(task, card);
+    // HU-3533: a retry carries the review's findings and climbs to the most capable model.
+    const review = flags.retry ? await rejectedReview({ projectDir }) : null;
+    // HU-5497: Solomon's new approach is the retry's task, over a written task or the card's title; card and findings stay context.
+    const effectiveTask = review?.approach ?? taskOrCardTitle(task, card);
     if (!effectiveTask) throw new Error("No task provided. Pass a task argument or --task-file <path>.");
     const contract = card && !card.external ? testerContract(projectDir, card.huId, logger) : null;
     if (contract?.error) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: contract.error, extra: { contractDrift: contract.drift } });
     // HU-3533: the card's tier picks the coder's model, as kj run's coder stage did.
-    // HU-3533: a retry carries the review's findings and climbs to the most capable model.
-    const review = flags.retry ? await rejectedReview({ projectDir }) : null;
     if (review) logger.info(`Retry: ${review.count} finding(s) of ${review.reviewer}'s rejection reach the coder`);
     const routed = routedCoderConfig({ config, card, attempt: review ? 2 : 1 });
     logger.info(`Coder (${coderRole.provider}) starting... model: ${routed.reason}`);

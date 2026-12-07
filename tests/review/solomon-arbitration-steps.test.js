@@ -29,6 +29,6 @@ describe("runSolomonArbitration: the arbiter's failures", () => {
 
   it("says there is no other arbiter when the only third AI fails", async () => {
     await expect(arbitrate({ ok: false, error: "dead tier" }))
-      .rejects.toThrow(/solomon gemini failed: dead tier\nNo other agent CLI .*reviewer "codex"/);
+      .rejects.toThrow(/solomon gemini failed: dead tier\nNo other agent CLI .*reviewers "codex"/);
   });
 });
