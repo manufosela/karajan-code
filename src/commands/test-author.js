@@ -142,16 +142,30 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
   const dir = fs.mkdtempSync(join(os.tmpdir(), "kj-red-check-"));
   try {
     const reportFile = join(dir, "report");
-    const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), reportFile }, paths);
-    if (!runner) return unverified(logger, "no test runner kj can read (vitest, jest, pytest or phpunit) in this project");
+    const has = (name) => fs.existsSync(join(projectDir, name));
+    const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, reportFile }, paths);
+    if (!runner) return unverified(logger, "no test runner kj can read (vitest, jest, pytest, phpunit, maven or gradle) in this project");
+    const since = touchedAt(join(dir, "started"));
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
     if (errorCode === "ENOENT") return unverified(logger, `${runner.command} is not installed or not on the PATH`);
-    const { verdict, reason } = classify({ runner: runner.name, exitCode, report: readReport(reportFile, runner.name), files: paths, root: cwd, autoload: runner.autoload });
+    const report = runner.reportDirs ? junitReports({ root: cwd, dirs: runner.reportDirs, since, logger }) : readReport(reportFile, runner.name);
+    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files: paths, root: cwd, autoload: runner.autoload, classes: runner.classes });
     if (verdict === "red") return { status: "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
     return { error: verdict === "green" ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}` };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const touchedAt = (file) => { fs.writeFileSync(file, ""); return fs.statSync(file).mtimeMs; }; // the filesystem's own clock: Date.now() can be ahead of the mtime of a file written right after it
+const junitReports = ({ dirs, ...at }) => Object.fromEntries(dirs.map((dir) => [dir, reportsIn({ ...at, dir }).join("\n") || null])); // HU-5604: the runner's report directories, the only places read: each one's reports joined, null when none
+function reportsIn({ root, dir, since, logger }) { // the TEST-*.xml this run wrote in dir. A link's Dirent is no file: never followed
+  try { // a module whose run wrote nothing has no directory; one kj cannot read holds none, said, and the others are still read
+    const files = fs.readdirSync(join(root, dir), { withFileTypes: true }).filter((e) => e.isFile() && /^TEST-.*\.xml$/.test(e.name)).map((e) => join(root, dir, e.name));
+    return files.filter((file) => fs.statSync(file).mtimeMs >= since).map((file) => fs.readFileSync(file, "utf8"));
+  } catch (err) {
+    if (err.code !== "ENOENT") logger.warn(`The test reports in ${dir} cannot be read: ${err.code}.`);
+    return [];
+  }
 }
 const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${why}.`); return { status: "unverified" }; };
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
