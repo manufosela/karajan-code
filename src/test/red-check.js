@@ -1,8 +1,9 @@
 // HU-5332: which runner runs the tester's files, and whether its report proves they fail before the code exists. Pure: nothing runs here.
-// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606) are each read from their own failure format.
+// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606), Go (HU-5608) are each read from their own failure format.
 import { existsSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { readDartTests } from "./dart-report.js";
+import { goRunner, readGoTests } from "./go-report.js";
 import { readTestcases } from "./junit-report.js";
 import { swiftRunner, swiftTests } from "./swift-report.js";
 const asArgs = (files) => files.map((f) => (f.startsWith("-") ? `./${f}` : f)); // a file starting with "-" would read as an option
@@ -97,6 +98,8 @@ export function chooseRunner({ pkg = null, python = "", composer = null, has = (
   if (jvm) return jvm;
   const dart = dartRunner(has, source, files, reportFile);
   if (dart) return dart;
+  const go = goRunner(has, source, files); // before the Node runners too: a Go repo may carry a package.json
+  if (go) return go;
   if (files.every((f) => f.endsWith(".swift"))) return swiftRunner(has, files, reportFile); // no other runner reads Swift
   // first: a PHP project may also have vitest for its front end
   // no result cache: phpunit.xml may ask for one, and kj test refuses a run that changes files
@@ -283,6 +286,22 @@ function classifySwift({ exitCode, report, files, types }) {
   const testsOf = swiftTests(report, Object.values(types));
   return byExit(exitCode, files.map((file) => judgeSwift(file, testsOf(types[file]))));
 }
+/** Only the file's own top-level tests count. A panic leaves it unverified, not an error (as an exception does in every
+ * other runner): it also aborts the binary, so the tests after it get no event. */
+function judgeGo(file, { pkg, names }, { tests, unbuilt }) {
+  if (unbuilt.has(pkg)) return { verdict: "unverified", reason: `go: ${file} does not build (does it use code the card has not written yet?)` };
+  const own = tests.filter((t) => t.pkg === pkg && names.includes(t.test));
+  if (!own.length) return notRun("go", file);
+  const missing = names.find((name) => !own.some((t) => t.test === name));
+  if (missing) return { verdict: "unverified", reason: `go's report has no result for ${missing} in ${file} (did the test binary die?)` };
+  const failed = own.filter((t) => t.result === "fail");
+  if (failed.some((t) => t.output.some((line) => line.startsWith("panic: ")))) return untold(file);
+  return judge(file, failed.length, count(own, (t) => t.result === "pass"));
+}
+function classifyGo({ exitCode, report, files, tests }) {
+  const ran = readGoTests(report);
+  return byExit(exitCode, files.map((file) => judgeGo(file, tests[file], ran)));
+}
 function judgePytest(file, cases, root) {
   const own = casesOf(file, cases, root);
   if (!own.length) return notRun("pytest", file);
@@ -295,9 +314,9 @@ const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytes
 /** A JVM report (one entry per report directory) with every entry null is no report. */
 const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
 /** A run judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
-export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {}, types = {} }) {
+export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {}, types = {}, tests = {} }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
-  const byReport = runner === "phpunit" || runner in JVM || DART.has(runner) || runner === "swift"; // their passed run is read from the report too
+  const byReport = runner === "phpunit" || runner in JVM || DART.has(runner) || runner === "swift" || runner === "go"; // their passed run is read from the report too
   if (exitCode === 0 && !byReport) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
   const empty = isEmptyJvm(runner, report);
@@ -307,6 +326,7 @@ export function classify({ runner = "vitest", exitCode, report, files, root = "/
   if (runner === "vitest" || runner === "jest") return worst(ownEntries(report, files, root).map((f) => judgeEntry(f, root, runner)));
   if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
   if (runner === "swift") return classifySwift({ exitCode, report, files, types });
+  if (runner === "go") return classifyGo({ exitCode, report, files, tests });
   if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes });
   const cases = readTestcases(report);
   const judged = worst(files.map((file) => judgePytest(file, cases, root)));

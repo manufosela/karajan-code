@@ -154,7 +154,7 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     if (offline.length) unverified(logger, "no Android device or emulator is connected, so the instrumented tests did not run");
     const files = paths.filter((path) => !offline.includes(path));
     if (!files.length) return { status: "unverified" };
-    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes, types: runner.types });
+    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests });
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
@@ -163,8 +163,9 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
 }
 const noRunner = (paths, has) => (paths.every((p) => p.endsWith(".swift")) && !has("Package.swift")
   ? "an Xcode project needs macOS and xcodebuild, which kj does not run yet"
-  : "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart, flutter or swift) in this project");
+  : "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart, flutter, swift or go) in this project");
 function runReport({ runner, reportFile, output, root, since, logger }) {
+  if (runner.name === "go") return output; // HU-5608: the JSON events are on stdout
   if (runner.name === "swift") return { output, xunit: readText(`${reportFile}-swift-testing.xml`) || null }; // HU-5606: XCTest is only in the console
   return runner.reportDirs ? junitReports({ root, dirs: runner.reportDirs, since, logger }) : readReport(reportFile, runner.name);
 }

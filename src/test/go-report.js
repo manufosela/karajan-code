@@ -1,0 +1,48 @@
+// HU-5608: `go test -json` for Go modules: which tests to run, and what each one did. Pure: nothing runs here.
+import { dirname } from "node:path";
+
+const TEST_FUNC = /^func\s+(Test\w*)\s*\(\s*(?:\w+\s+)?\*\s*testing\.T\s*\)/gm;
+const GO_RUNS = /^Test(?![a-z])/; // `go test` ignores Testfoo
+// One left-to-right pass: whichever comment or literal opens first swallows the delimiters inside it.
+const NOT_CODE = new RegExp([
+  /\/\*[\s\S]*?\*\//, // block comment
+  /\/\/[^\n]*/, // line comment
+  /`[^`]*`/, // raw string
+  /"[^"\\\n]*(?:\\.[^"\\\n]*)*"/, // interpreted string
+  /'[^'\\\n]*(?:\\.[^'\\\n]*)*'/, // rune
+].map((part) => part.source).join("|"), "g");
+const codeOnly = (code) => code.replaceAll(NOT_CODE, (skipped) => skipped.replaceAll(/[^\n]/g, "")); // newlines stay, for `^`
+const testNames = (code) => [...codeOnly(code).matchAll(TEST_FUNC)].map(([, name]) => name).filter((name) => GO_RUNS.test(name));
+
+/** `go test` filtered to the files' test functions, `tests` giving each file's package and names; else null.
+ * Limit: nested modules (another go.mod below the root) are not handled. */
+export function goRunner(has, source, files) {
+  if (!files.every((f) => f.endsWith("_test.go")) || !has("go.mod")) return null;
+  const module = /^module\s+"?([^\s"]+)/m.exec(source("go.mod"))?.[1];
+  const found = files.map((file) => ({ file, dir: dirname(file), names: testNames(source(file)) }));
+  if (!module || found.some((t) => !t.names.length)) return null;
+  const run = `^(${[...new Set(found.flatMap((t) => t.names))].join("|")})$`;
+  const dirs = [...new Set(found.map((t) => (t.dir === "." ? "." : `./${t.dir}`)))];
+  const tests = Object.fromEntries(found.map(({ file, dir, names }) => [file, { pkg: dir === "." ? module : `${module}/${dir}`, names }]));
+  return { name: "go", command: "go", args: ["test", "-json", "-count=1", "-run", run, ...dirs], tests };
+}
+
+function parsed(line) {
+  try {
+    const value = JSON.parse(line);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null; // compile errors come as plain text among the events
+  }
+}
+const RESULTS = new Set(["pass", "fail", "skip"]);
+
+/** The run's tests as { pkg, test, result, output (its subtests' included) }, and the packages that did not build. */
+export function readGoTests(report) {
+  const events = report.split("\n").map(parsed).filter(Boolean);
+  const printed = events.filter((e) => e.Action === "output");
+  const unbuilt = new Set(printed.filter((e) => !e.Test && String(e.Output).includes("[build failed]")).map((e) => e.Package));
+  const outputOf = ({ Package, Test }) => printed.filter((e) => e.Package === Package && (e.Test === Test || e.Test?.startsWith(`${Test}/`))).map((e) => String(e.Output));
+  const tests = events.filter((e) => e.Test && RESULTS.has(e.Action)).map((e) => ({ pkg: e.Package, test: e.Test, result: e.Action, output: outputOf(e) }));
+  return { tests, unbuilt };
+}

@@ -1,0 +1,70 @@
+// HU-5608: kj test picks `go test -json` for a Go module and judges each tester file from its events.
+import { describe, expect, it } from "vitest";
+import { chooseRunner, classify } from "../../src/test/red-check.js";
+import { GO } from "./_go-events.js";
+
+const func = (name) => `func ${name}(t *testing.T) {}\n`;
+
+describe("chooseRunner go", () => {
+  const sources = {
+    "go.mod": "module example.com/go1\n\ngo 1.22\n",
+    "calc/red_test.go": `package calc\n${func("TestAssertion")}func TestMain(m *testing.M) {}\nfunc helper(t *testing.T) {}\n${func("TestFatal")}`,
+    "root_test.go": func("TestRoot"),
+    "a/b/deep_test.go": func("TestDeep"),
+    "calc/more_test.go": func("TestMore"),
+    "calc/empty_test.go": "package calc\n",
+  };
+  const chosen = (files, over = {}) => chooseRunner({ pkg: { devDependencies: { vitest: "^4" } }, has: (n) => n === "go.mod", source: (p) => sources[p] ?? "", ...over }, files);
+
+  it("runs the files' test functions in their packages, before vitest", () => {
+    expect(chosen(["calc/red_test.go", "root_test.go", "a/b/deep_test.go", "calc/more_test.go"])).toEqual({ name: "go", command: "go",
+      args: ["test", "-json", "-count=1", "-run", "^(TestAssertion|TestFatal|TestRoot|TestDeep|TestMore)$", "./calc", ".", "./a/b"],
+      tests: {
+        "calc/red_test.go": { pkg: "example.com/go1/calc", names: ["TestAssertion", "TestFatal"] },
+        "root_test.go": { pkg: "example.com/go1", names: ["TestRoot"] },
+        "a/b/deep_test.go": { pkg: "example.com/go1/a/b", names: ["TestDeep"] },
+        "calc/more_test.go": { pkg: "example.com/go1/calc", names: ["TestMore"] },
+      } });
+  });
+  it("has no go runner for a file with no Test function, another file or no go.mod", () => {
+    expect(chosen(["calc/empty_test.go"], { pkg: null })).toBeNull();
+    expect(chosen(["calc/red_test.go", "calc/red.go"], { pkg: null })).toBeNull();
+    expect(chosen(["calc/red_test.go"], { pkg: null, has: () => false })).toBeNull();
+  });
+});
+
+describe("classify go", () => {
+  const file = "calc/red_test.go";
+  const of = (...names) => ({ pkg: "example.com/go1/calc", names });
+  const judged = (names, report, exitCode = 1) => classify({ runner: "go", exitCode, report, files: [file], tests: { [file]: of(...names) } });
+  const red = (n = 1) => ({ verdict: "red", reason: `${n} test(s) failed` });
+  const untold = { verdict: "unverified", reason: `${file}: the report could not tell an assertion from a hook error` };
+  const absent = (f) => ({ verdict: "unverified", reason: `go's report has no test for ${f}` });
+
+  it.each([
+    ["t.Errorf", ["TestAssertion"], GO.assertion, red()],
+    ["t.Fatal", ["TestFatal"], GO.fatal, red()],
+    ["a failing subtest, counted once as its parent", ["TestSub"], GO.subtest, red()],
+    ["a panic", ["TestPanics"], GO.panics, untold],
+    ["a panic in a subtest", ["TestSub"], GO.subPanics, untold],
+    ["a panic beside an assertion", ["TestAssertion", "TestPanics"], `${GO.assertion}\n${GO.panics}`, untold],
+    ["a test with no event", ["TestLater"], GO.panics, absent(file)],
+    ["only skipped", ["TestSkipped"], GO.skipped, { verdict: "error", reason: `${file}: no test ran` }],
+  ])("%s", (_, names, report, expected) => expect(judged(names, report)).toEqual(expected));
+
+  it("is green, naming it, for a passing-only file, and 'the run passed' on exit 0", () => {
+    expect(judged(["TestPasses"], GO.passes)).toEqual({ verdict: "green", reason: `${file} has no failing test` });
+    expect(judged(["TestPasses"], GO.passes, 0)).toEqual({ verdict: "green", reason: "the run passed" });
+  });
+  it("is unverified, naming it, when one of the file's tests has no result", () => {
+    expect(judged(["TestAssertion", "TestB"], GO.assertion))
+      .toEqual({ verdict: "unverified", reason: `go's report has no result for TestB in ${file} (did the test binary die?)` });
+  });
+  it("judges two packages apart: one that does not build stays unverified", () => {
+    const other = "other/other_test.go";
+    const tests = { [file]: of("TestAssertion"), [other]: { pkg: "example.com/go1/other", names: ["TestAssertion"] } };
+    const both = (report) => classify({ runner: "go", exitCode: 1, report, files: [file, other], tests });
+    expect(both(`${GO.assertion}\n${GO.buildFailed}`)).toEqual({ verdict: "unverified", reason: `go: ${other} does not build (does it use code the card has not written yet?)` });
+    expect(both(GO.assertion)).toEqual(absent(other));
+  });
+});

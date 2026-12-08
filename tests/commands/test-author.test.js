@@ -9,6 +9,7 @@ import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
 import { expectFailure, lines, loaded } from "../test/_dart-events.js";
 import { XCTEST } from "../test/_swift-output.js";
+import { GO } from "../test/_go-events.js";
 
 let repo, logger;
 const TEST = "import { it } from 'vitest';\n";
@@ -154,6 +155,13 @@ describe("kj test --card", () => {
     expect(await run(d)).toMatchObject({ ok: true, red: "unverified" });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("an Xcode project needs macOS and xcodebuild, which kj does not run yet"));
     expect(d.runTestFiles).not.toHaveBeenCalled();
+  });
+  it("runs go tests and records them verified red from the events (HU-5608)", async () => {
+    put("go.mod", "module example.com/go1\n"); commit();
+    const d = deps(writer({ "calc/calc_test.go": "package calc\nfunc TestAssertion(t *testing.T) {}\n" }));
+    d.runTestFiles.mockReturnValue({ exitCode: 1, output: GO.assertion });
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledWith({ command: "go", args: ["test", "-json", "-count=1", "-run", "^(TestAssertion)$", "./calc"], cwd: repo });
   });
   const phpunitRed = ({ args }) => { writeFileSync(args[2], `<testsuite><testcase name="t" file="${join(repo, "tests/STest.php")}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">x</failure></testcase></testsuite>`); return { exitCode: 1, output: "" }; };
   it("runs phpunit tests and records them verified red (HU-5603)", async () => {
