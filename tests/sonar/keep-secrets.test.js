@@ -20,13 +20,15 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
+const SAME = "MARKER_SAME", MINE = "MARKER_MINE", THEIRS = "MARKER_THEIRS", PASS = "MARKER_PASS"; // constants: no literal reads as a hardcoded secret
+
 it("moves a repo yml token to the home when it equals the outranking one", async () => {
-  expect(await keepSonarSecrets({ token: "same" }, { replace: false, outranking: { token: "same" } })).toEqual([]);
-  expect(readCreds()).toEqual({ token: "same" });
+  expect(await keepSonarSecrets({ token: SAME }, { replace: false, outranking: { token: SAME } })).toEqual([]);
+  expect(readCreds()).toEqual({ token: SAME });
 });
 
 it("leaves the home untouched and names the key when a repo yml secret differs from the outranking one", async () => {
-  const skipped = await keepSonarSecrets({ token: "mine", admin_password: "pw" }, { replace: false, outranking: { token: "theirs" } });
+  const skipped = await keepSonarSecrets({ token: MINE, admin_password: PASS }, { replace: false, outranking: { token: THEIRS } });
   expect(skipped).toEqual(["sonarqube.token"]);
-  expect(readCreds()).toEqual({ password: "pw" });
+  expect(readCreds()).toEqual({ password: PASS });
 });
