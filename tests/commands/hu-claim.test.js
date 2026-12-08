@@ -37,6 +37,19 @@ describe("kj hu start on the local board", () => {
     await expect(start(["T-9"], "luis", spy)).rejects.toThrow(/T-9 not found/);
     expect(opened).toEqual([]);
   });
+
+  // HU-5583: with --json, stdout is one JSON document, for a new lane or a reused one.
+  it("with --json prints one JSON document, and the lane's progress goes to stderr", async () => {
+    const opened = [];
+    const spy = async (o) => { opened.push(o.flags); return lane(o); };
+    await start(["T-1"], "ana", spy);
+    expect(opened).toEqual([{ progressOnStderr: true }]);
+    const reused = { slug: "T-1-old", branch: "feat/T-1-old", path: "/lanes/T-1-old" };
+    console.log.mockClear();
+    await huCommand({ config: { projectDir: dir }, action: "start", args: ["T-1"], flags: { json: true }, deps: { who: "ana", lanes: async () => [reused] } });
+    expect(console.log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(console.log.mock.calls[0][0])).toMatchObject({ id: "T-1", branch: "feat/T-1-old", lane: "/lanes/T-1-old", reused: true });
+  });
 });
 
 describe("kj hu move reserves the card", () => {

@@ -342,7 +342,8 @@ const moveDepsOf = (ctx) => ({ ...ctx.deps, routeLocal: onLocalBoard(ctx) });
 // KJC-TSK-1372 (#2853): card, lane, running, in that order.
 function startOnBoard(ctx) {
   const { config, args, flags, deps, who, emit } = ctx;
-  const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json }, deps: moveDepsOf(ctx) });
+  // HU-5583: with --json the move to running stays silent, so stdout holds the start's one JSON document.
+  const move = () => huCommand({ config, action: "move", args: [args[0], "running"], flags: { json: flags.json, silent: flags.json }, deps: moveDepsOf(ctx) });
   return startAction({ config, args, flags, deps: { ...deps, findCard: cardFinder(ctx) }, move, who, emit });
 }
 

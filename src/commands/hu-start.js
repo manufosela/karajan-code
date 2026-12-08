@@ -62,9 +62,10 @@ export async function startAction({ config, args, flags = {}, deps, move, who, e
     throw new Error(`${ref} is held by ${card.claimed_by}: ask them, or take it explicitly with kj hu move ${ref} running --release`);
   }
   const existing = await existingLane({ ref, card, lanes: deps.lanes ?? mainLanes, projectDir: config?.projectDir });
-  const lane = existing ?? await (deps.worktree ?? worktreeCommand)({ config, action: "start", args: [`${ref}-${slugArg || slugOf(card.title)}`], flags: {} });
+  const lane = existing ?? await (deps.worktree ?? worktreeCommand)({ config, action: "start", args: [`${ref}-${slugArg || slugOf(card.title)}`], flags: flags.json ? { progressOnStderr: true } : {} });
+  let moved;
   try {
-    await move();
+    moved = await move();
   } catch (err) {
     throw new Error(`lane ${lane.branch} is ready but ${ref} is not running yet (${err.message}): kj hu move ${ref} running`, { cause: err });
   }
@@ -74,11 +75,17 @@ export async function startAction({ config, args, flags = {}, deps, move, who, e
     if (status !== 0) throw new Error(`the coder (kj code --card ${ref}) ended with exit ${status} in ${lane.path}`);
   }
   const { skills, section } = await hostSkillsFor({ card, lane, deps });
-  const extra = skills.length ? { skills } : {};
+  // HU-5583: the move is silent under --json, so the warning and queued flag it carries go into the one document.
+  const extra = { ...(skills.length ? { skills } : {}), ...movedNotes(moved) };
   const tail = section ? `\n${section}` : "";
   if (existing) return emit({ id: ref, branch: lane.branch, lane: lane.path, reused: true, ...extra }, `✓ ${ref} started in its existing lane ${lane.branch}\n  cd ${lane.path}${tail}`);
   return emit({ id: ref, branch: lane.branch, lane: lane.path, ...extra }, `✓ ${ref} started in its lane ${lane.branch}\n  cd ${lane.path}${tail}`);
 }
+
+/** The move's `warning` and `queued` fields, only those it carries. */
+const movedNotes = (moved) => Object.fromEntries(
+  ["warning", "queued"].filter((key) => moved?.[key] !== undefined).map((key) => [key, moved[key]]),
+);
 
 /**
  * HU-4222: the atril skills of the card for the host agent, noted on the lane's activity for kj stage.

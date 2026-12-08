@@ -105,6 +105,20 @@ describe("kj worktree", () => {
       .rejects.toThrow(/Sentinel wiring: EACCES.*kj worktree done rota --force/);
   });
 
+  // HU-5583: kj hu start --json keeps stdout for its one JSON document.
+  it("start with progressOnStderr writes nothing on stdout", async () => {
+    const out = vi.spyOn(console, "log").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const deps = { setupLane: async ({ logger }) => { logger.info("  Sentinel: hooks wired in the lane"); return {}; } };
+    try {
+      await worktreeCommand({ config: cfg(), action: "start", args: ["callada"], flags: { progressOnStderr: true }, deps });
+      expect(out).not.toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
+      expect(err.mock.calls.flat().join("\n")).toMatch(/Sentinel: hooks wired[\s\S]*lane ready: feat\/callada/);
+    } finally { vi.restoreAllMocks(); }
+  });
+
   // KJC-TSK-1093: inside the host sandbox .git/config is read-only, so a lane never
   // records an upstream, even where git would by default.
   it("start records no upstream for the lane, whatever branch.autoSetupMerge says", async () => {

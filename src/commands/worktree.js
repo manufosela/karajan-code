@@ -100,16 +100,18 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     const boot = await bootstrapWorktree({ worktreePath: wtPath, setupCommand: config?.session?.worktree_setup || null });
     // KJC-TSK-1371 (#2852): identity and Sentinel in the lane; a failure names the step and the way out.
     const retire = `kj worktree done ${slug} --force`;
-    const setup = await (deps.setupLane ?? setupLane)({ mainDir: mainCheckout(projectDir), lanePath: wtPath }).catch((err) => {
+    // HU-5583: with progressOnStderr (kj hu start --json) the progress goes to stderr, stdout stays clean.
+    const say = flags.progressOnStderr ? console.error : console.log;
+    const setup = await (deps.setupLane ?? setupLane)({ mainDir: mainCheckout(projectDir), lanePath: wtPath, logger: { info: say, warn: console.warn } }).catch((err) => {
       throw new Error(`${err.message} — the lane is half set; retire it with: ${retire}`, { cause: err });
     });
     const { stdout: touched } = await git(["status", "--porcelain", "--untracked-files=no"], wtPath);
     if (touched.trim()) throw new Error(`lane setup changed tracked files (${touched.trim().split("\n").join(", ")}) — retire it with: ${retire}`);
     const { seed } = boot;
-    console.log(await catchUpLine({ laneDir: wtPath, seed, git, start: deps.startDeltaIndex }));
-    console.log(`✓ lane ready: ${branch} (from ${from})`);
-    console.log(`  cd ${wtPath}`);
-    console.log("  The gates travel with the repo — kj review --staged works there. When merged: kj worktree done " + slug);
+    say(await catchUpLine({ laneDir: wtPath, seed, git, start: deps.startDeltaIndex }));
+    say(`✓ lane ready: ${branch} (from ${from})`);
+    say(`  cd ${wtPath}`);
+    say("  The gates travel with the repo — kj review --staged works there. When merged: kj worktree done " + slug);
     return { path: wtPath, branch, from, bootstrap: boot, setup };
   }
 
