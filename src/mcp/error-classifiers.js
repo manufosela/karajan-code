@@ -20,7 +20,7 @@ const ERROR_CLASSIFIERS = [
   {
     test: (lower) => lower.includes("401") || lower.includes("unauthorized") || lower.includes("invalid token"),
     category: "auth_error",
-    suggestion: withDocLink("Authentication failed. Regenerate the SonarQube token and update it via kj_init or in ~/.karajan/kj.config.yml under sonarqube.token.", "sonar_token")
+    suggestion: withDocLink("Authentication failed. Regenerate the SonarQube token via kj_init or export it as KJ_SONAR_TOKEN.", "sonar_token")
   },
   {
     test: (lower) => lower.includes("config") && (lower.includes("missing") || lower.includes("not found") || lower.includes("invalid")),

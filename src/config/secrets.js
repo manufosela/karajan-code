@@ -9,6 +9,18 @@ import yaml from "js-yaml";
 
 export const SECRET_PATHS = [["sonarqube", "token"], ["sonarqube", "admin_password"], ["sonarcloud", "token"]];
 
+// HU-5557: from where kj really reads each secret (src/sonar/config-resolver.js); never another yml, never a value.
+const HOME = "the Karajan home's credentials (sonar-credentials.json,";
+const READ_NOWHERE = "kj reads it from nowhere, so only remove it";
+const SECRET_ADVICE = {
+  "sonarqube.token": `export KJ_SONAR_TOKEN, or keep it in ${HOME} sonar.token)`,
+  "sonarqube.admin_password": `export KJ_SONAR_ADMIN_PASSWORD, or keep it in ${HOME} sonar.admin-password)`,
+  "sonarcloud.token": READ_NOWHERE,
+};
+
+/** @param {string[]} found secret paths, as configSecrets names them @returns {string[]} one removal line per secret */
+export const secretAdvice = (found) => found.map((key) => `  ${key}: remove it; ${SECRET_ADVICE[key]}`);
+
 /** @returns {string[]} the secret paths that hold a value (empty, null and absent are fine) */
 export function configSecrets(text) {
   const doc = yaml.load(text) ?? {};
@@ -31,6 +43,6 @@ export function checkSecretsCommand(file, { logger = console } = {}) {
     return;
   }
   if (found.length === 0) return;
-  logger.error(`kj: ${file} holds a secret (${found.join(", ")}): move it to .karajan/kj.config.local.yml or ~/.karajan`);
+  logger.error([`kj: ${file} holds a secret:`, ...secretAdvice(found)].join("\n"));
   process.exitCode = 1;
 }

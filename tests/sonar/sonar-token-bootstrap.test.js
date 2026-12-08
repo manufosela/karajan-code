@@ -64,6 +64,8 @@ describe("bootstrapSonarToken (KJC-TSK-0367)", () => {
 
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/admin\/admin login failed/);
+    expect(r.reason).toMatch(/export KJ_SONAR_TOKEN/); // HU-5557: never a yml
+    expect(r.reason).not.toMatch(/sonarqube\.token/);
   });
 
   it("returns ok=false on network error reaching the host", async () => {

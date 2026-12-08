@@ -208,6 +208,8 @@ describe("mcp/server-handlers", () => {
     it("classifies auth errors", () => {
       const result = classifyError(new Error("401 Unauthorized"));
       expect(result.category).toBe("auth_error");
+      expect(result.suggestion).toMatch(/KJ_SONAR_TOKEN/); // HU-5557: never a yml
+      expect(result.suggestion).not.toMatch(/\.ya?ml/);
     });
 
     it("classifies config errors", () => {

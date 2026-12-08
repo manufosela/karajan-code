@@ -38,12 +38,18 @@ describe("pre-commit: no secret in the shared kj.config.yml", () => {
     expect(start).toBeGreaterThan(-1);
   });
 
-  it("refuses a secret however the YAML spells the key, and says where it belongs", () => {
-    stageConfig("sonarqube:\n  \"to\\u006ben\": sqp_escaped\n");
+  // HU-5557: field-specific removal advice, never moving to another yml and never printing values.
+  const SONAR = "MARKER_SONAR_HU5557", ADMIN = "MARKER_ADMIN_HU5557", CLOUD = "MARKER_CLOUD_HU5557"; // constants: no literal reads as a hardcoded secret
+  it.each([
+    ["sonarqube.token", `sonarqube:\n  "to\\u006ben": ${SONAR}\n`, SONAR, ["sonarqube.token", "KJ_SONAR_TOKEN", "sonar-credentials.json", "sonar.token"], ["KJ_SONAR_ADMIN_PASSWORD", "sonar.admin-password", "sonarqube.admin_password", "sonarcloud.token"]],
+    ["sonarqube.admin_password", `sonarqube:\n  admin_password: ${ADMIN}\n`, ADMIN, ["sonarqube.admin_password", "KJ_SONAR_ADMIN_PASSWORD", "sonar-credentials.json", "sonar.admin-password"], ["KJ_SONAR_TOKEN", "sonar.token", "sonarqube.token", "sonarcloud.token"]],
+    ["sonarcloud.token", `sonarcloud:\n  token: ${CLOUD}\n`, CLOUD, ["sonarcloud.token"], ["KJ_SONAR_TOKEN", "KJ_SONAR_ADMIN_PASSWORD", "sonar-credentials.json", "sonar.token", "sonar.admin-password", "sonarqube.token", "sonarqube.admin_password"]],
+  ])("refuses %s with field-specific removal advice, never another yml or the value", (_f, text, marker, mustInclude, mustExclude) => {
+    stageConfig(text);
     const res = check();
-    expect(res.status).toBe(1);
-    expect(res.stderr).toMatch(/sonarqube\.token/);
-    expect(res.stderr).toMatch(/kj\.config\.local\.yml or ~\/\.karajan/);
+    expect([res.status, /\bremove\b/i.test(res.stderr), res.stderr.includes(marker), /kj\.config\.local\.yml|~\/\.karajan\/kj\.config\.yml|(?:move|put|write|store|save|set)\b[^\n]*\.ya?ml\b/i.test(res.stderr)]).toEqual([1, true, false, false]);
+    expect(mustInclude.filter((s) => !res.stderr.includes(s))).toEqual([]);
+    expect(mustExclude.filter((s) => res.stderr.includes(s))).toEqual([]);
   });
 
   it("lets a config without secrets through, and does nothing when it is not staged", () => {
