@@ -21,6 +21,14 @@ describe("kj hu start --json — HU-5583", () => {
     expect(seen).toEqual([{ progressOnStderr: true }]);
   });
 
+  it("the start's one document keeps what its silenced move said: a warning or a queued move", async () => {
+    const { deps } = recordWorktreeFlags();
+    const start = (moved) => startAction({ config: {}, args: ["HU-42", "x"], flags: { json: true }, deps, move: async () => moved, who: "me", emit: (o) => o });
+    expect(await start({ id: "HU-42", status: "running", claimed_by: null, warning: "not assigned" })).toMatchObject({ id: "HU-42", warning: "not assigned" });
+    expect(await start({ id: "HU-42", status: "running", queued: true })).toMatchObject({ id: "HU-42", queued: true });
+    expect(await start({ id: "HU-42", status: "running", claimed_by: "me" })).not.toHaveProperty("warning");
+  });
+
   it("without json, the lane is opened with no extra flags", async () => {
     const { seen, deps } = recordWorktreeFlags();
     await startAction({ config: {}, args: ["HU-42", "x"], flags: {}, deps, move: async () => {}, who: "me", emit: (o) => o });
