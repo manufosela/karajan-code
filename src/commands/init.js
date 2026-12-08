@@ -41,6 +41,7 @@ import { detectProjectStack } from "../utils/stack-detect.js";
 import { defaultBranchProblem } from "../checks/repo-state.js";
 import { rulesAtClose } from "../gates/summary.js";
 import { bootstrapSonarToken } from "../sonar/token-bootstrap.js";
+import { secretAdvice } from "../config/secrets.js";
 
 /**
  * Roles asked individually after coder/reviewer. Each entry:
@@ -588,7 +589,7 @@ async function setupSonarQube(config, logger, { interactive } = {}) {
       configPath: getConfigPath(),
     });
     if (result.ok) {
-      config.sonarqube.token = result.token;
+      config.sonarqube = { ...config.sonarqube, token: result.token }; // HU-5557: used for the rest of the run, kept only in the home; DEFAULTS untouched
       logger.info(`  -> Sonar token saved to ${result.savedTo}`);
       if (result.passwordRotated) {
         logger.info(`  -> Sonar admin password rotated. New value at ${result.passwordSavedTo}`);
@@ -611,8 +612,8 @@ async function setupSonarQube(config, logger, { interactive } = {}) {
   logger.info("  2. Log in (default credentials: admin / admin)");
   logger.info("  3. Go to: My Account > Security > Generate Token");
   logger.info("  4. Name: karajan-cli, Type: Global Analysis Token");
-  logger.info("  5. Set the token in ~/.karajan/kj.config.yml under sonarqube.token");
-  logger.info('     or export KJ_SONAR_TOKEN="<your-token>"');
+  logger.info("  5. Put the token from step 3 in place of YOUR_TOKEN and run:");
+  logger.info("     export KJ_SONAR_TOKEN=YOUR_TOKEN"); // unquoted: a quoted placeholder reads as a hardcoded secret to the CI scan
 }
 
 async function scaffoldCiGateway(config, flags, logger) {
@@ -1010,7 +1011,7 @@ export async function initCommand({ logger, flags = {} }) {
   const written = teamRepo ? null : await writeInitConfig(configPath, config);
   // KJC-BUG-0253: said out loud, so nobody looks for the token where it was not written.
   if (written?.strippedSecrets?.length) {
-    logger.info(`Kept ${written.strippedSecrets.join(", ")} out of ${configPath} (versioned with the repo); it lives in ~/.karajan/kj.config.yml`);
+    logger.info([`Kept out of ${configPath}:`, ...secretAdvice(written.strippedSecrets)].join("\n"));
   }
 
   // Telemetry: anonymous install event (non-blocking)

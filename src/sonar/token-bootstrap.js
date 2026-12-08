@@ -113,7 +113,7 @@ export async function bootstrapSonarToken({ host = "http://localhost:9000" } = {
     return { ok: false, reason: `network error reaching ${host}: ${probe.body}` };
   }
   if (probe.status === 401 || (probe.body && probe.body.valid === false)) {
-    return { ok: false, reason: "admin/admin login failed (password may already be customized — set sonarqube.token manually)" };
+    return { ok: false, reason: "admin/admin login failed (password may already be customized: export KJ_SONAR_TOKEN instead)" };
   }
 
   // 2) Rotate the default password if it's still in place. This stops
