@@ -35,6 +35,7 @@ it("moves the global yml's secrets to the home and keeps every other line byte f
 });
 
 const HAND = "remove it from this file by hand, kj cannot cut it out keeping every other line as it is";
+const SHADOWED = "stays, not in effect here as the local yml sets it: remove it by hand";
 it.each([
   ["a flow mapping", `# top\nsonarcloud: {token: ${TOK}, organization: o} # c\ncoder: claude\n`, `sonarcloud.token (no reader uses it); ${HAND}`, null],
   ["an anchored section", `sonarqube: &s\n${block([["token", TOK]])}`, `sonarqube.token kept in the Karajan home; ${HAND}`, { token: TOK }],
@@ -42,40 +43,42 @@ it.each([
   ["an anchor an alias uses", `sonarqube:\n${block([["token", `&t ${TOK}`]])}mirror: *t\n`, `sonarqube.token kept in the Karajan home; ${HAND}`, { token: TOK }],
   ["a merge key it overrides", `d: &d\n${block([["token", OTHER]])}sonarqube:\n  <<: *d\n${block([["token", TOK]])}`, `sonarqube.token kept in the Karajan home; ${HAND}`, { token: TOK }],
   ["a %YAML 1.1 value kj's loader reads as text", `%YAML 1.1\n---\nsonarqube:\n${block([["admin_password", "on"]])}`, "sonarqube.admin_password stays, two YAML parsers read its value differently: move it by hand", null],
-])("leaves a yml with %s byte-identical and names the secret to remove by hand", async (_, text, named, home) => {
+  ["a repo token differing from the global yml's", `sonarqube:\n${block([["token", OTHER]])}`, "sonarqube.token stays, it differs from the one in effect (ADR 0078)", null, `sonarqube:\n${block([["token", TOK]])}`],
+])("leaves a yml with %s byte-identical and names the secret that stays", async (_, text, named, home, repo) => {
   writeFileSync(globalYml(), text);
-  const lines = await migrateHomeSecrets();
-  expect([read(globalYml()), readCreds()]).toEqual([text, home]);
-  expect(lines).toEqual([`${globalYml()}: ${named}`]);
+  if (repo) writeFileSync(projectYml(), repo); // the global yml is then the one in effect, the project yml the one judged
+  const [yml, lines] = repo ? [projectYml(), await migrateProjectSecrets(project)] : [globalYml(), await migrateHomeSecrets()];
+  expect([read(yml), readCreds()]).toEqual([repo ?? text, home]);
+  expect(lines).toEqual([`${yml}: ${named}`]);
 });
 
 it("moves a repo yml secret equal to the one in effect, keeps a differing one untouched and names it: the token in effect stays", async () => {
   writeFileSync(globalYml(), `sonarqube:\n${block([["token", TOK], ["admin_password", PASS]])}`);
   writeFileSync(projectYml(), `# team\nsonarqube:\n${block([["token", OTHER], ["admin_password", PASS]])}`);
-  const local = write(localYml(), `sonarqube:\n${block([["token", TOK]])}`); // the global's token over the project's, which differs and stays: so does this one
+  const local = write(localYml(), `sonarqube:\n${block([["token", TOK]])}`); // over the project's token, which stays as this one sets it and differs: so this one stays too
   const effective = async () => resolveSonarToken((await loadConfig(project)).config);
   expect(await effective()).toBe(TOK);
   const lines = await migrateProjectSecrets(project);
   expect([await effective(), read(projectYml()), read(localYml()), readCreds()]).toEqual([TOK, `# team\nsonarqube:\n${block([["token", OTHER]])}`, local, { password: PASS }]);
-  const stays = "sonarqube.token stays, it differs from the one in effect (ADR 0078)";
-  expect(lines).toEqual([`${projectYml()}: sonarqube.admin_password moved to the Karajan home; ${stays}`, `${localYml()}: ${stays}`]);
+  expect(lines).toEqual([`${projectYml()}: sonarqube.admin_password moved to the Karajan home; sonarqube.token ${SHADOWED}`, `${localYml()}: sonarqube.token stays, it differs from the one in effect (ADR 0078)`]);
 });
 
-it("moves a repo secret with nothing in effect, drops sonarcloud.token sending nothing home, an emptied section stays a mapping", async () => {
-  writeFileSync(projectYml(), `sonarcloud:\n${block([["token", TOK], ["organization", "o"]])}`);
-  writeFileSync(localYml(), `sonarqube: # sonar\n${block([["admin_password", PASS]])}reviewer: codex\n`);
+it("moves a repo secret with nothing in effect, never one the local yml empties, drops sonarcloud.token sending nothing home, an emptied section stays a mapping", async () => {
+  writeFileSync(projectYml(), `sonarcloud: # cloud\n${block([["token", TOK]])}sonarqube:\n${block([["token", TOK]])}`);
+  writeFileSync(localYml(), `sonarqube:\n${block([["token", '""'], ["admin_password", PASS]])}reviewer: codex\n`); // its empty token over the project's
   const lines = await migrateProjectSecrets(project);
-  expect([readCreds(), read(projectYml()), read(localYml())]).toEqual([{ password: PASS }, `sonarcloud:\n${block([["organization", "o"]])}`, "sonarqube: {} # sonar\nreviewer: codex\n"]);
-  expect(lines).toEqual([`${projectYml()}: sonarcloud.token removed (no reader uses it)`, `${localYml()}: sonarqube.admin_password moved to the Karajan home`]);
+  expect([readCreds(), read(projectYml()), read(localYml())]).toEqual([{ password: PASS }, `sonarcloud: {} # cloud\nsonarqube:\n${block([["token", TOK]])}`, `sonarqube:\n${block([["token", '""']])}reviewer: codex\n`]);
+  expect(lines).toEqual([`${projectYml()}: sonarcloud.token removed (no reader uses it); sonarqube.token ${SHADOWED}`, `${localYml()}: sonarqube.admin_password moved to the Karajan home`]);
 });
 
 it.each([
   ["the home cannot keep a secret", creds, `not json ${OTHER}`],
-  ["kj cannot parse the project yml the local one outranks", projectYml, "sonarqube:\n  token: *lost\n"],
+  ["kj cannot parse the project yml the local one outranks", projectYml, `sonarqube:\n${block([["token", "*lost"]])}`],
+  ["kj cannot parse the local yml, which may set the project yml's key", localYml, `sonarqube:\n${block([["token", "*lost"]])}`],
 ])("leaves every yml byte-identical and names the file to fix when %s", async (_, broken, text) => {
   writeFileSync(projectYml(), `sonarqube:\n${block([["token", TOK]])}`);
-  writeFileSync(broken(), text); // the credentials, or the project yml itself
   writeFileSync(localYml(), `sonarqube:\n${block([["admin_password", PASS]])}`);
+  writeFileSync(broken(), text); // the credentials, or one of the ymls itself
   const ymls = () => [read(projectYml()), read(localYml())], before = ymls();
   const failure = await migrateProjectSecrets(project).catch((err) => err);
   expect(failure.message).toContain(broken());
@@ -90,9 +93,9 @@ it("leaves a yml byte-identical, its secret already home, when its write fails, 
   expect([failure.message, read(globalYml()), readCreds()]).toEqual(["ENOSPC: no space left on device", text, { token: TOK }]);
 });
 
-it("returns an empty list with nothing to do, and names a yml it cannot parse, left untouched", async () => {
-  writeFileSync(globalYml(), "coder: claude\n");
-  expect(await migrateHomeSecrets()).toEqual([]);
+it("returns an empty list with nothing to do, a falsy value being no secret as for the resolver, and names a yml it cannot parse, left untouched", async () => {
+  const falsy = write(globalYml(), `coder: claude\nsonarqube:\n${block([["token", "false"], ["admin_password", "0"]])}`);
+  expect([await migrateHomeSecrets(), read(globalYml()), readCreds()]).toEqual([[], falsy, null]);
   const duplicated = write(projectYml(), `sonarqube:\n${block([["token", TOK], ["token", ""]])}`);
   writeFileSync(localYml(), `sonarcloud:\n${block([["token", TOK]])}`); // no Sonar secret to judge against the project yml
   const lines = await migrateProjectSecrets(project);
