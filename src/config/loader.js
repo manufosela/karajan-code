@@ -43,7 +43,7 @@ import { WITHHELD, putBack, withheld } from "../trust/withhold.js";
  * @param {string} filePath - absolute path (for the error message)
  * @returns {object}
  */
-function parseYamlOrThrow(raw, filePath) {
+export function parseYamlOrThrow(raw, filePath) {
   try {
     return yaml.load(raw, { json: true }) || {};
   } catch (err) {
