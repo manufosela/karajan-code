@@ -97,6 +97,8 @@ const redReason = (verdicts) => {
   return missing.length ? `${failed}; missing module(s) not written yet: ${missing.join(", ")}` : failed;
 };
 const count = (items, test) => items.filter(test).length;
+/** What keeps a passed run (exit 0) from being green, in precedence order. */
+const blockingPassed = (verdicts) => ["error", "unverified"].map((k) => verdicts.find((v) => v.verdict === k)).find(Boolean);
 /** What tells, per runner, a failed assertion from any other failure (a hook that throws fails the test too). */
 const ASSERTED = {
   vitest: (a) => /AssertionError/.test(a.failureMessages?.[0] ?? ""),
@@ -158,7 +160,7 @@ function judgePassed(runner, files, ownCases) {
     const own = ownCases(file);
     return own.length ? judge(file, 0, count(own, (t) => t.outcome === "passed")) : notRun(runner, file);
   });
-  return ["error", "unverified"].map((k) => verdicts.find((v) => v.verdict === k)).find(Boolean) ?? GREEN;
+  return blockingPassed(verdicts) ?? GREEN;
 }
 /** A failed testcase that is not an assertion, and not explained by a class the card creates (`missingOf`), leaves the
  * whole file unverified, whatever else failed. */
@@ -181,11 +183,15 @@ function classifyJunit({ runner, exitCode, report, files, root, autoload, classe
   const jvm = runner in JVM;
   const cases = jvm ? [] : readTestcases(report);
   const ownCases = (file) => (jvm ? classCases(classes[file], moduleCases(runner, file, report)) : casesOf(file, cases, root));
-  if (exitCode === 0) return judgePassed(runner, files, ownCases);
+  // a JVM build may exit 0 with failed tests (ignoreFailures, testFailureIgnore): only its report tells
+  if (exitCode === 0 && !jvm) return judgePassed(runner, files, ownCases);
   // every PHPUnit <failure> is an assertion; an <error> is any other exception (setUp's too)
   const rules = jvm ? { asserted: (t) => JVM_ASSERTION.test(t.type ?? ""), missingOf: () => null }
     : { asserted: (t) => t.outcome === "failure", missingOf: (t, file) => missingClass(t, file, root, autoload) };
-  return worst(files.map((file) => judgeJunit(file, ownCases(file), notRun(runner, file), rules)));
+  const verdicts = files.map((file) => judgeJunit(file, ownCases(file), notRun(runner, file), rules));
+  if (exitCode !== 0) return worst(verdicts);
+  // "the run passed" only when every file did; otherwise it is judged as a failed run is: red only when every file is
+  return blockingPassed(verdicts) ?? (verdicts.every((v) => v.verdict === "green") ? GREEN : worst(verdicts));
 }
 function judgePytest(file, cases, root) {
   const own = casesOf(file, cases, root);

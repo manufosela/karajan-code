@@ -235,6 +235,18 @@ describe.each(["maven", "gradle"])("classify %s (HU-5604)", (runner) => {
     expect(judged(xml(tc()), 0)).toEqual({ verdict: "green", reason: "the run passed" });
     expect(judged(xml(tc("", "com.ex.BTest")), 0)).toEqual(absent);
   });
+  const other = "src/test/java/com/ex/BTest.java";
+  const twoFilesExit0 = (report) => classify({ runner, exitCode: 0, report: { [dir]: report }, files: [file, other], classes: { [file]: "com.ex.ATest", [other]: "com.ex.BTest" } });
+  it("is unverified on exit 0 when one file passes and another is not in the report", () => {
+    expect(twoFilesExit0(xml(tc()))).toEqual({ verdict: "unverified", reason: `${runner}'s report has no test for ${other} (does the test code compile?)` });
+  });
+  it("is green for the passing file, never the whole run, on exit 0 when another file fails", () => {
+    expect(twoFilesExit0(xml(tc(), bad("org.opentest4j.AssertionFailedError", "failure", "com.ex.BTest")))).toEqual({ verdict: "green", reason: `${file} has no failing test` });
+  });
+  it("reads failures on exit 0 too: the build may ignore them", () => {
+    expect(judged(xml(bad("org.opentest4j.AssertionFailedError"), tc()), 0)).toEqual({ verdict: "red", reason: "1 test(s) failed" });
+    expect(judged(xml(thrown), 0)).toEqual(hook);
+  });
 });
 describe("lastLines", () => {
   it("keeps the last 20 lines", () => expect(lastLines(`${Array.from({ length: 30 }, (_, i) => `l${i}`).join("\n")}\n`).split("\n")).toEqual(Array.from({ length: 20 }, (_, i) => `l${i + 10}`)));
