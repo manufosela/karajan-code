@@ -11,6 +11,7 @@ const MARK_G_T = "MARKER_GLOBAL_HU5567_T", MARK_G_P = "MARKER_GLOBAL_HU5567_P";
 const MARK_H_T = "MARKER_HOME_HU5567_T", MARK_H_P = "MARKER_HOME_HU5567_P";
 const MARK_L_T = "MARKER_LOCAL_HU5567_T", MARK_L_P = "MARKER_LOCAL_HU5567_P";
 const MARK_NEW_T = "MARKER_NEW_HU5567_T", MARK_NEW_P = "MARKER_NEW_HU5567_P";
+const MARK_P_T = "MARKER_PROJECT_HU5572_T", MARK_P_P = "MARKER_PROJECT_HU5572_P";
 const HOST = "http://localhost:9000";
 
 let tmp, home, repo, creds;
@@ -34,6 +35,10 @@ afterEach(() => {
 const readYaml = (file) => yaml.load(readFileSync(file, "utf8"));
 const readCreds = () => (existsSync(creds) ? JSON.parse(readFileSync(creds, "utf8")) : null);
 const writeGlobal = (content) => writeFileSync(getConfigPath(), content);
+const writeProject = (content) => {
+  mkdirSync(join(repo, ".karajan"), { recursive: true });
+  writeFileSync(getProjectConfigPath(repo), content);
+};
 const targetFor = (kind) => (kind === "project" ? getProjectConfigPath(repo) : getLocalConfigPath(repo));
 
 it("leaves a local yml token in place when it differs from the global yml token, keeps home unchanged, and resolves it for the repo", async () => {
@@ -112,4 +117,86 @@ it("moves global kj.config.yml Sonar secrets to the home and removes them from t
   expect(readYaml(globalPath).sonarqube).toEqual({ host: HOST });
   expect(readFileSync(globalPath, "utf8")).not.toMatch(/MARKER_/);
   expect(readCreds()).toEqual({ token: MARK_NEW_T, password: MARK_NEW_P });
+});
+
+// HU-5572 (ADR 0078): writeConfig judges a local kj yml Sonar secret against the project yml's, else the global's, else the home's.
+it("leaves a local yml token in place when global holds A, project holds B and local holds A, and resolves A for the repo", async () => {
+  writeGlobal(`coder: claude\nsonarqube:\n  token: ${MARK_G_T}\n`);
+  writeProject(`sonarqube:\n  token: ${MARK_P_T}\n`);
+  const localPath = getLocalConfigPath(repo);
+  const result = await writeConfig(localPath, { sonarqube: { host: HOST, token: MARK_G_T } });
+  const { config } = await loadConfig(repo);
+  expect(result).toEqual({ strippedSecrets: [], notKeptSecrets: ["sonarqube.token"] });
+  expect(readYaml(localPath).sonarqube).toEqual({ host: HOST, token: MARK_G_T });
+  expect(readCreds()).toBeNull();
+  expect([resolveSonarToken(config), await resolveSonarTokenAsync(config)]).toEqual([MARK_G_T, MARK_G_T]);
+});
+
+it("leaves local yml Sonar secrets in place when they differ from the project yml, even when global holds none and home holds the same values", async () => {
+  writeGlobal("coder: claude\n");
+  writeProject(`sonarqube:\n  token: ${MARK_P_T}\n  admin_password: ${MARK_P_P}\n`);
+  writeFileSync(creds, JSON.stringify({ token: MARK_H_T, password: MARK_H_P }));
+  const localPath = getLocalConfigPath(repo);
+  const result = await writeConfig(localPath, { sonarqube: { host: HOST, token: MARK_H_T, admin_password: MARK_H_P } });
+  const { config } = await loadConfig(repo);
+  expect(result).toEqual({ strippedSecrets: [], notKeptSecrets: ["sonarqube.token", "sonarqube.admin_password"] });
+  expect(readYaml(localPath).sonarqube).toEqual({ host: HOST, token: MARK_H_T, admin_password: MARK_H_P });
+  expect(readCreds()).toEqual({ token: MARK_H_T, password: MARK_H_P });
+  expect(await resolveSonarTokenAsync(config)).toBe(MARK_H_T);
+  expect((await resolveSonarCredentials(config)).passwords[0]).toBe(MARK_H_P);
+});
+
+it("moves local yml Sonar secrets to the home and removes them when they equal the project yml's, even when global holds different values", async () => {
+  writeGlobal(`coder: claude\nsonarqube:\n  token: ${MARK_G_T}\n  admin_password: ${MARK_G_P}\n`);
+  writeProject(`sonarqube:\n  token: ${MARK_P_T}\n  admin_password: ${MARK_P_P}\n`);
+  const localPath = getLocalConfigPath(repo);
+  const result = await writeConfig(localPath, { sonarqube: { host: HOST, token: MARK_P_T, admin_password: MARK_P_P } });
+  const { config } = await loadConfig(repo);
+  expect(result).toEqual({ strippedSecrets: ["sonarqube.token", "sonarqube.admin_password"], notKeptSecrets: [] });
+  expect(readYaml(localPath).sonarqube).toEqual({ host: HOST });
+  expect(readCreds()).toEqual({ token: MARK_P_T, password: MARK_P_P });
+  expect(await resolveSonarTokenAsync(config)).toBe(MARK_P_T);
+  expect((await resolveSonarCredentials(config)).passwords[0]).toBe(MARK_P_P);
+});
+
+it.each([
+  ["global yml", `coder: claude\nsonarqube:\n  token: ${MARK_G_T}\n  admin_password: ${MARK_G_P}\n`, null],
+  ["home", "coder: claude\n", { token: MARK_H_T, password: MARK_H_P }],
+])("judges local yml Sonar secrets against the %s when the project yml holds no Sonar secret", async (_, globalContent, homeCreds) => {
+  writeGlobal(globalContent);
+  writeProject(`sonarqube:\n  host: ${HOST}\n`);
+  if (homeCreds) writeFileSync(creds, JSON.stringify(homeCreds));
+  const localPath = getLocalConfigPath(repo);
+  const result = await writeConfig(localPath, { sonarqube: { host: HOST, token: MARK_L_T, admin_password: MARK_L_P } });
+  const { config } = await loadConfig(repo);
+  expect(result).toEqual({ strippedSecrets: [], notKeptSecrets: ["sonarqube.token", "sonarqube.admin_password"] });
+  expect(readYaml(localPath).sonarqube).toEqual({ host: HOST, token: MARK_L_T, admin_password: MARK_L_P });
+  expect(readCreds()).toEqual(homeCreds);
+  expect(await resolveSonarTokenAsync(config)).toBe(MARK_L_T);
+  expect((await resolveSonarCredentials(config)).passwords[0]).toBe(MARK_L_P);
+});
+
+it("judges local yml token and admin_password independently against project yml first, then global yml", async () => {
+  writeGlobal(`coder: claude\nsonarqube:\n  token: ${MARK_G_T}\n  admin_password: ${MARK_G_P}\n`);
+  writeProject(`sonarqube:\n  host: ${HOST}\n  token: ${MARK_P_T}\n`);
+  const localPath = getLocalConfigPath(repo);
+  const result = await writeConfig(localPath, { sonarqube: { host: HOST, token: MARK_G_T, admin_password: MARK_G_P } });
+  const { config } = await loadConfig(repo);
+  expect(result).toEqual({ strippedSecrets: ["sonarqube.admin_password"], notKeptSecrets: ["sonarqube.token"] });
+  expect(readYaml(localPath).sonarqube).toEqual({ host: HOST, token: MARK_G_T });
+  expect(readCreds()).toEqual({ password: MARK_G_P });
+  expect(await resolveSonarTokenAsync(config)).toBe(MARK_G_T);
+  expect((await resolveSonarCredentials(config)).passwords[0]).toBe(MARK_G_P);
+});
+
+it("still judges a project yml Sonar secret against the global yml, not its own previous value on disk", async () => {
+  writeGlobal(`coder: claude\nsonarqube:\n  token: ${MARK_G_T}\n`);
+  writeProject(`sonarqube:\n  token: ${MARK_P_T}\n`);
+  const projectPath = getProjectConfigPath(repo);
+  const result = await writeConfig(projectPath, { sonarqube: { host: HOST, token: MARK_G_T } });
+  const { config } = await loadConfig(repo);
+  expect(result).toEqual({ strippedSecrets: ["sonarqube.token"], notKeptSecrets: [] });
+  expect(readYaml(projectPath).sonarqube).toEqual({ host: HOST });
+  expect(readCreds()).toEqual({ token: MARK_G_T });
+  expect(await resolveSonarTokenAsync(config)).toBe(MARK_G_T);
 });

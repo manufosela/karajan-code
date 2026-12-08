@@ -266,16 +266,26 @@ function stripSecrets(config, staying = []) {
   return { out, stripped };
 }
 
+const isLocalConfig = (configPath) =>
+  path.basename(configPath) === "kj.config.local.yml" && path.basename(path.dirname(configPath)) === ".karajan";
+
 // HU-5567 (ADR 0078): a repo's project or local kj yml, whose Sonar secret stays put when it differs from the one in effect.
-const isRepoConfig = (configPath) => isProjectConfig(configPath)
-  || (path.basename(configPath) === "kj.config.local.yml" && path.basename(path.dirname(configPath)) === ".karajan");
+const isRepoConfig = (configPath) => isProjectConfig(configPath) || isLocalConfig(configPath);
+
+// HU-5572 (ADR 0078): the Sonar secrets in effect above a repo yml: for the local yml, the project yml's, else the global's (key by key).
+async function outrankingSonar(configPath) {
+  const global = (await loadGlobalConfigFile())?.sonarqube ?? {};
+  if (!isLocalConfig(configPath)) return global;
+  const project = (await readYamlIfPresent(path.join(path.dirname(configPath), "kj.config.yml")))?.sonarqube ?? {};
+  return { token: project.token || global.token, admin_password: project.admin_password || global.admin_password };
+}
 
 /** HU-5557: no kj.config.yml holds a secret; a Sonar one goes to the home first (a withheld one never; a repo yml's never over a differing one in effect, ADR 0078). @returns {Promise<{strippedSecrets: string[], notKeptSecrets: string[]}>} */
 export async function writeConfig(configPath, config) {
   await ensureDir(path.dirname(configPath));
   const sanitized = stripRuntimeOnlyKeys(config);
   const repo = isRepoConfig(configPath);
-  const outranking = repo ? (await loadGlobalConfigFile())?.sonarqube ?? {} : {};
+  const outranking = repo ? await outrankingSonar(configPath) : {};
   const notKeptSecrets = await keepSonarSecrets(sanitized?.sonarqube ?? {}, { replace: !repo, outranking }); // throws, with this file untouched, when the home cannot keep it
   const toWrite = isProjectConfig(configPath) ? putBack(sanitized, config?.[WITHHELD]) : sanitized;
   const { out, stripped: strippedSecrets } = stripSecrets(toWrite, repo ? notKeptSecrets : []);
