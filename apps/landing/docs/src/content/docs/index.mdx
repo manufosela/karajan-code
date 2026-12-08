@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.51.0: three rejected reviews call Solomon, and team repos start in one step (current)
+### v5.52.0: an update migrates every project kj governs, and the size gate counts code and tests apart (current)
+
+Installing or updating kj now migrates the Karajan home and every project it governs, and the first kj command in a project the pass missed migrates it before its own work. The Sonar token and admin password move out of the kj ymls into the Karajan home, `kj.config.yml` stops travelling in git, and `kj doctor` flags what is left. The size gate counts code and tests apart: 200 net lines of code and 400 of tests.
+
+### v5.51.0: three rejected reviews call Solomon, and team repos start in one step
 
 After three rejected reviews on a branch, kj requires Solomon. Solomon reads the whole loop and rules approve, reject or a new approach; it never approves a change nobody reviewed, and the loop starts again after its ruling. `kj init` in a team repo asks only the personal choices, and `kj go` wires a team clone's hooks once. `kj models` lists the models each agent offers, weighs newer ones and flags retired or pinned ones. `kj test --retry` gives the review findings back to the tester. kj stage gains a list view that starts no 3D scene. A session can no longer loop on a Stop it cannot fix: the turn is held once and then ends with the notice.
 

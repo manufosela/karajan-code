@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.51.0: tres revisiones rechazadas llaman a Solomon, y los repos de equipo arrancan en un paso (actual)
+### v5.52.0: una actualización migra cada proyecto que gobierna kj, y el límite de tamaño cuenta aparte código y tests (actual)
+
+Instalar o actualizar kj migra ahora el home de Karajan y cada proyecto que gobierna, y el primer comando de kj en un proyecto que se quedó sin migrar lo migra antes de trabajar. El token y la contraseña de administración de Sonar salen de los yml de kj y pasan al home de Karajan, `kj.config.yml` deja de viajar en git y `kj doctor` avisa de lo que quede. El límite de tamaño cuenta aparte código y tests: 200 líneas netas de código y 400 de tests.
+
+### v5.51.0: tres revisiones rechazadas llaman a Solomon, y los repos de equipo arrancan en un paso
 
 Tras tres revisiones rechazadas en una rama, kj exige a Solomon. Solomon lee el bucle entero y decide aprobar, rechazar o un enfoque nuevo; nunca aprueba un cambio que nadie ha revisado, y tras su fallo el bucle vuelve a empezar. `kj init` en un repo de equipo pregunta solo lo personal, y `kj go` cablea una vez los hooks de un clon de equipo. `kj models` lista los modelos que ofrece cada agente, sopesa los nuevos y avisa de los retirados o fijados. `kj test --retry` devuelve al tester los hallazgos de la revisión. kj stage estrena una vista de lista que no arranca la escena 3D. Una sesión ya no puede embuclarse en un Stop que no puede arreglar: el turno se retiene una vez y luego termina con el aviso.
 
