@@ -14,7 +14,7 @@ describe("chooseRunner", () => {
   });
   it("runs pytest with a junit report, leaving no cache nor bytecode (HU-5340)", () => {
     expect(chooseRunner({ python: "[project]\ndependencies = ['pytest>=8']\n", reportFile }, ["test_x.py", "-y_test.py"])).toEqual({ name: "pytest", command: "pytest",
-      args: ["-p", "no:cacheprovider", "--rootdir=.", "-o", "junit_family=xunit1", "--junitxml=/tmp/r.json", "test_x.py", "./-y_test.py"], env: { PYTHONDONTWRITEBYTECODE: "1" } });
+      args: ["-p", "no:cacheprovider", "--rootdir=.", "--tb=long", "-o", "junit_family=xunit1", "--junitxml=/tmp/r.json", "test_x.py", "./-y_test.py"], env: { PYTHONDONTWRITEBYTECODE: "1" } });
   });
   it("knows no runner without a known Node runner or pytest", () => {
     expect([chooseRunner({ pkg: { devDependencies: { mocha: "^10" } }, python: "requests\n" }, files), chooseRunner({}, files)]).toEqual([null, null]);

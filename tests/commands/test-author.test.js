@@ -117,7 +117,7 @@ describe("kj test --card", () => {
     ["jest", "package.json", JSON.stringify({ devDependencies: { jest: "^30" } }), "tests/s.test.js", jestRed,
       { command: "npx", args: ["jest", "--ci", "--json", expect.stringMatching(/^--outputFile=/), "--runTestsByPath", "tests/s.test.js"] }],
     ["pytest", "requirements.txt", "pytest\n", "tests/test_s.py", pytestRed,
-      { command: "pytest", args: ["-p", "no:cacheprovider", "--rootdir=.", "-o", "junit_family=xunit1", expect.stringMatching(/^--junitxml=/), "tests/test_s.py"], env: { PYTHONDONTWRITEBYTECODE: "1" } }],
+      { command: "pytest", args: ["-p", "no:cacheprovider", "--rootdir=.", "--tb=long", "-o", "junit_family=xunit1", expect.stringMatching(/^--junitxml=/), "tests/test_s.py"], env: { PYTHONDONTWRITEBYTECODE: "1" } }],
   ])("runs %s tests and records them verified red (HU-5340)", async (_, file, text, test, runner, call) => {
     put(file, text); commit(); const d = deps(writer({ [test]: TEST })); d.runTestFiles.mockImplementation(runner);
     expect(await run(d)).toMatchObject({ ok: true, red: "verified" });

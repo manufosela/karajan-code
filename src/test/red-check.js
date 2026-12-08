@@ -11,7 +11,8 @@ export function chooseRunner({ pkg = null, python = "", reportFile }, files) {
   if (hasDep(pkg, "vitest")) return { name: "vitest", command: "npx", args: ["vitest", "run", "--reporter=json", `--outputFile=${reportFile}`, ...asArgs(files)] };
   if (hasDep(pkg, "jest")) return { name: "jest", command: "npx", args: ["jest", "--ci", "--json", `--outputFile=${reportFile}`, "--runTestsByPath", ...asArgs(files)] };
   if (/\bpytest\b/.test(python)) {
-    const args = ["-p", "no:cacheprovider", "--rootdir=.", "-o", "junit_family=xunit1", `--junitxml=${reportFile}`, ...asArgs(files)];
+    const args = ["-p", "no:cacheprovider", "--rootdir=.", "--tb=long", // wins over the project's addopts: only the long traceback ends a failure in `path:line: AssertionError`, what ASSERTED.pytest reads
+      "-o", "junit_family=xunit1", `--junitxml=${reportFile}`, ...asArgs(files)];
     return { name: "pytest", command: "pytest", args, env: { PYTHONDONTWRITEBYTECODE: "1" } }; // no cache, no __pycache__: the run must not change the tree
   }
   return null;
