@@ -65,7 +65,7 @@ Register each one with `kj handoff add '<exact command>' --why '<what for>'`, wa
 
 - A choice the card's acceptance criteria do not cover is your user's: `kj adr add` it as
   proposed and ask, with your recommendation. Never bury it in a PR.
-- About 150 net lines per PR, 200 at most: split before committing, not at the gate. Human docs
+- About 150 net lines of code per PR, 200 at most, and tests apart, up to 400: split before committing. Human docs
   do not count; AGENTS.md, templates and skills do. A file with its own line budget in its tests
   is fitted into it, never raised.
 

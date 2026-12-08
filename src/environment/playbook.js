@@ -45,7 +45,7 @@ function trackingLine(stateBackend, boardName) {
 // AB-C2 (KJC-TSK-0653): outcome-first — invariants over step scripts.
 // Frontier models choose their own path best; what they need explicit are
 // the limits. The git gates enforce these regardless of what any brain does.
-const playbookBody = (stateBackend, boardName, panel, { ideal, max }, commits) => `# Karajan method (v4)
+const playbookBody = (stateBackend, boardName, panel, { ideal, max, testMax }, commits) => `# Karajan method (v4)
 
 You are the orchestrator; Karajan governs. A task is DONE when its
 done-statement is literally true, the full suite is green, and every commit
@@ -77,7 +77,8 @@ ${panel ? `${panel}\n` : ""}- Security findings are never overridable — not ev
 - A design decision the card's AC don't cover belongs to the USER: record
   it as a proposed ADR (\`kj adr add\`) and ask — never bury it in a PR
   bullet. Diff size: ~${ideal} net lines of code is the ideal, up to ${max} is
-  allowed without asking, above ${max} partition, always.
+  allowed without asking, above ${max} partition, always; tests have their own budget, up to
+  ${testMax} net lines: atomic means one purpose.
 - A non-trivial plan names at least two approaches — one as if the
   codebase didn't exist — and says why the winner won. Following the
   legacy line is a choice, never a default.
@@ -92,10 +93,8 @@ ${panel ? `${panel}\n` : ""}- Security findings are never overridable — not ev
   from \`--git-common-dir\`.
 
 Commands: \`kj rag query\` · \`kj brief <role>\` (triage, planner, researcher,
-architect, tester, security, audit, board) · \`kj hu add|move|list\` ·
-\`kj worktree start|list|done\` · \`kj adr add|list\` ·
-\`kj review --staged\` · \`kj review --check\` · \`kj solomon --position\` ·
-\`kj agent run <agent>\` · \`kj report\` · \`kj check\`
+architect, tester, security, audit, board) · \`kj hu add|move|list\` · \`kj worktree start|list|done\` · \`kj adr add|list\` ·
+\`kj review --staged\` · \`kj review --check\` · \`kj solomon --position\` · \`kj agent run <agent>\` · \`kj report\` · \`kj check\`
 
 A kj gate stopped you? The working-with-karajan skill says how to go on. Hit a kj bug or friction? Diagnose it and file it upstream with
 \`kj report-issue\` (sanitized; ask your user before \`--publish\`). kj announces a newer version?
@@ -110,6 +109,7 @@ kj's human acts (\`kj harden --commit\`, \`kj rules approve\`, \`kj identity enr
 const prSize = (config) => ({
   ideal: config?.method_gates?.pr_size_warn ?? DEFAULTS.method_gates.pr_size_warn,
   max: config?.method_gates?.pr_size_max ?? DEFAULTS.method_gates.pr_size_max,
+  testMax: config?.method_gates?.pr_test_size_max ?? DEFAULTS.method_gates.pr_test_size_max,
 });
 
 export function renderPlaybook({ stateBackend = "hu-board", boardName = null, config = null, commitConvention = "conventional" } = {}) {
