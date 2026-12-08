@@ -2,4 +2,5 @@
 export { createLinearManager, createManager } from "./manager.js";
 export { validateConfig } from "./config.js";
 export { createClient } from "./client.js";
+export { deleteLinearCredentials, linearCredentialsPath, readLinearCredentials, writeLinearCredentials } from "./credentials.js";
 export { BoardOfflineError, BoardRejectedError, HuClaimedError, isOffline, isRefusal } from "./board-errors.js";

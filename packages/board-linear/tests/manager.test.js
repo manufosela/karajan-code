@@ -1,4 +1,6 @@
 // HU-3334: the Linear manager against the story contract; Linear is a fake fetch (no network, no key), documents told apart by their text in Q.
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createLinearManager, createManager, isRefusal } from "../src/index.js";
 import { Q } from "../src/queries.js";
@@ -130,7 +132,9 @@ describe("Linear manager, failures", () => {
   };
 
   it("without the key it fails naming LINEAR_API_KEY", () => {
-    expect(() => createManager({ config, env: {}, fetch: fakeLinear().fetch })).toThrow(/LINEAR_API_KEY/);
+    // HU-5617: a kj home with no sign-in, never the real ~/.karajan of whoever runs the suite.
+    const env = { KARAJAN_HOME: join(tmpdir(), `kj-linear-no-sign-in-${process.pid}`) };
+    expect(() => createManager({ config, env, fetch: fakeLinear().fetch })).toThrow(/LINEAR_API_KEY/);
   });
 
   it("a 403 is a refusal that does not echo the key", async () => {

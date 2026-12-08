@@ -3,14 +3,22 @@ import { BoardOfflineError, BoardRejectedError } from "./board-errors.js";
 
 const URL = "https://api.linear.app/graphql";
 
-export function createClient({ apiKey, fetch = globalThis.fetch }) {
-  if (!apiKey) throw new BoardRejectedError("Linear needs the key in the LINEAR_API_KEY environment variable");
-  const clean = (text) => String(text).split(apiKey).join("[redacted]");
+// HU-5617: LINEAR_API_KEY goes raw as before; else getToken() is asked before each request and its token goes as
+// Bearer, so the token stored now is the one sent.
+export function createClient({ apiKey, getToken, fetch = globalThis.fetch }) {
+  if (!apiKey && typeof getToken !== "function") throw new BoardRejectedError("Linear needs the key in the LINEAR_API_KEY environment variable");
+  const credential = async () => {
+    if (apiKey) return { secret: apiKey, authorization: apiKey };
+    const token = await getToken();
+    return { secret: token, authorization: `Bearer ${token}` };
+  };
 
   return async (query, variables = {}) => {
+    const { secret, authorization } = await credential();
+    const clean = (text) => String(text).split(secret).join("[redacted]");
     let res;
     try {
-      res = await fetch(URL, { method: "POST", headers: { "content-type": "application/json", authorization: apiKey }, body: JSON.stringify({ query, variables }) });
+      res = await fetch(URL, { method: "POST", headers: { "content-type": "application/json", authorization }, body: JSON.stringify({ query, variables }) });
     } catch (err) {
       throw new BoardOfflineError(`Linear unreachable: ${clean(err.message)}`);
     }

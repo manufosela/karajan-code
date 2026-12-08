@@ -1,6 +1,7 @@
 // HU-3334 (epic #3332, ADR 0029): Linear as a task manager of the story contract, over the client of part 1.
 import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "./client.js";
+import { storedLinearToken } from "./credentials.js";
 import { validateConfig } from "./config.js";
 import { Q } from "./queries.js";
 import { BoardRejectedError, HuClaimedError } from "./board-errors.js";
@@ -24,9 +25,9 @@ const STATUS_OF_TYPE = { triage: "pending", backlog: "pending", unstarted: "pend
 // HU-4934: Linear may answer a read right after a write with the old value; the waits (ms) before reading again.
 const SETTLE_WAITS_MS = [250, 500, 1000, 2000];
 
-export function createLinearManager({ config: raw, apiKey, fetch, warn = console.warn, sleep = delay }) {
+export function createLinearManager({ config: raw, apiKey, getToken, fetch, warn = console.warn, sleep = delay }) {
   const config = validateConfig(raw);
-  const gql = createClient({ apiKey, fetch });
+  const gql = createClient({ apiKey, getToken, fetch });
   const idPattern = new RegExp(`^${config.team.replaceAll(/\W/g, String.raw`\$&`)}-\\d+$`, "i");
   const holders = Object.fromEntries(Object.entries(config.users).map(([who, email]) => [email.toLowerCase(), who]));
   // The team and label ids, resolved once per manager; a failure is not remembered.
@@ -141,4 +142,11 @@ export function createLinearManager({ config: raw, apiKey, fetch, warn = console
   };
 }
 
-export const createManager = ({ config, env = process.env, fetch, warn } = {}) => createLinearManager({ config, apiKey: env.LINEAR_API_KEY, fetch, warn });
+// HU-5617 (ADR 0079): LINEAR_API_KEY wins; else the token kj login linear stored, which needs no variable.
+export function createManager({ config, env = process.env, fetch, warn } = {}) {
+  if (env.LINEAR_API_KEY) return createLinearManager({ config, apiKey: env.LINEAR_API_KEY, fetch, warn });
+  storedLinearToken({ env }); // no sign-in fails here, so kj doctor and kj hu backend say how to get one
+  // Asked before each request, so a token rewritten in the kj home is the one sent; HU-5618 refreshes it here.
+  const getToken = async () => storedLinearToken({ env });
+  return Object.assign(createLinearManager({ config, getToken, fetch, warn }), { credentials: [] });
+}
