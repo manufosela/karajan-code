@@ -55,9 +55,10 @@ function homeFromExistingEntry(entry) {
 
 /**
  * Precedence: KARAJAN_HOME → KJ_HOME (deprecated) → the existing entry's home
- * → the instances registry → `~/.karajan` (where the CLI defaults, KJC-BUG-0179).
+ * → the instances registry → kj's own default (`~/.karajan` where the CLI defaults, KJC-BUG-0179;
+ * an isolated home under vitest), so the registrations and the install pass name one home (HU-5558).
  */
-async function resolveKjHome(existingEntry) {
+async function resolveKjHome(getKarajanHome, existingEntry) {
   if (process.env.KARAJAN_HOME) return process.env.KARAJAN_HOME;
   if (process.env.KJ_HOME) return process.env.KJ_HOME;
   const previous = homeFromExistingEntry(existingEntry);
@@ -72,7 +73,7 @@ async function resolveKjHome(existingEntry) {
   } catch {
     // No registry yet — use default
   }
-  return path.join(os.homedir(), ".karajan");
+  return getKarajanHome();
 }
 
 const isPlainObject = (value) => Object.prototype.toString.call(value) === "[object Object]";
@@ -89,13 +90,17 @@ function parseClaudeConfig(text) {
   return config;
 }
 
-async function registerClaudeMcp({ readIfPresent, writeFileAtomic }) {
+/** ~/.claude.json as read, and the home resolved with its entry before anything is written (HU-5558). */
+async function readClaudeConfig({ readIfPresent, getKarajanHome }) {
   const text = await readIfPresent(CLAUDE_JSON_PATH);
   const config = text === null ? {} : parseClaudeConfig(text);
-  const kjHome = await resolveKjHome(config.mcpServers?.["karajan-mcp"]);
+  return { text, config, kjHome: await resolveKjHome(getKarajanHome, config.mcpServers?.["karajan-mcp"]) };
+}
+
+async function registerClaudeMcp({ text, config }, kjHome, { writeFileAtomic }) {
   setClaudeEntry(config, kjHome);
   await writeFileAtomic(CLAUDE_JSON_PATH, `${JSON.stringify(config, null, 2)}\n`, text);
-  return kjHome;
+  return true;
 }
 
 /** A file that cannot be updated stays as it is, said in one line, and the other still registers. */
@@ -124,13 +129,14 @@ function setClaudeEntry(config, kjHome) {
 
 /** All that registering needs beyond Node, loaded before anything is written. */
 async function loadTools() {
-  const [{ tomlPath }, codex, { parse }, files] = await Promise.all([
+  const [{ tomlPath }, codex, { parse }, files, { getKarajanHome }] = await Promise.all([
     import("./toml-value.js"),
     import("./codex-mcp-block.js"),
     import("smol-toml"),
-    import("../packages/ai-trash/src/atomic-write.js")
+    import("../packages/ai-trash/src/atomic-write.js"),
+    import("karajan-core/paths")
   ]);
-  return { ...codex, ...files, tomlPath, parse };
+  return { ...codex, ...files, tomlPath, parse, getKarajanHome };
 }
 
 async function setupCodexMcp(configPath, kjHome, { tomlPath, markedCodexBlock, upsertCodexMcpBlock, parse, readIfPresent, writeFileAtomic }) {
@@ -177,22 +183,27 @@ async function main() {
     return;
   }
   const tools = await loadTools();
-  const claudeHome = await leaveUntouchedOnError(CLAUDE_JSON_PATH, () => registerClaudeMcp(tools));
+  // The home comes from ~/.claude.json as read, never from its write: a failed write keeps it; an unreadable file names none.
+  const claude = await leaveUntouchedOnError(CLAUDE_JSON_PATH, () => readClaudeConfig(tools));
+  const kjHome = claude?.kjHome ?? await resolveKjHome(tools.getKarajanHome); // the one home both registrations name and the install pass migrates
+  const inClaude = claude !== null && await leaveUntouchedOnError(CLAUDE_JSON_PATH, () => registerClaudeMcp(claude, kjHome, tools));
   const codexPath = path.join(os.homedir(), ".codex", "config.toml");
-  const inCodex = await leaveUntouchedOnError(codexPath, async () => setupCodexMcp(codexPath, claudeHome ?? await resolveKjHome(), tools));
+  const inCodex = await leaveUntouchedOnError(codexPath, async () => setupCodexMcp(codexPath, kjHome, tools));
 
-  const registered = [claudeHome && "Claude Code", inCodex && "Codex"].filter(Boolean).join(" and ");
+  const registered = [inClaude && "Claude Code", inCodex && "Codex"].filter(Boolean).join(" and ");
   if (registered) console.log(`karajan-mcp registered in ${registered}.`);
-  await migrateGoverned();
+  await migrateGoverned(kjHome);
 }
 
 // HU-5558: the home and every project it governs are migrated; a failure is said in one line, never fails npm.
 // A copy of this script without kj's sources (only the registration's files) has no migrations to run.
+// It runs on the one home the registrations resolved, so it never migrates a home they do not name.
 const GOVERNED_MIGRATIONS = path.join(ROOT_DIR, "src", "migrations", "governed.js");
-async function migrateGoverned() {
+async function migrateGoverned(home) {
   if (!existsSync(GOVERNED_MIGRATIONS)) return;
   try {
-    await (await import("../src/migrations/governed.js")).migrateGoverned();
+    const [{ migrateGoverned: migrate }, { withKarajanHome }] = await Promise.all([import("../src/migrations/governed.js"), import("../src/utils/paths.js")]);
+    await withKarajanHome(home, migrate);
   } catch (error) {
     process.stderr.write(`karajan: migrations not run (${String(error?.message).split("\n")[0]}); each project migrates on its first kj command\n`);
   }
