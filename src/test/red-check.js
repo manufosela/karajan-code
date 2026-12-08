@@ -1,9 +1,10 @@
 // HU-5332: which runner runs the tester's files, and whether its report proves they fail before the code exists. Pure: nothing runs here.
-// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607) are each read from their own failure format.
+// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606) are each read from their own failure format.
 import { existsSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { readDartTests } from "./dart-report.js";
 import { readTestcases } from "./junit-report.js";
+import { swiftRunner, swiftTests } from "./swift-report.js";
 const asArgs = (files) => files.map((f) => (f.startsWith("-") ? `./${f}` : f)); // a file starting with "-" would read as an option
 const hasDep = (pkg, name) => Boolean(pkg?.dependencies?.[name] || pkg?.devDependencies?.[name]);
 
@@ -96,6 +97,7 @@ export function chooseRunner({ pkg = null, python = "", composer = null, has = (
   if (jvm) return jvm;
   const dart = dartRunner(has, source, files, reportFile);
   if (dart) return dart;
+  if (files.every((f) => f.endsWith(".swift"))) return swiftRunner(has, files, reportFile); // no other runner reads Swift
   // first: a PHP project may also have vitest for its front end
   // no result cache: phpunit.xml may ask for one, and kj test refuses a run that changes files
   // PHPUnit 10+ runs every file given; PHPUnit 9 runs only the first, and the others come out unverified, never red
@@ -190,7 +192,7 @@ function missingClass({ type, text }, file, root, autoload) {
   const path = relative(root, targets[0]);
   return path.split(sep)[0] === ".." || targets.some((t) => existsSync(t)) ? null : path;
 }
-const notRun = (runner, file) => ({ verdict: "unverified", reason: `${runner}'s report has no test for ${file}${runner in JVM ? " (does the test code compile?)" : ""}` });
+const notRun = (runner, file) => ({ verdict: "unverified", reason: `${runner}'s report has no test for ${file}${runner in JVM || runner === "swift" ? " (does the test code compile?)" : ""}` });
 /** A passed run (exit 0) is green only when every file has a passed test: one the report lacks never ran (unverified), a skipped-only one is an error. */
 function judgePassed(runner, files, ownCases) {
   const verdicts = files.map((file) => {
@@ -268,6 +270,19 @@ function classifyDart({ runner, exitCode, report, files, root }) {
   const ownTests = (file) => tests.filter((t) => t.path && resolve(root, t.path) === resolve(root, file));
   return byExit(exitCode, files.map((file) => judgeDart(file, ownTests(file), runner)));
 }
+/** A failed Swift test is an assertion only when it has issues and every one is (XCTest's, or Swift Testing's). */
+const SWIFT_ASSERTION = /^(?:XCT\w+ failed|failed - |Expectation failed:|Issue recorded)/;
+const swiftAsserted = ({ issues }) => issues.length > 0 && issues.every((issue) => SWIFT_ASSERTION.test(issue));
+function judgeSwift(file, own) {
+  if (!own.length) return notRun("swift", file);
+  const failed = own.filter((t) => t.result === "failed");
+  if (!failed.every(swiftAsserted)) return untold(file);
+  return judge(file, failed.length, count(own, (t) => t.result === "passed"));
+}
+function classifySwift({ exitCode, report, files, types }) {
+  const testsOf = swiftTests(report, Object.values(types));
+  return byExit(exitCode, files.map((file) => judgeSwift(file, testsOf(types[file]))));
+}
 function judgePytest(file, cases, root) {
   const own = casesOf(file, cases, root);
   if (!own.length) return notRun("pytest", file);
@@ -280,9 +295,9 @@ const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytes
 /** A JVM report (one entry per report directory) with every entry null is no report. */
 const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
 /** A run judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
-export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {} }) {
+export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {}, types = {} }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
-  const byReport = runner === "phpunit" || runner in JVM || DART.has(runner); // their passed run is read from the report too
+  const byReport = runner === "phpunit" || runner in JVM || DART.has(runner) || runner === "swift"; // their passed run is read from the report too
   if (exitCode === 0 && !byReport) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
   const empty = isEmptyJvm(runner, report);
@@ -291,6 +306,7 @@ export function classify({ runner = "vitest", exitCode, report, files, root = "/
   if (empty || !report) return error(`${runner} wrote no report (exit ${exitCode})`);
   if (runner === "vitest" || runner === "jest") return worst(ownEntries(report, files, root).map((f) => judgeEntry(f, root, runner)));
   if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
+  if (runner === "swift") return classifySwift({ exitCode, report, files, types });
   if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes });
   const cases = readTestcases(report);
   const judged = worst(files.map((file) => judgePytest(file, cases, root)));

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
 import { expectFailure, lines, loaded } from "../test/_dart-events.js";
+import { XCTEST } from "../test/_swift-output.js";
 
 let repo, logger;
 const TEST = "import { it } from 'vitest';\n";
@@ -130,6 +131,29 @@ describe("kj test --card", () => {
     d.runTestFiles.mockImplementation(({ args }) => { writeFileSync(args[2].slice("json:".length), lines(...loaded("test/calc_test.dart"), ...expectFailure(1))); return { exitCode: 1, output: "" }; });
     expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
     expect(d.runTestFiles).toHaveBeenCalledWith({ command: "dart", args: ["test", "--file-reporter", expect.stringMatching(/^json:.+report$/), "test/calc_test.dart"], cwd: repo });
+  });
+  it("runs swift tests in Tests/ and records them verified red from the console (HU-5606)", async () => {
+    put("Package.swift", "// swift-tools-version:6.0\n"); commit();
+    const d = deps(writer({ "Tests/CalcTests/RedTests.swift": "import XCTest\n" }));
+    d.runTestFiles.mockReturnValue({ exitCode: 1, output: XCTEST.red });
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledWith({ command: "swift", args: ["test", "--xunit-output", expect.stringMatching(/report\.xml$/), "--filter", "^CalcTests\\.RedTests/"], cwd: repo });
+  });
+  it("reads Swift Testing's xunit beside the report (HU-5606)", async () => {
+    put("Package.swift", "// swift-tools-version:6.0\n"); commit();
+    const d = deps(writer({ "Tests/CalcTests/ExpectTests.swift": "import Testing\n" }));
+    d.runTestFiles.mockImplementation(({ args }) => {
+      writeFileSync(args[2].replace(/\.xml$/, "-swift-testing.xml"), '<testcase classname="CalcTests.ExpectTests" name="e()"><failure message="Expectation failed: 1 == 2" /></testcase>');
+      return { exitCode: 1, output: "" };
+    });
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+  });
+  it("leaves .swift tests without Package.swift unverified, naming Xcode (HU-5606)", async () => {
+    const d = deps(writer({ "Tests/CalcTests/RedTests.swift": "import XCTest\n" }));
+    const warn = vi.spyOn(logger, "warn");
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("an Xcode project needs macOS and xcodebuild, which kj does not run yet"));
+    expect(d.runTestFiles).not.toHaveBeenCalled();
   });
   const phpunitRed = ({ args }) => { writeFileSync(args[2], `<testsuite><testcase name="t" file="${join(repo, "tests/STest.php")}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">x</failure></testcase></testsuite>`); return { exitCode: 1, output: "" }; };
   it("runs phpunit tests and records them verified red (HU-5603)", async () => {

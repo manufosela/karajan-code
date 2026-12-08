@@ -26,7 +26,7 @@ const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a fil
 };
 const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, resolveRagContext, pinnedCommands, runTestFiles, takeCard };
 const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
-const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "__tests__", "spec"].includes(dir) || dir.startsWith("androidTest")) || isTestName(path.split("/").at(-1));
+const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "Tests", "__tests__", "spec"].includes(dir) || dir.startsWith("androidTest")) || isTestName(path.split("/").at(-1));
 
 export async function testAuthorCommand({ config, logger, flags = {}, deps = {} }) {
   const d = { ...DEFAULT_DEPS, ...deps };
@@ -145,23 +145,30 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     const has = (name) => fs.existsSync(join(projectDir, name));
     const source = (path) => readSource(join(projectDir, path));
     const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, source, reportFile }, paths);
-    if (!runner) return unverified(logger, "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart or flutter) in this project");
+    if (!runner) return unverified(logger, noRunner(paths, has));
     const since = touchedAt(join(dir, "started"));
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
     if (errorCode === "ENOENT") return unverified(logger, `${runner.command} is not installed or not on the PATH`);
-    const report = runner.reportDirs ? junitReports({ root: cwd, dirs: runner.reportDirs, since, logger }) : readReport(reportFile, runner.name);
+    const report = runReport({ runner, reportFile, output, root: cwd, since, logger });
     const offline = output.includes("No connected devices") ? (runner.instrumented ?? []) : []; // HU-5605: those never ran; the other files are still judged
     if (offline.length) unverified(logger, "no Android device or emulator is connected, so the instrumented tests did not run");
     const files = paths.filter((path) => !offline.includes(path));
     if (!files.length) return { status: "unverified" };
-    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes });
+    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes, types: runner.types });
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
     return { error: verdict === "green" ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}` };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-const touchedAt = (file) => { fs.writeFileSync(file, ""); return fs.statSync(file).mtimeMs; }; // the filesystem's own clock: Date.now() can be ahead of the mtime of a file written right after it
+const noRunner = (paths, has) => (paths.every((p) => p.endsWith(".swift")) && !has("Package.swift")
+  ? "an Xcode project needs macOS and xcodebuild, which kj does not run yet"
+  : "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart, flutter or swift) in this project");
+function runReport({ runner, reportFile, output, root, since, logger }) {
+  if (runner.name === "swift") return { output, xunit: readText(`${reportFile}-swift-testing.xml`) || null }; // HU-5606: XCTest is only in the console
+  return runner.reportDirs ? junitReports({ root, dirs: runner.reportDirs, since, logger }) : readReport(reportFile, runner.name);
+}
+const touchedAt =(file) => { fs.writeFileSync(file, ""); return fs.statSync(file).mtimeMs; }; // the filesystem's own clock: Date.now() can be ahead of the mtime of a file written right after it
 const junitReports = ({ dirs, ...at }) => Object.fromEntries(dirs.map((dir) => [dir, reportsIn({ ...at, dir }).join("\n") || null])); // HU-5604: the runner's report directories, the only places read: each one's reports joined, null when none
 function reportsIn({ root, dir, since, logger }) { // the TEST-*.xml this run wrote in dir. A link's Dirent is no file: never followed
   try { // a module whose run wrote nothing has no directory; one kj cannot read holds none, said, and the others are still read
