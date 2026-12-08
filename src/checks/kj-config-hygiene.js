@@ -50,8 +50,10 @@ const gitFailure = (sub, r) => (r.error ? `git ${sub} could not run (${r.error.c
 const gitErrorProblem = (projectDir, error) => ({ detail: `${error}, so kj cannot tell whether git keeps ${PROJECT_CONFIG} out`,
   fix: `See why with git -C ${shellQuote(projectDir)} status, fix it, then run kj doctor again` });
 // Like every fix here, it names the project's directory: pasted anywhere, it untracks this config, never one in the shell's own checkout.
+/** @param {string} projectDir @returns {string} the command that untracks the project config, keeping the file on disk */
+export const untrackConfigCommand = (projectDir) => `git -C ${shellQuote(projectDir)} rm --cached -- ${PROJECT_CONFIG}`;
 const trackedProblem = (projectDir) => ({ detail: `git tracks ${PROJECT_CONFIG}`,
-  fix: `Stop tracking it (git rm --cached keeps the file on disk), then run kj doctor again: git -C ${shellQuote(projectDir)} rm --cached -- ${PROJECT_CONFIG}` });
+  fix: `Stop tracking it (git rm --cached keeps the file on disk), then run kj doctor again: ${untrackConfigCommand(projectDir)}` });
 // Appended, the rule is its file's last match: it wins, editing no other line. git skips a symlink, which >> writes through: rm drops just the link.
 function appendFix(rule, target) {
   const append = `printf '\\n%s\\n' ${shellQuote(rule)} >> ${shellQuote(target)}`;
