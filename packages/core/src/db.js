@@ -10,7 +10,8 @@ import { createRequire } from "node:module";
 // node:sqlite emits a one-time ExperimentalWarning on load that would leak
 // into every kj command's output. Swallow ONLY that warning, only during
 // the import — anything else still reaches the user.
-const require = createRequire(import.meta.url);
+// Not named `require`: the SEA build spells import.meta.url as require("node:url")…, which a local `require` shadows.
+const requireBuiltin = createRequire(import.meta.url);
 const { DatabaseSync } = (() => {
   const original = process.emitWarning;
   process.emitWarning = (warning, ...rest) => {
@@ -19,7 +20,7 @@ const { DatabaseSync } = (() => {
     return original.call(process, warning, ...rest);
   };
   try {
-    return require("node:sqlite");
+    return requireBuiltin("node:sqlite");
   } finally {
     process.emitWarning = original;
   }

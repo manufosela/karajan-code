@@ -10,6 +10,7 @@ import { identityCommand } from "../commands/identity.js";
 import { securityCommand } from "../commands/security.js";
 import { handoffCommand } from "../commands/handoff.js";
 import { linkCommand } from "../commands/link.js";
+import { migrateGoverned } from "../migrations/governed.js";
 import { policyCommand } from "../commands/policy.js";
 import { claimsCommand, claimsGateCommand } from "../commands/claims.js";
 import { continuationGateCommand } from "../commands/continuation.js";
@@ -1260,6 +1261,12 @@ export function registerMeta(program, { pkgVersion }) {
       const result = await performSelfUpdate({ currentVersion: pkgVersion });
       if (!result.ok) process.exit(1);
     });
+
+  // HU-5558: kj update runs it with the kj it just installed, so the new kj's migrations run.
+  program
+    .command("migrate", { hidden: true })
+    .description("Run the pending migrations on the Karajan home and every project it governs")
+    .action(() => migrateGoverned());
 
   program
     .command("board [action]")

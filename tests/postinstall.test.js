@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { tomlPath } from "../scripts/toml-value.js";
 
@@ -22,18 +22,20 @@ async function copyPackage(root, { withDeps = true } = {}) {
   await fs.mkdir(path.dirname(path.join(root, ATOMIC_WRITE)), { recursive: true });
   await fs.copyFile(path.join(REPO_DIR, ATOMIC_WRITE), path.join(root, ATOMIC_WRITE));
   if (!withDeps) return;
-  // The script's only dependency, linked so the copy resolves it as an installed package would.
+  // The script's only dependencies, linked so the copy resolves them as an installed package would.
   await fs.mkdir(path.join(root, "node_modules"), { recursive: true });
   await fs.symlink(SMOL_TOML_DIR, path.join(root, "node_modules", "smol-toml"), "junction");
+  await fs.symlink(path.join(REPO_DIR, "packages", "core"), path.join(root, "node_modules", "karajan-core"), "junction");
 }
 
 // A `null` value UNSETS the variable for the child (the machine running the
-// suite may carry KARAJAN_HOME / KJ_HOME in its own env).
-function runScript(env = {}) {
+// suite may carry KARAJAN_HOME / KJ_HOME in its own env, and vitest sets VITEST:
+// the child is an install whose home is its fake HOME unless the test says otherwise).
+function runScript(env = {}, script = SCRIPT) {
   return new Promise((resolve) => {
-    const merged = { ...process.env, KARAJAN_HOME: null, KJ_HOME: null, npm_config_global: "true", ...env };
+    const merged = { ...process.env, KARAJAN_HOME: null, KJ_HOME: null, VITEST: null, npm_config_global: "true", ...env };
     for (const [key, value] of Object.entries(merged)) if (value === null) delete merged[key];
-    const child = spawn("node", [SCRIPT], {
+    const child = spawn("node", [script], {
       cwd: ROOT_DIR,
       env: merged
     });
@@ -173,6 +175,72 @@ describe("postinstall", () => {
       const entry = JSON.parse(await fs.readFile(claudeJson, "utf8")).mcpServers["karajan-mcp"];
       expect(entry.env.KARAJAN_HOME).toBe(path.join(fakeHome, ".karajan"));
       expect(stderr).toMatch(/some-repo[\\/]\.karajan is a project's \.karajan, not a Karajan home/);
+    });
+
+    // HU-5558: a copy of the package with kj's real migrations; a custom home and the default one, each governing a repo
+    // whose .gitignore still re-includes the shared kj.config.yml; and a Claude entry that records the custom home.
+    const reinclude = ".karajan/*\n!.karajan/kj.config.yml\n";
+    async function installWithGovernedHomes() {
+      const pkg = path.join(tmpDir, "full-package");
+      const [customHome, defaultHome] = [path.join(tmpDir, "custom-home"), path.join(fakeHome, ".karajan")];
+      await copyPackage(pkg);
+      await fs.symlink(path.join(REPO_DIR, "src"), path.join(pkg, "src"), "junction"); // the real migrations
+      const governedRepo = async (home, name) => {
+        const repo = path.join(tmpDir, name);
+        execFileSync("git", ["init", "-q", repo]);
+        await fs.writeFile(path.join(repo, ".gitignore"), reinclude, "utf8");
+        await fs.mkdir(home, { recursive: true });
+        await fs.writeFile(path.join(home, "trusted-repos.json"), JSON.stringify({ [path.join(repo, ".git")]: { digest: null, at: "2026-12-08T00:00:00.000Z", how: "asked" } }), "utf8");
+        return repo;
+      };
+      const repos = [await governedRepo(customHome, "custom-repo"), await governedRepo(defaultHome, "default-repo")];
+      await fs.writeFile(claudeJson, JSON.stringify({ mcpServers: { "karajan-mcp": { command: "node", args: ["x"], env: { KARAJAN_HOME: customHome } } } }), "utf8");
+      const gitignores = () => Promise.all(repos.map((repo) => fs.readFile(path.join(repo, ".gitignore"), "utf8")));
+      return { script: path.join(pkg, "scripts", "postinstall.js"), customHome, defaultHome, gitignores };
+    }
+
+    // HU-5558 (PR #5596): the install pass migrates the home the registration resolved, not kj's default one,
+    // also when the install inherits VITEST (kj's default is then an isolated home).
+    it.each([["the shell sets none", {}], ["the install inherits VITEST", { VITEST: "true" }]])("migrates the projects of the home the existing entry records when %s, and leaves the default home alone", async (_label, env) => {
+      const { script, customHome, defaultHome, gitignores } = await installWithGovernedHomes();
+
+      const { code } = await runScript({ HOME: fakeHome, ...env }, script);
+
+      expect(code).toBe(0);
+      expect(await gitignores()).toEqual([".karajan/*\n", reinclude]);
+      await expect(fs.access(path.join(customHome, "migrations.json"))).resolves.toBeUndefined();
+      await expect(fs.access(path.join(defaultHome, "migrations.json"))).rejects.toThrow();
+    });
+
+    // HU-5558 (review of PR #5596): the home is resolved before ~/.claude.json is written, so a file kj can read but not
+    // write keeps the home its entry records for Codex and the install pass; only the message leaves Claude Code out.
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("when the Claude config cannot be written, Codex and the install pass still take the custom home its entry records", async () => {
+      const { script, customHome, gitignores } = await installWithGovernedHomes();
+      const entry = await fs.readFile(claudeJson, "utf8");
+      await fs.chmod(fakeHome, 0o555); // the file reads, but its atomic write cannot create its temp file beside it
+
+      const { code, stdout, stderr } = await runScript({ HOME: fakeHome }, script);
+      await fs.chmod(fakeHome, 0o755);
+
+      expect(code).toBe(0);
+      expect(await fs.readFile(claudeJson, "utf8")).toBe(entry);
+      expect(stderr).toContain(`${claudeJson} left untouched (EACCES`);
+      expect(stdout).toContain("karajan-mcp registered in Codex.");
+      expect(await fs.readFile(codexConfig, "utf8")).toContain(`KARAJAN_HOME = ${tomlPath(customHome)}`);
+      expect(await gitignores()).toEqual([".karajan/*\n", reinclude]);
+    });
+
+    // HU-5558: with no home named anywhere, the default is kj's own, isolated under vitest, never ~/.karajan.
+    it("under an inherited VITEST with no home named, both registrations record kj's isolated home", async () => {
+      const childTmp = path.join(tmpDir, "child-tmp");
+      await fs.mkdir(childTmp, { recursive: true });
+
+      const { code } = await runScript({ HOME: fakeHome, VITEST: "true", TMPDIR: childTmp, TMP: childTmp, TEMP: childTmp });
+
+      expect(code).toBe(0);
+      const registered = JSON.parse(await fs.readFile(claudeJson, "utf8")).mcpServers["karajan-mcp"].env.KARAJAN_HOME;
+      expect(path.relative(childTmp, registered)).toMatch(/^karajan-vitest-[^\\/]+[\\/]\.karajan$/);
+      expect(await fs.readFile(codexConfig, "utf8")).toContain(`KARAJAN_HOME = ${tomlPath(registered)}`);
     });
   });
 
