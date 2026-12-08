@@ -252,12 +252,12 @@ const isProjectConfig = (configPath) =>
 // KJC-TSK-1234 (ADR 0032): the same secret paths the pre-commit check refuses (SonarCloud's token
 // included), one list for both, so writing never keeps what committing would reject.
 // sonarcloud.token is a dead schema field (no resolver reads it), so stripping it loses nothing that works.
-function stripSecrets(config) {
+function stripSecrets(config, staying = []) {
   let out = config;
   const stripped = [];
   for (const [section, key] of SECRET_PATHS) {
     const block = out?.[section];
-    if (!block || typeof block !== "object" || block[key] == null) continue;
+    if (!block || typeof block !== "object" || block[key] == null || staying.includes(`${section}.${key}`)) continue;
     const kept = { ...block };
     delete kept[key];
     out = { ...out, [section]: kept };
@@ -266,12 +266,19 @@ function stripSecrets(config) {
   return { out, stripped };
 }
 
-/** HU-5557: no kj.config.yml holds a secret; a Sonar one goes to the home first (a withheld one never; a project yml's never over a held one). @returns {Promise<{strippedSecrets: string[], notKeptSecrets: string[]}>} */
+// HU-5567 (ADR 0078): a repo's project or local kj yml, whose Sonar secret stays put when it differs from the one in effect.
+const isRepoConfig = (configPath) => isProjectConfig(configPath)
+  || (path.basename(configPath) === "kj.config.local.yml" && path.basename(path.dirname(configPath)) === ".karajan");
+
+/** HU-5557: no kj.config.yml holds a secret; a Sonar one goes to the home first (a withheld one never; a repo yml's never over a differing one in effect, ADR 0078). @returns {Promise<{strippedSecrets: string[], notKeptSecrets: string[]}>} */
 export async function writeConfig(configPath, config) {
   await ensureDir(path.dirname(configPath));
   const sanitized = stripRuntimeOnlyKeys(config);
-  const notKeptSecrets = await keepSonarSecrets(sanitized?.sonarqube ?? {}, { replace: !isProjectConfig(configPath) }); // throws, with this file untouched, when the home cannot keep it
-  const { out, stripped: strippedSecrets } = stripSecrets(isProjectConfig(configPath) ? putBack(sanitized, config?.[WITHHELD]) : sanitized);
+  const repo = isRepoConfig(configPath);
+  const outranking = repo ? (await loadGlobalConfigFile())?.sonarqube ?? {} : {};
+  const notKeptSecrets = await keepSonarSecrets(sanitized?.sonarqube ?? {}, { replace: !repo, outranking }); // throws, with this file untouched, when the home cannot keep it
+  const toWrite = isProjectConfig(configPath) ? putBack(sanitized, config?.[WITHHELD]) : sanitized;
+  const { out, stripped: strippedSecrets } = stripSecrets(toWrite, repo ? notKeptSecrets : []);
   await fs.writeFile(configPath, yaml.dump(out, { lineWidth: 120 }), "utf8");
   return { strippedSecrets, notKeptSecrets };
 }
