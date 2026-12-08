@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.52.0] - 2026-12-08
+
+The kj ymls keep no secrets and travel with no repo: an update migrates every project kj governs, and the size gate counts code and tests apart.
+
+### Added
+- **Migrations on update** (ADR 0077, 0078): installing or updating kj migrates the Karajan home and every project it governs, and the first kj command in a project the pass missed migrates it before its own work. A per-project ledger in the home runs each migration once, one pass at a time under a lock; a failed one runs again next time and never fails the install (#5585, #5586, #5587, #5596).
+- **Sonar secrets live in the Karajan home**: a migration moves the Sonar token and admin password out of the kj ymls into `sonar-credentials.json` (0600); every reader finds them there, and a repo yml secret that differs from the one in effect stays put (#5562, #5568, #5573, #5574).
+- **kj.config.yml stays local**: `kj init` never re-includes it in git, and a migration retires the old `!.karajan/kj.config.yml` line; `kj doctor` flags a Sonar secret in a kj yml and a tracked kj.config.yml, with the command to fix it (#5560, #5565, #5566).
+- **The size gate counts code and tests apart**: 200 net lines of code and 400 of tests, in `kj pr-size`, the review gates, the Sentinel's notice and the CI's shrink-budget (#5588, #5592, #5594, #5595, #5597).
+
+### Fixed
+- `kj init` never advises keeping a Sonar secret in a yml, per field (#5563).
+- A tester's import of a module the card creates counts as a red test (#5575).
+- `kj hu start --json` prints one JSON document (#5584).
+- `kj code --retry` takes a review given as `--task-file` without a rejected verdict (#5555).
+- An assertion whose input alone changes is not taken for a weakened test (#5554).
+
 ## [5.51.0] - 2026-12-07
 
 Three rejected reviews call Solomon, team repos start in one step, and kj models keeps the panel's models current.
