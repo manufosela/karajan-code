@@ -26,7 +26,7 @@ const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a fil
 };
 const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, resolveRagContext, pinnedCommands, runTestFiles, takeCard };
 const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
-const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "__tests__", "spec"].includes(dir)) || isTestName(path.split("/").at(-1));
+const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "__tests__", "spec"].includes(dir) || dir.startsWith("androidTest")) || isTestName(path.split("/").at(-1));
 
 export async function testAuthorCommand({ config, logger, flags = {}, deps = {} }) {
   const d = { ...DEFAULT_DEPS, ...deps };
@@ -150,8 +150,12 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
     if (errorCode === "ENOENT") return unverified(logger, `${runner.command} is not installed or not on the PATH`);
     const report = runner.reportDirs ? junitReports({ root: cwd, dirs: runner.reportDirs, since, logger }) : readReport(reportFile, runner.name);
-    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files: paths, root: cwd, autoload: runner.autoload, classes: runner.classes });
-    if (verdict === "red") return { status: "verified" };
+    const offline = output.includes("No connected devices") ? (runner.instrumented ?? []) : []; // HU-5605: those never ran; the other files are still judged
+    if (offline.length) unverified(logger, "no Android device or emulator is connected, so the instrumented tests did not run");
+    const files = paths.filter((path) => !offline.includes(path));
+    if (!files.length) return { status: "unverified" };
+    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes });
+    if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
     return { error: verdict === "green" ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}` };

@@ -14,25 +14,46 @@ function psr4(composer) {
   return map;
 }
 
-const JVM_SOURCE = /^(?:(.*?)\/)?src\/[^/]+\/(?:java|kotlin)\/(?:.*\/)?([^/]+)\.(?:java|kt)$/;
-/** A Java or Kotlin file's module ("" for the root) and file name without extension, else null. */
+const JVM_SOURCE = /^(?:(.*?)\/)?src\/([^/]+)\/(?:java|kotlin)\/(?:.*\/)?([^/]+)\.(?:java|kt)$/;
+const inModule = (module, path) => (module ? `${module}/${path}` : path);
+const withoutComments = (code) => code.replaceAll(/(?:\/\*[\s\S]*?\*\/)|(?:\/\/.*$)/gm, "");
+/** A Java or Kotlin file's module ("" for the root), file name without extension and Android test kind, else null. */
 function jvmFile(file) {
-  const [, module = "", name] = JVM_SOURCE.exec(file) ?? [];
-  return name ? { file, module, name } : null;
+  const [, module = "", sourceSet, name] = JVM_SOURCE.exec(file) ?? [];
+  return name ? { file, module, name, kind: sourceSet.startsWith("androidTest") ? "instrumented" : "unit" } : null;
 }
+// HU-5605. Limit: only the debug variant. A project with product flavors has no testDebugUnitTest: the build fails, no report, unverified.
+const ANDROID_PLUGIN = /["']com\.android\.(?:application|library|dynamic-feature|test)["']|\blibs\.plugins\.android\.?(?:application|library|dynamic\.?feature|test)\b/i;
+const ANDROID_REPORTS = { unit: "build/test-results/testDebugUnitTest", instrumented: "build/outputs/androidTest-results/connected/debug" };
+/** `apply false` only declares the plugin for the subprojects, as a root build file does. */
+const QUOTED = String.raw`["'][^"']*["']`;
+const DECLARATION = String.raw`(?:\bid\s*(?:\(\s*${QUOTED}\s*\)|${QUOTED})|\balias\s*\([^()]*\))`; // id "x", id("x"), alias(...)
+const VERSION = String.raw`(?:\s*\.?\s*version\b\s*(?:\([^()]*\)|${QUOTED}|[\w.]+))?`;
+const APPLY_FALSE = String.raw`\s*\.?\s*apply\s*\(?\s*false\b\s*\)?`;
+const NOT_APPLIED = new RegExp(`${DECLARATION}${VERSION}${APPLY_FALSE}`, "g");
+const applied = (code) => withoutComments(code).replaceAll(NOT_APPLIED, "");
+const isAndroid = (module, source) => ["build.gradle", "build.gradle.kts"].some((name) => ANDROID_PLUGIN.test(applied(source(inModule(module, name)))));
 /** The class is the file's declared package, which need not mirror its directories, plus the file name. */
 function jvmClass(test, source) {
   if (!test) return null;
-  const code = source(test.file).replaceAll(/(?:\/\*[\s\S]*?\*\/)|(?:\/\/.*$)/gm, ""); // a commented-out package line is not the declaration
+  const code = withoutComments(source(test.file)); // a commented-out package line is not the declaration
   const pkg = /^\s*package\s+([\w$]+(?:\s*\.\s*[\w$]+)*)/m.exec(code)?.[1].replaceAll(/\s+/g, "");
   return { ...test, cls: pkg ? `${pkg}.${test.name}` : test.name }; // limit: a Kotlin class not named as its file gets no test in the report, so the file stays unverified
 }
 /** `--tests` filters the task before it, so each module's task gets only its own classes: a filter matching nothing fails Gradle.
- * The root's task is qualified too: a bare `test` would also run every subproject's. */
+ * The root's task is qualified too: a bare `test` would also run every subproject's. The connected task has no `--tests`. */
+function gradleTasks(module, own) {
+  const prefix = module ? `:${module.replaceAll("/", ":")}` : "";
+  const task = (name) => `${prefix}:${name}`;
+  const filtered = (name, tests) => (tests.length ? [task(name), "--rerun", ...tests.flatMap((t) => ["--tests", t.cls])] : []);
+  if (!own[0].android) return filtered("test", own);
+  const connected = own.some((t) => t.instrumented) ? [task("connectedDebugAndroidTest"), "--rerun"] : [];
+  return [...filtered("testDebugUnitTest", own.filter((t) => !t.instrumented)), ...connected];
+}
 function gradleArgs(tests) {
-  const modules = Map.groupBy(tests, (t) => t.module);
-  const task = (module) => (module ? `:${module.replaceAll("/", ":")}:test` : ":test");
-  return [...[...modules].flatMap(([module, own]) => [task(module), "--rerun", ...own.flatMap((t) => ["--tests", t.cls])]), "--continue", "--console=plain"];
+  const tasks = [...Map.groupBy(tests, (t) => t.module)].flatMap(([module, own]) => gradleTasks(module, own));
+  const classes = tests.filter((t) => t.instrumented).map((t) => t.cls).join(",");
+  return [...tasks, ...(classes ? [`-Pandroid.testInstrumentationRunnerArguments.class=${classes}`] : []), "--continue", "--console=plain"];
 }
 const modulesOf = (tests) => [...new Set(tests.map((t) => t.module))];
 function mavenArgs(tests) {
@@ -44,17 +65,23 @@ const JVM = {
   gradle: { builds: ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"], wrapper: "gradlew", command: "gradle", args: gradleArgs, reportDir: "build/test-results/test" },
   maven: { builds: ["pom.xml"], wrapper: "mvnw", command: "mvn", args: mavenArgs, reportDir: "target/surefire-reports" },
 };
-const reportDirOf = (tool, module) => (module ? `${module}/${tool.reportDir}` : tool.reportDir);
+function androidTest(test, source) {
+  const android = isAndroid(test.module, source);
+  return { ...test, android, instrumented: android && test.kind === "instrumented" };
+}
 function jvmRunner(has, source, files) {
-  const tests = files.map((file) => jvmClass(jvmFile(file), source));
+  const classed = files.map((file) => jvmClass(jvmFile(file), source));
   const [name, tool] = Object.entries(JVM).find(([, t]) => t.builds.some(has)) ?? [];
-  if (!tool || tests.includes(null)) return null;
-  const reportDirs = modulesOf(tests).map((m) => reportDirOf(tool, m)); // only the modules the tester's classes are in
-  return { name, command: has(tool.wrapper) ? `./${tool.wrapper}` : tool.command, args: tool.args(tests), classes: Object.fromEntries(tests.map((t) => [t.file, t.cls])), reportDirs };
+  if (!tool || classed.includes(null)) return null;
+  const tests = name === "gradle" ? classed.map((t) => androidTest(t, source)) : classed;
+  const reportDirs = [...new Set(tests.map((t) => inModule(t.module, t.android ? ANDROID_REPORTS[t.kind] : tool.reportDir)))]; // only the ones the tester's classes need
+  const instrumented = tests.filter((t) => t.instrumented).map((t) => t.file);
+  const runner = { name, command: has(tool.wrapper) ? `./${tool.wrapper}` : tool.command, args: tool.args(tests), classes: Object.fromEntries(tests.map((t) => [t.file, t.cls])), reportDirs };
+  return instrumented.length ? { ...runner, instrumented } : runner;
 }
 
 /** The command that runs only `files`, writing its report (JSON; pytest and PHPUnit: JUnit XML) to `reportFile`; Maven and Gradle
- * write theirs in `reportDirs`, one per module of `files`. `has(name)` tells whether the project root has that file; `source(path)`
+ * write theirs in `reportDirs`, those `files` need (`instrumented` names the Android files that need a device). `has(name)` tells whether the project root has that file; `source(path)`
  * gives a file's text, "" when unreadable. null when no runner is known. */
 export function chooseRunner({ pkg = null, python = "", composer = null, has = () => false, source = () => "", reportFile }, files) {
   const jvm = jvmRunner(has, source, files); // before the Node runners: an Android or Kotlin repo may carry a package.json
@@ -173,20 +200,26 @@ function judgeJunit(file, own, absent, { asserted, missingOf }) {
   if (paths.length) return { verdict: "red", failed: assertions, missing: [...new Set(paths)] };
   return judge(file, assertions, count(own, (t) => t.outcome === "passed"));
 }
-/** Gradle writes <failure> for every failed test: only the type tells an assertion. */
+/** Gradle writes <failure> for every failed test: only the type tells an assertion. An instrumented one has no type: its text starts with the class. */
 const JVM_ASSERTION = /(AssertionError|AssertionFailedError|ComparisonFailure|MultipleFailuresError)$/;
+const exceptionOf = (t) => t.type ?? /^\s*([\w$.]+)(?::|\s|$)/.exec(t.text)?.[1] ?? "";
 const classCases = (cls, cases) => cases.filter((t) => t.classname === cls || t.classname.startsWith(`${cls}$`));
-/** A JVM file's testcases come only from its own module's reports: two modules may have the same class. */
-const moduleCases = (runner, file, report) => readTestcases(report[reportDirOf(JVM[runner], jvmFile(file).module)] ?? "");
+/** A JVM file's testcases come only from its own report directory: two modules, or unit and instrumented tests, may have
+ * the same class. `report` has the Android directory as a key only when the runner asked for it. */
+function fileCases(runner, file, report) {
+  const { module, kind } = jvmFile(file);
+  const android = inModule(module, ANDROID_REPORTS[kind]);
+  return readTestcases(report[android in report ? android : inModule(module, JVM[runner].reportDir)] ?? "");
+}
 /** Maven's, Gradle's and PHPUnit's reports: whose testcases are a file's, and what its failures mean. */
 function classifyJunit({ runner, exitCode, report, files, root, autoload, classes }) {
   const jvm = runner in JVM;
   const cases = jvm ? [] : readTestcases(report);
-  const ownCases = (file) => (jvm ? classCases(classes[file], moduleCases(runner, file, report)) : casesOf(file, cases, root));
+  const ownCases = (file) => (jvm ? classCases(classes[file], fileCases(runner, file, report)) : casesOf(file, cases, root));
   // a JVM build may exit 0 with failed tests (ignoreFailures, testFailureIgnore): only its report tells
   if (exitCode === 0 && !jvm) return judgePassed(runner, files, ownCases);
   // every PHPUnit <failure> is an assertion; an <error> is any other exception (setUp's too)
-  const rules = jvm ? { asserted: (t) => JVM_ASSERTION.test(t.type ?? ""), missingOf: () => null }
+  const rules = jvm ? { asserted: (t) => JVM_ASSERTION.test(exceptionOf(t)), missingOf: () => null }
     : { asserted: (t) => t.outcome === "failure", missingOf: (t, file) => missingClass(t, file, root, autoload) };
   const verdicts = files.map((file) => judgeJunit(file, ownCases(file), notRun(runner, file), rules));
   if (exitCode !== 0) return worst(verdicts);
