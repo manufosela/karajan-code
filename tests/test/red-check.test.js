@@ -161,29 +161,42 @@ describe("classify phpunit (HU-5603)", () => {
 });
 describe("chooseRunner maven and gradle (HU-5604)", () => {
   const has = (...names) => (name) => names.includes(name);
+  const source = () => "package com.ex;\n";
   const pkg = { devDependencies: { vitest: "^4" } };
   const root = "src/test/java/com/ex/ATest.java";
   const app = "app/src/test/java/com/ex/BTest.java";
   const deep = "a/b/src/integrationTest/kotlin/com/ex/CTest.kt";
   it("runs only the root classes with maven, mvnw when present, before vitest", () => {
-    expect(chooseRunner({ pkg, has: has("pom.xml"), reportFile }, [root])).toEqual({ name: "maven", command: "mvn",
+    expect(chooseRunner({ pkg, has: has("pom.xml"), source, reportFile }, [root])).toEqual({ name: "maven", command: "mvn",
       args: ["-B", "--fail-at-end", "test", "-Dtest=com.ex.ATest","-Dsurefire.failIfNoSpecifiedTests=false"], classes: { [root]: "com.ex.ATest" }, reportDirs: ["target/surefire-reports"] });
-    expect(chooseRunner({ has: has("pom.xml", "mvnw"), reportFile }, [root]).command).toBe("./mvnw");
+    expect(chooseRunner({ has: has("pom.xml", "mvnw"), source, reportFile }, [root]).command).toBe("./mvnw");
   });
   it("adds the modules to maven when any is not the root, reading only their reports", () => {
-    expect(chooseRunner({ has: has("pom.xml"), reportFile }, [app, deep])).toMatchObject({ reportDirs: ["app/target/surefire-reports", "a/b/target/surefire-reports"],
+    expect(chooseRunner({ has: has("pom.xml"), source, reportFile }, [app, deep])).toMatchObject({ reportDirs: ["app/target/surefire-reports", "a/b/target/surefire-reports"],
       args: ["-B", "--fail-at-end", "test", "-Dtest=com.ex.BTest,com.ex.CTest", "-Dsurefire.failIfNoSpecifiedTests=false", "-pl", "app,a/b", "-am"] });
   });
   it("gives each gradle module's task, the root's qualified too, its own --tests, gradle winning over maven", () => {
     const other = "app/src/test/kotlin/com/ex/DTest.kt";
-    expect(chooseRunner({ pkg, has: has("settings.gradle.kts", "pom.xml"), reportFile }, [app, root, deep, other])).toMatchObject({ name: "gradle", command: "gradle",
+    expect(chooseRunner({ pkg, has: has("settings.gradle.kts", "pom.xml"), source, reportFile }, [app, root, deep, other])).toMatchObject({ name: "gradle", command: "gradle",
       reportDirs: ["app/build/test-results/test", "build/test-results/test", "a/b/build/test-results/test"],
       args: [":app:test", "--rerun", "--tests", "com.ex.BTest", "--tests", "com.ex.DTest", ":test", "--rerun", "--tests", "com.ex.ATest", ":a:b:test", "--rerun", "--tests", "com.ex.CTest", "--continue", "--console=plain"] });
-    expect(["build.gradle", "build.gradle.kts", "settings.gradle"].map((f) => chooseRunner({ has: has(f, "gradlew"), reportFile }, [root]).command)).toEqual(["./gradlew", "./gradlew", "./gradlew"]);
+    expect(["build.gradle", "build.gradle.kts", "settings.gradle"].map((f) => chooseRunner({ has: has(f, "gradlew"), source, reportFile }, [root]).command)).toEqual(["./gradlew", "./gradlew", "./gradlew"]);
+  });
+  it("takes the class from the file's own package declaration, not from its directories", () => {
+    const sources = { "src/test/java/com/ex/ATest.java": "// x\npackage org.other;\n", "src/test/kotlin/BTest.kt": "package com.example\n\nclass BTest\n", "src/test/java/com/ex/CTest.java": "class CTest {}\n" };
+    expect(chooseRunner({ has: has("pom.xml"), source: (path) => sources[path], reportFile }, Object.keys(sources)).classes)
+      .toEqual({ "src/test/java/com/ex/ATest.java": "org.other.ATest", "src/test/kotlin/BTest.kt": "com.example.BTest", "src/test/java/com/ex/CTest.java": "CTest" });
+  });
+  it("ignores a package line inside a comment", () => {
+    const commented = () => "/*\npackage old.example;\n*/\npackage com.ex;\n";
+    expect(chooseRunner({ has: has("pom.xml"), source: commented, reportFile }, [root]).classes).toEqual({ [root]: "com.ex.ATest" });
+  });
+  it("reads a package name written with spaces around its dots", () => {
+    expect(chooseRunner({ has: has("pom.xml"), source: () => "package com . ex ;\n", reportFile }, [root]).classes).toEqual({ [root]: "com.ex.ATest" });
   });
   it("is not chosen for a file that maps to no test class, or without a build file", () => {
-    expect([["tests/ATest.java"], [root, "src/test/resources/x.json"], [root, "tests/a.test.js"]].map((files) => chooseRunner({ has: has("pom.xml"), reportFile }, files))).toEqual([null, null, null]);
-    expect(chooseRunner({ has: has(), reportFile }, [root])).toBeNull();
+    expect([["tests/ATest.java"], [root, "src/test/resources/x.json"], [root, "tests/a.test.js"]].map((files) => chooseRunner({ has: has("pom.xml"), source, reportFile }, files))).toEqual([null, null, null]);
+    expect(chooseRunner({ has: has(), source, reportFile }, [root])).toBeNull();
   });
 });
 describe.each(["maven", "gradle"])("classify %s (HU-5604)", (runner) => {

@@ -141,7 +141,7 @@ describe("kj test --card", () => {
   const RED = '<failure type="org.opentest4j.AssertionFailedError"><![CDATA[x]]></failure>';
   const surefire = (cls, outcome = RED) => `<testsuite><testcase name="t" classname="com.ex.${cls}">${outcome}</testcase></testsuite>`;
   const [STEST, REPORT] = ["src/test/java/com/ex/STest.java", "target/surefire-reports/TEST-com.ex.STest.xml"];
-  const mavenProject = (tests = [STEST]) => { put("pom.xml", "<project/>\n"); put(".gitignore", ".karajan/\ntarget/\n"); commit(); return deps(writer(Object.fromEntries(tests.map((t) => [t, "class T {}\n"])))); };
+  const mavenProject = (tests = [STEST]) => { put("pom.xml", "<project/>\n"); put(".gitignore", ".karajan/\ntarget/\n"); commit(); return deps(writer(Object.fromEntries(tests.map((t) => [t, "package com.ex;\nclass T {}\n"])))); };
   const reporting = (reports) => () => { Object.entries(reports).forEach(([path, xml]) => put(path, xml)); return { exitCode: 1, output: "" }; };
   it.each([["", []], ["app/", ["-pl", "app", "-am"]]])("runs the maven tests of module %j and records them verified red from its report (HU-5604)", async (module, only) => {
     const d = mavenProject([`${module}${STEST}`]); d.runTestFiles.mockImplementation(reporting({ [`${module}${REPORT}`]: surefire("STest") }));

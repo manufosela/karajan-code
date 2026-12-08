@@ -14,11 +14,18 @@ function psr4(composer) {
   return map;
 }
 
-const JVM_SOURCE = /^(?:(.*?)\/)?src\/[^/]+\/(?:java|kotlin)\/(.+)\.(?:java|kt)$/;
-/** A Java or Kotlin file's module ("" for the root) and class, else null. */
-function jvmClass(file) {
-  const [, module = "", path] = JVM_SOURCE.exec(file) ?? [];
-  return path ? { file, module, cls: path.replaceAll("/", ".") } : null;
+const JVM_SOURCE = /^(?:(.*?)\/)?src\/[^/]+\/(?:java|kotlin)\/(?:.*\/)?([^/]+)\.(?:java|kt)$/;
+/** A Java or Kotlin file's module ("" for the root) and file name without extension, else null. */
+function jvmFile(file) {
+  const [, module = "", name] = JVM_SOURCE.exec(file) ?? [];
+  return name ? { file, module, name } : null;
+}
+/** The class is the file's declared package, which need not mirror its directories, plus the file name. */
+function jvmClass(test, source) {
+  if (!test) return null;
+  const code = source(test.file).replaceAll(/(?:\/\*[\s\S]*?\*\/)|(?:\/\/.*$)/gm, ""); // a commented-out package line is not the declaration
+  const pkg = /^\s*package\s+([\w$]+(?:\s*\.\s*[\w$]+)*)/m.exec(code)?.[1].replaceAll(/\s+/g, "");
+  return { ...test, cls: pkg ? `${pkg}.${test.name}` : test.name }; // limit: a Kotlin class not named as its file gets no test in the report, so the file stays unverified
 }
 /** `--tests` filters the task before it, so each module's task gets only its own classes: a filter matching nothing fails Gradle.
  * The root's task is qualified too: a bare `test` would also run every subproject's. */
@@ -38,8 +45,8 @@ const JVM = {
   maven: { builds: ["pom.xml"], wrapper: "mvnw", command: "mvn", args: mavenArgs, reportDir: "target/surefire-reports" },
 };
 const reportDirOf = (tool, module) => (module ? `${module}/${tool.reportDir}` : tool.reportDir);
-function jvmRunner(has, files) {
-  const tests = files.map(jvmClass);
+function jvmRunner(has, source, files) {
+  const tests = files.map((file) => jvmClass(jvmFile(file), source));
   const [name, tool] = Object.entries(JVM).find(([, t]) => t.builds.some(has)) ?? [];
   if (!tool || tests.includes(null)) return null;
   const reportDirs = modulesOf(tests).map((m) => reportDirOf(tool, m)); // only the modules the tester's classes are in
@@ -47,9 +54,10 @@ function jvmRunner(has, files) {
 }
 
 /** The command that runs only `files`, writing its report (JSON; pytest and PHPUnit: JUnit XML) to `reportFile`; Maven and Gradle
- * write theirs in `reportDirs`, one per module of `files`. `has(name)` tells whether the project root has that file. null when no runner is known. */
-export function chooseRunner({ pkg = null, python = "", composer = null, has = () => false, reportFile }, files) {
-  const jvm = jvmRunner(has, files); // before the Node runners: an Android or Kotlin repo may carry a package.json
+ * write theirs in `reportDirs`, one per module of `files`. `has(name)` tells whether the project root has that file; `source(path)`
+ * gives a file's text, "" when unreadable. null when no runner is known. */
+export function chooseRunner({ pkg = null, python = "", composer = null, has = () => false, source = () => "", reportFile }, files) {
+  const jvm = jvmRunner(has, source, files); // before the Node runners: an Android or Kotlin repo may carry a package.json
   if (jvm) return jvm;
   // first: a PHP project may also have vitest for its front end
   // no result cache: phpunit.xml may ask for one, and kj test refuses a run that changes files
@@ -167,7 +175,7 @@ function judgeJunit(file, own, absent, { asserted, missingOf }) {
 const JVM_ASSERTION = /(AssertionError|AssertionFailedError|ComparisonFailure|MultipleFailuresError)$/;
 const classCases = (cls, cases) => cases.filter((t) => t.classname === cls || t.classname.startsWith(`${cls}$`));
 /** A JVM file's testcases come only from its own module's reports: two modules may have the same class. */
-const moduleCases = (runner, file, report) => readTestcases(report[reportDirOf(JVM[runner], jvmClass(file).module)] ?? "");
+const moduleCases = (runner, file, report) => readTestcases(report[reportDirOf(JVM[runner], jvmFile(file).module)] ?? "");
 /** Maven's, Gradle's and PHPUnit's reports: whose testcases are a file's, and what its failures mean. */
 function classifyJunit({ runner, exitCode, report, files, root, autoload, classes }) {
   const jvm = runner in JVM;

@@ -143,7 +143,8 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
   try {
     const reportFile = join(dir, "report");
     const has = (name) => fs.existsSync(join(projectDir, name));
-    const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, reportFile }, paths);
+    const source = (path) => readSource(join(projectDir, path));
+    const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, source, reportFile }, paths);
     if (!runner) return unverified(logger, "no test runner kj can read (vitest, jest, pytest, phpunit, maven or gradle) in this project");
     const since = touchedAt(join(dir, "started"));
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
@@ -169,6 +170,7 @@ function reportsIn({ root, dir, since, logger }) { // the TEST-*.xml this run wr
 }
 const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${why}.`); return { status: "unverified" }; };
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+const readSource = (file) => { try { return readText(file); } catch { return ""; } }; // unreadable: no package to read
 const readJson = (file) => { const text = readText(file); return text ? JSON.parse(text) : null; };
 const readReport = (file, runner) => { // pytest's and phpunit's are XML text; a truncated JSON reads as none
   if (runner === "pytest" || runner === "phpunit") {
