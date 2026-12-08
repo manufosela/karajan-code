@@ -10,6 +10,30 @@ import { spawnSync } from "node:child_process";
 import { CODE, TESTS, ROOT, boardCardOf, branchOf, enterLane, insideRepo, laneFor, laneTop, load, save, session } from "./sentinel-lib.mjs";
 import { remindersFor } from "./sentinel-reminders.mjs";
 import { traceHost } from "./sentinel-activity.mjs";
+// HU-5590: the branch size as kj pr-size reports it, code and tests apart, each against its own
+// CI limit (200 and 400), said once per threshold crossed. A kj older than HU-5525 reports the
+// total net and the tests' GROSS additions: the total is judged as the CI judged it then, and the
+// gross additions are labelled so, never judged against the net test limit.
+function branchSizeNote(size, s) {
+  const split = Number.isFinite(size.codeNet) && Number.isFinite(size.testNet);
+  // KJC-BUG-0435: net lines, as the CI gate counts them; a kj older than 0434 reports only added.
+  const code = split ? size.codeNet : (size.net ?? size.added);
+  const said = [];
+  const crossed = [200, 150].find((t) => code > t);
+  if (crossed && (s.size_warned || 0) < crossed) {
+    s.size_warned = crossed;
+    said.push(crossed >= 200 ? "pasa el limite de 200 del CI: parte antes de seguir" : "pasa de 150: planea la particion ahora, no en el stage");
+  }
+  if (split && size.testNet > 400 && (s.tests_warned || 0) < 400) {
+    s.tests_warned = 400;
+    said.push("los tests pasan el limite de 400 del CI: parte antes de seguir");
+  }
+  if (said.length === 0) return null;
+  const counted = split
+    ? code + " lineas netas de codigo y " + size.testNet + " de tests"
+    : code + " lineas netas contables (" + (size.testAdded ?? 0) + " de tests, en bruto)";
+  return "karajan sentinel: la rama ya suma " + counted + "; " + said.join("; ");
+}
 let raw = "";
 process.stdin.on("data", (d) => { raw += d; });
 process.stdin.on("end", () => {
@@ -277,13 +301,7 @@ process.stdin.on("end", () => {
       const ps = spawnSync("kj", ["pr-size", "--json"], { cwd: ROOT, encoding: "utf8", timeout: 5000 });
       let size = null;
       try { size = JSON.parse(String(ps.stdout || "").trim().split(String.fromCharCode(10)).pop()); } catch { size = null; }
-      // KJC-BUG-0435: net lines, as the CI gate counts them; a kj older than 0434 reports only added.
-      const lines = size ? (size.net ?? size.added) : 0;
-      const crossed = size ? [200, 150].find((t) => lines > t) : undefined;
-      if (crossed && (s.size_warned || 0) < crossed) {
-        s.size_warned = crossed;
-        sizeNote = "karajan sentinel: la rama ya suma " + lines + " lineas netas contables (" + size.testAdded + " de tests); " + (crossed >= 200 ? "pasa el limite de 200 del CI: parte antes de seguir" : "pasa de 150: planea la particion ahora, no en el stage");
-      }
+      if (size) sizeNote = branchSizeNote(size, s);
     }
     const ids = Object.keys(state.sessions);
     if (ids.length > 5) delete state.sessions[ids.sort((a, b) => (state.sessions[a].at || 0) - (state.sessions[b].at || 0))[0]];

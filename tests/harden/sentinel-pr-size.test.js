@@ -12,10 +12,10 @@ import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
 
 let dir, bin, post;
-const fakeSize = (added, net = added) => {
+const fakeSize = (added, net = added, testAdded = 10) => {
   fs.mkdirSync(bin, { recursive: true });
   const file = path.join(bin, "kj");
-  fs.writeFileSync(file, `#!/bin/sh\necho '{"added":${added},"net":${net},"exempt":0,"testAdded":10,"base":"main"}'\n`);
+  fs.writeFileSync(file, `#!/bin/sh\necho '{"added":${added},"net":${net},"exempt":0,"testAdded":${testAdded},"base":"main"}'\n`);
   fs.chmodSync(file, 0o755);
 };
 const edit = () => spawnSync("node", [post], {
@@ -63,5 +63,40 @@ describe("sentinel × branch size", () => {
     edit();
     fakeSize(210);
     expect(note(edit())).toMatch(/210 lineas.*200 del CI/);
+  });
+
+  // HU-5590: code and tests have their own limits (200 and 400), as kj pr-size judges them.
+  const fakeSplit = (code, tests) => {
+    fs.mkdirSync(bin, { recursive: true });
+    const file = path.join(bin, "kj");
+    fs.writeFileSync(file, `#!/bin/sh\necho '{"added":${code + tests},"net":${code + tests},"codeNet":${code},"testNet":${tests},"exempt":0,"testAdded":${tests},"base":"main"}'\n`);
+    fs.chmodSync(file, 0o755);
+  };
+
+  it("measures code and tests apart: 180 of code and 300 of tests is only past the code ideal", () => {
+    fakeSplit(180, 300);
+    const said = note(edit());
+    expect(said).toMatch(/180 lineas netas de codigo y 300 de tests.*150/);
+    expect(said).not.toMatch(/200 del CI|400/);
+  });
+
+  it("a kj without testNet never judges the test limit on gross additions", () => {
+    fakeSize(510, 100, 410);
+    expect(note(edit())).toBeNull();
+    fakeSplit(20, 410);
+    expect(note(edit())).toMatch(/tests pasan el limite de 400 del CI/);
+  });
+
+  it("a kj without testNet gives its total net and labels its test lines as gross additions", () => {
+    fakeSize(160, 160, 30);
+    const said = note(edit());
+    expect(said).toMatch(/160 lineas netas contables \(30 de tests, en bruto\).*150/);
+    expect(said).not.toMatch(/de codigo/);
+  });
+
+  it("tests past their 400 limit say so once, naming the test limit", () => {
+    fakeSplit(20, 410);
+    expect(note(edit())).toMatch(/20 lineas netas de codigo y 410 de tests.*tests pasan el limite de 400 del CI/);
+    expect(note(edit())).toBeNull();
   });
 });
