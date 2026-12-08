@@ -24,7 +24,6 @@ beforeEach(() => {
 
 const TOK = "MARKER_TOK", PASS = "MARKER_PASS", OTHER = "MARKER_OTHER"; // constants: no literal reads as a hardcoded secret
 const block = (entries) => entries.map(([key, value]) => `  ${key}: ${value}\n`).join("");
-const noValue = (lines) => lines.forEach((line) => [TOK, PASS, OTHER].forEach((value) => expect(line).not.toContain(value)));
 
 it("moves the global yml's secrets to the home and keeps every other line byte for byte", async () => {
   const before = "# my kj\ncoder: claude\nsonarqube:   # the server\n  host: http://localhost:9000\n  # the token\n";
@@ -35,17 +34,19 @@ it("moves the global yml's secrets to the home and keeps every other line byte f
   expect(lines).toEqual([`${globalYml()}: sonarqube.token, sonarqube.admin_password moved to the Karajan home`]);
 });
 
+const HAND = "remove it from this file by hand, kj cannot cut it out keeping every other line as it is";
 it.each([
-  ["a flow mapping", `# top\nsonarcloud: {token: ${TOK}, organization: o} # c\ncoder: claude\n`, "sonarcloud.token (no reader uses it)", null],
-  ["an anchored section", `sonarqube: &s\n${block([["token", TOK]])}`, "sonarqube.token kept in the Karajan home", { token: TOK }],
-  ["a section another setting aliases", `sonarqube: &s\n${block([["token", TOK], ["host", "h"]])}mirror: *s\n`, "sonarqube.token kept in the Karajan home", { token: TOK }],
-  ["an anchor an alias uses", `sonarqube:\n${block([["token", `&t ${TOK}`]])}mirror: *t\n`, "sonarqube.token kept in the Karajan home", { token: TOK }],
-  ["a merge key it overrides", `d: &d\n${block([["token", OTHER]])}sonarqube:\n  <<: *d\n${block([["token", TOK]])}`, "sonarqube.token kept in the Karajan home", { token: TOK }],
+  ["a flow mapping", `# top\nsonarcloud: {token: ${TOK}, organization: o} # c\ncoder: claude\n`, `sonarcloud.token (no reader uses it); ${HAND}`, null],
+  ["an anchored section", `sonarqube: &s\n${block([["token", TOK]])}`, `sonarqube.token kept in the Karajan home; ${HAND}`, { token: TOK }],
+  ["a section another setting aliases", `sonarqube: &s\n${block([["token", TOK], ["host", "h"]])}mirror: *s\n`, `sonarqube.token kept in the Karajan home; ${HAND}`, { token: TOK }],
+  ["an anchor an alias uses", `sonarqube:\n${block([["token", `&t ${TOK}`]])}mirror: *t\n`, `sonarqube.token kept in the Karajan home; ${HAND}`, { token: TOK }],
+  ["a merge key it overrides", `d: &d\n${block([["token", OTHER]])}sonarqube:\n  <<: *d\n${block([["token", TOK]])}`, `sonarqube.token kept in the Karajan home; ${HAND}`, { token: TOK }],
+  ["a %YAML 1.1 value kj's loader reads as text", `%YAML 1.1\n---\nsonarqube:\n${block([["admin_password", "on"]])}`, "sonarqube.admin_password stays, two YAML parsers read its value differently: move it by hand", null],
 ])("leaves a yml with %s byte-identical and names the secret to remove by hand", async (_, text, named, home) => {
   writeFileSync(globalYml(), text);
   const lines = await migrateHomeSecrets();
   expect([read(globalYml()), readCreds()]).toEqual([text, home]);
-  expect(lines).toEqual([`${globalYml()}: ${named}; remove it from this file by hand, kj cannot cut it out keeping every other line as it is`]);
+  expect(lines).toEqual([`${globalYml()}: ${named}`]);
 });
 
 it("moves a repo yml secret equal to the one in effect, keeps a differing one untouched and names it: the token in effect stays", async () => {
@@ -78,7 +79,7 @@ it.each([
   const ymls = () => [read(projectYml()), read(localYml())], before = ymls();
   const failure = await migrateProjectSecrets(project).catch((err) => err);
   expect(failure.message).toContain(broken());
-  noValue([failure.message]);
+  [TOK, PASS, OTHER].forEach((value) => expect(failure.message).not.toContain(value));
   expect(ymls()).toEqual(before);
 });
 
