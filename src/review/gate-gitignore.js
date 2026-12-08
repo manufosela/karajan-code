@@ -145,7 +145,7 @@ const isRootExclude = (l) => {
 // goes; where no .karajan root exclude ignores its file, its own exclude takes its place.
 const RETIRED = new Map([["!.karajan/kj.config.yml", ".karajan/kj.config.yml"]]);
 
-async function retireLines(file, text) {
+export async function retireLines(file, text) {
   const lines = text.split("\n");
   const rooted = lines.some(isRootExclude);
   const retire = (l) => {
