@@ -241,13 +241,16 @@ function byExit(exitCode, verdicts) {
   return blockingPassed(verdicts) ?? (verdicts.every((v) => v.verdict === "green") ? GREEN : worst(verdicts));
 }
 const isLoad = (t) => t.hidden || t.name === `loading ${t.path}`;
-/** Flutter's testWidgets reports a failed expect as an error: only the exceptions it prints tell. */
-function dartAsserted({ failure, prints }) {
+const WIDGET_ERROR = "Test failed. See exception logs above.";
+/** Flutter's testWidgets reports a failed expect as an error: only the exceptions it prints tell.
+ * One unexplained error (a throwing tearDown beside a failed expect) and the test is not an assertion. */
+function dartAsserted({ errors, prints }) {
   const thrown = [...prints.join("\n").matchAll(/The following (\S+) was thrown/g)].map(([, type]) => type);
-  return failure || (thrown.length > 0 && thrown.every((type) => type === "TestFailure"));
+  const widgetFailure = thrown.length > 0 && thrown.every((type) => type === "TestFailure");
+  return errors.length > 0 && errors.every((e) => e.isFailure || (widgetFailure && e.message.startsWith(WIDGET_ERROR)));
 }
 function notLoaded(file, { errors }) {
-  const lines = (errors[0] ?? "").split("\n");
+  const lines = (errors[0]?.message ?? "").split("\n");
   const why = lines[lines.findIndex((l) => l.startsWith("Failed to load")) + 1] ?? lines[0];
   return { verdict: "unverified", reason: `${file} failed to load (does it compile?): ${why}` };
 }

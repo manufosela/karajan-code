@@ -6,10 +6,10 @@ import { done, expectFailure, lines, loaded, printOf, start } from "./_dart-even
 describe("readDartTests", () => {
   it("gives each test its suite's path, outcome, errors and prints, hidden load tests included", () => {
     const report = lines(...loaded("test/a_test.dart"), ...expectFailure(1), start(2, "widget"), printOf(2, "hello"), done(2, "success", { skipped: true }), { success: false, type: "done" });
-    const base = { path: "test/a_test.dart", skipped: false, hidden: false, failure: false, errors: [], prints: [] };
+    const base = { path: "test/a_test.dart", skipped: false, hidden: false, errors: [], prints: [] };
     expect(readDartTests(report)).toEqual([
       { ...base, name: "loading test/a_test.dart", hidden: true, result: "success" },
-      { ...base, name: "assertion", result: "failure", failure: true, errors: ["Expected: <2>\n  Actual: <1>\n"] },
+      { ...base, name: "assertion", result: "failure", errors: [{ message: "Expected: <2>\n  Actual: <1>\n", isFailure: true }] },
       { ...base, name: "widget", result: "success", skipped: true, prints: ["hello"] },
     ]);
   });
