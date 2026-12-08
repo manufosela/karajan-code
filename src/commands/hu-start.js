@@ -62,7 +62,7 @@ export async function startAction({ config, args, flags = {}, deps, move, who, e
     throw new Error(`${ref} is held by ${card.claimed_by}: ask them, or take it explicitly with kj hu move ${ref} running --release`);
   }
   const existing = await existingLane({ ref, card, lanes: deps.lanes ?? mainLanes, projectDir: config?.projectDir });
-  const lane = existing ?? await (deps.worktree ?? worktreeCommand)({ config, action: "start", args: [`${ref}-${slugArg || slugOf(card.title)}`], flags: {} });
+  const lane = existing ?? await (deps.worktree ?? worktreeCommand)({ config, action: "start", args: [`${ref}-${slugArg || slugOf(card.title)}`], flags: flags.json ? { progressOnStderr: true } : {} });
   try {
     await move();
   } catch (err) {
