@@ -288,7 +288,8 @@ function classifySwift({ exitCode, report, files, types }) {
 }
 /** Only the file's own top-level tests count. A panic leaves it unverified, not an error (as an exception does in every
  * other runner): it also aborts the binary, so the tests after it get no event. */
-function judgeGo(file, { pkg, names, constrained }, { tests, unbuilt }) {
+function judgeGo(file, { pkg, names, constrained, ignored }, { tests, unbuilt }) {
+  if (ignored) return { verdict: "unverified", reason: `go: ${file} is ignored by the go tool (its name starts with . or _)` };
   if (constrained) return { verdict: "unverified", reason: `go: ${file} has build constraints, so kj cannot tell whether it was built` };
   if (unbuilt.has(pkg)) return { verdict: "unverified", reason: `go: ${file} does not build (does it use code the card has not written yet?)` };
   const own = tests.filter((t) => t.pkg === pkg && names.includes(t.test));

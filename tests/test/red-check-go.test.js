@@ -58,6 +58,21 @@ describe("go build constraints", () => {
   ])("still judges %s", (file, source) => {
     expect(judged(file, source)).toEqual({ verdict: "red", reason: "1 test(s) failed" });
   });
+  const lent = (file) => {
+    const tests = { [file]: chooseRunner({ pkg: null, has: () => true, source: (p) => (p === "go.mod" ? "module example.com/go1\n" : body) }, [file]).tests[file] };
+    tests[file].pkg = "example.com/go1/calc"; // lend it the event's package
+    return classify({ runner: "go", exitCode: 1, report: GO.assertion, files: [file], tests });
+  };
+  it.each(["_new_test.go", ".new_test.go", "calc/_old_test.go"])(
+    "leaves %s, which the go tool ignores, unverified even with a failing same-named event", (file) => {
+      expect(lent(file)).toEqual({ verdict: "unverified", reason: `go: ${file} is ignored by the go tool (its name starts with . or _)` });
+    });
+  it.each(["calc/_old/a_test.go", "calc/testdata/a_test.go"])("judges %s from its events: its directory does not ignore it", (file) => {
+    expect(lent(file)).toEqual({ verdict: "red", reason: "1 test(s) failed" });
+  });
+  it("still judges calc/a_test.go", () => {
+    expect(judged("calc/a_test.go", body)).toEqual({ verdict: "red", reason: "1 test(s) failed" });
+  });
 });
 
 describe("classify go", () => {

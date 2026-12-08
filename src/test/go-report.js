@@ -1,5 +1,5 @@
 // HU-5608: `go test -json` for Go modules: which tests to run, and what each one did. Pure: nothing runs here.
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 
 const TEST_FUNC = /^func\s+(Test\w*)\s*\(\s*(?:\w+\s+)?\*\s*testing\.T\s*\)/gm;
 const GO_RUNS = /^Test(?![a-z])/; // `go test` ignores Testfoo
@@ -28,8 +28,11 @@ function isConstrained(file, code) {
   return PLATFORM_FILE.test(file) || header.some((line) => BUILD_LINE.test(line));
 }
 
+// The go tool skips a file whose own name starts with "." or "_"; a directory given explicitly still runs its tests.
+const isIgnored = (file) => /^[._]/.test(basename(file));
+
 function readTestFile(file, code) {
-  return { file, dir: dirname(file), names: testNames(code), constrained: isConstrained(file, code) };
+  return { file, dir: dirname(file), names: testNames(code), constrained: isConstrained(file, code), ignored: isIgnored(file) };
 }
 
 /** `go test` filtered to the files' test functions, `tests` giving each file's package and names; else null.
@@ -41,7 +44,7 @@ export function goRunner(has, source, files) {
   if (!module || found.some((t) => !t.names.length)) return null;
   const run = `^(${[...new Set(found.flatMap((t) => t.names))].join("|")})$`;
   const dirs = [...new Set(found.map((t) => (t.dir === "." ? "." : `./${t.dir}`)))];
-  const tests = Object.fromEntries(found.map(({ file, dir, names, constrained }) => [file, { pkg: dir === "." ? module : `${module}/${dir}`, names, ...(constrained && { constrained }) }]));
+  const tests = Object.fromEntries(found.map(({ file, dir, names, constrained, ignored }) => [file, { pkg: dir === "." ? module : `${module}/${dir}`, names, ...(constrained && { constrained }), ...(ignored && { ignored }) }]));
   return { name: "go", command: "go", args: ["test", "-json", "-count=1", "-run", run, ...dirs], tests };
 }
 
