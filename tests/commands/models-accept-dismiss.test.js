@@ -52,7 +52,9 @@ beforeEach(() => {
   fs.writeFileSync(path.join(binDir, "agy"), "#!/bin/sh\nprintf 'gemini-4-neon-high\\tGemini 4 Neon\\n'\n", { mode: 0o755 });
   fs.writeFileSync(path.join(binDir, "codex"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex 0.146.1"; exit 0; fi\nprintf '%s\\n' "$*" >> "${codexLog}"\nprintf '{"approved":true,"blocking_issues":[],"non_blocking_suggestions":[],"summary":"ok","confidence":0.95}\\n'\n`, { mode: 0o755 });
 });
-afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+// HU-5576: kj code/review may leave a detached RAG indexer writing into tmp; retry the removal
+// instead of failing the teardown with ENOTEMPTY while that child is still writing.
+afterEach(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
 
 describe("kj models accept, dismiss and daily pending notice (HU-5437)", () => {
   it("accept writes coder proposal to every matching tier in personal model_routing.by_provider, kj code uses it, and preserves other keys", () => {
