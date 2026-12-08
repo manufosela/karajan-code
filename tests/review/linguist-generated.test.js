@@ -70,7 +70,7 @@ describe("consumers of the generated set", () => {
     const numstat = [{ added: 300, removed: 0, from: LOCALE, to: LOCALE }];
     expect(countsTowardBudget(LOCALE, generated)).toBe(false);
     expect(countsTowardBudget(LOCALE)).toBe(true);
-    expect(budgetedNet(numstat, undefined, generated)).toEqual({ net: 0, exempt: 300 });
+    expect(budgetedNet(numstat, undefined, generated)).toEqual({ net: 0, codeNet: 0, testNet: 0, exempt: 300 });
     expect(budgetedNet(numstat).net).toBe(300);
   });
 

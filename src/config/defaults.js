@@ -89,6 +89,8 @@ const DEFAULTS = {
     // block with pr_size: "block"). A policy net_lines_added max wins over pr_size_max.
     pr_size_warn: 150,
     pr_size_max: 200,
+    // HU-5525: tests have their own, larger budget (a huge test diff can still hide a weakened test).
+    pr_test_size_max: 400,
     // CLM-B (claims-with-evidence ADR): the Stop gate crosses the hard data of
     // the turn's final message against that turn's tool outputs. "off" (adoption
     // is explicit) | "warn" (report only) | "block" (a datum DENIED by its own

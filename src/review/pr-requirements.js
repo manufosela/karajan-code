@@ -31,6 +31,8 @@ export function prSizeLimit({ projectDir, config }) {
   return {
     ideal: config?.method_gates?.pr_size_warn ?? 150,
     limit: inv?.max ?? config?.method_gates?.pr_size_max ?? 200,
+    // HU-5525: tests have their own budget.
+    testLimit: config?.method_gates?.pr_test_size_max ?? 400,
     source: inv ? `policy [${inv.id}]` : "method_gates",
   };
 }
