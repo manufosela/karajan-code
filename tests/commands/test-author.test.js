@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
+import { expectFailure, lines, loaded } from "../test/_dart-events.js";
 
 let repo, logger;
 const TEST = "import { it } from 'vitest';\n";
@@ -122,6 +123,13 @@ describe("kj test --card", () => {
     put(file, text); commit(); const d = deps(writer({ [test]: TEST })); d.runTestFiles.mockImplementation(runner);
     expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
     expect(d.runTestFiles).toHaveBeenCalledWith({ ...call, cwd: repo });
+  });
+  it("runs dart tests and records them verified red from the JSON lines (HU-5607)", async () => {
+    put("pubspec.yaml", "name: calc\n"); commit();
+    const d = deps(writer({ "test/calc_test.dart": "void main() {}\n" }));
+    d.runTestFiles.mockImplementation(({ args }) => { writeFileSync(args[2].slice("json:".length), lines(...loaded("test/calc_test.dart"), ...expectFailure(1))); return { exitCode: 1, output: "" }; });
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledWith({ command: "dart", args: ["test", "--file-reporter", expect.stringMatching(/^json:.+report$/), "test/calc_test.dart"], cwd: repo });
   });
   const phpunitRed = ({ args }) => { writeFileSync(args[2], `<testsuite><testcase name="t" file="${join(repo, "tests/STest.php")}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">x</failure></testcase></testsuite>`); return { exitCode: 1, output: "" }; };
   it("runs phpunit tests and records them verified red (HU-5603)", async () => {
