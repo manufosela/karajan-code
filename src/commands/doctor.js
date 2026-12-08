@@ -17,6 +17,7 @@ import { collectGuaranteeFacts } from "../checks/guarantee-level.js";
 import { STATUS } from "../checks/types.js";
 import { getSystemChecks } from "../checks/system.js";
 import { getConfigFileChecks } from "../checks/config-files.js";
+import { getKjConfigHygieneChecks } from "../checks/kj-config-hygiene.js";
 import { getBinaryChecks } from "../checks/binaries.js";
 import { getSonarChecks } from "../checks/sonar.js";
 import { getOllamaChecks } from "../checks/ollama.js";
@@ -76,6 +77,7 @@ function buildChecks(config, { projectOnly = false } = {}) {
     ...getHardwareChecks(),
     ...getDirSetupChecks(),
     ...getConfigFileChecks(),
+    ...getKjConfigHygieneChecks({ projectDir }),
     ...getBinaryChecks(),
     ...getSonarChecks(),
     ...getOllamaChecks(),
