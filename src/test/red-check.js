@@ -292,6 +292,8 @@ function judgeGo(file, { pkg, names }, { tests, unbuilt }) {
   if (unbuilt.has(pkg)) return { verdict: "unverified", reason: `go: ${file} does not build (does it use code the card has not written yet?)` };
   const own = tests.filter((t) => t.pkg === pkg && names.includes(t.test));
   if (!own.length) return notRun("go", file);
+  const twice = names.find((name) => count(own, (t) => t.test === name) > 1);
+  if (twice) return { verdict: "unverified", reason: `go: ${twice} runs twice in ${pkg} (an internal and an external test package both declare it), so its result cannot be told apart` };
   const missing = names.find((name) => !own.some((t) => t.test === name));
   if (missing) return { verdict: "unverified", reason: `go's report has no result for ${missing} in ${file} (did the test binary die?)` };
   const failed = own.filter((t) => t.result === "fail");

@@ -60,6 +60,12 @@ describe("classify go", () => {
     expect(judged(["TestAssertion", "TestB"], GO.assertion))
       .toEqual({ verdict: "unverified", reason: `go's report has no result for TestB in ${file} (did the test binary die?)` });
   });
+  it("is unverified, naming it, when a test has two results in its package", () => {
+    const dup = "dup/dup_test.go";
+    const tests = { [dup]: { pkg: "example.com/go1/dup", names: ["TestSame"] } };
+    expect(classify({ runner: "go", exitCode: 1, report: GO.twice, files: [dup], tests })).toEqual({ verdict: "unverified",
+      reason: "go: TestSame runs twice in example.com/go1/dup (an internal and an external test package both declare it), so its result cannot be told apart" });
+  });
   it("judges two packages apart: one that does not build stays unverified", () => {
     const other = "other/other_test.go";
     const tests = { [file]: of("TestAssertion"), [other]: { pkg: "example.com/go1/other", names: ["TestAssertion"] } };

@@ -10,6 +10,8 @@ export const GO = {
   subtest: join(event("fail", "calc", "TestSub/case_one"), event("fail", "calc", "TestSub")),
   panics: join(event("output", "calc", "TestPanics", "panic: boom [recovered]\n"), event("fail", "calc", "TestPanics")),
   subPanics: join(event("output", "calc", "TestSub/case_one", "panic: boom [recovered]\n"), event("fail", "calc", "TestSub/case_one"), event("fail", "calc", "TestSub")),
+  // `package dup` and `package dup_test` both declaring TestSame
+  twice: join(event("fail", "dup", "TestSame"), event("pass", "dup", "TestSame")),
   buildFailed: join("# example.com/go1/other", "other/other_test.go:5:2: undefined: Sub",
     event("output", "other", undefined, "FAIL\texample.com/go1/other [build failed]\n"), event("fail", "other")),
 };
