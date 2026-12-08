@@ -81,41 +81,60 @@ jobs:
           git worktree add --detach "$JUDGE" "origin/${BASE_REF}"
           (cd "$JUDGE" && npm ci --ignore-scripts --no-audit --no-fund)
           node "$JUDGE/bin/kj.js" pr-size --base "$BASE_REF" --limit "$LOC_LIMIT" --json > "$RUNNER_TEMP/kj-size.json" || true
-          net=$(jq -er '.net' "$RUNNER_TEMP/kj-size.json")
+          # HU-5593: code and tests apart, each against its own limit, as kj pr-size judges them
+          # (tests against method_gates.pr_test_size_max, 400 by default).
+          net=$(jq -er '.codeNet' "$RUNNER_TEMP/kj-size.json")
+          tests=$(jq -er '.testNet' "$RUNNER_TEMP/kj-size.json")
+          test_limit=$(jq -er '.testLimit' "$RUNNER_TEMP/kj-size.json")
+          over=$(jq -er '.over | tostring' "$RUNNER_TEMP/kj-size.json")
 
-          echo "net=$net" >> "$GITHUB_OUTPUT"
+          {
+            echo "net=$net"
+            echo "tests=$tests"
+            echo "test_limit=$test_limit"
+            echo "over=$over"
+          } >> "$GITHUB_OUTPUT"
 
           {
             echo "## Shrink Budget — net LOC delta (kj pr-size)"
             echo ""
-            echo "| Metric | Value |"
-            echo "| --- | --- |"
-            echo "| Lines added | $(jq -r '.added' "$RUNNER_TEMP/kj-size.json") |"
-            echo "| In tests | $(jq -r '.testAdded' "$RUNNER_TEMP/kj-size.json") |"
-            echo "| Exempt | $(jq -r '.exempt' "$RUNNER_TEMP/kj-size.json") |"
-            echo "| **Net delta** | **$net** |"
-            echo "| Limit | ${LOC_LIMIT} |"
+            echo "| Metric | Value | Limit |"
+            echo "| --- | --- | --- |"
+            echo "| **Code net delta** | **$net** | ${LOC_LIMIT} |"
+            echo "| **Test net delta** | **$tests** | $test_limit |"
+            echo "| Lines added | $(jq -r '.added' "$RUNNER_TEMP/kj-size.json") | |"
+            echo "| Exempt | $(jq -r '.exempt' "$RUNNER_TEMP/kj-size.json") | |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Enforce LOC limit
         env:
           NET: ${{ steps.loc.outputs.net }}
+          TESTS: ${{ steps.loc.outputs.tests }}
+          TEST_LIMIT: ${{ steps.loc.outputs.test_limit }}
+          OVER: ${{ steps.loc.outputs.over }}
         run: |
           set -euo pipefail
-          if [ "$NET" -gt "${LOC_LIMIT}" ]; then
-            echo "::error::Net LOC delta is $NET, exceeds limit ${LOC_LIMIT}."
+          if [ "$OVER" = "true" ]; then
+            if [ "$NET" -gt "${LOC_LIMIT}" ]; then
+              echo "::error::Net lines of code: $NET, limit ${LOC_LIMIT}."
+            fi
+            if [ "$TESTS" -gt "$TEST_LIMIT" ]; then
+              echo "::error::Net lines of tests: $TESTS, limit $TEST_LIMIT."
+            fi
             echo ""
-            echo "Karajan tracks LOC delta per PR to prevent uncontrolled growth"
-            echo "(audit 2026-05-03 found +47% LOC in 4 weeks)."
+            echo "Karajan counts net lines of code and net lines of tests apart, each"
+            echo "with its own limit (audit 2026-05-03 found +47% LOC in 4 weeks)."
+            echo "Atomic means one purpose; a huge test diff can still hide a weakened test."
             echo ""
             echo "Options:"
-            echo "  1. Pair the addition with removals so the net stays under ${LOC_LIMIT}."
+            echo "  1. Partition the PR, or pair the additions with removals so each"
+            echo "     budget stays within its limit."
             echo "  2. If the growth is unavoidable (vendored dep, new pipeline role,"
             echo "     legitimate large feature), apply the 'large-pr-justified' label"
             echo "     to this PR to skip the check."
             exit 1
           fi
-          echo "Net LOC delta $NET is within budget (limit ${LOC_LIMIT})."
+          echo "Within budget: $NET net lines of code (limit ${LOC_LIMIT}) and $TESTS net lines of tests (limit $TEST_LIMIT)."
 
   new-deps-warning:
     name: New dependencies (advisory)
