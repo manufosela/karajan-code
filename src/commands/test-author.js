@@ -19,10 +19,10 @@ import { chooseRunner, classify, lastLines } from "../test/red-check.js";
 import { contractDrift, readContract } from "../test/contract.js";
 import { rejectedReview } from "../review/retry-findings.js";
 
-const runTestFiles = ({ command, args, cwd }) => { // argv, no shell: a file name is never interpolated
-  const r = spawnSync(command, args, { cwd, env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" }, timeout: 5 * 60 * 1000, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a file name is never interpolated
+  const r = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, timeout: 5 * 60 * 1000, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const spawnError = r.error ? `\n${r.error.message}` : "";
-  return { exitCode: r.status, output: `${r.stdout ?? ""}${r.stderr ?? ""}${spawnError}` };
+  return { exitCode: r.status, errorCode: r.error?.code, output: `${r.stdout ?? ""}${r.stderr ?? ""}${spawnError}` };
 };
 const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, resolveRagContext, pinnedCommands, runTestFiles, takeCard };
 const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
@@ -144,9 +144,9 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     const reportFile = join(dir, "report");
     const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), reportFile }, paths);
     if (!runner) return unverified(logger, "no test runner kj can read (vitest, jest or pytest) in this project");
-    if (!runner.command) return unverified(logger, `red is verified for vitest projects; ${runner.name} comes in HU-5340`);
-    const { exitCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, cwd });
-    const { verdict, reason } = classify({ exitCode, report: readReport(reportFile), files: paths, root: cwd });
+    const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
+    if (errorCode === "ENOENT") return unverified(logger, `${runner.command} is not installed or not on the PATH`);
+    const { verdict, reason } = classify({ runner: runner.name, exitCode, report: readReport(reportFile, runner.name), files: paths, root: cwd });
     if (verdict === "red") return { status: "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
@@ -156,7 +156,16 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
 const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${why}.`); return { status: "unverified" }; };
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 const readJson = (file) => { const text = readText(file); return text ? JSON.parse(text) : null; };
-const readReport = (file) => { try { return readJson(file); } catch { return null; } }; // a truncated JSON reads as none
+const readReport = (file, runner) => { // pytest's is XML text; a truncated JSON reads as none
+  if (runner === "pytest") {
+    return readText(file) || null;
+  }
+  try {
+    return readJson(file);
+  } catch {
+    return null;
+  }
+};
 const readPython = (dir) => ["pyproject.toml", "requirements.txt", "requirements-dev.txt", "setup.cfg"].map((f) => readText(join(dir, f))).join("\n");
 
 function record({ projectDir, logger, manifest }) {

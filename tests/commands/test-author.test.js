@@ -111,10 +111,23 @@ describe("kj test --card", () => {
     git("clean", "-qfd"); d.runTestFiles.mockImplementation(({ args }) => { reportedTo(args, { testResults: [] }); return { exitCode: 1, output }; });
     expect([(await run(d)).error, existsSync(MANIFEST())]).toEqual([`the tester's tests do not run: ${join(repo, "tests/s.test.js")} is not in the report`, false]);
   });
-  it.each([["jest", "package.json", JSON.stringify({ devDependencies: { jest: "^29" } })], ["pytest", "requirements.txt", "pytest\n"]])("keeps %s tests unverified without running them (HU-5340)", async (runner, file, text) => {
-    put(file, text); commit(); const d = deps(writer({ "tests/s.test.js": TEST }));
-    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" }); expect(d.runTestFiles).not.toHaveBeenCalled();
-    expect(logger.warn.mock.calls.flat().join("\n")).toContain(`red is verified for vitest projects; ${runner} comes in HU-5340`);
+  const jestRed = ({ args }) => { reportedTo(args, { testResults: [{ name: join(repo, "tests/s.test.js"), status: "failed", message: "x", assertionResults: [{ status: "failed", failureDetails: [{ matcherResult: {} }] }] }] }); return { exitCode: 1, output: "" }; };
+  const pytestRed = ({ args }) => { writeFileSync(args.find((a) => a.startsWith("--junitxml=")).slice(11), '<testsuite><testcase classname="t" name="t" file="tests/test_s.py"><failure message="x">t.py:1: AssertionError</failure></testcase></testsuite>'); return { exitCode: 1, output: "" }; };
+  it.each([
+    ["jest", "package.json", JSON.stringify({ devDependencies: { jest: "^30" } }), "tests/s.test.js", jestRed,
+      { command: "npx", args: ["jest", "--ci", "--json", expect.stringMatching(/^--outputFile=/), "--runTestsByPath", "tests/s.test.js"] }],
+    ["pytest", "requirements.txt", "pytest\n", "tests/test_s.py", pytestRed,
+      { command: "pytest", args: ["-p", "no:cacheprovider", "--rootdir=.", "--tb=long", "-o", "junit_family=xunit1", expect.stringMatching(/^--junitxml=/), "tests/test_s.py"], env: { PYTHONDONTWRITEBYTECODE: "1" } }],
+  ])("runs %s tests and records them verified red (HU-5340)", async (_, file, text, test, runner, call) => {
+    put(file, text); commit(); const d = deps(writer({ [test]: TEST })); d.runTestFiles.mockImplementation(runner);
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledWith({ ...call, cwd: repo });
+  });
+  it("keeps the tests unverified when the runner's executable is missing (HU-5340)", async () => {
+    put("requirements.txt", "pytest\n"); commit(); const d = deps(writer({ "tests/test_s.py": TEST }));
+    d.runTestFiles.mockReturnValue({ exitCode: null, errorCode: "ENOENT", output: "spawnSync pytest ENOENT" });
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" });
+    expect(logger.warn.mock.calls.flat().join("\n")).toContain("pytest is not installed or not on the PATH");
   });
   it("keeps the tests unverified, saying why, with a pinned command or no runner kj can read", async () => {
     const d = deps(writer({ "tests/s.test.js": TEST }));
