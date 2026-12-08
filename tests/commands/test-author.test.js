@@ -160,6 +160,35 @@ describe("kj test --card", () => {
     expect((await run(d)).error).toBe(`the tester's tests already pass, they encode nothing new: ${STEST} has no failing test`);
     expect(logger.warn.mock.calls).toEqual([["The test reports in app/target/surefire-reports cannot be read: ENOTDIR."]]);
   });
+  const [DTEST, UTEST] = ["app/src/androidTest/java/com/ex/DTest.java", "app/src/test/java/com/ex/UTest.java"];
+  const DEVICE_REASON = "no Android device or emulator is connected, so the instrumented tests did not run";
+  const androidProject = (tests = [DTEST]) => {
+    put("settings.gradle.kts", 'include(":app")\n'); put("app/build.gradle.kts", "plugins { alias(libs.plugins.android.application) }\n"); put(".gitignore", ".karajan/\nbuild/\n"); commit();
+    return deps(writer(Object.fromEntries(tests.map((t) => [t, "package com.ex;\nclass T {}\n"]))));
+  };
+  const offline = (reports = {}) => () => ({ ...reporting(reports)(), output: "> No connected devices!\n" });
+  const warnings = () => logger.warn.mock.calls.flat().join("\n");
+  it("keeps instrumented tests unverified, saying once that no device is connected (HU-5605)", async () => {
+    const d = androidProject([DTEST, "app/src/androidTest/java/com/ex/ETest.java"]); d.runTestFiles.mockImplementation(offline());
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" });
+    expect(logger.warn.mock.calls).toEqual([[`The tests stay unverified: ${DEVICE_REASON}.`]]);
+  });
+  const UNIT_REPORT = "app/build/test-results/testDebugUnitTest/TEST-com.ex.UTest.xml";
+  it("without a device never verifies the run on the unit tests alone (HU-5605)", async () => {
+    const d = androidProject([DTEST, UTEST]); d.runTestFiles.mockImplementation(offline({ [UNIT_REPORT]: surefire("UTest") }));
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" });
+    expect(warnings()).toContain(DEVICE_REASON);
+    expect(warnings()).not.toContain("does the test code compile?");
+  });
+  it("without a device still rejects unit tests that already pass (HU-5605)", async () => {
+    const d = androidProject([DTEST, UTEST]); d.runTestFiles.mockImplementation(offline({ [UNIT_REPORT]: surefire("UTest", "") }));
+    expect((await run(d)).error).toBe(`the tester's tests already pass, they encode nothing new: ${UTEST} has no failing test`);
+  });
+  it("records instrumented tests verified red from the connected report (HU-5605)", async () => {
+    const d = androidProject(); const failure = "<failure>java.lang.AssertionError: x\n</failure>";
+    d.runTestFiles.mockImplementation(reporting({ "app/build/outputs/androidTest-results/connected/debug/TEST-Medium_Phone(AVD) - 15-_app-.xml": surefire("DTest", failure) }));
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+  });
   it("reads a broken composer.json as none (HU-5603)", async () => {
     put("composer.json", "{"); commit();
     expect(await run(deps(writer({ "tests/STest.php": "<?php\n" })))).toMatchObject({ ok: true, red: "unverified" });

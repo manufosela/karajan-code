@@ -248,6 +248,74 @@ describe.each(["maven", "gradle"])("classify %s (HU-5604)", (runner) => {
     expect(judged(xml(thrown), 0)).toEqual(hook);
   });
 });
+describe("chooseRunner Android (HU-5605)", () => {
+  const has = (...names) => (name) => names.includes(name);
+  const unit = "app/src/test/java/com/ex/ATest.java";
+  const device = "app/src/androidTest/java/com/ex/BTest.java";
+  const lib = "lib/src/test/java/com/ex/CTest.java";
+  const chosen = (files, builds) => chooseRunner({ has: has("settings.gradle.kts"), source: (path) => (path.includes("src/") ? "package com.ex;\n" : (builds[path] ?? "")), reportFile }, files);
+  const APP = { "app/build.gradle.kts": "plugins {\n  alias(libs.plugins.android.application)\n}\n" };
+  const PROP = "-Pandroid.testInstrumentationRunnerArguments.class=";
+  const END = ["--continue", "--console=plain"];
+  const UNIT_DIR = "app/build/test-results/testDebugUnitTest";
+  const DEVICE_DIR = "app/build/outputs/androidTest-results/connected/debug";
+  it.each([
+    ["app/build.gradle.kts", 'plugins { id("com.android.application") }'],
+    ["app/build.gradle", "apply plugin: 'com.android.library'"],
+    ["app/build.gradle", "plugins { id 'com.android.dynamic-feature' }"],
+    ["app/build.gradle.kts", 'plugins { id("com.android.test") }'],
+    ["app/build.gradle.kts", "plugins { alias(libs.plugins.android.library) }"],
+    ["app/build.gradle", "plugins { alias(libs.plugins.android.application) }"],
+  ])("runs the debug unit test task when %s says %s", (path, text) => {
+    expect(chosen([unit], { [path]: text })).toMatchObject({ args: [":app:testDebugUnitTest", "--rerun", "--tests", "com.ex.ATest", ...END], reportDirs: [UNIT_DIR] });
+  });
+  it("runs instrumented classes with the connected task and the class property, telling which files they are", () => {
+    expect(chosen([device], APP)).toMatchObject({ args: [":app:connectedDebugAndroidTest", "--rerun", `${PROP}com.ex.BTest`, ...END], reportDirs: [DEVICE_DIR], instrumented: [device] });
+  });
+  it("takes a variant's instrumented source set, androidTestDebug, as instrumented", () => {
+    const variant = "app/src/androidTestDebug/kotlin/com/ex/BTest.kt";
+    expect(chosen([variant], APP)).toMatchObject({ args: [":app:connectedDebugAndroidTest", "--rerun", `${PROP}com.ex.BTest`, ...END], reportDirs: [DEVICE_DIR], instrumented: [variant] });
+  });
+  it("runs both tasks for a module with both kinds, and a plain module's test task", () => {
+    const other = "other/src/androidTest/kotlin/com/ex/DTest.kt";
+    expect(chosen([device, unit, lib, other], { ...APP, "other/build.gradle": "apply plugin: 'com.android.library'" })).toMatchObject({
+      args: [":app:testDebugUnitTest", "--rerun", "--tests", "com.ex.ATest", ":app:connectedDebugAndroidTest", "--rerun", ":lib:test", "--rerun", "--tests", "com.ex.CTest", ":other:connectedDebugAndroidTest", "--rerun", `${PROP}com.ex.BTest,com.ex.DTest`, ...END],
+      reportDirs: [DEVICE_DIR, UNIT_DIR, "lib/build/test-results/test", "other/build/outputs/androidTest-results/connected/debug"], instrumented: [device, other] });
+  });
+  it("applies a plugin declared on the same line as another one with `apply false`", () => {
+    const text = 'plugins { id("com.android.application"); id("org.example") apply false }';
+    expect(chosen([unit], { "app/build.gradle.kts": text })).toMatchObject({ reportDirs: [UNIT_DIR] });
+  });
+  it.each(['plugins { id("java-library") }', "plugins { alias(libs.plugins.android.application) apply false }", 'plugins { id("com.android.application") apply false }', 'id("com.android.application") version "8.1.0" apply false', "id 'com.android.library' version '8.1.0' apply(false)", '// id("com.android.application")'])("keeps a module that does not apply the plugin as plain Gradle: %s", (text) => {
+    const runner = chosen([unit, device], { "app/build.gradle.kts": text });
+    expect(runner).toMatchObject({ args: [":app:test", "--rerun", "--tests", "com.ex.ATest", "--tests", "com.ex.BTest", ...END], reportDirs: ["app/build/test-results/test"] });
+    expect(runner.instrumented).toBeUndefined();
+  });
+});
+describe("classify Android (HU-5605)", () => {
+  const unit = "app/src/test/java/com/ex/ATest.java";
+  const device = "app/src/androidTest/java/com/ex/ATest.java";
+  const [UNIT_DIR, DEVICE_DIR] = ["app/build/test-results/testDebugUnitTest", "app/build/outputs/androidTest-results/connected/debug"];
+  const xml = (inner = "") => `<testsuite name="com.ex.ATest"><testcase name="t" classname="com.ex.ATest" time="0.0">${inner}</testcase></testsuite>`;
+  const typed = (type) => xml(`<failure message="x" type="${type}">${type}: x</failure>`);
+  const typeless = (text) => xml(`<failure>${text}\n\tat org.junit.Assert.fail(Assert.java:89)\n</failure>`);
+  const judged = (files, report) => classify({ runner: "gradle", exitCode: 1, report, files, classes: Object.fromEntries(files.map((f) => [f, "com.ex.ATest"])) });
+  const hook = (file) => ({ verdict: "unverified", reason: `${file}: the report could not tell an assertion from a hook error` });
+  it("judges a unit report by the failure's type", () => {
+    expect(judged([unit], { [UNIT_DIR]: typed("java.lang.AssertionError") })).toMatchObject({ verdict: "red" });
+    expect(judged([unit], { [UNIT_DIR]: typed("java.lang.IllegalStateException") })).toEqual(hook(unit));
+  });
+  it("reads the exception class from the text of a failure without type", () => {
+    expect(judged([device], { [DEVICE_DIR]: typeless("java.lang.AssertionError: expected:&lt;2&gt; but was:&lt;1&gt;") })).toMatchObject({ verdict: "red" });
+    expect(judged([device], { [DEVICE_DIR]: typeless("java.lang.AssertionError") })).toMatchObject({ verdict: "red" });
+    expect(judged([device], { [DEVICE_DIR]: typeless("java.lang.IllegalStateException: boom") })).toEqual(hook(device));
+  });
+  it("judges each file only by its own report directory", () => {
+    const report = { [UNIT_DIR]: typed("java.lang.AssertionError"), [DEVICE_DIR]: xml() };
+    expect(judged([unit, device], report)).toEqual({ verdict: "green", reason: `${device} has no failing test` });
+    expect(judged([unit], { [UNIT_DIR]: null, [DEVICE_DIR]: typed("java.lang.AssertionError") })).toMatchObject({ verdict: "unverified" });
+  });
+});
 describe("lastLines", () => {
   it("keeps the last 20 lines", () => expect(lastLines(`${Array.from({ length: 30 }, (_, i) => `l${i}`).join("\n")}\n`).split("\n")).toEqual(Array.from({ length: 20 }, (_, i) => `l${i + 10}`)));
 });
