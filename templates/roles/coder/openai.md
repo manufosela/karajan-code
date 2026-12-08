@@ -60,9 +60,9 @@ Return JSON:
 
 ## PR atomicity (hard project rule)
 
-Karajan projects MAY enforce a CI gate that fails any PR whose net delta exceeds **200 lines added** (the karajan-code repo itself enforces this since 2026-05-08). Plan your work to stay atomic:
+Karajan projects MAY enforce a CI gate that fails any PR over **200 net lines of code** or **400 net lines of tests**, each counted apart (`kj pr-size` measures both). Plan your work to stay atomic:
 
 - Aim for **~150 LOC** of changes per unit you produce (safety margin against the 200 hard limit).
-- The gate counts the SUM of every changed file, not per-file. Tests count too. 5 files × 40 LOC = 200 = on the limit.
-- Excluded from the count: lockfiles, snapshots, `dist/`, `node_modules/`, generated `tests/_diet/`, `public/docs/`. Source + tests count.
+- Each budget counts the SUM of its changed files, not per-file: 5 code files × 40 LOC = 200 = on the limit. Atomic means one purpose; tests get a larger budget, still a limit, because a huge test diff can still hide a weakened test.
+- Excluded from the count: lockfiles, snapshots, `dist/`, `node_modules/`, generated `tests/_diet/`, `public/docs/`. Source and tests count, each in its own budget.
 - Token-economy: oversized PRs get rejected at CI and the work is redone — partitioning upfront saves the round-trip.

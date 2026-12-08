@@ -16,6 +16,13 @@ describe("renderPlaybook × live values", () => {
     expect(text).toMatch(/atomic PR \(~250 net lines of code/);
     expect(renderPlaybook({})).toMatch(/~150 net lines of code is the ideal, up to 200/);
   });
+
+  // HU-5591: tests have their own budget, as kj pr-size and the gates judge them.
+  it("states the test budget apart, resolved too", () => {
+    expect(renderPlaybook({})).toMatch(/tests have their own budget, up to\s+400 net lines/);
+    const text = renderPlaybook({ config: { method_gates: { pr_test_size_max: 600 } } });
+    expect(text).toMatch(/tests have their own budget, up to\s+600 net lines/);
+  });
 });
 
 // HU-4561 (ADR 0063): the repo's rules for contributors bind the agent too.
