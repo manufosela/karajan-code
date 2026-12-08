@@ -28,6 +28,7 @@ import { safeParseConfig, formatConfigIssues } from "./schema.js";
 import { DEFAULTS } from "./defaults.js";
 import { resolveTestHarness } from "./test-harness.js";
 import { SECRET_PATHS } from "./secrets.js";
+import { keepSonarSecrets } from "../sonar/keep-secrets.js";
 import { applyEffectiveGates } from "../gates/effective.js";
 import { WITHHELD, putBack, withheld } from "../trust/withhold.js";
 
@@ -242,9 +243,7 @@ function stripRuntimeOnlyKeys(config) {
   return out;
 }
 
-// KJC-BUG-0253: a project's .karajan/kj.config.yml is versioned with the repo,
-// so the SonarQube credentials never go there; they live in the global config
-// (~/.karajan), where the token bootstrap already saves them.
+// HU-5245: only a project's .karajan/kj.config.yml gets back the values its trust withheld.
 const isProjectConfig = (configPath) =>
   path.basename(configPath) === "kj.config.yml"
   && path.basename(path.dirname(configPath)) === ".karajan"
@@ -252,6 +251,7 @@ const isProjectConfig = (configPath) =>
 
 // KJC-TSK-1234 (ADR 0032): the same secret paths the pre-commit check refuses (SonarCloud's token
 // included), one list for both, so writing never keeps what committing would reject.
+// sonarcloud.token is a dead schema field (no resolver reads it), so stripping it loses nothing that works.
 function stripSecrets(config) {
   let out = config;
   const stripped = [];
@@ -266,14 +266,14 @@ function stripSecrets(config) {
   return { out, stripped };
 }
 
-/** @returns {Promise<{strippedSecrets: string[]}>} the secret keys kept out of a project config */
+/** HU-5557: no kj.config.yml holds a secret; a Sonar one goes to the home first (a withheld one never; a project yml's never over a held one). @returns {Promise<{strippedSecrets: string[], notKeptSecrets: string[]}>} */
 export async function writeConfig(configPath, config) {
   await ensureDir(path.dirname(configPath));
-  let sanitized = stripRuntimeOnlyKeys(config);
-  let strippedSecrets = [];
-  if (isProjectConfig(configPath)) ({ out: sanitized, stripped: strippedSecrets } = stripSecrets(putBack(sanitized, config?.[WITHHELD])));
-  await fs.writeFile(configPath, yaml.dump(sanitized, { lineWidth: 120 }), "utf8");
-  return { strippedSecrets };
+  const sanitized = stripRuntimeOnlyKeys(config);
+  const notKeptSecrets = await keepSonarSecrets(sanitized?.sonarqube ?? {}, { replace: !isProjectConfig(configPath) }); // throws, with this file untouched, when the home cannot keep it
+  const { out, stripped: strippedSecrets } = stripSecrets(isProjectConfig(configPath) ? putBack(sanitized, config?.[WITHHELD]) : sanitized);
+  await fs.writeFile(configPath, yaml.dump(out, { lineWidth: 120 }), "utf8");
+  return { strippedSecrets, notKeptSecrets };
 }
 
 // Declarative mappings for applyRunOverrides to reduce cognitive complexity.
