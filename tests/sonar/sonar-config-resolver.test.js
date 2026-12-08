@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // Mock credentials.js before importing the module under test
 vi.mock("../../src/sonar/credentials.js", () => ({
@@ -35,8 +38,11 @@ describe("[opt-in: sonar] resolveSonarHost", () => {
 
 describe("resolveSonarToken", () => {
   const savedEnv = {};
+  let home; // HU-5561: the sync resolver reads the Karajan home too, so never the developer's
 
   beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "kj-resolver-"));
+    vi.stubEnv("KARAJAN_HOME", home);
     savedEnv.KJ_SONAR_TOKEN = process.env.KJ_SONAR_TOKEN;
     savedEnv.SONAR_TOKEN = process.env.SONAR_TOKEN;
     delete process.env.KJ_SONAR_TOKEN;
@@ -44,6 +50,8 @@ describe("resolveSonarToken", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
     if (savedEnv.KJ_SONAR_TOKEN !== undefined) process.env.KJ_SONAR_TOKEN = savedEnv.KJ_SONAR_TOKEN;
     else delete process.env.KJ_SONAR_TOKEN;
     if (savedEnv.SONAR_TOKEN !== undefined) process.env.SONAR_TOKEN = savedEnv.SONAR_TOKEN;
@@ -71,6 +79,19 @@ describe("resolveSonarToken", () => {
   it("returns null when no token available", () => {
     expect(resolveSonarToken({})).toBeNull();
     expect(resolveSonarToken()).toBeNull();
+  });
+
+  it("reads the home's credentials token, then sonar.token, under the config's and over SONAR_TOKEN (HU-5561)", () => {
+    process.env.SONAR_TOKEN = "env-t";
+    writeFileSync(join(home, "sonar.token"), "file-t\n");
+    expect(resolveSonarToken({})).toBe("file-t");
+    writeFileSync(join(home, "sonar-credentials.json"), '{"token":"creds-t"}');
+    expect([resolveSonarToken({}), resolveSonarToken({ sonarqube: { token: "cfg-t" } })]).toEqual(["creds-t", "cfg-t"]);
+  });
+
+  it("counts a credentials file it cannot parse as none, never throwing", () => {
+    writeFileSync(join(home, "sonar-credentials.json"), '{"token": broken');
+    expect(resolveSonarToken({})).toBeNull();
   });
 });
 

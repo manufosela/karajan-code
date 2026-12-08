@@ -12,7 +12,9 @@ import { getKarajanHome } from "../utils/paths.js";
 
 /** KJC-BUG-0266: the places a token is looked for, named in every "no token" message. */
 export const sonarTokenSources = () =>
-  `KJ_SONAR_TOKEN, sonarqube.token in kj.config.yml, SONAR_TOKEN, ${path.join(getKarajanHome(), "sonar-credentials.json")} or ${sonarTokenFilePath()}`;
+  `KJ_SONAR_TOKEN, sonarqube.token in kj.config.yml, ${credentialsFilePath()}, ${sonarTokenFilePath()} or SONAR_TOKEN`;
+
+const credentialsFilePath = () => path.join(getKarajanHome(), "sonar-credentials.json");
 
 const DEFAULT_HOST = "http://localhost:9000";
 
@@ -47,9 +49,11 @@ export const __resetRenewedSonarTokensForTests = () => renewedTokens.clear();
  *   1. The token renewed in this process for config.sonarqube.host
  *   2. KJ_SONAR_TOKEN env var
  *   3. config.sonarqube.token
- *   4. SONAR_TOKEN env var
+ *   4. The Karajan home's credentials: sonar-credentials.json `token`, then sonar.token
+ *   5. SONAR_TOKEN env var
  *
- * For async resolution (including credentials file), use resolveSonarTokenAsync.
+ * HU-5561: writeConfig moves a yml token into the home, so the home takes the yml's place (ADR 0077),
+ * ahead of SONAR_TOKEN, and saving a config never switches the token in effect.
  *
  * @param {object} [config={}] - Karajan config object
  * @returns {string|null} Token string or null if none found
@@ -59,25 +63,25 @@ export function resolveSonarToken(config = {}) {
     renewedTokens.get(renewedKey(config.sonarqube?.host)) ||
     process.env.KJ_SONAR_TOKEN ||
     config.sonarqube?.token ||
+    readCredentialsToken() ||
+    readSonarTokenFile() ||
     process.env.SONAR_TOKEN ||
     null;
   return token || null;
 }
 
 /**
- * Async version of resolveSonarToken that also checks the credentials file
- * for previously generated tokens.
- *
+ * The same resolution as resolveSonarToken, kept for its async callers.
  * @param {object} [config={}] - Karajan config object
  * @returns {Promise<string|null>} Token string or null if none found
  */
 export async function resolveSonarTokenAsync(config = {}) {
-  const syncToken = resolveSonarToken(config);
-  if (syncToken) return syncToken;
+  return resolveSonarToken(config);
+}
 
-  // Check credentials file for persisted token
-  const fileCreds = (await loadSonarCredentials()) || {};
-  return fileCreds.token || readSonarTokenFile() || null;
+// A credentials file kj cannot read or parse holds no token in effect, as loadSonarCredentials reads it.
+function readCredentialsToken() {
+  try { return JSON.parse(fs.readFileSync(credentialsFilePath(), "utf8"))?.token || null; } catch { return null; }
 }
 
 /** Where the token bootstrap saves the token (mode 0600), in the active Karajan home. */

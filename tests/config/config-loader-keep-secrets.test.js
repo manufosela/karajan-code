@@ -6,12 +6,13 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { writeConfig } from "../../src/config/loader.js";
-import { resolveSonarCredentials, resolveSonarTokenAsync } from "../../src/sonar/config-resolver.js";
+import { resolveSonarCredentials, resolveSonarToken, resolveSonarTokenAsync } from "../../src/sonar/config-resolver.js";
+const MARK_T = "MARKER_T", MARK_P = "MARKER_P"; // the yml's Sonar token and admin password
 let home, creds; // a Karajan home no env var adds a Sonar secret to, and its credentials file
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "kj-keep-")); creds = join(home, "sonar-credentials.json"); vi.stubEnv("KARAJAN_HOME", home); });
 beforeEach(() => { for (const key of ["KJ_SONAR_TOKEN", "SONAR_TOKEN", "KJ_SONAR_ADMIN_PASSWORD"]) vi.stubEnv(key, ""); });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); rmSync(home, { recursive: true, force: true }); });
-const write = (held, yml = join(home, "kj.config.yml")) => { for (const [file, value] of Object.entries(held)) writeFileSync(join(home, file), value); return writeConfig(yml, { sonarqube: { token: "MARKER_T", admin_password: "MARKER_P" } }); };
+const write = (held, yml = join(home, "kj.config.yml")) => { for (const [file, value] of Object.entries(held)) writeFileSync(join(home, file), value); return writeConfig(yml, { sonarqube: { token: MARK_T, admin_password: MARK_P } }); };
 it("keeps a project yml's secret (0600) only where the home holds none, never over one it holds, and names that one", async () => {
   const result = await write({ "sonar.token": "MARKER_OLD_T" }, join(home, "repo", ".karajan", "kj.config.yml")); // the repo's yml, maybe someone else's
   expect([result.notKeptSecrets, await resolveSonarTokenAsync({}), (await resolveSonarCredentials({})).passwords]).toEqual([["sonarqube.token"], "MARKER_OLD_T", ["MARKER_P", "admin"]]);
@@ -20,7 +21,7 @@ it("keeps a project yml's secret (0600) only where the home holds none, never ov
 it("keeps a password in a credentials file that already exists 0644, leaving it 0600 with its other fields", async () => {
   writeFileSync(creds, '{"user":"MARKER_U"}'); chmodSync(creds, 0o644); // left readable by an older kj or by hand
   await write({}); // the global yml
-  expect(JSON.parse(readFileSync(creds, "utf8"))).toEqual({ user: "MARKER_U", token: "MARKER_T", password: "MARKER_P" });
+  expect(JSON.parse(readFileSync(creds, "utf8"))).toEqual({ user: "MARKER_U", token: MARK_T, password: MARK_P });
   if (process.platform !== "win32") expect(statSync(creds).mode & 0o777).toBe(0o600);
   expect(readdirSync(home).filter((file) => /\.(tmp|lock)$/.test(file))).toEqual([]); // no temp file or lock left behind
 });
@@ -50,6 +51,12 @@ it("keeps the yml's token in a tokenless home also while KJ_SONAR_TOKEN is set, 
   expect((await write({ "sonar-credentials.json": '{"token":"MARKER_OLD_T"}' })).notKeptSecrets).toEqual(["sonarqube.token"]);
   vi.stubEnv("KJ_SONAR_TOKEN", "");
   expect(await resolveSonarTokenAsync({})).toBe("MARKER_OLD_T");
+});
+it("keeps the saved yml's token in effect over a different SONAR_TOKEN, which applies only when nothing else is set", async () => {
+  vi.stubEnv("SONAR_TOKEN", "MARKER_ENV_T");
+  expect([resolveSonarToken({}), await resolveSonarTokenAsync({})]).toEqual(["MARKER_ENV_T", "MARKER_ENV_T"]);
+  await write({}); // the yml's token goes to a tokenless home
+  expect([resolveSonarToken({}), await resolveSonarTokenAsync({})]).toEqual([MARK_T, MARK_T]);
 });
 it("keeps the yml's password in a passwordless home also while KJ_SONAR_ADMIN_PASSWORD is set, and never over a held one", async () => {
   vi.stubEnv("KJ_SONAR_ADMIN_PASSWORD", "MARKER_ENV_P");
