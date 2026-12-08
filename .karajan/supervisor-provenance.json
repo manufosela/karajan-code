@@ -1,6 +1,6 @@
 {
   "kj_version": "5.51.0",
-  "generated_at": "2026-12-07T19:01:50.546Z",
+  "generated_at": "2026-12-08T14:18:05.294Z",
   "generation": {
     "profile": "standard",
     "cmds": {
@@ -113,7 +113,7 @@
     },
     {
       "file": ".github/workflows/shrink-budget.yml",
-      "sha256": "67a3e86c1f3c2614742712823a678bafa5c6ec4b4b7cb8bc3322958f3a736ae6"
+      "sha256": "6286c68123d6ef7f9e301b0c1240ac3af582efff2ef353aceb441ce0be5bbbe2"
     },
     {
       "file": ".karajan/hooks/commit-msg",
@@ -193,18 +193,18 @@
     }
   ],
   "signature": {
-    "cid": "19e67d24af44bc00b1047176efa8e31d",
-    "nonce": "51c4763e18d7326effdd1c3d2aced59f",
+    "cid": "c910e21294df5deb676cfd504007aa15",
+    "nonce": "60731efdb221612136585ae2edb0fc69",
     "project": "manufosela/karajan-code",
-    "filesHash": "6c872fb1b48d6fced02e1c4eba58af58512e613cf63c62f9dd2ee532a1eb2c4f",
+    "filesHash": "40c56fa7fd0e8f92932dcae973924c98cc74edce67de7e3d8a4d27653f047208",
     "v": 2,
     "kjVersion": "5.51.0",
-    "issuedMs": 1796670082656,
-    "expiresMs": 1796670232656,
+    "issuedMs": 1796739458555,
+    "expiresMs": 1796739608555,
     "type": "webauthn",
     "credentialId": "xWJyPFF0_V2TTKDp65cesw",
     "authenticatorData": "rXNnteqvZsxVFoAzmjFmd-OrJ0TSokRWHcqrVw7x-rQdAAAAAA",
-    "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibFZiV0pMeXZLcm8zWjhCSkVKRlgtdTY5V1hWMmcxVDJTR3dCeHlVdWRQNCIsIm9yaWdpbiI6Imh0dHBzOi8va2FyYWphbmNvZGUuY29tIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
-    "signature": "MEQCIFKs7QMg61x_6etQYAjC2eiHmWHczT8kfQY2htVDSPhHAiAfJwkrk6nSsm3FZd5LtpWaqQwzuAuaOciClyU7kjFM_w"
+    "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiaUx2RHZ0bjdNM0otTDFRWTlSWFZ3M3JJanFacnFLb1lzNmctR2NpdzVTSSIsIm9yaWdpbiI6Imh0dHBzOi8va2FyYWphbmNvZGUuY29tIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+    "signature": "MEMCIH6DJLgh9JAVeesb3XCxJxcF5VOnoAD25AmdW2BMu--TAh9K96aYl9M0mSrqT1AhqHC36lYO8HNYfqVdNrOuybsG"
   }
 }

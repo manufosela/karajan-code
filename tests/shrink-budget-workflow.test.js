@@ -34,6 +34,20 @@ describe("shrink-budget workflow", () => {
     expect(await readFile(WORKFLOW_PATH, "utf8")).not.toContain(":(exclude)");
   });
 
+  // HU-5593: code against LOC_LIMIT and tests against kj's test limit, as kj pr-size judges them.
+  it("enforces code and tests apart, with kj pr-size's own judgment, naming the limit crossed", async () => {
+    const wf = await loadWorkflow();
+    const run = wf.jobs["loc-budget"].steps.find((s) => s.id === "loc").run;
+    for (const field of [".codeNet", ".testNet", ".testLimit"]) expect(run).toContain(`jq -er '${field}'`);
+    // jq -e exits 1 on a false value: the verdict is read as a string, or a PR within budget fails.
+    expect(run).toContain("jq -er '.over | tostring'");
+    const enforce = wf.jobs["loc-budget"].steps.find((s) => s.name === "Enforce LOC limit");
+    expect(enforce.env).toMatchObject({ OVER: "${{ steps.loc.outputs.over }}", TESTS: "${{ steps.loc.outputs.tests }}" });
+    expect(enforce.run).toMatch(/\$OVER" = "true"/);
+    expect(enforce.run).toContain("net lines of code");
+    expect(enforce.run).toContain("net lines of tests");
+  });
+
   it("parses as valid YAML", async () => {
     const wf = await loadWorkflow();
     expect(wf).toBeTypeOf("object");
@@ -90,12 +104,13 @@ describe("shrink-budget workflow", () => {
     }
   });
 
-  it("loc-budget enforces the limit by failing (exit 1) when net > LOC_LIMIT", async () => {
+  it("loc-budget enforces the limits by failing (exit 1) when code or tests are over", async () => {
     const raw = await readFile(WORKFLOW_PATH, "utf8");
     // The enforcement step uses bash. We assert the exit-1 contract is
     // present so a future cleanup that turns the gate into a soft warning
     // would have to remove this token (and we'd catch it).
     expect(raw).toMatch(/exit\s+1/);
-    expect(raw).toContain("Net LOC delta is");
+    expect(raw).toContain("::error::Net lines of code:");
+    expect(raw).toContain("::error::Net lines of tests:");
   });
 });
