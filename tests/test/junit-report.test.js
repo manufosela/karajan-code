@@ -18,8 +18,11 @@ describe("readTestcases", () => {
       tc("ok", "passed"),
       tc('bad["<x>"]', "failure", { message: "assert 1 > 2\n&lt;", text: "e's!\nt.py:8: AssertionError" }),
       tc("t.b", "error", { file: "tests/test_b.py", classname: "", message: "collection failure", text: "boom" }),
-      tc("later", "skipped", { file: "", message: "no" }),
+      tc("later", "skipped", { file: "", message: "no", type: "pytest.skip" }),
       tc("short", "passed"),
     ]);
+  });
+  it("reads an outcome's type attribute, PHPUnit's only description (HU-5603)", () => {
+    expect(readTestcases('<testcase name="t"><error type="Error">boom</error></testcase>')[0]).toMatchObject({ outcome: "error", type: "Error", message: "" });
   });
 });

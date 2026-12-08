@@ -13,8 +13,9 @@ const attributes = (text) => Object.fromEntries([...text.matchAll(/([\w:.-]+)="(
 function testcase([, attrs, body = ""]) {
   const { file = "", classname = "", name = "" } = attributes(attrs);
   const [, outcome = "passed", details = "", text = ""] = OUTCOME.exec(body) ?? [];
-  return { file, classname, name, outcome, message: attributes(details).message ?? "", text: decode(text) };
+  const { message = "", type } = attributes(details);
+  return { file, classname, name, outcome, message, type, text: decode(text) };
 }
 
-/** The report's testcases as { file, classname, name, outcome: "passed"|"failure"|"error"|"skipped", message, text }. */
+/** The report's testcases as { file, classname, name, outcome: "passed"|"failure"|"error"|"skipped", message, type, text }. */
 export const readTestcases = (xml) => [...xml.matchAll(TESTCASE)].map(testcase);
