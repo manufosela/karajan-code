@@ -1,5 +1,5 @@
 // HU-5332: which runner runs the tester's files, and whether its report proves they fail before the code exists. Pure: nothing runs here.
-// vitest, jest, pytest (HU-5340) and PHPUnit (HU-5603) are each read from their own failure format.
+// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604) are each read from their own failure format.
 import { existsSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { readTestcases } from "./junit-report.js";
@@ -14,8 +14,51 @@ function psr4(composer) {
   return map;
 }
 
-/** The command that runs only `files`, writing its report (JSON; pytest and PHPUnit: JUnit XML) to `reportFile`. null when no runner is known. */
-export function chooseRunner({ pkg = null, python = "", composer = null, reportFile }, files) {
+const JVM_SOURCE = /^(?:(.*?)\/)?src\/[^/]+\/(?:java|kotlin)\/(?:.*\/)?([^/]+)\.(?:java|kt)$/;
+/** A Java or Kotlin file's module ("" for the root) and file name without extension, else null. */
+function jvmFile(file) {
+  const [, module = "", name] = JVM_SOURCE.exec(file) ?? [];
+  return name ? { file, module, name } : null;
+}
+/** The class is the file's declared package, which need not mirror its directories, plus the file name. */
+function jvmClass(test, source) {
+  if (!test) return null;
+  const code = source(test.file).replaceAll(/(?:\/\*[\s\S]*?\*\/)|(?:\/\/.*$)/gm, ""); // a commented-out package line is not the declaration
+  const pkg = /^\s*package\s+([\w$]+(?:\s*\.\s*[\w$]+)*)/m.exec(code)?.[1].replaceAll(/\s+/g, "");
+  return { ...test, cls: pkg ? `${pkg}.${test.name}` : test.name }; // limit: a Kotlin class not named as its file gets no test in the report, so the file stays unverified
+}
+/** `--tests` filters the task before it, so each module's task gets only its own classes: a filter matching nothing fails Gradle.
+ * The root's task is qualified too: a bare `test` would also run every subproject's. */
+function gradleArgs(tests) {
+  const modules = Map.groupBy(tests, (t) => t.module);
+  const task = (module) => (module ? `:${module.replaceAll("/", ":")}:test` : ":test");
+  return [...[...modules].flatMap(([module, own]) => [task(module), "--rerun", ...own.flatMap((t) => ["--tests", t.cls])]), "--continue", "--console=plain"];
+}
+const modulesOf = (tests) => [...new Set(tests.map((t) => t.module))];
+function mavenArgs(tests) {
+  const modules = modulesOf(tests);
+  const only = modules.some(Boolean) ? ["-pl", modules.map((m) => m || ".").join(","), "-am"] : [];
+  return ["-B", "--fail-at-end", "test",`-Dtest=${tests.map((t) => t.cls).join(",")}`, "-Dsurefire.failIfNoSpecifiedTests=false", ...only];
+}
+const JVM = {
+  gradle: { builds: ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"], wrapper: "gradlew", command: "gradle", args: gradleArgs, reportDir: "build/test-results/test" },
+  maven: { builds: ["pom.xml"], wrapper: "mvnw", command: "mvn", args: mavenArgs, reportDir: "target/surefire-reports" },
+};
+const reportDirOf = (tool, module) => (module ? `${module}/${tool.reportDir}` : tool.reportDir);
+function jvmRunner(has, source, files) {
+  const tests = files.map((file) => jvmClass(jvmFile(file), source));
+  const [name, tool] = Object.entries(JVM).find(([, t]) => t.builds.some(has)) ?? [];
+  if (!tool || tests.includes(null)) return null;
+  const reportDirs = modulesOf(tests).map((m) => reportDirOf(tool, m)); // only the modules the tester's classes are in
+  return { name, command: has(tool.wrapper) ? `./${tool.wrapper}` : tool.command, args: tool.args(tests), classes: Object.fromEntries(tests.map((t) => [t.file, t.cls])), reportDirs };
+}
+
+/** The command that runs only `files`, writing its report (JSON; pytest and PHPUnit: JUnit XML) to `reportFile`; Maven and Gradle
+ * write theirs in `reportDirs`, one per module of `files`. `has(name)` tells whether the project root has that file; `source(path)`
+ * gives a file's text, "" when unreadable. null when no runner is known. */
+export function chooseRunner({ pkg = null, python = "", composer = null, has = () => false, source = () => "", reportFile }, files) {
+  const jvm = jvmRunner(has, source, files); // before the Node runners: an Android or Kotlin repo may carry a package.json
+  if (jvm) return jvm;
   // first: a PHP project may also have vitest for its front end
   // no result cache: phpunit.xml may ask for one, and kj test refuses a run that changes files
   // PHPUnit 10+ runs every file given; PHPUnit 9 runs only the first, and the others come out unverified, never red
@@ -54,6 +97,8 @@ const redReason = (verdicts) => {
   return missing.length ? `${failed}; missing module(s) not written yet: ${missing.join(", ")}` : failed;
 };
 const count = (items, test) => items.filter(test).length;
+/** What keeps a passed run (exit 0) from being green, in precedence order. */
+const blockingPassed = (verdicts) => ["error", "unverified"].map((k) => verdicts.find((v) => v.verdict === k)).find(Boolean);
 /** What tells, per runner, a failed assertion from any other failure (a hook that throws fails the test too). */
 const ASSERTED = {
   vitest: (a) => /AssertionError/.test(a.failureMessages?.[0] ?? ""),
@@ -108,45 +153,69 @@ function missingClass({ type, text }, file, root, autoload) {
   const path = relative(root, targets[0]);
   return path.split(sep)[0] === ".." || targets.some((t) => existsSync(t)) ? null : path;
 }
-const notRun = (file) => ({ verdict: "unverified", reason: `phpunit's report has no test for ${file}` });
+const notRun = (runner, file) => ({ verdict: "unverified", reason: `${runner}'s report has no test for ${file}${runner in JVM ? " (does the test code compile?)" : ""}` });
 /** A passed run (exit 0) is green only when every file has a passed test: one the report lacks never ran (unverified), a skipped-only one is an error. */
-function judgePassedPhpunit(files, cases, root) {
+function judgePassed(runner, files, ownCases) {
   const verdicts = files.map((file) => {
-    const own = casesOf(file, cases, root);
-    return own.length ? judge(file, 0, count(own, (t) => t.outcome === "passed")) : notRun(file);
+    const own = ownCases(file);
+    return own.length ? judge(file, 0, count(own, (t) => t.outcome === "passed")) : notRun(runner, file);
   });
-  return ["error", "unverified"].map((k) => verdicts.find((v) => v.verdict === k)).find(Boolean) ?? GREEN;
+  return blockingPassed(verdicts) ?? GREEN;
 }
-/** Every PHPUnit <failure> is an assertion; an <error> is any other exception (setUp's too): one that is not a class
- * the card creates leaves the whole file unverified, whatever else failed. */
-function judgePhpunit(file, cases, root, autoload) {
-  const own = casesOf(file, cases, root);
-  if (!own.length) return notRun(file);
-  const paths = own.filter((t) => t.outcome === "error").map((t) => missingClass(t, file, root, autoload));
+/** A failed testcase that is not an assertion, and not explained by a class the card creates (`missingOf`), leaves the
+ * whole file unverified, whatever else failed. */
+function judgeJunit(file, own, absent, { asserted, missingOf }) {
+  if (!own.length) return absent;
+  const failed = own.filter((t) => t.outcome === "failure" || t.outcome === "error");
+  const paths = failed.filter((t) => !asserted(t)).map((t) => missingOf(t, file));
   if (paths.includes(null)) return untold(file);
-  const failed = count(own, (t) => t.outcome === "failure");
-  if (paths.length) return { verdict: "red", failed, missing: [...new Set(paths)] };
-  return judge(file, failed, count(own, (t) => t.outcome === "passed"));
+  const assertions = failed.length - paths.length;
+  if (paths.length) return { verdict: "red", failed: assertions, missing: [...new Set(paths)] };
+  return judge(file, assertions, count(own, (t) => t.outcome === "passed"));
+}
+/** Gradle writes <failure> for every failed test: only the type tells an assertion. */
+const JVM_ASSERTION = /(AssertionError|AssertionFailedError|ComparisonFailure|MultipleFailuresError)$/;
+const classCases = (cls, cases) => cases.filter((t) => t.classname === cls || t.classname.startsWith(`${cls}$`));
+/** A JVM file's testcases come only from its own module's reports: two modules may have the same class. */
+const moduleCases = (runner, file, report) => readTestcases(report[reportDirOf(JVM[runner], jvmFile(file).module)] ?? "");
+/** Maven's, Gradle's and PHPUnit's reports: whose testcases are a file's, and what its failures mean. */
+function classifyJunit({ runner, exitCode, report, files, root, autoload, classes }) {
+  const jvm = runner in JVM;
+  const cases = jvm ? [] : readTestcases(report);
+  const ownCases = (file) => (jvm ? classCases(classes[file], moduleCases(runner, file, report)) : casesOf(file, cases, root));
+  // a JVM build may exit 0 with failed tests (ignoreFailures, testFailureIgnore): only its report tells
+  if (exitCode === 0 && !jvm) return judgePassed(runner, files, ownCases);
+  // every PHPUnit <failure> is an assertion; an <error> is any other exception (setUp's too)
+  const rules = jvm ? { asserted: (t) => JVM_ASSERTION.test(t.type ?? ""), missingOf: () => null }
+    : { asserted: (t) => t.outcome === "failure", missingOf: (t, file) => missingClass(t, file, root, autoload) };
+  const verdicts = files.map((file) => judgeJunit(file, ownCases(file), notRun(runner, file), rules));
+  if (exitCode !== 0) return worst(verdicts);
+  // "the run passed" only when every file did; otherwise it is judged as a failed run is: red only when every file is
+  return blockingPassed(verdicts) ?? (verdicts.every((v) => v.verdict === "green") ? GREEN : worst(verdicts));
 }
 function judgePytest(file, cases, root) {
   const own = casesOf(file, cases, root);
-  if (!own.length) return { verdict: "unverified", reason: `pytest's report has no test for ${file}` };
+  if (!own.length) return notRun("pytest", file);
   const broken = own.find((t) => t.outcome === "error");
   if (broken) return judgeError(file, broken);
   return judgeTests(file, own.filter((t) => t.outcome === "failure"), count(own, (t) => t.outcome === "passed"), ASSERTED.pytest);
 }
 const PYTEST_EXITS = { 3: "internal error", 4: "usage error", 5: "no tests collected" };
 const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytest.exit, Ctrl-C): its partial report says why a file did not run, never that all are red
+/** A JVM report (one entry per report directory) with every entry null is no report. */
+const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
 /** A run judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
-export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {} }) {
+export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {} }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
-  if (exitCode === 0 && runner !== "phpunit") return GREEN;
+  const byReport = runner === "phpunit" || runner in JVM; // their passed run is read from the report too
+  if (exitCode === 0 && !byReport) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
-  if (!report) return error(`${runner} wrote no report (exit ${exitCode})`);
+  const empty = isEmptyJvm(runner, report);
+  if (empty && exitCode !== 0) return notRun(runner, files[0]); // the build failed before any test ran
+  if (empty || !report) return error(`${runner} wrote no report (exit ${exitCode})`);
   if (runner === "vitest" || runner === "jest") return worst(ownEntries(report, files, root).map((f) => judgeEntry(f, root, runner)));
+  if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes });
   const cases = readTestcases(report);
-  if (exitCode === 0) return judgePassedPhpunit(files, cases, root);
-  if (runner === "phpunit") return worst(files.map((file) => judgePhpunit(file, cases, root, autoload)));
   const judged = worst(files.map((file) => judgePytest(file, cases, root)));
   return exitCode === PYTEST_INTERRUPTED && judged.verdict === "red" ? error("pytest: interrupted") : judged;
 }

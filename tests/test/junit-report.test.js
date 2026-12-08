@@ -22,6 +22,16 @@ describe("readTestcases", () => {
       tc("short", "passed"),
     ]);
   });
+  it("keeps CDATA verbatim, without its wrapper, and decodes the text outside it (HU-5604)", () => {
+    const xml = '<testcase name="t"><failure message="a &lt; b">&lt;x&gt; <![CDATA[expected: <2> &amp; <1>\n]]> &amp;</failure></testcase>';
+    expect(readTestcases(xml)[0]).toMatchObject({ message: "a < b", text: "<x> expected: <2> &amp; <1>\n &" });
+  });
+  it("reads a closing tag or a testcase written inside CDATA as its text, never as markup, however many sections (HU-5604)", () => {
+    const xml = '<testcase name="t"><failure type="E"><![CDATA[got </failure></testcase>]]> end</failure></testcase><system-out><![CDATA[<testcase name="fake"><error/></testcase>]]></system-out>';
+    expect(readTestcases(xml)).toEqual([{ file: "", classname: "", name: "t", outcome: "failure", message: "", type: "E", text: "got </failure></testcase> end" }]);
+    const texts = Array.from({ length: 12 }, (_, i) => `c${i}`);
+    expect(readTestcases(texts.map((c) => `<testcase name="t"><failure><![CDATA[${c}]]></failure></testcase>`).join("")).map((t) => t.text)).toEqual(texts);
+  });
   it("reads an outcome's type attribute, PHPUnit's only description (HU-5603)", () => {
     expect(readTestcases('<testcase name="t"><error type="Error">boom</error></testcase>')[0]).toMatchObject({ outcome: "error", type: "Error", message: "" });
   });

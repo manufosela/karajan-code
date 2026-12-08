@@ -1,7 +1,7 @@
 // HU-5329: kj test --card has the tester (never the coder) write the card's failing tests; kj records only what it wrote.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -137,6 +137,28 @@ describe("kj test --card", () => {
     expect(await run(d)).toMatchObject({ ok: true, red: "unverified" });
     expect(d.runTestFiles.mock.calls[0][0].args.slice(3)).toEqual(["tests/STest.php", "tests/TTest.php"]);
     expect(logger.warn.mock.calls.flat().join("\n")).toContain("phpunit's report has no test for tests/TTest.php");
+  });
+  const RED = '<failure type="org.opentest4j.AssertionFailedError"><![CDATA[x]]></failure>';
+  const surefire = (cls, outcome = RED) => `<testsuite><testcase name="t" classname="com.ex.${cls}">${outcome}</testcase></testsuite>`;
+  const [STEST, REPORT] = ["src/test/java/com/ex/STest.java", "target/surefire-reports/TEST-com.ex.STest.xml"];
+  const mavenProject = (tests = [STEST]) => { put("pom.xml", "<project/>\n"); put(".gitignore", ".karajan/\ntarget/\n"); commit(); return deps(writer(Object.fromEntries(tests.map((t) => [t, "package com.ex;\nclass T {}\n"])))); };
+  const reporting = (reports) => () => { Object.entries(reports).forEach(([path, xml]) => put(path, xml)); return { exitCode: 1, output: "" }; };
+  it.each([["", []], ["app/", ["-pl", "app", "-am"]]])("runs the maven tests of module %j and records them verified red from its report (HU-5604)", async (module, only) => {
+    const d = mavenProject([`${module}${STEST}`]); d.runTestFiles.mockImplementation(reporting({ [`${module}${REPORT}`]: surefire("STest") }));
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledWith({ command: "mvn", args: ["-B", "--fail-at-end", "test", "-Dtest=com.ex.STest","-Dsurefire.failIfNoSpecifiedTests=false", ...only], cwd: repo });
+  });
+  it("ignores a report older than the run, or outside the test's module (HU-5604)", async () => {
+    const d = mavenProject(); put(REPORT, surefire("STest")); utimesSync(join(repo, REPORT), new Date(0), new Date(0));
+    d.runTestFiles.mockImplementation(reporting({ [`other/${REPORT}`]: surefire("STest") }));
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" });
+    expect(logger.warn.mock.calls.flat().join("\n")).toContain(`maven's report has no test for ${STEST} (does the test code compile?)`);
+  });
+  it("goes on past a module's report directory it cannot read, saying so, or that its run never wrote (HU-5604)", async () => {
+    put("app/target", "a file where the reports would go\n"); // committed with the project: not the directory the .gitignore ignores
+    const d = mavenProject(["app/src/test/java/com/ex/TTest.java", "lib/src/test/java/com/ex/UTest.java", STEST]); d.runTestFiles.mockImplementation(reporting({ [REPORT]: surefire("STest", "") }));
+    expect((await run(d)).error).toBe(`the tester's tests already pass, they encode nothing new: ${STEST} has no failing test`);
+    expect(logger.warn.mock.calls).toEqual([["The test reports in app/target/surefire-reports cannot be read: ENOTDIR."]]);
   });
   it("reads a broken composer.json as none (HU-5603)", async () => {
     put("composer.json", "{"); commit();

@@ -159,6 +159,95 @@ describe("classify phpunit (HU-5603)", () => {
     expect(both(xml(tc(), tc("", "/p/tests/BTest.php")), 0)).toEqual({ verdict: "green", reason: "the run passed" });
   });
 });
+describe("chooseRunner maven and gradle (HU-5604)", () => {
+  const has = (...names) => (name) => names.includes(name);
+  const source = () => "package com.ex;\n";
+  const pkg = { devDependencies: { vitest: "^4" } };
+  const root = "src/test/java/com/ex/ATest.java";
+  const app = "app/src/test/java/com/ex/BTest.java";
+  const deep = "a/b/src/integrationTest/kotlin/com/ex/CTest.kt";
+  it("runs only the root classes with maven, mvnw when present, before vitest", () => {
+    expect(chooseRunner({ pkg, has: has("pom.xml"), source, reportFile }, [root])).toEqual({ name: "maven", command: "mvn",
+      args: ["-B", "--fail-at-end", "test", "-Dtest=com.ex.ATest","-Dsurefire.failIfNoSpecifiedTests=false"], classes: { [root]: "com.ex.ATest" }, reportDirs: ["target/surefire-reports"] });
+    expect(chooseRunner({ has: has("pom.xml", "mvnw"), source, reportFile }, [root]).command).toBe("./mvnw");
+  });
+  it("adds the modules to maven when any is not the root, reading only their reports", () => {
+    expect(chooseRunner({ has: has("pom.xml"), source, reportFile }, [app, deep])).toMatchObject({ reportDirs: ["app/target/surefire-reports", "a/b/target/surefire-reports"],
+      args: ["-B", "--fail-at-end", "test", "-Dtest=com.ex.BTest,com.ex.CTest", "-Dsurefire.failIfNoSpecifiedTests=false", "-pl", "app,a/b", "-am"] });
+  });
+  it("gives each gradle module's task, the root's qualified too, its own --tests, gradle winning over maven", () => {
+    const other = "app/src/test/kotlin/com/ex/DTest.kt";
+    expect(chooseRunner({ pkg, has: has("settings.gradle.kts", "pom.xml"), source, reportFile }, [app, root, deep, other])).toMatchObject({ name: "gradle", command: "gradle",
+      reportDirs: ["app/build/test-results/test", "build/test-results/test", "a/b/build/test-results/test"],
+      args: [":app:test", "--rerun", "--tests", "com.ex.BTest", "--tests", "com.ex.DTest", ":test", "--rerun", "--tests", "com.ex.ATest", ":a:b:test", "--rerun", "--tests", "com.ex.CTest", "--continue", "--console=plain"] });
+    expect(["build.gradle", "build.gradle.kts", "settings.gradle"].map((f) => chooseRunner({ has: has(f, "gradlew"), source, reportFile }, [root]).command)).toEqual(["./gradlew", "./gradlew", "./gradlew"]);
+  });
+  it("takes the class from the file's own package declaration, not from its directories", () => {
+    const sources = { "src/test/java/com/ex/ATest.java": "// x\npackage org.other;\n", "src/test/kotlin/BTest.kt": "package com.example\n\nclass BTest\n", "src/test/java/com/ex/CTest.java": "class CTest {}\n" };
+    expect(chooseRunner({ has: has("pom.xml"), source: (path) => sources[path], reportFile }, Object.keys(sources)).classes)
+      .toEqual({ "src/test/java/com/ex/ATest.java": "org.other.ATest", "src/test/kotlin/BTest.kt": "com.example.BTest", "src/test/java/com/ex/CTest.java": "CTest" });
+  });
+  it("ignores a package line inside a comment", () => {
+    const commented = () => "/*\npackage old.example;\n*/\npackage com.ex;\n";
+    expect(chooseRunner({ has: has("pom.xml"), source: commented, reportFile }, [root]).classes).toEqual({ [root]: "com.ex.ATest" });
+  });
+  it("reads a package name written with spaces around its dots", () => {
+    expect(chooseRunner({ has: has("pom.xml"), source: () => "package com . ex ;\n", reportFile }, [root]).classes).toEqual({ [root]: "com.ex.ATest" });
+  });
+  it("is not chosen for a file that maps to no test class, or without a build file", () => {
+    expect([["tests/ATest.java"], [root, "src/test/resources/x.json"], [root, "tests/a.test.js"]].map((files) => chooseRunner({ has: has("pom.xml"), source, reportFile }, files))).toEqual([null, null, null]);
+    expect(chooseRunner({ has: has(), source, reportFile }, [root])).toBeNull();
+  });
+});
+describe.each(["maven", "gradle"])("classify %s (HU-5604)", (runner) => {
+  const file = "src/test/java/com/ex/ATest.java";
+  const tc = (inner = "", classname = "com.ex.ATest") => `<testcase name="t" classname="${classname}" time="0.002">${inner}</testcase>`;
+  const bad = (type, tag = "failure", classname) => tc(`<${tag} message="x" type="${type}"><![CDATA[${type}: x\n\tat com.ex.ATest.t(ATest.java:7)\n]]></${tag}>`, classname);
+  const xml = (...cases) => `<testsuite name="com.ex.ATest">${cases.join("")}</testsuite>`;
+  const dir = runner === "maven" ? "target/surefire-reports" : "build/test-results/test";
+  const judged = (report, exitCode = 1) => classify({ runner, exitCode, report: report && { [dir]: report }, files: [file], classes: { [file]: "com.ex.ATest" } });
+  it("judges the same class in two modules only by its own module's report", () => {
+    const files = [`a/${file}`, `b/${file}`];
+    const report = { [`a/${dir}`]: xml(bad("java.lang.AssertionError")), [`b/${dir}`]: xml(tc()) };
+    const classes = Object.fromEntries(files.map((f) => [f, "com.ex.ATest"]));
+    expect(classify({ runner, exitCode: 1, report, files, classes })).toEqual({ verdict: "green", reason: `${files[1]} has no failing test` });
+  });
+  const hook = { verdict: "unverified", reason: `${file}: the report could not tell an assertion from a hook error` };
+  const absent = { verdict: "unverified", reason: `${runner}'s report has no test for ${file} (does the test code compile?)` };
+  const thrown = bad("java.lang.IllegalStateException", "error");
+  it.each([
+    ["an AssertionFailedError", xml(bad("org.opentest4j.AssertionFailedError"), tc()), { verdict: "red", reason: "1 test(s) failed" }],
+    ["a java.lang.AssertionError", xml(bad("java.lang.AssertionError")), { verdict: "red" }],
+    ["a ComparisonFailure and a MultipleFailuresError", xml(bad("org.junit.ComparisonFailure"), bad("org.opentest4j.MultipleFailuresError")), { verdict: "red", reason: "2 test(s) failed" }],
+    ["an IllegalStateException only", xml(thrown), hook],
+    ["an IllegalStateException written as a failure", xml(bad("java.lang.IllegalStateException")), hook],
+    ["an assertion and an IllegalStateException", xml(bad("java.lang.AssertionError"), thrown), hook],
+    ["nested class cases", xml(bad("java.lang.AssertionError", "failure", "com.ex.ATest$Inner")), { verdict: "red", reason: "1 test(s) failed" }],
+    ["no testcase for the file", xml(bad("java.lang.AssertionError", "failure", "com.ex.ATestOther")), absent],
+    ["only passing tests", xml(tc()), { verdict: "green" }],
+    ["only skipped tests", xml(tc("<skipped/>")), { verdict: "error", reason: `${file}: no test ran` }],
+  ])("%s", (_, report, expected) => expect(judged(report)).toMatchObject(expected));
+  it("without report is unverified on a failed build and an error on exit 0", () => {
+    expect(judged(null)).toEqual(absent);
+    expect(judged(null, 0)).toEqual({ verdict: "error", reason: `${runner} wrote no report (exit 0)` });
+  });
+  it("is judged from the report on exit 0", () => {
+    expect(judged(xml(tc()), 0)).toEqual({ verdict: "green", reason: "the run passed" });
+    expect(judged(xml(tc("", "com.ex.BTest")), 0)).toEqual(absent);
+  });
+  const other = "src/test/java/com/ex/BTest.java";
+  const twoFilesExit0 = (report) => classify({ runner, exitCode: 0, report: { [dir]: report }, files: [file, other], classes: { [file]: "com.ex.ATest", [other]: "com.ex.BTest" } });
+  it("is unverified on exit 0 when one file passes and another is not in the report", () => {
+    expect(twoFilesExit0(xml(tc()))).toEqual({ verdict: "unverified", reason: `${runner}'s report has no test for ${other} (does the test code compile?)` });
+  });
+  it("is green for the passing file, never the whole run, on exit 0 when another file fails", () => {
+    expect(twoFilesExit0(xml(tc(), bad("org.opentest4j.AssertionFailedError", "failure", "com.ex.BTest")))).toEqual({ verdict: "green", reason: `${file} has no failing test` });
+  });
+  it("reads failures on exit 0 too: the build may ignore them", () => {
+    expect(judged(xml(bad("org.opentest4j.AssertionFailedError"), tc()), 0)).toEqual({ verdict: "red", reason: "1 test(s) failed" });
+    expect(judged(xml(thrown), 0)).toEqual(hook);
+  });
+});
 describe("lastLines", () => {
   it("keeps the last 20 lines", () => expect(lastLines(`${Array.from({ length: 30 }, (_, i) => `l${i}`).join("\n")}\n`).split("\n")).toEqual(Array.from({ length: 20 }, (_, i) => `l${i + 10}`)));
 });
