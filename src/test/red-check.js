@@ -1,7 +1,8 @@
 // HU-5332: which runner runs the tester's files, and whether its report proves they fail before the code exists. Pure: nothing runs here.
-// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604) are each read from their own failure format.
+// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607) are each read from their own failure format.
 import { existsSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
+import { readDartTests } from "./dart-report.js";
 import { readTestcases } from "./junit-report.js";
 const asArgs = (files) => files.map((f) => (f.startsWith("-") ? `./${f}` : f)); // a file starting with "-" would read as an option
 const hasDep = (pkg, name) => Boolean(pkg?.dependencies?.[name] || pkg?.devDependencies?.[name]);
@@ -80,12 +81,21 @@ function jvmRunner(has, source, files) {
   return instrumented.length ? { ...runner, instrumented } : runner;
 }
 
-/** The command that runs only `files`, writing its report (JSON; pytest and PHPUnit: JUnit XML) to `reportFile`; Maven and Gradle
+const DART = new Set(["dart", "flutter"]);
+function dartRunner(has, source, files, reportFile) {
+  if (!files.every((f) => f.endsWith(".dart")) || !has("pubspec.yaml")) return null;
+  const name = /^\s*sdk:\s*flutter\s*(?:#.*)?$/m.test(source("pubspec.yaml")) ? "flutter" : "dart";
+  return { name, command: name, args: ["test", "--file-reporter", `json:${reportFile}`, ...asArgs(files)] };
+}
+
+/** The command that runs only `files`, writing its report (JSON; pytest and PHPUnit: JUnit XML; Dart and Flutter: JSON lines) to `reportFile`; Maven and Gradle
  * write theirs in `reportDirs`, those `files` need (`instrumented` names the Android files that need a device). `has(name)` tells whether the project root has that file; `source(path)`
  * gives a file's text, "" when unreadable. null when no runner is known. */
 export function chooseRunner({ pkg = null, python = "", composer = null, has = () => false, source = () => "", reportFile }, files) {
   const jvm = jvmRunner(has, source, files); // before the Node runners: an Android or Kotlin repo may carry a package.json
   if (jvm) return jvm;
+  const dart = dartRunner(has, source, files, reportFile);
+  if (dart) return dart;
   // first: a PHP project may also have vitest for its front end
   // no result cache: phpunit.xml may ask for one, and kj test refuses a run that changes files
   // PHPUnit 10+ runs every file given; PHPUnit 9 runs only the first, and the others come out unverified, never red
@@ -222,9 +232,38 @@ function classifyJunit({ runner, exitCode, report, files, root, autoload, classe
   const rules = jvm ? { asserted: (t) => JVM_ASSERTION.test(exceptionOf(t)), missingOf: () => null }
     : { asserted: (t) => t.outcome === "failure", missingOf: (t, file) => missingClass(t, file, root, autoload) };
   const verdicts = files.map((file) => judgeJunit(file, ownCases(file), notRun(runner, file), rules));
+  return byExit(exitCode, verdicts);
+}
+/** A run judged from its report whatever the exit code. "the run passed" only when it did and every file is green;
+ * otherwise it is judged as a failed run is: red only when every file is. */
+function byExit(exitCode, verdicts) {
   if (exitCode !== 0) return worst(verdicts);
-  // "the run passed" only when every file did; otherwise it is judged as a failed run is: red only when every file is
   return blockingPassed(verdicts) ?? (verdicts.every((v) => v.verdict === "green") ? GREEN : worst(verdicts));
+}
+const isLoad = (t) => t.hidden || t.name === `loading ${t.path}`;
+/** Flutter's testWidgets reports a failed expect as an error: only the exceptions it prints tell. */
+function dartAsserted({ failure, prints }) {
+  const thrown = [...prints.join("\n").matchAll(/The following (\S+) was thrown/g)].map(([, type]) => type);
+  return failure || (thrown.length > 0 && thrown.every((type) => type === "TestFailure"));
+}
+function notLoaded(file, { errors }) {
+  const lines = (errors[0] ?? "").split("\n");
+  const why = lines[lines.findIndex((l) => l.startsWith("Failed to load")) + 1] ?? lines[0];
+  return { verdict: "unverified", reason: `${file} failed to load (does it compile?): ${why}` };
+}
+function judgeDart(file, own, runner) {
+  const broken = own.find((t) => isLoad(t) && t.result === "error");
+  if (broken) return notLoaded(file, broken);
+  const visible = own.filter((t) => !isLoad(t));
+  if (!visible.length) return notRun(runner, file);
+  const failed = visible.filter((t) => t.result === "failure" || t.result === "error");
+  if (!failed.every(dartAsserted)) return untold(file);
+  return judge(file, failed.length, count(visible, (t) => t.result === "success" && !t.skipped));
+}
+function classifyDart({ runner, exitCode, report, files, root }) {
+  const tests = readDartTests(report);
+  const ownTests = (file) => tests.filter((t) => t.path && resolve(root, t.path) === resolve(root, file));
+  return byExit(exitCode, files.map((file) => judgeDart(file, ownTests(file), runner)));
 }
 function judgePytest(file, cases, root) {
   const own = casesOf(file, cases, root);
@@ -240,13 +279,15 @@ const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ??
 /** A run judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
 export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {} }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
-  const byReport = runner === "phpunit" || runner in JVM; // their passed run is read from the report too
+  const byReport = runner === "phpunit" || runner in JVM || DART.has(runner); // their passed run is read from the report too
   if (exitCode === 0 && !byReport) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
   const empty = isEmptyJvm(runner, report);
   if (empty && exitCode !== 0) return notRun(runner, files[0]); // the build failed before any test ran
+  if (!report && exitCode !== 0 && DART.has(runner)) return { verdict: "unverified", reason: `${runner} wrote no report (exit ${exitCode})` };
   if (empty || !report) return error(`${runner} wrote no report (exit ${exitCode})`);
   if (runner === "vitest" || runner === "jest") return worst(ownEntries(report, files, root).map((f) => judgeEntry(f, root, runner)));
+  if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
   if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes });
   const cases = readTestcases(report);
   const judged = worst(files.map((file) => judgePytest(file, cases, root)));

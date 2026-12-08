@@ -145,7 +145,7 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     const has = (name) => fs.existsSync(join(projectDir, name));
     const source = (path) => readSource(join(projectDir, path));
     const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, source, reportFile }, paths);
-    if (!runner) return unverified(logger, "no test runner kj can read (vitest, jest, pytest, phpunit, maven or gradle) in this project");
+    if (!runner) return unverified(logger, "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart or flutter) in this project");
     const since = touchedAt(join(dir, "started"));
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
     if (errorCode === "ENOENT") return unverified(logger, `${runner.command} is not installed or not on the PATH`);
@@ -176,8 +176,8 @@ const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 const readSource = (file) => { try { return readText(file); } catch { return ""; } }; // unreadable: no package to read
 const readJson = (file) => { const text = readText(file); return text ? JSON.parse(text) : null; };
-const readReport = (file, runner) => { // pytest's and phpunit's are XML text; a truncated JSON reads as none
-  if (runner === "pytest" || runner === "phpunit") {
+const readReport = (file, runner) => { // pytest's and phpunit's are XML text, dart's and flutter's JSON lines; a truncated JSON reads as none
+  if (["pytest", "phpunit", "dart", "flutter"].includes(runner)) {
     return readText(file) || null;
   }
   try {
