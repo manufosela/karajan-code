@@ -88,6 +88,7 @@ export const sonarTokenFilePath = () => path.join(getKarajanHome(), "sonar.token
  * and no resolver read it back, so a home with only that file looked tokenless.
  */
 export const readSonarTokenFile = () => readSecretFile(sonarTokenFilePath());
+export const readSonarAdminPasswordFile = () => readSecretFile(path.join(getKarajanHome(), "sonar.admin-password"));
 
 function readSecretFile(file) {
   try { return fs.readFileSync(file, "utf8").trim() || null; } catch { return null; }
@@ -118,7 +119,7 @@ export async function resolveSonarCredentials(config = {}) {
     process.env.KJ_SONAR_ADMIN_PASSWORD,
     config.sonarqube?.admin_password,
     fileCreds.password,
-    readSecretFile(path.join(getKarajanHome(), "sonar.admin-password")),
+    readSonarAdminPasswordFile(),
     "admin", // Default password for fresh SonarQube installs (zero-config)
   ].filter(Boolean);
 
