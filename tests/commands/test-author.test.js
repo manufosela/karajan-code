@@ -123,6 +123,25 @@ describe("kj test --card", () => {
     expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
     expect(d.runTestFiles).toHaveBeenCalledWith({ ...call, cwd: repo });
   });
+  const phpunitRed = ({ args }) => { writeFileSync(args[2], `<testsuite><testcase name="t" file="${join(repo, "tests/STest.php")}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">x</failure></testcase></testsuite>`); return { exitCode: 1, output: "" }; };
+  it("runs phpunit tests and records them verified red (HU-5603)", async () => {
+    put("composer.json", JSON.stringify({ "require-dev": { "phpunit/phpunit": "^10.5" } })); commit();
+    const d = deps(writer({ "tests/STest.php": "<?php\n" })); d.runTestFiles.mockImplementation(phpunitRed);
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledWith({ command: "vendor/bin/phpunit", args: ["--do-not-cache-result", "--log-junit", expect.any(String), "tests/STest.php"], cwd: repo });
+  });
+  const phpunitPassed = ({ args }) => { writeFileSync(args[2], `<testsuite><testcase name="t" file="${join(repo, "tests/STest.php")}"/></testsuite>`); return { exitCode: 0, output: "" }; };
+  it.each([["passed", phpunitPassed], ["failed", phpunitRed]])("keeps unverified a phpunit file the run left out when the one it ran %s: PHPUnit 9 runs only the first (HU-5603)", async (_, runner) => {
+    put("composer.json", JSON.stringify({ "require-dev": { "phpunit/phpunit": "^9.6" } })); commit();
+    const d = deps(writer({ "tests/STest.php": "<?php\n", "tests/TTest.php": "<?php\n" })); d.runTestFiles.mockImplementation(runner);
+    expect(await run(d)).toMatchObject({ ok: true, red: "unverified" });
+    expect(d.runTestFiles.mock.calls[0][0].args.slice(3)).toEqual(["tests/STest.php", "tests/TTest.php"]);
+    expect(logger.warn.mock.calls.flat().join("\n")).toContain("phpunit's report has no test for tests/TTest.php");
+  });
+  it("reads a broken composer.json as none (HU-5603)", async () => {
+    put("composer.json", "{"); commit();
+    expect(await run(deps(writer({ "tests/STest.php": "<?php\n" })))).toMatchObject({ ok: true, red: "unverified" });
+  });
   it("keeps the tests unverified when the runner's executable is missing (HU-5340)", async () => {
     put("requirements.txt", "pytest\n"); commit(); const d = deps(writer({ "tests/test_s.py": TEST }));
     d.runTestFiles.mockReturnValue({ exitCode: null, errorCode: "ENOENT", output: "spawnSync pytest ENOENT" });

@@ -1,4 +1,7 @@
 // HU-5332: kj test picks the project's test runner for the tester's files and reads its report, without running anything here.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { chooseRunner, classify, lastLines } from "../../src/test/red-check.js";
 
@@ -29,6 +32,7 @@ describe("classify", () => {
     [1, report(entry(a)), ["tests/a.test.js"], { verdict: "red" }, "/p"],
     [1, report(entry(a), entry("/p/tests/a.test.js.bak", { assertionResults: [] })), [a], { verdict: "red" }], // only the tester's files, by exact path
     [0, null, [a], { verdict: "green", reason: "the run passed" }],
+    [0, report(), [a], { verdict: "green", reason: "the run passed" }], // only phpunit's passed run is read from its report (HU-5603)
     // per file: a green, skipped-only or empty file does not ride on another file's failure
     [1, report(entry(a), only("passed")), [a, b], { verdict: "green", reason: `${b} has no failing test` }],
     ...["skipped", null].map((s) => [1, report(entry(a), only(s)), [a, b], { verdict: "error", reason: `${b}: no test ran` }]),
@@ -84,6 +88,7 @@ describe("classify pytest (HU-5340)", () => {
   ])("%s", (_, report, expected) => expect(judged(report)).toMatchObject(expected));
   it("is green on exit 0, errors on exit 3, 4 and 5 in pytest's words, and without a report", () => {
     expect(judged(null, 0).verdict).toBe("green");
+    expect(judged(xml(tc("", "tests.test_b", "tests/test_b.py")), 0).verdict).toBe("green"); // only phpunit's passed run is read from its report (HU-5603)
     expect([3, 4, 5].map((code) => judged(xml(failure("AssertionError")), code))).toEqual(["internal error", "usage error", "no tests collected"].map((w) => ({ verdict: "error", reason: `pytest: ${w}` })));
     expect(judged(null, 2)).toEqual({ verdict: "error", reason: "pytest wrote no report (exit 2)" });
   });
@@ -91,6 +96,67 @@ describe("classify pytest (HU-5340)", () => {
     expect(judged(xml(failure("AssertionError")), 2)).toEqual({ verdict: "error", reason: "pytest: interrupted" });
     expect(judged(xml(collection("E ModuleNotFoundError: No module named &apos;slug&apos;")), 2)).toEqual({ verdict: "unverified", reason: "tests/test_a.py imports a module that does not exist yet or is not installed" });
     expect(judged(xml(collection("E SyntaxError: x")), 2)).toEqual({ verdict: "error", reason: "tests/test_a.py: collection failure" });
+  });
+});
+describe("chooseRunner phpunit (HU-5603)", () => {
+  const composer = { "require-dev": { "phpunit/phpunit": "^10.5" }, autoload: { "psr-4": { "App\\": "src/" } }, "autoload-dev": { "psr-4": { "Tests\\": ["tests/"], "App\\": "stubs/" } } };
+  const pkg = { devDependencies: { vitest: "^4" } };
+  it("runs .php files with phpunit, before vitest, with a junit report and the merged PSR-4 map", () => {
+    expect(chooseRunner({ pkg, composer, reportFile }, ["tests/ATest.php", "-BTest.php"])).toEqual({ name: "phpunit", command: "vendor/bin/phpunit",
+      args: ["--do-not-cache-result", "--log-junit", "/tmp/r.json", "tests/ATest.php", "./-BTest.php"], autoload: { "App\\": ["src/", "stubs/"], "Tests\\": ["tests/"] } });
+    expect(chooseRunner({ composer: { require: { "phpunit/phpunit": "^10" } }, reportFile }, ["ATest.php"])).toMatchObject({ name: "phpunit", autoload: {} });
+  });
+  it("is not chosen without phpunit/phpunit, nor when any file is not .php", () => {
+    expect(chooseRunner({ composer: { require: { php: "^8" } }, reportFile }, ["ATest.php"])).toBeNull();
+    expect(chooseRunner({ pkg, composer, reportFile }, ["tests/ATest.php", "tests/a.test.js"])).toMatchObject({ name: "vitest" });
+  });
+});
+describe("classify phpunit (HU-5603)", () => {
+  const tc = (inner = "", file = "/p/tests/ATest.php") => `<testcase name="testX" file="${file}" class="Tests\\ATest" classname="Tests.ATest">${inner}</testcase>`;
+  const xml = (...cases) => `<testsuites><testsuite name="CLI Arguments"><testsuite name="Tests\\ATest" file="/p/tests/ATest.php">${cases.join("")}</testsuite></testsuite></testsuites>`;
+  const failure = (type) => tc(`<failure type="PHPUnit\\Framework\\${type}">Tests\\ATest::testX\nnope\n\n/p/tests/ATest.php:8</failure>`);
+  const error = (type, message) => tc(`<error type="${type}">Tests\\ATest::testX\n${type}: ${message}\n\n/p/tests/ATest.php:9</error>`);
+  const notFound = (name) => error("Error", `Class &quot;${name}&quot; not found`);
+  const autoload = { "App\\": "src/", "App\\Deep\\": ["lib/"], "Out\\": "../out/", "Here\\": "" };
+  const judged = (report, { exitCode = 1, root = "/p" } = {}) => classify({ runner: "phpunit", exitCode, report, files: ["tests/ATest.php"], root, autoload });
+  const hook = { verdict: "unverified", reason: "tests/ATest.php: the report could not tell an assertion from a hook error" };
+  const missing = (failed, path) => ({ verdict: "red", reason: `${failed} test(s) failed; missing module(s) not written yet: ${path}` });
+  it.each([
+    ["an ExpectationFailedException", xml(failure("ExpectationFailedException"), tc()), { verdict: "red", reason: "1 test(s) failed" }],
+    ["an AssertionFailedError", xml(failure("AssertionFailedError")), { verdict: "red" }],
+    ["a RuntimeException only", xml(error("RuntimeException", "boom")), hook],
+    ["a missing autoloaded class", xml(notFound("App\\Slug")), missing(0, "src/Slug.php")],
+    ["the longest prefix", xml(notFound("App\\Deep\\Slug"), failure("AssertionFailedError")), missing(1, "lib/Slug.php")],
+    ["a missing class and a RuntimeException", xml(notFound("App\\Slug"), error("RuntimeException", "boom")), hook],
+    ["a failure and a RuntimeException", xml(failure("AssertionFailedError"), error("RuntimeException", "boom")), hook],
+    ["a missing class and a failure", xml(notFound("App\\Slug"), failure("ExpectationFailedException")), missing(1, "src/Slug.php")],
+    ["a class outside the map", xml(notFound("Vendor\\Slug")), hook],
+    ["a class outside the project", xml(notFound("Out\\Slug")), hook],
+    ["a missing class another file references", xml(notFound("App\\Slug").replace("/p/tests/ATest.php:9", "/p/src/Service.php:7\n/p/tests/ATest.php:9")), hook],
+    ["no testcase for the file", xml(tc("", "/p/tests/BTest.php")), { verdict: "unverified", reason: "phpunit's report has no test for tests/ATest.php" }],
+    ["only passing tests", xml(tc()), { verdict: "green" }],
+    ["only skipped tests", xml(tc("<skipped/>")), { verdict: "error", reason: "tests/ATest.php: no test ran" }],
+  ])("%s", (_, report, expected) => expect(judged(report)).toMatchObject(expected));
+  it("is unverified for a class whose file is already on disk, under any prefix Composer falls back to", () => {
+    const root = mkdtempSync(join(tmpdir(), "kj-red-php-"));
+    try {
+      mkdirSync(join(root, "src/Deep"), { recursive: true });
+      writeFileSync(join(root, "Slug.php"), "<?php\n"); writeFileSync(join(root, "src/Deep/Slug.php"), "<?php\n"); // App\Deep\Slug: absent from lib/, there under App\
+      expect(["Here\\Slug", "App\\Deep\\Slug"].map((name) => judged(xml(notFound(name)).replaceAll("/p/", `${root}/`), { root }).verdict)).toEqual(["unverified", "unverified"]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+  it("is an error without report, on exit 0 too: only the report proves every file ran", () => {
+    expect(judged(null, { exitCode: 0 })).toEqual({ verdict: "error", reason: "phpunit wrote no report (exit 0)" });
+    expect(judged(null, { exitCode: 255 })).toEqual({ verdict: "error", reason: "phpunit wrote no report (exit 255)" });
+  });
+  it("is not green on exit 0 when the file's only testcase is skipped", () => {
+    expect(judged(xml(tc("<skipped/>")), { exitCode: 0 })).toEqual({ verdict: "error", reason: "tests/ATest.php: no test ran" });
+  });
+  it("keeps unverified, whatever the exit, a file the report lacks: PHPUnit 9 runs only the first file given", () => {
+    const both = (report, exitCode) => classify({ runner: "phpunit", exitCode, report, files: ["tests/ATest.php", "tests/BTest.php"], root: "/p", autoload });
+    const absent = { verdict: "unverified", reason: "phpunit's report has no test for tests/BTest.php" };
+    expect([both(xml(tc()), 0), both(xml(failure("ExpectationFailedException")), 1)]).toEqual([absent, absent]);
+    expect(both(xml(tc(), tc("", "/p/tests/BTest.php")), 0)).toEqual({ verdict: "green", reason: "the run passed" });
   });
 });
 describe("lastLines", () => {
