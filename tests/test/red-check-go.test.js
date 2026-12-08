@@ -33,6 +33,33 @@ describe("chooseRunner go", () => {
   });
 });
 
+describe("go build constraints", () => {
+  const body = `package calc\n${func("TestAssertion")}`;
+  const judged = (file, source) => {
+    const { tests } = chooseRunner({ pkg: null, has: () => true, source: (p) => (p === "go.mod" ? "module example.com/go1\n" : source) }, [file]);
+    return classify({ runner: "go", exitCode: 1, report: GO.assertion, files: [file], tests });
+  };
+  const constrained = (file) => ({ verdict: "unverified", reason: `go: ${file} has build constraints, so kj cannot tell whether it was built` });
+
+  it.each([
+    ["calc/red_test.go", `//go:build neverenabled\n\n${body}`],
+    ["calc/red_test.go", `// Copyright\n// +build neverenabled\n\n${body}`],
+    ["calc/foo_windows_test.go", body],
+    ["calc/foo_arm64_test.go", body],
+    ["calc/foo_linux_amd64_test.go", body],
+  ])("leaves %s unverified even with a failing same-named event", (file, source) => {
+    expect(judged(file, source)).toEqual(constrained(file));
+  });
+  it.each([
+    ["calc/foo_test.go", body],
+    ["calc/windows_test.go", body],
+    ["calc/windows_helper_test.go", body],
+    ["calc/red_test.go", `/*\npackage doc\n*/\n${body}//go:build neverenabled\n`],
+  ])("still judges %s", (file, source) => {
+    expect(judged(file, source)).toEqual({ verdict: "red", reason: "1 test(s) failed" });
+  });
+});
+
 describe("classify go", () => {
   const file = "calc/red_test.go";
   const of = (...names) => ({ pkg: "example.com/go1/calc", names });

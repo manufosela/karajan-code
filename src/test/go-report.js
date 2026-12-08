@@ -14,16 +14,34 @@ const NOT_CODE = new RegExp([
 const codeOnly = (code) => code.replaceAll(NOT_CODE, (skipped) => skipped.replaceAll(/[^\n]/g, "")); // newlines stay, for `^`
 const testNames = (code) => [...codeOnly(code).matchAll(TEST_FUNC)].map(([, name]) => name).filter((name) => GO_RUNS.test(name));
 
+// go/build's known GOOS and GOARCH: a `_<one>_test.go` name (`_<os>_<arch>` ends the same way) is built only there.
+const PLATFORMS = ("aix android darwin dragonfly freebsd hurd illumos ios js linux nacl netbsd openbsd plan9 solaris wasip1 windows zos " +
+  "386 amd64 amd64p32 arm armbe arm64 arm64be loong64 mips mipsle mips64 mips64le mips64p32 mips64p32le ppc ppc64 ppc64le riscv riscv64 s390 s390x sparc sparc64 wasm").split(" ");
+const PLATFORM_FILE = new RegExp(String.raw`_(?:${PLATFORMS.join("|")})_test\.go$`);
+const BUILD_LINE = /^\s*\/\/(?:go:build|\s*\+build)\s/;
+
+/** Whether the name or the lines before the `package` clause limit when the file is built. */
+function isConstrained(file, code) {
+  const clause = codeOnly(code).split("\n").findIndex((line) => /^\s*package\s/.test(line));
+  const lines = code.split("\n");
+  const header = clause < 0 ? lines : lines.slice(0, clause);
+  return PLATFORM_FILE.test(file) || header.some((line) => BUILD_LINE.test(line));
+}
+
+function readTestFile(file, code) {
+  return { file, dir: dirname(file), names: testNames(code), constrained: isConstrained(file, code) };
+}
+
 /** `go test` filtered to the files' test functions, `tests` giving each file's package and names; else null.
  * Limit: nested modules (another go.mod below the root) are not handled. */
 export function goRunner(has, source, files) {
   if (!files.every((f) => f.endsWith("_test.go")) || !has("go.mod")) return null;
   const module = /^module\s+"?([^\s"]+)/m.exec(source("go.mod"))?.[1];
-  const found = files.map((file) => ({ file, dir: dirname(file), names: testNames(source(file)) }));
+  const found = files.map((file) => readTestFile(file, source(file)));
   if (!module || found.some((t) => !t.names.length)) return null;
   const run = `^(${[...new Set(found.flatMap((t) => t.names))].join("|")})$`;
   const dirs = [...new Set(found.map((t) => (t.dir === "." ? "." : `./${t.dir}`)))];
-  const tests = Object.fromEntries(found.map(({ file, dir, names }) => [file, { pkg: dir === "." ? module : `${module}/${dir}`, names }]));
+  const tests = Object.fromEntries(found.map(({ file, dir, names, constrained }) => [file, { pkg: dir === "." ? module : `${module}/${dir}`, names, ...(constrained && { constrained }) }]));
   return { name: "go", command: "go", args: ["test", "-json", "-count=1", "-run", run, ...dirs], tests };
 }
 
