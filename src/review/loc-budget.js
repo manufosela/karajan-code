@@ -69,6 +69,11 @@ export function countsTowardBudget(file, generated) {
   return !EXEMPT.some((re) => re.test(file));
 }
 
+// HU-5525: the one rule for what is a test file.
+export function isTestFile(file) {
+  return /\/tests?\/|__tests__\/|\.test\.|\.spec\./.test(`/${file}`);
+}
+
 const toRow = (a, r, from, to) => ({ added: Number(a), removed: Number(r), from, to });
 
 /**
@@ -109,10 +114,14 @@ export const showSpec = (range, path) => `${range ? (range.split(/\.{2,3}/)[1] |
 
 const rowsOf = (numstat) => (Array.isArray(numstat) ? numstat : parseNumstat(numstat)).filter((r) => Number.isFinite(r.added) && Number.isFinite(r.removed));
 const entersBudget = (row, generated) => row.from !== row.to && !countsTowardBudget(row.from, generated) && countsTowardBudget(row.to, generated);
+// HU-5525: a counted file moved between tests and code changes the budget it is counted in.
+const changesSide = (row, generated) => isTestFile(row.from) !== isTestFile(row.to)
+  && countsTowardBudget(row.from, generated) && countsTowardBudget(row.to, generated);
 
 /**
  * A pure rename shows 0/0, so a move OUT of an exempt path into a counted one
  * would bring its whole file in for free: its destination is counted whole.
+ * HU-5525: so is a move between tests and code, whose whole size changes budget.
  *
  * @param {string} numstat `git diff -M --numstat -z` output
  * @param {(path: string) => Promise<string>} read the content of a destination path at the diffed revision
@@ -120,16 +129,34 @@ const entersBudget = (row, generated) => row.from !== row.to && !countsTowardBud
  */
 export async function movedLines(numstat, read, generated) {
   const lines = new Map();
-  for (const row of rowsOf(numstat).filter((r) => entersBudget(r, generated))) lines.set(row.to, countLines(await read(row.to)));
+  const moved = rowsOf(numstat).filter((r) => entersBudget(r, generated) || changesSide(r, generated));
+  for (const row of moved) lines.set(row.to, countLines(await read(row.to)));
   return (path) => lines.get(path);
+}
+
+function linesAfterMove(row, linesOf) {
+  const lines = linesOf?.(row.to);
+  if (lines === undefined) throw new Error(`loc-budget: ${row.from} moved into ${row.to} needs its line count (linesOf)`);
+  return lines;
 }
 
 function weigh(row, linesOf, generated) {
   if (!countsTowardBudget(row.to, generated)) return { added: 0, net: 0, exempt: row.added };
   if (!entersBudget(row, generated)) return { added: row.added, net: row.added - row.removed, exempt: 0 };
-  const lines = linesOf?.(row.to);
-  if (lines === undefined) throw new Error(`loc-budget: ${row.from} moved into ${row.to} needs its line count (linesOf)`);
+  const lines = linesAfterMove(row, linesOf);
   return { added: lines, net: lines, exempt: 0 };
+}
+
+/**
+ * HU-5525: the part of a row's net that falls on the test budget; the rest is
+ * code's. A file moved between tests and code takes its whole size to its new
+ * side and its whole former size out of the old one: crediting only the
+ * rename's net would let a 300-line test enter the code budget as one line.
+ */
+function testShare(row, w, linesOf, generated) {
+  if (!changesSide(row, generated)) return isTestFile(row.to) ? w.net : 0;
+  const after = linesAfterMove(row, linesOf);
+  return isTestFile(row.to) ? after : -(after - row.added + row.removed);
 }
 
 /**
@@ -140,17 +167,20 @@ function weigh(row, linesOf, generated) {
  *
  * @param {string} numstat output of `git diff -M --numstat -z`
  * @param {(path: string) => number|undefined} [linesOf] see movedLines
- * @returns {{net: number, exempt: number}}
+ * @returns {{net: number, codeNet: number, testNet: number, exempt: number}}
  */
 export function budgetedNet(numstat, linesOf, generated) {
   let net = 0;
+  let testNet = 0;
   let exempt = 0;
   for (const row of rowsOf(numstat)) {
     const w = weigh(row, linesOf, generated);
     net += w.net;
     exempt += w.exempt;
+    // HU-5525: tests are counted apart from code.
+    testNet += testShare(row, w, linesOf, generated);
   }
-  return { net, exempt };
+  return { net, codeNet: net - testNet, testNet, exempt };
 }
 
 /**
@@ -166,7 +196,7 @@ export function budgetedAdded(numstat, linesOf, generated) {
     const w = weigh(row, linesOf, generated);
     added += w.added;
     exempt += w.exempt;
-    if (w.added && /\/tests?\/|__tests__\/|\.test\.|\.spec\./.test(`/${row.to}`)) testAdded += w.added;
+    if (isTestFile(row.to)) testAdded += w.added;
   }
   return { added, exempt, testAdded };
 }

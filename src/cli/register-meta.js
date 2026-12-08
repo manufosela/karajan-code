@@ -953,7 +953,8 @@ export function registerMeta(program, { pkgVersion }) {
     .description("Lines this branch adds against its base, with the CI budget (committed, uncommitted and new files)")
     .option("--json", "Machine-readable result")
     .option("--base <branch>", "Base branch to measure against (default: the configured base_branch)")
-    .option("--limit <lines>", "Fail (exit 1) when the net lines exceed this budget, as the CI gate does")
+    .option("--limit <lines>", "Fail (exit 1) when the net lines of code exceed this budget, as the CI gate does (with only --test-limit: the configured limit, 200)")
+    .option("--test-limit <lines>", "Fail (exit 1) when the net lines of tests exceed this budget (default: method_gates.pr_test_size_max, 400)")
     .action(async (flags) => {
       await withConfig(pkgVersion, "pr-size", flags, async ({ config, logger }) => {
         const { prSizeCommand } = await import("../commands/pr-size.js");

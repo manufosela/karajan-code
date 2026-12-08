@@ -26,22 +26,22 @@ describe("parseNumstat (-z)", () => {
   it("a plain file literally named with an arrow is judged by its literal name", () => {
     const raw = "40\t0\tsrc/a => docs/x.js\0";
     expect(parseNumstat(raw)).toEqual([{ added: 40, removed: 0, from: "src/a => docs/x.js", to: "src/a => docs/x.js" }]);
-    expect(budgetedNet(raw)).toEqual({ net: 40, exempt: 0 });
+    expect(budgetedNet(raw)).toEqual({ net: 40, codeNet: 40, testNet: 0, exempt: 0 });
   });
 });
 
 describe("renames in the budget", () => {
   it("a move into dist/ or docs/ frees no budget", () => {
     const stat = `${move(300, 300, "src/big.js", "dist/big.js")}${move(300, 300, "notes.md", "docs/notes.md")}`;
-    expect(budgetedNet(stat)).toEqual({ net: 0, exempt: 600 });
+    expect(budgetedNet(stat)).toEqual({ net: 0, codeNet: 0, testNet: 0, exempt: 600 });
     expect(budgetedAdded(stat).exempt).toBe(600);
   });
   it("a counted-to-counted rename keeps added - removed", () => {
-    expect(budgetedNet(move(5, 2, "src/a/x.js", "src/b/x.js"))).toEqual({ net: 3, exempt: 0 });
+    expect(budgetedNet(move(5, 2, "src/a/x.js", "src/b/x.js"))).toEqual({ net: 3, codeNet: 3, testNet: 0, exempt: 0 });
   });
   it("a pure rename out of an exempt path counts the whole destination", () => {
     const stat = move(0, 0, "dist/notes.js", "src/notes.js");
-    expect(budgetedNet(stat, () => 300)).toEqual({ net: 300, exempt: 0 });
+    expect(budgetedNet(stat, () => 300)).toEqual({ net: 300, codeNet: 300, testNet: 0, exempt: 0 });
     expect(budgetedAdded(stat, () => 300).added).toBe(300);
     expect(() => budgetedNet(stat)).toThrow(/linesOf/);
   });
@@ -162,7 +162,25 @@ describe("budgetedNet (KJC-BUG-0208)", () => {
   ].join("\n");
 
   it("nets added minus removed over the files that count, and reports the rest as exempt", () => {
-    expect(budgetedNet(numstat)).toEqual({ net: 40 - 10 + 30 + 12 - 3, exempt: 500 + 900 });
+    expect(budgetedNet(numstat)).toEqual({ net: 40 - 10 + 30 + 12 - 3, codeNet: 40 - 10 + 12 - 3, testNet: 30, exempt: 500 + 900 });
+  });
+
+  // HU-5525: code and tests have their own budgets, so the net is also told apart.
+  it("splits the net into code and tests, a test moved or renamed included", () => {
+    const stat = `50\t5\ttests/a.test.js\x0020\t0\tsrc/x.spec.js\x00${move(4, 1, "test/a.js", "src/__tests__/a.js")}9\t0\tsrc/b.js\x00`;
+    expect(budgetedNet(stat)).toEqual({ net: 77, codeNet: 9, testNet: 68, exempt: 0 });
+  });
+
+  it("a file moved between tests and code takes its whole size to the new side and out of the old one", async () => {
+    const toCode = move(1, 0, "tests/big.test.js", "src/big.js");
+    const toTests = move(0, 2, "src/small.js", "tests/small.test.js");
+    const linesOf = await movedLines(`${toCode}${toTests}`, async (p) => (p === "src/big.js" ? "x\n".repeat(301) : "x\n".repeat(8)));
+    expect(budgetedNet(toCode, linesOf)).toEqual({ net: 1, codeNet: 301, testNet: -300, exempt: 0 });
+    expect(budgetedNet(toTests, linesOf)).toEqual({ net: -2, codeNet: -10, testNet: 8, exempt: 0 });
+    expect(() => budgetedNet(toCode)).toThrow(/linesOf/);
+    // An end that does not count is no side: a generated fixture enters the code whole, a test moved to dist/ frees nothing.
+    expect(budgetedNet(move(0, 0, "tests/_diet/f.js", "src/f.js"), () => 40)).toEqual({ net: 40, codeNet: 40, testNet: 0, exempt: 0 });
+    expect(budgetedNet(move(300, 300, "tests/a.test.js", "dist/a.js"))).toEqual({ net: 0, codeNet: 0, testNet: 0, exempt: 300 });
   });
 
   it("agrees with budgetedAdded on what is exempt, so both surfaces say one thing", () => {
@@ -170,6 +188,6 @@ describe("budgetedNet (KJC-BUG-0208)", () => {
   });
 
   it("ignores binary files and blank lines instead of counting them as zero-line text", () => {
-    expect(budgetedNet("-\t-\tlogo.png\n\n7\t2\tsrc/a.js")).toEqual({ net: 5, exempt: 0 });
+    expect(budgetedNet("-\t-\tlogo.png\n\n7\t2\tsrc/a.js")).toEqual({ net: 5, codeNet: 5, testNet: 0, exempt: 0 });
   });
 });

@@ -1,15 +1,17 @@
 // KJC-TSK-0910: el tamano de la rama se mide mientras se escribe, con el MISMO
 // calculo que el gate del CI, incluidos los cambios sin commitear y los
 // ficheros nuevos aun sin anadir (que es donde crece una rama al escribirla).
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { branchSize, prSizeCommand } from "../../src/commands/pr-size.js";
 
+const KJ = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 let dir;
 const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
 const lines = (n) => `${Array.from({ length: n }, (_, i) => `const v${i} = ${i};`).join("\n")}\n`;
@@ -33,7 +35,7 @@ describe("branchSize", () => {
     mkdirSync(join(dir, "tests"));
     writeFileSync(join(dir, "tests", "b.test.js"), lines(4)); // untracked
     const s = await branchSize({ projectDir: dir, base: "main" });
-    expect(s).toMatchObject({ added: 17, testAdded: 4, exempt: 0 });
+    expect(s).toMatchObject({ added: 17, testAdded: 4, exempt: 0, net: 17, codeNet: 13, testNet: 4 });
   });
 
   // KJC-BUG-0299: what will not be part of the pipeline's commit is not the branch's size.
@@ -63,6 +65,19 @@ describe("branchSize", () => {
     const s = await branchSize({ projectDir: dir, base: "main" });
     expect(s).toMatchObject({ added: 0, exempt: 50 });
   });
+
+  // HU-5525: as git reports the move, a test moved into the code takes its whole size there and out of the tests.
+  it("a test moved into the code counts whole in the code and out of the tests", async () => {
+    git("checkout", "-q", "main");
+    mkdirSync(join(dir, "tests"));
+    writeFileSync(join(dir, "tests", "big.test.js"), lines(30));
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "big");
+    git("checkout", "-q", "-b", "feat/move");
+    git("mv", "tests/big.test.js", "big.js");
+    writeFileSync(join(dir, "big.js"), lines(31));
+    expect(await branchSize({ projectDir: dir, base: "main" })).toMatchObject({ net: 1, codeNet: 31, testNet: -30 });
+  });
 });
 
 // KJC-TSK-1491 (KJC-BUG-0519): the CI gate runs kj pr-size with the PR's base and the budget.
@@ -77,7 +92,7 @@ describe("prSizeCommand --base --limit", () => {
     writeFileSync(join(dir, "b.js"), lines(12));
     const { res, out } = await run({ limit: "10" });
     expect(res.over).toBe(true);
-    expect(out).toContain("adds 12 net line(s) against main, over the limit of 10");
+    expect(out).toContain("adds 12 net line(s) of code against main, over the limit of 10");
   });
 
   it("within the limit it passes, and --base wins over the configured base", async () => {
@@ -93,5 +108,52 @@ describe("prSizeCommand --base --limit", () => {
 
   it("refuses a limit that is not a whole number", async () => {
     await expect(run({ limit: "lots" })).rejects.toThrow("pr-size: --limit must be a whole number of lines (got lots)");
+    await expect(run({ limit: "10", testLimit: "-1" })).rejects.toThrow("pr-size: --test-limit must be a whole number of lines (got -1)");
   });
+
+  // HU-5525: code keeps its limit; tests have their own, larger one, and a failure names which.
+  it("counts code and tests apart, each against its own limit, and names the one it is over", async () => {
+    writeFileSync(join(dir, "b.js"), lines(3));
+    mkdirSync(join(dir, "tests"));
+    writeFileSync(join(dir, "tests", "b.test.js"), lines(6));
+    const tests = await run({ limit: "5", testLimit: "5" });
+    expect(tests.res).toMatchObject({ net: 9, codeNet: 3, testNet: 6, limit: 5, testLimit: 5, overCode: false, overTests: true, over: true });
+    expect(tests.out).toContain("adds 6 net line(s) of tests against main, over the test limit of 5");
+    expect(tests.out).not.toContain("of code against main, over");
+    const code = await run({ limit: "2", testLimit: "10" });
+    expect(code.res).toMatchObject({ overCode: true, overTests: false, over: true });
+    expect(code.out).toContain("adds 3 net line(s) of code against main, over the limit of 2");
+    const fine = await run({ limit: "5", testLimit: "10" });
+    expect(fine.res.over).toBe(false);
+    expect(fine.out).toContain("3 net line(s) of code (limit 5) and 6 of tests (limit 10) against main");
+  });
+
+  it("the test limit defaults to method_gates.pr_test_size_max, else 400", async () => {
+    mkdirSync(join(dir, "tests"));
+    writeFileSync(join(dir, "tests", "b.test.js"), lines(4));
+    expect((await run({ limit: "100" })).res).toMatchObject({ testLimit: 400, over: false });
+    const config = { projectDir: dir, method_gates: { pr_test_size_max: 3 } };
+    expect((await run({ limit: "100" }, config)).res).toMatchObject({ testLimit: 3, overTests: true, over: true });
+  });
+
+  it("--test-limit alone still judges, with the code limit of the config (method_gates.pr_size_max, else 200)", async () => {
+    mkdirSync(join(dir, "tests"));
+    writeFileSync(join(dir, "tests", "b.test.js"), lines(4));
+    expect((await run({ testLimit: "3" })).res).toMatchObject({ limit: 200, testLimit: 3, overTests: true, over: true });
+  });
+
+  // HU-5525: through the real binary, as the CI gate runs it; a hermetic KARAJAN_HOME, outside the measured repo.
+  it("kj pr-size --test-limit alone exits 1 when the tests are over it", () => {
+    mkdirSync(join(dir, "tests"));
+    writeFileSync(join(dir, "tests", "b.test.js"), lines(4));
+    const home = mkdtempSync(join(tmpdir(), "kj-prsize-home-"));
+    try {
+      const env = { ...process.env, KARAJAN_HOME: home, KJ_NO_UPDATE_CHECK: "1" };
+      const res = spawnSync(process.execPath, [KJ, "pr-size", "--test-limit", "3", "--json"], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
+      expect(res.status).toBe(1);
+      expect(JSON.parse(res.stdout)).toMatchObject({ testNet: 4, limit: 200, testLimit: 3, overTests: true, over: true });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 70_000);
 });

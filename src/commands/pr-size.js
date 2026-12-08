@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { baseBranchFrom } from "../config/base-branch.js";
 import { linguistGenerated } from "../review/linguist-generated.js";
 import { budgetedAdded, budgetedNet, countLines, movedLines, parseNumstat } from "../review/loc-budget.js";
+import { prSizeLimit } from "../review/pr-requirements.js";
 
 const git = (projectDir, args) =>
   execFileSync("git", ["-C", projectDir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -26,7 +27,7 @@ function mergeBase(projectDir, base) {
  * @param {{projectDir?: string, base?: string, exclude?: string[]}} opts
  *   `exclude` (KJC-BUG-0299): paths that will not be part of the commit (what
  *   was pending before a pipeline run) are not the branch's size either.
- * @returns {Promise<{added: number, exempt: number, testAdded: number, base: string}>}
+ * @returns {Promise<{added: number, exempt: number, testAdded: number, net: number, codeNet: number, testNet: number, base: string}>}
  */
 export async function branchSize({ projectDir = process.cwd(), base = "main", exclude = [] } = {}) {
   const from = mergeBase(projectDir, base);
@@ -45,23 +46,48 @@ export async function branchSize({ projectDir = process.cwd(), base = "main", ex
   const generated = linguistGenerated(rows.map((r) => r.to), { cwd: projectDir });
   const linesOf = await movedLines(rows, (path) => readFileSync(join(projectDir, path), "utf8"), generated);
   // KJC-BUG-0434: `net` is what the CI gate and the policy measure; `added` stays for its readers.
-  return { ...budgetedAdded(rows, linesOf, generated), net: budgetedNet(rows, linesOf, generated).net, base };
+  const { net, codeNet, testNet } = budgetedNet(rows, linesOf, generated);
+  return { ...budgetedAdded(rows, linesOf, generated), net, codeNet, testNet, base };
 }
 
 // KJC-TSK-1491 (KJC-BUG-0519): the CI gate passes the PR's base and the budget, so it counts as kj does.
-function limitOf(raw) {
+function limitOf(raw, flag) {
   if (raw === undefined) return null;
-  if (!/^\d+$/.test(String(raw))) throw new Error(`pr-size: --limit must be a whole number of lines (got ${raw})`);
+  if (!/^\d+$/.test(String(raw))) throw new Error(`pr-size: ${flag} must be a whole number of lines (got ${raw})`);
   return Number(raw);
 }
 
+// HU-5525: either limit turns the judging on; the one not given is the configured one.
+function limitsOf(flags, { projectDir, config }) {
+  const limit = limitOf(flags.limit, "--limit");
+  const testLimit = limitOf(flags.testLimit, "--test-limit");
+  if (limit === null && testLimit === null) return null;
+  const configured = prSizeLimit({ projectDir, config });
+  return { limit: limit ?? configured.limit, testLimit: testLimit ?? configured.testLimit };
+}
+
+// HU-5525: code and tests are judged apart, each against its own limit.
+function judge(size, { limit, testLimit }) {
+  const overCode = size.codeNet > limit;
+  const overTests = size.testNet > testLimit;
+  return { ...size, limit, testLimit, overCode, overTests, over: overCode || overTests };
+}
+
+function report(r, logger) {
+  const { codeNet, testNet, base, limit, testLimit, added, exempt } = r;
+  if (r.overCode) logger.error(`pr-size: the branch adds ${codeNet} net line(s) of code against ${base}, over the limit of ${limit}: partition it`);
+  if (r.overTests) logger.error(`pr-size: the branch adds ${testNet} net line(s) of tests against ${base}, over the test limit of ${testLimit}: partition it`);
+  if (r.over) return;
+  if (limit === undefined) logger.info(`pr-size: ${codeNet} net line(s) of code and ${testNet} of tests against ${base}, as the CI gate counts them (${added} added, ${exempt} exempt)`);
+  else logger.info(`pr-size: ${codeNet} net line(s) of code (limit ${limit}) and ${testNet} of tests (limit ${testLimit}) against ${base}, as the CI gate counts them (${exempt} exempt)`);
+}
+
 export async function prSizeCommand({ config, logger = console, flags = {} }) {
-  const limit = limitOf(flags.limit);
   const projectDir = config?.projectDir || process.cwd();
+  const limits = limitsOf(flags, { projectDir, config });
   const s = await branchSize({ projectDir, base: flags.base || baseBranchFrom({ config, projectDir }) });
-  const result = limit === null ? s : { ...s, limit, over: s.net > limit };
+  const result = limits ? judge(s, limits) : s;
   if (flags.json) process.stdout.write(`${JSON.stringify(result)}\n`);
-  else if (result.over) logger.error(`pr-size: the branch adds ${s.net} net line(s) against ${s.base}, over the limit of ${limit}: partition it`);
-  else logger.info(`pr-size: ${s.net} net line(s) against ${s.base}, as the CI gate counts them (${s.added} added, ${s.testAdded} in tests, ${s.exempt} exempt)`);
+  else report(result, logger);
   return result;
 }
