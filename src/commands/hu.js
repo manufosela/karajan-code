@@ -237,7 +237,13 @@ async function backendAction({ projectDir, args, flags, deps, emit }) {
   const files = r.gitignoreChanged ? `${r.file} and .gitignore` : r.file;
   const done = emit(r, `✓ HU Board: ${where} — commit ${files} in a PR so the whole team inherits it`);
   if (r.backend !== "local") {
-    const manager = await loadTeamManager(r, deps, projectDir);
+    // HU-5617: no credentials yet does not undo the switch: it says how to get them.
+    const loaded = await loadTeamManager(r, deps, projectDir).then((manager) => ({ manager }), (err) => (err.code === "MISSING_CREDENTIALS" ? { err } : Promise.reject(err)));
+    if (loaded.err) {
+      console.log(`⚠ ${loaded.err.message}`);
+      return done;
+    }
+    const { manager } = loaded;
     for (const line of capabilityLines(manager)) console.log(line);
     const unset = missingCredentials(manager, deps.env ?? process.env);
     if (unset.length) console.log(`⚠ ${unset.join(", ")} ${unset.length === 1 ? "is" : "are"} not set: credentials come from the environment`);

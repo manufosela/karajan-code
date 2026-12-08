@@ -4,7 +4,8 @@ Linear as a task manager for karajan-code, over Linear's GraphQL API (`https://a
 
 It implements the story contract (`create`, `list`, `move`, `claim`) and is loaded by `kj hu` when
 `board.yml` says `backend: linear`. `createManager({ config, env, fetch })` is the uniform entry point;
-`createLinearManager({ config, apiKey, fetch })` takes the key directly.
+`createLinearManager({ config, apiKey, fetch })` takes the key directly, or `getToken` instead of `apiKey`:
+an async function asked before each request for the OAuth token it sends as Bearer.
 
 ```yaml
 backend: linear
@@ -67,6 +68,11 @@ A state of any other type maps to no status: `list` leaves that card out and war
 ## What it needs
 - A personal API key in the `LINEAR_API_KEY` environment variable. It is sent as the `Authorization`
   header and never appears in an error, a log or `board.yml`.
+- Or, when `LINEAR_API_KEY` is not set, the OAuth token `kj login linear` stores in
+  `linear-credentials.json` of `KARAJAN_HOME` (else `~/.karajan`), mode 0600, written atomically. It is read
+  again before each request, so a token rewritten there is the one sent, and after logout the next request is
+  refused. It is sent as `Authorization: Bearer <token>`; `LINEAR_API_KEY` wins when both exist. `readLinearCredentials`,
+  `writeLinearCredentials` and `deleteLinearCredentials` (logout) manage that file (ADR 0079).
 - A `linear` block in `board.yml`: `team` (the team key), `label` (default `kj:hu`), `states` (the Linear
   state name for each of `pending`, `running`, `done`, `failed`, `skipped`) and an optional `users` map
   from kj identity to email. `validateConfig` fails loud on a missing field, an unknown key or a key
@@ -79,7 +85,8 @@ refusal. Check them by `err.name` (`isOffline`/`isRefusal`), never by `instanceo
 
 | Situation | Error |
 | --- | --- |
-| `LINEAR_API_KEY` missing | rejected, names the variable and never a value |
+| neither `LINEAR_API_KEY` nor a stored token | rejected (`code: MISSING_CREDENTIALS`): export `LINEAR_API_KEY` or run `kj login linear` |
+| malformed `linear-credentials.json` | rejected, names the file and never its text |
 | key refused (401/403) | rejected, `Linear refused the key (HTTP <status>)` |
 | `move` or `claim` on a state of an unknown type | rejected, names the issue and the state |
 | issue without the label | rejected by `move` and `claim`; nothing is written |

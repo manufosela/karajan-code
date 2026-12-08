@@ -25,6 +25,8 @@ export function createTaskManagerCheck({
       try {
         manager = await makeManager(board);
       } catch (err) {
+        // HU-5617: a built-in manager with no credentials is a warning that says how to get them.
+        if (err.code === "MISSING_CREDENTIALS") return { ok: false, severity: "warn", detail: `${board.backend}: ${err.message}`, fix: err.fix };
         if (BUILT_IN.includes(board.backend)) throw err;
         return { ok: false, severity: "warn", detail: `${board.backend}: ${err.message}`, fix: err.fix ?? "Fix managers.allow in .karajan/board.yml" };
       }
