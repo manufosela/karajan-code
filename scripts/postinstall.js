@@ -183,6 +183,19 @@ async function main() {
 
   const registered = [claudeHome && "Claude Code", inCodex && "Codex"].filter(Boolean).join(" and ");
   if (registered) console.log(`karajan-mcp registered in ${registered}.`);
+  await migrateGoverned();
+}
+
+// HU-5558: the home and every project it governs are migrated; a failure is said in one line, never fails npm.
+// A copy of this script without kj's sources (only the registration's files) has no migrations to run.
+const GOVERNED_MIGRATIONS = path.join(ROOT_DIR, "src", "migrations", "governed.js");
+async function migrateGoverned() {
+  if (!existsSync(GOVERNED_MIGRATIONS)) return;
+  try {
+    await (await import("../src/migrations/governed.js")).migrateGoverned();
+  } catch (error) {
+    process.stderr.write(`karajan: migrations not run (${String(error?.message).split("\n")[0]}); each project migrates on its first kj command\n`);
+  }
 }
 
 // Never block npm install: say why in one line and exit 0.

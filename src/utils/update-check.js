@@ -278,8 +278,19 @@ export async function performSelfUpdate({ currentVersion, exec, logger = console
   // The install succeeded — but is the kj the USER runs actually the new one?
   const onPath = await verifyKjOnPath({ run, latest, logger });
   if (!onPath) return { ok: false };
+  await migrateWithNewKj({ run, logger });
   logger.log(`Updated to ${latest}. Restart Claude to pick up the new MCP server.`);
   return { ok: true, latest };
+}
+
+/** HU-5558: the kj just installed migrates the home and every project it governs; its failure never fails the update. */
+async function migrateWithNewKj({ run, logger }) {
+  try {
+    const { stdout, stderr } = await run("kj", ["migrate"]);
+    for (const line of `${stdout ?? ""}\n${stderr ?? ""}`.split(/\r?\n/).filter(Boolean)) logger.log(line);
+  } catch (err) {
+    logger.warn(`kj updated, but migrating its projects failed (${err.shortMessage || err.message}); each one migrates on its first kj command.`);
+  }
 }
 
 /**

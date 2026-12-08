@@ -21,6 +21,7 @@ import { printEventPolicyReminder } from "./utils/event-policy-reminder.js";
 import { printModelsNotice } from "./models/model-choices.js";
 import { printWelcomeScreen } from "./utils/welcome.js";
 import { migrateKjToKarajan } from "./utils/home-migration.js";
+import { migrateCurrentProject } from "./migrations/governed.js";
 import { pinGitDiffFormat } from "./utils/git-diff-format.js";
 import { pinGhAccount } from "./utils/gh-account.js";
 import { explainGhError } from "./utils/gh-pin.js";
@@ -178,6 +179,13 @@ try {
   await migrateKjToKarajan();
 } catch (err) {
   console.warn(`\x1b[33m[warn]\x1b[0m home migration skipped: ${err.message}`);
+}
+
+// HU-5558: a project whose migrations are pending is migrated before the command's own work (stderr only).
+try {
+  await migrateCurrentProject();
+} catch (err) {
+  console.warn(`\x1b[33m[warn]\x1b[0m project migrations skipped: ${err.message}`);
 }
 
 try {

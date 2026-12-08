@@ -47,12 +47,19 @@ async function runUnrecorded(target, label, migrations, recorded, result) {
   return done;
 }
 
+const grew = (next, before) => Object.keys(next).length !== Object.keys(before ?? {}).length;
+const lacks = (recorded, migrations) => migrations.some(({ id }) => !Object.hasOwn(recorded ?? {}, id));
+
+// With no folder (the home pass), only the home migrations run.
 async function runPending(folder, key, { migrations, homeMigrations, home }, file) {
   const ledger = readLedger(file);
   const result = { reports: [], failures: [] };
   const homeDone = await runUnrecorded(undefined, home, homeMigrations, ledger.home, result);
+  if (folder === undefined) {
+    if (grew(homeDone, ledger.home)) writeJsonAtomicSync(file, { ...ledger, home: homeDone });
+    return result;
+  }
   const done = await runUnrecorded(folder, folder, migrations, ledger.projects[key], result);
-  const grew = (next, before) => Object.keys(next).length !== Object.keys(before ?? {}).length;
   const [homeGrew, projectGrew] = [grew(homeDone, ledger.home), grew(done, ledger.projects[key])];
   if (homeGrew) ledger.home = homeDone;
   if (projectGrew) ledger.projects[key] = done;
@@ -77,5 +84,32 @@ export async function runProjectMigrations(projectDir, { migrations = MIGRATIONS
     return await withHomeLock(home, () => runPending(folder, key, { migrations, homeMigrations, home }, path.join(home, LEDGER_FILE)));
   } catch {
     return failure(`${folder}: the migrations ledger in ${home} could not be read, locked or written`);
+  }
+}
+
+/**
+ * HU-5558: the home migrations alone, before a pass over the projects, so the home has its own line.
+ * @returns {Promise<{ reports: string[], failures: string[] }>}
+ */
+export async function runHomeMigrations({ homeMigrations = HOME_MIGRATIONS } = {}) {
+  const home = getKarajanHome();
+  try {
+    return await withHomeLock(home, () => runPending(undefined, null, { homeMigrations, home }, path.join(home, LEDGER_FILE)));
+  } catch {
+    return failure(`${home}: the migrations ledger could not be read, locked or written`);
+  }
+}
+
+/**
+ * HU-5558: whether the home, or the project keyed by `key`, lacks a migration: one read of the
+ * ledger, never the lock. A ledger kj cannot read counts as pending, so the runner reports it.
+ * @param {string} key - the project's ledger key: the realpath of its git common dir, else of its folder
+ */
+export function hasPendingMigrations(key, { migrations = MIGRATIONS, homeMigrations = HOME_MIGRATIONS } = {}) {
+  try {
+    const ledger = readLedger(path.join(getKarajanHome(), LEDGER_FILE));
+    return lacks(ledger.home, homeMigrations) || lacks(ledger.projects[key], migrations);
+  } catch {
+    return true;
   }
 }

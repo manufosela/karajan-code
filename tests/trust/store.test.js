@@ -26,10 +26,11 @@ describe("trust store (HU-5198)", () => {
     await revokeTrust({ projectDir: repo, home });
     expect(await ask(RUNS)).toBe("untrusted");
   });
-  it("a worktree shares its repo's trust", async () => {
+  it("a worktree shares its repo's trust, and the entry names the repo's main checkout (HU-5558)", async () => {
     git("worktree", "add", "-q", join(home, "lane"));
     await approveTrust({ projectDir: join(home, "lane"), projectConfig: RUNS, home });
     expect(await ask(RUNS)).toBe("trusted");
+    expect(JSON.parse(stored())[fs.realpathSync(join(repo, ".git"))].dir).toBe(fs.realpathSync(repo));
   });
   it("a clone kj already governed before the store counts as trusted, once, with what it then had", async () => {
     harden();

@@ -3,13 +3,15 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readIfPresent, writeFileAtomic } from "../../packages/ai-trash/src/atomic-write.js";
-import { gitOrNull } from "../utils/main-checkout.js";
+import { gitOrNull, mainCheckout } from "../utils/main-checkout.js";
 import { getKarajanHome } from "../utils/paths.js";
 import { sensitiveOf } from "./sensitive.js";
 const sortedKeys = (_key, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).toSorted().map((k) => [k, v[k]])) : v);
 const digestOf = (projectConfig) => createHash("sha256").update(JSON.stringify(sensitiveOf(projectConfig), sortedKeys)).digest("hex");
 /** The git common dir, which every worktree of the repo shares; outside git, the folder. */
 const repoKey = (projectDir) => fs.realpathSync(gitOrNull(["rev-parse", "--path-format=absolute", "--git-common-dir"], projectDir) ?? projectDir);
+/** HU-5558: where an entry was asked from, the repo's main checkout, which a separate git dir's key cannot name; none when kj cannot tell. */
+const askedFrom = (projectDir) => { try { return fs.realpathSync(mainCheckout(projectDir)); } catch { return undefined; } };
 export const trustStorePath = (home = getKarajanHome()) => path.join(home, "trusted-repos.json");
 
 /** Its creation time is set the first time it is written. Throws on a store it cannot read. */
@@ -38,7 +40,7 @@ async function entryOf(projectDir, digest, { home, now }) {
   const store = await readStore(home, now);
   if (Object.hasOwn(store.repos, key)) return store.repos[key];
   const existing = wasGoverned(key, projectDir, store.repos.createdAt);
-  return record(store, key, { digest: existing ? digest : null, at: now.toISOString(), how: existing ? "existing" : "asked" });
+  return record(store, key, { digest: existing ? digest : null, at: now.toISOString(), how: existing ? "existing" : "asked", dir: askedFrom(projectDir) });
 }
 /** @returns {Promise<"nothing-sensitive"|"trusted"|"untrusted"|"changed">} what cannot be read or recorded is not trusted */
 export async function trustState({ projectDir, projectConfig, home = getKarajanHome(), now = new Date() }) {
@@ -51,7 +53,7 @@ export async function trustState({ projectDir, projectConfig, home = getKarajanH
   return entry.digest === digest ? "trusted" : "changed";
 }
 const decide = async (projectDir, digest, how, home, now = new Date()) =>
-  record(await readStore(home, now), repoKey(projectDir), { digest, at: now.toISOString(), how });
+  record(await readStore(home, now), repoKey(projectDir), { digest, at: now.toISOString(), how, dir: askedFrom(projectDir) });
 export const approveTrust = ({ projectDir, projectConfig, home = getKarajanHome() }) => decide(projectDir, digestOf(projectConfig), "approved", home);
 /** The entry stays without a digest: a forgotten repo is not taken for an existing one. */
 export const revokeTrust = ({ projectDir, home = getKarajanHome() }) => decide(projectDir, null, "revoked", home);
