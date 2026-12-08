@@ -21,6 +21,13 @@ describe("chooseRunner swift", () => {
   it("escapes regex metacharacters in names", () => {
     expect(chosen([fileOf("Calc+Tests")]).args[4]).toBe("^CalcTests\\.Calc\\+Tests/");
   });
+  it("filters and maps by the target's module name, not its directory name", () => {
+    const file = fileOf("RedTests", "Calc-Tests");
+    const runner = chosen([file]);
+    expect(runner.args.slice(3)).toEqual(["--filter", "^Calc_Tests\\.RedTests/"]);
+    expect(runner.types).toEqual({ [file]: "Calc_Tests.RedTests" });
+    expect(chosen([fileOf("A", "1Tests")]).types).toEqual({ [fileOf("A", "1Tests")]: "_1Tests.A" });
+  });
   it("has no runner for a file outside Tests/<Target>/ or without Package.swift", () => {
     expect(chosen(["Tests/RedTests.swift"])).toBeNull();
     expect(chosen([fileOf("RedTests"), "Sources/Calc/A.swift"])).toBeNull();

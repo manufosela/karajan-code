@@ -5,14 +5,17 @@ import { readTestcases } from "./junit-report.js";
 const SOURCE = /^Tests\/([^/]+)\/(?:.*\/)?([^/]+)\.swift$/;
 const escaped = (name) => name.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
+/** SwiftPM's module (c99name) for a target: what its tests are listed under. */
+const moduleName = (target) => target.replaceAll(/[^\p{L}\p{N}_]/gu, "_").replace(/^(?=\p{N})/u, "_");
+
 /** `swift test` filtered to the files' types, `types` giving each file's `<Target>.<Type>`; else null.
  * Limit: the test type must be named as its file, or it gets no test in the report and the file stays unverified. */
 export function swiftRunner(has, files, reportFile) {
   const found = files.map((file) => SOURCE.exec(file));
   if (found.includes(null) || !has("Package.swift")) return null;
-  const filters = found.flatMap(([, target, type]) => ["--filter", String.raw`^${escaped(target)}\.${escaped(type)}/`]);
+  const filters = found.flatMap(([, target, type]) => ["--filter", String.raw`^${escaped(moduleName(target))}\.${escaped(type)}/`]);
   const xunit = reportFile.endsWith(".xml") ? reportFile : `${reportFile}.xml`; // Swift Testing writes <name>-swift-testing.xml
-  const types = Object.fromEntries(found.map(([file, target, type]) => [file, `${target}.${type}`]));
+  const types = Object.fromEntries(found.map(([file, target, type]) => [file, `${moduleName(target)}.${type}`]));
   return { name: "swift", command: "swift", args: ["test", "--xunit-output", xunit, ...filters], types };
 }
 
