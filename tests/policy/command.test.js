@@ -81,6 +81,14 @@ describe("kj policy check --staged (warn)", () => {
     expect(clean.lines.join("\n")).toContain("limpio");
   });
 
+  // HU-5525: net_lines_added is the code budget; tests have their own, outside the policy.
+  it("net_lines_added cuenta solo código: 250 líneas de tests no rompen el loc-budget", async () => {
+    const log = logger();
+    const testsOnly = async (a) => (a.includes("--name-only") ? "tests/a.test.js\n" : "250\t0\ttests/a.test.js\n");
+    await policyCommand({ action: "check", config: { projectDir: "/p" }, logger: log, flags: { json: true }, deps: deps({ gitFn: testsOnly }) });
+    expect(JSON.parse(log.lines.at(-1)).violations).toEqual([]);
+  });
+
   it("un policy.yml inválido es exit 1 — jamás un pase silencioso", async () => {
     const log = logger();
     const code = await policyCommand({ action: "check", logger: log, flags: {}, deps: { readFile: () => "version: 9\n" } });

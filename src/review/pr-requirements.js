@@ -38,12 +38,17 @@ export function prSizeLimit({ projectDir, config }) {
 }
 
 /** Net lines that count against the budget, as the CI gate counts them (generated output and human docs exempt). */
-export function sizeCheck({ numstat, limit, linesOf }) {
-  const { net, exempt } = budgetedNet(numstat, linesOf);
+export function sizeCheck({ numstat, limit, testLimit = 400, linesOf }) {
+  const { codeNet, testNet, exempt } = budgetedNet(numstat, linesOf);
   const exemptNote = exempt > 0 ? ` (${exempt} exempt)` : "";
-  return net > limit
-    ? { id: "size", ok: false, detail: `${net} net lines${exemptNote}, over the ${limit}-line limit: partition the PR` }
-    : { id: "size", ok: true, detail: `${net} net lines${exemptNote}, within the ${limit}-line limit` };
+  // HU-5525: code and tests are judged apart, and the detail names each limit crossed.
+  const over = [
+    codeNet > limit && `${codeNet} net lines of code, over the ${limit}-line limit`,
+    testNet > testLimit && `${testNet} net lines of tests, over the ${testLimit}-line test limit`,
+  ].filter(Boolean);
+  return over.length
+    ? { id: "size", ok: false, detail: `${over.join("; ")}${exemptNote}: partition the PR` }
+    : { id: "size", ok: true, detail: `${codeNet} net lines of code and ${testNet} of tests${exemptNote}, within the ${limit}-line limit and the ${testLimit}-line test limit` };
 }
 
 /** Conventional Commits headers (at most 100 characters) and no AI attribution in base..head. */
@@ -113,5 +118,6 @@ export async function prRequirementChecks({ range, projectDir, config, run = git
   const commitFormat = declaresCommitConvention(projectDir)
     ? conventional
     : { id: "conventional-commits", ok: null, skipped: true, detail: "the repo declares no commit convention (no commitlint config, no kj commit-msg hook): not checked" };
-  return [sizeCheck({ numstat, limit: prSizeLimit({ projectDir, config }).limit, linesOf }), commitFormat, attribution, testsCheck({ config, numstat })];
+  const { limit, testLimit } = prSizeLimit({ projectDir, config });
+  return [sizeCheck({ numstat, limit, testLimit, linesOf }), commitFormat, attribution, testsCheck({ config, numstat })];
 }

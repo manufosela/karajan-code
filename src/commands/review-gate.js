@@ -31,7 +31,7 @@ import { generatedFiles, generatedForPrompt } from "../review/linguist-generated
 import { baseDiffReader } from "../review/base-diff.js";
 import { loadPrivacyList, scanText } from "../privacy/scan.js";
 import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
-import { budgetedAdded, budgetedNet, movedLines, showSpec } from "../review/loc-budget.js";
+import { budgetedNet, movedLines, showSpec } from "../review/loc-budget.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
 import { prSizeLimit } from "../review/pr-requirements.js";
 import { stewardBlocking } from "../steward/gate.js";
@@ -404,7 +404,7 @@ function rejected(reviewer, issues) {
  * @returns {Promise<object|null>} the rejection, or null to go on
  */
 async function prSizeGate({ projectDir, config, range, generated, read }) {
-  const { ideal: sizeIdeal, limit: sizeWarn, source: sizeSource } = prSizeLimit({ projectDir, config });
+  const { ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource } = prSizeLimit({ projectDir, config });
   if (sizeWarn <= 0) return null;
   const numstat = await read(["-M", "--numstat", "-z"]);
   const linesOf = await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated);
@@ -413,25 +413,36 @@ async function prSizeGate({ projectDir, config, range, generated, read }) {
   // here warned 234 lines on a doc-only PR that CI counted at 104, and two
   // implementations of one rule that disagree teach people to trust neither.
   // KJC-BUG-0434: measured NET, as CI and the policy's net_lines_added do — a rewrite in place is not growth.
-  const { added, testAdded } = budgetedAdded(numstat, linesOf, generated);
-  const { net, exempt } = budgetedNet(numstat, linesOf, generated);
+  // HU-5525: code and tests apart, each against its own limit.
+  const { codeNet, testNet, exempt } = budgetedNet(numstat, linesOf, generated);
   // Said out loud: an exemption nobody sees is indistinguishable from a gate
   // that is not looking.
   if (exempt > 0) console.log(`ℓ pr-size: ${exempt} line(s) exempt from the budget (generated output and human docs; AI-rule files always count)`);
-  if (net > sizeIdeal && net <= sizeWarn) {
-    console.log(`ℓ pr-size: ${net} net lines, over the ~${sizeIdeal} ideal, within the ${sizeWarn} limit: allowed, nothing to ask`);
+  if (codeNet > sizeIdeal && codeNet <= sizeWarn) {
+    console.log(`ℓ pr-size: ${codeNet} net lines of code, over the ~${sizeIdeal} ideal, within the ${sizeWarn} limit: allowed, nothing to ask`);
   }
-  if (net <= sizeWarn) return null;
-  // KJC-TSK-0795 AC5: say how much of the weight is the module's OWN tests —
-  // partitioning is a decision, and it must never split code from its tests.
-  const split = testAdded > 0 ? ` (${added - testAdded} source + ${testAdded} test lines added — partition by feature, never code from its tests)` : "";
-  // ADR 0015: no env escape — an exception is the user's label on the PR, judged in CI.
+  const over = [
+    codeNet > sizeWarn && {
+      what: `${codeNet} net lines of code`, limit: `${sizeWarn}-line limit`,
+      block: `${sizeSource}; method_gates.pr_size: block`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`,
+    },
+    testNet > testLimit && {
+      what: `${testNet} net lines of tests`, limit: `${testLimit}-line test limit`,
+      block: "method_gates.pr_test_size_max; method_gates.pr_size: block", warn: "method_gates.pr_test_size_max",
+    },
+  ].filter(Boolean);
+  return over.length ? judgeOversize(config, over) : null;
+}
+
+/** ADR 0015: no env escape — an exception is the user's label on the PR, judged in CI. */
+function judgeOversize(config, over) {
   if ((config?.method_gates?.pr_size || "warn") === "block") {
-    const reason = `${net} net lines${split} is over the ${sizeWarn}-line limit (${sizeSource}; method_gates.pr_size: block) — partition the work; an exception is your user's large-pr-justified label on the PR`;
+    const crossed = over.map((o) => `${o.what} is over the ${o.limit} (${o.block})`).join("; ");
+    const reason = `${crossed} — partition the work; an exception is your user's large-pr-justified label on the PR`;
     console.log(`✗ pr-size gate: ${reason}`);
     return rejected("pr-size", [{ severity: "high", description: reason }]);
   }
-  console.log(`⚠ pr-size: ${net} net lines${split}, over the ${sizeWarn}-line limit (ideal ~${sizeIdeal}, source: ${sizeSource}) — partition the work before committing (method_gates.pr_size: block to harden)`);
+  for (const o of over) console.log(`⚠ pr-size: ${o.what}, over the ${o.limit} (${o.warn}) — partition the work before committing (method_gates.pr_size: block to harden)`);
   return null;
 }
 
@@ -509,9 +520,10 @@ async function policyGate({ projectDir, diff, pol, changedFiles, std, range, che
   // del invariante. Sumar aqui el numstat entero daba dos cifras para la misma
   // regla en dos lineas seguidas del mismo comando.
   const numstat = await read(["-M", "--numstat", "-z"]);
-  const { net } = budgetedNet(numstat, await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated), generated);
+  // HU-5525: the policy's net_lines_added is the code budget.
+  const { codeNet } = budgetedNet(numstat, await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated), generated);
   const gate = evaluatePolicyGate({
-    policy: pol.policy, errors: pol.errors, files: changedFiles, netLinesAdded: net,
+    policy: pol.policy, errors: pol.errors, files: changedFiles, netLinesAdded: codeNet,
     diffHashValue: diffHash(diff),
     recordException: (entry) => recordPolicyException({ projectDir, entry }),
     standingExceptions: std.standing,

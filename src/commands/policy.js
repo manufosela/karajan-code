@@ -55,8 +55,9 @@ async function stagedFacts(projectDir, gitFn, range = null) {
   // y el gate bloqueante no: la misma regla con dos respuestas.
   const numstat = await run([...base, "-M", "--numstat", "-z"]);
   const linesOf = await movedLines(numstat, (path) => run(["show", showSpec(range, path)]));
-  const { net } = budgetedNet(numstat, linesOf);
-  return { files, netLinesAdded: net };
+  // HU-5525: the policy's net_lines_added is the code budget.
+  const { codeNet } = budgetedNet(numstat, linesOf);
+  return { files, netLinesAdded: codeNet };
 }
 
 /**

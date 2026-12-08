@@ -17,6 +17,17 @@ describe("sizeCheck", () => {
     // KJC-BUG-0434: net, as the CI gate counts it — a rewrite in place is not growth.
     expect(sizeCheck({ numstat: "250\t240\tsrc/a.js\n", limit: 200 })).toMatchObject({ ok: true });
   });
+
+  // HU-5525: code and tests each against their own limit, as kj pr-size judges them.
+  it("judges code and tests apart and names the limit a PR is over", () => {
+    const both = sizeCheck({ numstat: "150\t0\tsrc/a.js\n150\t0\ttests/a.test.js\n", limit: 200, testLimit: 400 });
+    expect(both).toMatchObject({ ok: true, detail: expect.stringMatching(/150 net lines of code and 150 of tests/) });
+    const tests = sizeCheck({ numstat: "10\t0\tsrc/a.js\n450\t0\ttests/a.test.js\n", limit: 200, testLimit: 400 });
+    expect(tests).toMatchObject({ ok: false, detail: expect.stringMatching(/450 net lines of tests.*over the 400-line test limit/) });
+    expect(tests.detail).not.toMatch(/of code.*over/);
+    const code = sizeCheck({ numstat: "250\t0\tsrc/a.js\n", limit: 200, testLimit: 400 });
+    expect(code).toMatchObject({ ok: false, detail: expect.stringMatching(/250 net lines of code.*over the 200-line limit/) });
+  });
 });
 
 describe("commitChecks", () => {

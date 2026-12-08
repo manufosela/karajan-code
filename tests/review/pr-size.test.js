@@ -108,6 +108,35 @@ describe("pr-size policy", () => {
     expect(logs.join("\n")).not.toMatch(/over the 200-line limit/);
   });
 
+  // HU-5525: code keeps its 200 limit and tests have their own of 400, as kj pr-size and CI judge them.
+  const stage = (code, tests) => {
+    fs.writeFileSync(path.join(dir, "a.js"), Array.from({ length: code }, (_, i) => `line ${i}`).join("\n"));
+    fs.writeFileSync(path.join(dir, "tests.test.js"), Array.from({ length: tests }, (_, i) => `t ${i}`).join("\n"));
+    execFileSync("git", ["-C", dir, "add", "a.js", "tests.test.js"], { env: isolatedGitEnv() });
+  };
+  const gate = async () => {
+    const logs = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((...a) => logs.push(a.join(" ")));
+    const r = await reviewGateCommand({ config: cfg("block"), flags: { staged: true } });
+    spy.mockRestore();
+    return { r, said: logs.join("\n") };
+  };
+
+  it("150 lines of code and 150 of tests pass even with block: each is within its own limit", async () => {
+    stage(150, 150);
+    const { r, said } = await gate();
+    expect(r.verdict).toBe("approved");
+    expect(said).not.toMatch(/over the 200-line limit/);
+  });
+
+  it("tests over their own limit are rejected with block, naming the tests and not the code", async () => {
+    stage(10, 450);
+    const { r, said } = await gate();
+    expect(r).toMatchObject({ verdict: "rejected", reviewer: "pr-size" });
+    expect(said).toMatch(/450 net lines of tests.*over the 400-line test limit/);
+    expect(said).not.toMatch(/of code.*over the 200-line limit/);
+  });
+
   it("default policy stays warn — review proceeds", async () => {
     const r = await reviewGateCommand({ config: cfg(undefined), flags: { staged: true } });
     expect(r.verdict).toBe("approved");
