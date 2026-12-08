@@ -15,7 +15,7 @@ const RULES = [
   "3. kj rag query antes de tocar código que no has consultado en esta sesión.",
   "4. El test que falla va primero; la suite nunca se deja en rojo.",
   "5. kj review --staged antes de cada commit: el veredicto va atado al diff exacto.",
-  "6. PR atómica: unas 150 líneas, 200 como máximo; mídela con kj pr-size y parte antes, no en el gate.",
+  "6. PR atómica: un solo propósito; unas 150 líneas netas de código, 200 como máximo, y los tests aparte, hasta 400; mídela con kj pr-size y parte antes, no en el gate.",
   "7. Conventional Commits, cabecera de 100 caracteres como máximo y sin atribución a IA.",
   "8. Card sin terminar con PR mergeada: pártela antes de mergear; tras el merge, muévela con sus commits.",
   "9. Dentro del repo se escribe solo con Edit/Write; no hay escapes (ADR 0015): un gate que te para se obedece, y lo que es de tu usuario lo hace él en su terminal.",
