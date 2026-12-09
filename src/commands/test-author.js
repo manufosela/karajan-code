@@ -19,6 +19,7 @@ import { chooseRunner, classify, lastLines } from "../test/red-check.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, readContract } from "../test/contract.js";
 import { rejectedReview } from "../review/retry-findings.js";
+import { mirrorVendor } from "./vendor-mirror.js";
 
 const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a file name is never interpolated
   const r = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, timeout: 5 * 60 * 1000, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -94,6 +95,8 @@ async function redInHeadCopy({ projectDir, base, paths, logger, deps }) { // HU-
     for (const p of paths) { fs.mkdirSync(dirname(join(wt, p)), { recursive: true }); fs.copyFileSync(join(projectDir, p), join(wt, p)); }
     const why = linkModules({ projectDir, wt });
     if (why) return unverified(logger, why);
+    const vendor = mirrorVendor({ projectDir, wt, dumpAutoload: deps.dumpAutoload }); // HU-5614: Composer's vendor/, its autoloader resolving the copy's classes
+    if (vendor) return unverified(logger, vendor);
     const [red, copyChanged] = await watching(wt, base, () => checkRed({ projectDir, cwd: wt, paths, logger, deps })); // the copy as the run finds it: a copied test or a source file the run changes is refused
     return { ...red, copyChanged };
   } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
