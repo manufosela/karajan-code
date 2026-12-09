@@ -95,7 +95,7 @@ async function redInHeadCopy({ projectDir, base, paths, logger, deps }) { // HU-
     for (const p of paths) { fs.mkdirSync(dirname(join(wt, p)), { recursive: true }); fs.copyFileSync(join(projectDir, p), join(wt, p)); }
     const why = linkModules({ projectDir, wt });
     if (why) return unverified(logger, why);
-    const vendor = mirrorVendor({ projectDir, wt, dumpAutoload: deps.dumpAutoload }); // HU-5614: Composer's vendor/, its autoloader resolving the copy's classes
+    const vendor = paths.some((p) => p.endsWith(".php")) ? mirrorVendor({ projectDir, wt, dumpAutoload: deps.dumpAutoload }) : null; // HU-5614: Composer's vendor/, its autoloader resolving the copy's classes; only a retry with PHP tests needs it
     if (vendor) return unverified(logger, vendor);
     const [red, copyChanged] = await watching(wt, base, () => checkRed({ projectDir, cwd: wt, paths, logger, deps })); // the copy as the run finds it: a copied test or a source file the run changes is refused
     return { ...red, copyChanged };

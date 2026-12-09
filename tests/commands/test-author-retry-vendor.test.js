@@ -14,14 +14,16 @@ const card = { huId: CARD_ID, title: "t", section: `## Card ${CARD_ID}`, accepta
 let repo, extraDir, exitBefore;
 const put = (path, text) => { mkdirSync(join(repo, path, ".."), { recursive: true }); writeFileSync(join(repo, path), text); };
 const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8" });
-const retry = async (see, dumpAutoload = () => ({ status: 0, stderr: "" })) => { // kj test --retry whose phpunit run calls see(copy): [the result, what see returned, the warnings]
+const vitestReport = (args, file) => writeFileSync(args.find((a) => a.startsWith("--outputFile=")).slice(13), JSON.stringify({ testResults: [{ name: file, status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["AssertionError: red"] }] }] }));
+const retry = async (see, dumpAutoload = () => ({ status: 0, stderr: "" }), test = TEST) => { // kj test --retry whose test run calls see(copy): [the result, what see returned, the warnings]
   let seen = null;
   const runTestFiles = ({ command, args, cwd }) => {
     seen = see({ command, cwd });
-    writeFileSync(args[2], `<testsuite><testcase name="t" file="${join(cwd, TEST)}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">x</failure></testcase></testsuite>`);
+    if (command === "npx") vitestReport(args, join(cwd, test));
+    else writeFileSync(args[2], `<testsuite><testcase name="t" file="${join(cwd, test)}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">x</failure></testcase></testsuite>`);
     return { exitCode: 1, output: "" };
   };
-  const runTask = async () => { put(TEST, "<?php // NEW\n"); return { ok: true, output: "done", exitCode: 0, provider: "agy" }; };
+  const runTask = async () => { put(test, test === TEST ? "<?php // NEW\n" : "// NEW\n"); return { ok: true, output: "done", exitCode: 0, provider: "agy" }; };
   const deps = { resolveCardContext: async () => card, assertAgentsAvailable: vi.fn(), resolveRagContext: async () => null, pinnedCommands: async () => ({}), runTestFiles, takeCard: vi.fn(), createAgent: () => ({ runTask }), dumpAutoload };
   const config = { projectDir: repo, coder: "claude", roles: { coder: { provider: "claude" }, solomon: { provider: "agy", model: "gemini-3-pro" } } };
   const logger = createNoopLoggerWithContext();
@@ -86,5 +88,14 @@ describe("kj test --retry Composer vendor in the base copy (HU-5614)", () => {
     expect(seen).toBeNull();
     expect(result).toEqual(expect.objectContaining({ red: "unverified" }));
     expect(warns.flat().join("\n")).toContain("composer dump-autoload failed in the base copy: composer is not installed or not on the PATH");
+  });
+  it("leaves Composer alone on a JavaScript retry, even with no composer.lock beside an installed vendor/", async () => {
+    const [js, old, dump] = ["tests/s.test.js", "// OLD\n", vi.fn(() => ({ status: 0, stderr: "" }))];
+    git("rm", "-q", "composer.lock"); put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } })); git("add", "package.json"); git("commit", "-qm", "js");
+    put(js, old); put(CONTRACT, JSON.stringify({ card: CARD_ID, files: [{ path: js, sha256: createHash("sha256").update(old).digest("hex") }], red: "verified" }));
+    const [result, seen, warns] = await retry(({ command, cwd }) => ({ command, copy: cwd !== repo }), dump, js);
+    expect([dump.mock.calls, seen]).toEqual([[], { command: "npx", copy: true }]);
+    expect(result).toEqual(expect.objectContaining({ ok: true, red: "verified" }));
+    expect(warns.flat().join("\n")).not.toMatch(/composer/i);
   });
 });
