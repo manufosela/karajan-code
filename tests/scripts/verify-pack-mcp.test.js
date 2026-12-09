@@ -57,3 +57,154 @@ describe("mcpSmoke against the source tree", () => {
     expect(res.answers.find((a) => a.tool === "kj_run")?.reason).toMatch(/kj run was retired in 5\.0/);
   }, 180_000);
 });
+
+const STUB_MCP_SERVER = `
+import readline from "node:readline";
+
+const hangStep = process.env.STUB_HANG_STEP || "";
+const bootDelayMs = Number(process.env.STUB_BOOT_DELAY_MS || 0);
+const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\\n");
+
+// Safety cap so a timed-out test never leaks a child process.
+setTimeout(() => process.exit(0), 25_000).unref();
+
+const payloads = {
+  kj_config: JSON.stringify({ ok: true }),
+  kj_code: JSON.stringify({ ok: false, error: "Unsupported agent: kj-verify-stub" }),
+  kj_run: JSON.stringify({ ok: false, error: "kj run was retired in 5.0 — see MIGRATION-v5.md" }),
+};
+
+function start() {
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on("line", (line) => {
+    if (!line.trim()) return;
+    const req = JSON.parse(line);
+    if (req.id === undefined) return;
+    const step = req.method === "tools/call" ? req.params?.name : req.method;
+    if (step === hangStep) return;
+    if (req.method === "initialize") {
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: {
+          protocolVersion: req.params?.protocolVersion || "2025-03-26",
+          capabilities: { tools: {} },
+          serverInfo: { name: "stub-mcp", version: "0.0.1" },
+        },
+      });
+    } else if (req.method === "ping") {
+      send({ jsonrpc: "2.0", id: req.id, result: {} });
+    } else if (req.method === "tools/list") {
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: {
+          tools: [
+            { name: "kj_config", inputSchema: { type: "object" } },
+            { name: "kj_code", inputSchema: { type: "object" } },
+          ],
+        },
+      });
+    } else if (req.method === "tools/call") {
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: { content: [{ type: "text", text: payloads[req.params?.name] || "{}" }] },
+      });
+    }
+  });
+}
+
+if (bootDelayMs > 0) setTimeout(start, bootDelayMs);
+else start();
+`;
+
+// HU-5640: mcpSmoke must honor its timeout budget across startup (connect/initialize),
+// listTools, and tool calls — and on a real hang, fail promptly naming the step that hung.
+describe("mcpSmoke startup, request budget and hang diagnostics (HU-5640)", () => {
+  let tmp;
+  let stubServer;
+  let kjHome;
+  let projectDir;
+
+  beforeAll(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "kj-mcp-budget-"));
+    stubServer = path.join(tmp, "stub-mcp-server.mjs");
+    kjHome = path.join(tmp, "home", ".karajan");
+    projectDir = path.join(tmp, "repo");
+    fs.mkdirSync(kjHome, { recursive: true });
+    fs.mkdirSync(projectDir, { recursive: true });
+    fs.writeFileSync(path.join(projectDir, "task.md"), "Stub task\n");
+    fs.writeFileSync(stubServer, STUB_MCP_SERVER);
+  });
+
+  afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+
+  it("succeeds when a slow-booting MCP server becomes ready within the budget", async () => {
+    const res = await mcpSmoke({
+      serverPath: stubServer,
+      kjHome,
+      projectDir,
+      taskFile: "task.md",
+      env: { ...process.env, STUB_BOOT_DELAY_MS: "500" },
+      timeoutMs: 10_000,
+    });
+    expect(res.findings, res.findings.join("\n")).toEqual([]);
+    expect(res.ok).toBe(true);
+    expect(res.answers.map((a) => a.tool)).toEqual(["kj_config", "kj_code", "kj_run"]);
+  }, 20_000);
+
+  it("bounds connect/initialize with timeoutMs and reports the hung step on a real startup hang", async () => {
+    const startedAt = Date.now();
+    const res = await mcpSmoke({
+      serverPath: stubServer,
+      kjHome,
+      projectDir,
+      taskFile: "task.md",
+      env: { ...process.env, STUB_HANG_STEP: "initialize" },
+      timeoutMs: 1_500,
+    });
+    const elapsed = Date.now() - startedAt;
+    const summary = res.findings.join("\n");
+    expect(res.ok).toBe(false);
+    expect(elapsed).toBeLessThan(10_000);
+    expect(summary).toMatch(/connect|init|start|ready|handshake/i);
+    expect(summary).toMatch(/timed? ?out|-32001/i);
+  }, 15_000);
+
+  it("bounds listTools with timeoutMs and reports the hung step when tools/list hangs", async () => {
+    const startedAt = Date.now();
+    const res = await mcpSmoke({
+      serverPath: stubServer,
+      kjHome,
+      projectDir,
+      taskFile: "task.md",
+      env: { ...process.env, STUB_HANG_STEP: "tools/list" },
+      timeoutMs: 1_500,
+    });
+    const elapsed = Date.now() - startedAt;
+    const summary = res.findings.join("\n");
+    expect(res.ok).toBe(false);
+    expect(elapsed).toBeLessThan(10_000);
+    expect(summary).toMatch(/listTools|tools\/list|list[_ -]?tools/i);
+    expect(summary).toMatch(/timed? ?out|-32001/i);
+  }, 15_000);
+
+  it.each(["kj_config", "kj_code", "kj_run"])("reports %s when that tool call hangs", async (tool) => {
+    const startedAt = Date.now();
+    const res = await mcpSmoke({
+      serverPath: stubServer,
+      kjHome,
+      projectDir,
+      taskFile: "task.md",
+      env: { ...process.env, STUB_HANG_STEP: tool },
+      timeoutMs: 1_500,
+    });
+    const elapsed = Date.now() - startedAt;
+    const summary = res.findings.join("\n");
+    expect(res.ok).toBe(false);
+    expect(elapsed).toBeLessThan(10_000);
+    expect(summary).toContain(tool);
+    expect(summary).toMatch(/timed? ?out|-32001/i);
+  }, 15_000);
+});
