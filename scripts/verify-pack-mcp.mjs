@@ -47,16 +47,21 @@ export async function mcpSmoke({ serverPath, kjHome, projectDir, taskFile, env =
   });
   const client = new Client({ name: "kj-verify-pack", version: "0" });
   const call = async (name, args) => {
-    const res = await client.callTool({ name, arguments: args }, undefined, { timeout: timeoutMs });
+    const res = await client.callTool({ name, arguments: args }, undefined, { timeout: timeoutMs })
+      .catch((err) => { throw new Error(`${name} timed out or failed: ${err.message}`, { cause: err }); });
     const text = (res.content || []).map((c) => c.text || "").join("\n");
     const verdict = classifyAnswer(name, text);
     answers.push(verdict);
     if (!verdict.ok) findings.push(verdict.reason);
     return verdict;
   };
+  // A hang fails within timeoutMs and names the step that hung (HU-5640).
+  const step = async (label, run) => {
+    try { return await run(); } catch (err) { throw new Error(`${label} timed out or failed: ${err.message}`, { cause: err }); }
+  };
   try {
-    await client.connect(transport);
-    const listed = new Set((await client.listTools()).tools.map((t) => t.name));
+    await step("connect/initialize", () => client.connect(transport, { timeout: timeoutMs }));
+    const listed = new Set((await step("listTools (tools/list)", () => client.listTools(undefined, { timeout: timeoutMs }))).tools.map((t) => t.name));
     for (const t of TOOLS) if (!listed.has(t)) findings.push(`${t} is not listed by the server`);
     if (findings.length > 0) return { ok: false, findings, answers };
     const config = await call("kj_config", { kjHome, json: true });
