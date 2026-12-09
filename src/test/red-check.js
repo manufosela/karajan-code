@@ -193,16 +193,17 @@ const MISSING_MODULE = {
   vitest: /^Cannot find module '(\.{1,2}\/[^']+)' imported from (.+)(?=\n|$)/,
   jest: /^\s*● Test suite failed to run\s+Cannot find module '(\.{1,2}\/[^']+)' from '(.+)'(?=\n|$)/,
 };
-/** HU-5571: the project path of a module the test file itself imports by a relative path and that is not on disk yet (the card creates it), else null. */
-function missingModule({ name, message }, root, pattern) {
+/** HU-5571: the project path of a module the test file itself imports by a relative path and that is not on disk yet (the card creates it), else null.
+ * HU-5620: `root` resolves the run's paths, `boundary` is the project the module must be in: a workspace package's test may import a sibling package's. */
+function missingModule({ name, message }, root, boundary, pattern) {
   const [, specifier, importer] = pattern.exec(String(message)) ?? [];
   if (!specifier || resolve(root, importer) !== resolve(root, name)) return null;
   const target = resolve(root, dirname(importer), specifier);
-  const path = relative(root, target);
+  const path = relative(boundary, target);
   return path.split(sep)[0] === ".." || existsSync(target) ? null : path;
 }
-function judgeEntry(f, root, runner) {
-  const missing = missingModule(f, root, MISSING_MODULE[runner]);
+function judgeEntry(f, root, boundary, runner) {
+  const missing = missingModule(f, root, boundary, MISSING_MODULE[runner]);
   if (missing) return { verdict: "red", failed: 0, missing };
   const broken = brokenReason(f, runner);
   return broken ? error(broken) : judgeNode(f, runner);
@@ -456,8 +457,8 @@ const PYTEST_EXITS = { 3: "internal error", 4: "usage error", 5: "no tests colle
 const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytest.exit, Ctrl-C): its partial report says why a file did not run, never that all are red
 /** A JVM report (one entry per report directory) with every entry null is no report. */
 const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
-/** A run judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
-export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {}, types = {}, tests = {}, frameworks }) {
+/** A run judged per file of the tester's `files` (`root` resolves relative ones; a missing module must be in `boundary`, the project, `root` by default), so no file rides on another's failure. */
+export function classify({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
   if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests, frameworks }); // a passed run is read from the report too
   const byReport = ["phpunit", "swift", "go", "mocha", "node-test", "rspec"].includes(runner) || runner in JVM || DART.has(runner); // their passed run is read from the report too
@@ -470,7 +471,7 @@ export function classify({ runner = "vitest", exitCode, report, files, root = "/
   if (empty || !report) return error(`${runner} wrote no report (exit ${exitCode})`);
   if (runner === "rspec") return byExit(exitCode, files.map((file) => judgeRspec(file, root, report)));
   if (runner === "mocha" || runner === "node-test") return classifyMochaOrNode({ runner, exitCode, report, files, root });
-  if (runner === "vitest" || runner === "jest") return worst(ownEntries(report, files, root).map((f) => judgeEntry(f, root, runner)));
+  if (runner === "vitest" || runner === "jest") return worst(ownEntries(report, files, root).map((f) => judgeEntry(f, root, boundary, runner)));
   if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
   if (runner === "swift") return classifySwift({ exitCode, report, files, types });
   if (runner === "go") return classifyGo({ exitCode, report, files, tests });
