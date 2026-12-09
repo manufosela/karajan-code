@@ -9,6 +9,7 @@ import path from "node:path";
 import { parse as parseYaml, stringify as toYaml } from "yaml";
 import { runCommand } from "../utils/process.js";
 import { ensureGateTrackable } from "../review/gate-gitignore.js";
+import { isPersonalMode } from "../harden/personal-mode.js";
 import { parseAllow } from "./managers/allowlist.js";
 
 export const BOARD_FILE = ".karajan/board.yml";
@@ -66,9 +67,12 @@ export async function readBoardConfig(projectDir) {
 }
 
 /** Turn a board on for the repo, writing the versioned file and making sure git tracks it. */
-export async function setBoardBackend({ projectDir, backend, team, run = runCommand, trackable = ensureGateTrackable }) {
+export async function setBoardBackend({ projectDir, backend, team, run = runCommand, trackable = ensureGateTrackable, isPersonal = isPersonalMode }) {
   if (!BACKENDS.includes(backend)) throw new Error(`unknown board backend "${backend}": use ${BACKENDS.join(", ")}`);
   const git = (...args) => run("git", ["-C", projectDir, ...args]);
+  // HU-5634: personal mode writes no team file: a shared board is refused, local stays in this clone.
+  const personal = await isPersonal(projectDir);
+  if (personal) await assertStaysInClone(backend, git);
   const doc = { backend };
   // Placeholders to fill in: the team key, the label that marks kj's stories, the state each status maps to.
   if (backend === "linear") doc.linear = { team: team ?? "TEAM", label: "kj:hu", states: LINEAR_STATES };
@@ -81,7 +85,7 @@ export async function setBoardBackend({ projectDir, backend, team, run = runComm
   // Trackable BEFORE it is written (check-ignore needs no file): a board the team cannot
   // inherit is never left behind. Exit 0 means git ignores it.
   const isIgnored = async () => (await git("check-ignore", "-q", BOARD_FILE)).exitCode === 0;
-  const ignored = await isIgnored();
+  const ignored = !personal && await isIgnored();
   if (ignored) {
     // A .karajan root exclude becomes the canonical block, which re-includes the board file.
     await trackable(projectDir);
@@ -90,7 +94,16 @@ export async function setBoardBackend({ projectDir, backend, team, run = runComm
   }
   await fs.mkdir(path.join(projectDir, ".karajan"), { recursive: true });
   await fs.writeFile(path.join(projectDir, BOARD_FILE), toYaml(doc), "utf8");
-  return { ...doc, file: BOARD_FILE, gitignoreChanged: ignored };
+  return { ...doc, file: BOARD_FILE, gitignoreChanged: ignored, personal };
+}
+
+/** HU-5634: in personal mode only the local board is written, and only where git keeps the file in this clone. */
+async function assertStaysInClone(backend, git) {
+  if (backend !== "local") throw new Error(`personal mode: the shared board is a team file, turn it on from a team clone with kj hu backend ${backend}`);
+  // Tracking is asked first: git never reports a tracked file as ignored, and an exclude cannot make it the clone's.
+  if ((await git("ls-files", "--error-unmatch", "--", BOARD_FILE)).exitCode === 0) throw new Error(`personal mode: ${BOARD_FILE} is tracked, so it is the team's file and kj leaves it as it is: change the board from a team clone`);
+  // Exit 0 means git ignores it; anything else, a write here could reach a commit.
+  if ((await git("check-ignore", "-q", BOARD_FILE)).exitCode !== 0) throw new Error(`personal mode: git does not ignore ${BOARD_FILE}, so it would be committed: run kj harden, which in personal mode puts .karajan/ in .git/info/exclude, and try again`);
 }
 
 async function appendReInclude(projectDir) {
