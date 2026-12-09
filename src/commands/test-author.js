@@ -16,6 +16,7 @@ import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines } from "../test/red-check.js";
+import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, readContract } from "../test/contract.js";
 import { rejectedReview } from "../review/retry-findings.js";
 
@@ -26,7 +27,7 @@ const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a fil
 };
 const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, resolveRagContext, pinnedCommands, runTestFiles, takeCard };
 const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
-const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "Tests", "__tests__", "spec"].includes(dir) || dir.startsWith("androidTest")) || isTestName(path.split("/").at(-1));
+const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "Tests", "__tests__", "spec"].includes(dir) || dir.startsWith("androidTest") || /\.Tests?$/.test(dir)) || isTestName(path.split("/").at(-1));
 
 export async function testAuthorCommand({ config, logger, flags = {}, deps = {} }) {
   const d = { ...DEFAULT_DEPS, ...deps };
@@ -144,8 +145,9 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     const reportFile = join(dir, "report");
     const has = (name) => fs.existsSync(join(projectDir, name));
     const source = (path) => readSource(join(projectDir, path));
-    const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, source, reportFile }, paths);
-    if (!runner) return unverified(logger, noRunner(paths, has));
+    const list = (path) => listDir(join(projectDir, path));
+    const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, source, list, reportFile }, paths);
+    if (!runner) return unverified(logger, noRunner(paths, has, list));
     const since = touchedAt(join(dir, "started"));
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
     if (errorCode === "ENOENT") return unverified(logger, `${runner.command} is not installed or not on the PATH`);
@@ -154,20 +156,31 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     if (offline.length) unverified(logger, "no Android device or emulator is connected, so the instrumented tests did not run");
     const files = paths.filter((path) => !offline.includes(path));
     if (!files.length) return { status: "unverified" };
-    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests });
+    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks });
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
     return { error: verdict === "green" ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}` };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-const noRunner = (paths, has) => (paths.every((p) => p.endsWith(".swift")) && !has("Package.swift")
-  ? "an Xcode project needs macOS and xcodebuild, which kj does not run yet"
-  : "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart, flutter, swift, go, mocha, node:test or rspec) in this project");
+function noRunner(paths, has, list) {
+  if (paths.every((p) => p.endsWith(".swift")) && !has("Package.swift")) return "an Xcode project needs macOS and xcodebuild, which kj does not run yet";
+  if (paths.every((p) => p.endsWith(".cs"))) return noTestProject(paths[0], testProject(list, paths[0]).reason); // dotnet's runner is null only without it
+  return "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart, flutter, swift, go, dotnet, mocha, node:test or rspec) in this project";
+}
 function runReport({ runner, reportFile, output, root, since, logger }) {
   if (runner.name === "go") return output; // HU-5608: the JSON events are on stdout
   if (runner.name === "swift") return { output, xunit: readText(`${reportFile}-swift-testing.xml`) || null }; // HU-5606: XCTest is only in the console
-  return runner.reportDirs ? junitReports({ root, dirs: runner.reportDirs, since, logger }) : readReport(reportFile, runner.name);
+  if (runner.name === "dotnet") return trxReports(reportFile, output);
+  return runner.reportDirs ?junitReports({ root, dirs: runner.reportDirs, since, logger }) : readReport(reportFile, runner.name);
+}
+function trxReports(reportFile, output) { // HU-5609: one <prefix>_<framework>_<stamp>.trx per target framework, in the run's own temporary directory; null when none
+  const [dir, prefix] = [dirname(reportFile), `${basename(reportFile)}_`];
+  const reports = listDir(dir).toSorted().flatMap((name) => {
+    const framework = name.startsWith(prefix) ? /^(.+)_\d+\.trx$/.exec(name.slice(prefix.length))?.[1] : null;
+    return framework ? [{ framework, text: readText(join(dir, name)) }] : [];
+  });
+  return reports.length ? { trx: reports, output } : null;
 }
 const touchedAt =(file) => { fs.writeFileSync(file, ""); return fs.statSync(file).mtimeMs; }; // the filesystem's own clock: Date.now() can be ahead of the mtime of a file written right after it
 const junitReports = ({ dirs, ...at }) => Object.fromEntries(dirs.map((dir) => [dir, reportsIn({ ...at, dir }).join("\n") || null])); // HU-5604: the runner's report directories, the only places read: each one's reports joined, null when none
@@ -183,9 +196,10 @@ function reportsIn({ root, dir, since, logger }) { // the TEST-*.xml this run wr
 const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${why}.`); return { status: "unverified" }; };
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 const readSource = (file) => { try { return readText(file); } catch { return ""; } }; // unreadable: no package to read
+const listDir = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } }; // unreadable: no project to find
 const readJson = (file) => { const text = readText(file); return text ? JSON.parse(text) : null; };
 const readReport = (file, runner) => { // pytest's and phpunit's are XML text, dart's, flutter's and node-test's JSON lines; a truncated JSON reads as none
-  if (["pytest", "phpunit", "dart", "flutter", "node-test"].includes(runner)) {
+  if (["pytest", "phpunit", "dart","flutter", "node-test"].includes(runner)) {
     return readText(file) || null;
   }
   try {
