@@ -20,7 +20,7 @@ describe("chooseRunner", () => {
       args: ["-p", "no:cacheprovider", "--rootdir=.", "--tb=long", "-o", "junit_family=xunit1", "--junitxml=/tmp/r.json", "test_x.py", "./-y_test.py"], env: { PYTHONDONTWRITEBYTECODE: "1" } });
   });
   it("knows no runner without a known Node runner or pytest", () => {
-    expect([chooseRunner({ pkg: { devDependencies: { mocha: "^10" } }, python: "requests\n" }, files), chooseRunner({}, files)]).toEqual([null, null]);
+    expect([chooseRunner({ pkg: { devDependencies: { ava: "^6" } }, python: "requests\n" }, files), chooseRunner({}, files)]).toEqual([null, null]);
   });
 });
 describe("classify", () => {
