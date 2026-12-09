@@ -331,14 +331,15 @@ function judgeMocha(file, root, { tests = [], passes = [], failures = [] }) {
 }
 const jsonLines = (text) => text.split("\n").filter(Boolean).map((line) => JSON.parse(line));
 function judgeNodeTest(file, root, events) {
-  const inFile = events.filter(isOwn(file, root));
+  // "subtestsFailed", on a suite or a parent test, only echoes its children's failures
+  const inFile = events.filter(isOwn(file, root)).filter((e) => e.failureType !== "subtestsFailed");
   const own = inFile.filter((e) => !e.suite);
   if (!own.length) return { verdict: "unverified", reason: `node --test reported no test for ${file}` };
   const failed = own.filter((e) => e.result === "fail" && !e.skip);
   // a file that cannot load is a failed top-level test named as the file itself
   const broken = failed.some((e) => e.nesting === 0 && resolve(root, e.name) === resolve(root, file));
-  // a suite's own failure (hook, throwing body) is reported on the suite only; "subtestsFailed" just echoes its tests
-  const hook = inFile.some((e) => e.failureType && e.failureType !== (e.suite ? "subtestsFailed" : "testCodeFailure"));
+  // a suite's own failure (hook, throwing body) is reported on the suite only
+  const hook = inFile.some((e) => e.failureType && (e.suite || e.failureType !== "testCodeFailure"));
   if (broken || hook) return { verdict: "unverified", reason: `${file} failed to load or a hook failed` };
   if (!failed.every((e) => e.assertion)) return untold(file);
   return judge(file, failed.length, count(own, (e) => e.result === "pass" && !e.skip));

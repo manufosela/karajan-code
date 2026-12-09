@@ -71,6 +71,13 @@ describe("classify node-test", () => {
     const suite = event({ suite: true, failureType, assertion: false });
     expect(node([ok, event({}), suite])).toEqual({ verdict: "unverified", reason: "a.test.js failed to load or a hook failed" });
   });
+  const parent = event({ name: "parent", failureType: "subtestsFailed", assertion: false });
+  it("is red on a failed assertion in an awaited subtest, not counting the parent", () => {
+    expect(node([event({ name: "child", nesting: 1 }), parent])).toEqual({ verdict: "red", reason: "1 test(s) failed" });
+  });
+  it("is unverified when the subtest under a subtestsFailed parent threw a TypeError", () => {
+    expect(node([event({ name: "child", nesting: 1, assertion: false }), parent]).verdict).toBe("unverified");
+  });
   it("ignores suite and skipped events; only passing tests are green", () => {
     const suite = event({ suite: true, failureType: "subtestsFailed", assertion: false });
     expect(node([event({}), suite]).verdict).toBe("red");
