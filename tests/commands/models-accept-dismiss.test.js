@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readLease, stopIndexer, unlessGone } from "../../src/rag/pid-lease.js";
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "cli.js");
 const PROJECT_YAML = "max_iterations: 4\nreviewer_model_by_tier:\n  codex:\n    deep: gpt-6.2-sol\n";
@@ -52,9 +53,32 @@ beforeEach(() => {
   fs.writeFileSync(path.join(binDir, "agy"), "#!/bin/sh\nprintf 'gemini-4-neon-high\\tGemini 4 Neon\\n'\n", { mode: 0o755 });
   fs.writeFileSync(path.join(binDir, "codex"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex 0.146.1"; exit 0; fi\nprintf '%s\\n' "$*" >> "${codexLog}"\nprintf '{"approved":true,"blocking_issues":[],"non_blocking_suggestions":[],"summary":"ok","confidence":0.95}\\n'\n`, { mode: 0o755 });
 });
-// HU-5576: kj code/review may leave a detached RAG indexer writing into tmp; retry the removal
-// instead of failing the teardown with ENOTEMPTY while that child is still writing.
-afterEach(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+// HU-5645: a kj command that queries the index (kj code here) starts a detached `kj rag index`. Its machine
+// lease (<kj-home>/locks/rag-index.json) and its project marker (<project>/.karajan/rag.db.bootstrap) record
+// `{ pid, at, command }`. The teardown reads every one of them in tmp with readLease and awaits the lease's own
+// stopIndexer on each BEFORE removing tmp, so it never races a child still writing there. stopIndexer signals a
+// pid only once ps shows it still running that exact command since `at` (a reused pid is never signalled),
+// SIGTERM then SIGKILL, and is true only once the indexer is confirmed gone: a record whose pid is not (or no
+// longer) the indexer is skipped unsignalled, and a verified indexer that survives the stop fails the teardown.
+// The rmSync retries (HU-5576) only cover the filesystem lag.
+const indexerRecords = (dir) => (unlessGone(() => fs.readdirSync(dir, { withFileTypes: true })) ?? []).flatMap((e) => {
+  const file = path.join(dir, e.name);
+  if (e.isDirectory()) return indexerRecords(file);
+  const isRecord = e.name.endsWith(".bootstrap") || (e.name === "rag-index.json" && path.basename(dir) === "locks");
+  const record = isRecord ? readLease(file) : null;
+  return record ? [record] : [];
+});
+// stopIndexer sends a signal only after ps verified the pid, so a record it signalled is a verified indexer.
+const stopRecordedIndexer = async ({ pid, at, command }) => {
+  let signalled = false;
+  const kill = (p, sig) => { signalled ||= sig !== 0; return process.kill(p, sig); };
+  if (!(await stopIndexer(pid, at, { command, kill })) && signalled) throw new Error(`the detached RAG indexer ${pid} is still running after its stop signalled it`);
+};
+// One at a time: the lease and the marker usually name the same pid, and the second stop finds it gone.
+afterEach(async () => {
+  try { for (const record of indexerRecords(tmp)) await stopRecordedIndexer(record); }
+  finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+});
 
 describe("kj models accept, dismiss and daily pending notice (HU-5437)", () => {
   it("accept writes coder proposal to every matching tier in personal model_routing.by_provider, kj code uses it, and preserves other keys", () => {
