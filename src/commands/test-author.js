@@ -163,7 +163,7 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
 }
 const noRunner = (paths, has) => (paths.every((p) => p.endsWith(".swift")) && !has("Package.swift")
   ? "an Xcode project needs macOS and xcodebuild, which kj does not run yet"
-  : "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart, flutter, swift, go, mocha or node:test) in this project");
+  : "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart, flutter, swift, go, mocha, node:test or rspec) in this project");
 function runReport({ runner, reportFile, output, root, since, logger }) {
   if (runner.name === "go") return output; // HU-5608: the JSON events are on stdout
   if (runner.name === "swift") return { output, xunit: readText(`${reportFile}-swift-testing.xml`) || null }; // HU-5606: XCTest is only in the console
