@@ -236,7 +236,8 @@ async function backendAction({ projectDir, args, flags, deps, emit }) {
   const r = await (deps.setBackend ?? setBoardBackend)({ projectDir, backend: args[0], team: flags.team });
   const where = { github: `GitHub Issues of ${r.repo}`, linear: `Linear team ${r.linear?.team} (fill in ${r.file}: label and states)`, local: "the local board" }[r.backend];
   const files = r.gitignoreChanged ? `${r.file} and .gitignore` : r.file;
-  const done = emit(r, `✓ HU Board: ${where} — commit ${files} in a PR so the whole team inherits it`);
+  const share = r.personal ? "personal mode, it stays in this clone" : `commit ${files} in a PR so the whole team inherits it`;
+  const done = emit(r, `✓ HU Board: ${where} — ${share}`);
   // HU-5628: with --json, stdout holds the result document alone: the lines for the person (and the prompts) go to stderr.
   const note = (line) => (flags.json ? console.error(line) : console.log(line));
   // HU-5628: Linear needs the team's OAuth app client id before kj login linear can sign in.
