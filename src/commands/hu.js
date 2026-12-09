@@ -14,6 +14,7 @@ import { readIdentity } from "../identity/store.js";
 import { effectiveGitEmail } from "../identity/detect.js";
 import { roleSkills } from "../skills/role-skills.js";
 import { readBoardConfig, setBoardBackend } from "../hu/board-config.js";
+import { ensureLinearClientId } from "../hu/linear-client-id.js";
 import { isOffline } from "../hu/board-errors.js";
 import { loadManager } from "../hu/managers/index.js";
 import { withManagerDefaults } from "../hu/manager-ops.js";
@@ -236,17 +237,21 @@ async function backendAction({ projectDir, args, flags, deps, emit }) {
   const where = { github: `GitHub Issues of ${r.repo}`, linear: `Linear team ${r.linear?.team} (fill in ${r.file}: label and states)`, local: "the local board" }[r.backend];
   const files = r.gitignoreChanged ? `${r.file} and .gitignore` : r.file;
   const done = emit(r, `✓ HU Board: ${where} — commit ${files} in a PR so the whole team inherits it`);
+  // HU-5628: with --json, stdout holds the result document alone: the lines for the person (and the prompts) go to stderr.
+  const note = (line) => (flags.json ? console.error(line) : console.log(line));
+  // HU-5628: Linear needs the team's OAuth app client id before kj login linear can sign in.
+  if (r.backend === "linear") await (deps.ensureLinearClientId ?? ensureLinearClientId)({ env: deps.env ?? process.env, print: note, promptTo: flags.json ? process.stderr : process.stdout });
   if (r.backend !== "local") {
     // HU-5617: no credentials yet does not undo the switch: it says how to get them.
     const loaded = await loadTeamManager(r, deps, projectDir).then((manager) => ({ manager }), (err) => (err.code === "MISSING_CREDENTIALS" ? { err } : Promise.reject(err)));
     if (loaded.err) {
-      console.log(`⚠ ${loaded.err.message}`);
+      note(`⚠ ${loaded.err.message}`);
       return done;
     }
     const { manager } = loaded;
-    for (const line of capabilityLines(manager)) console.log(line);
+    for (const line of capabilityLines(manager)) note(line);
     const unset = missingCredentials(manager, deps.env ?? process.env);
-    if (unset.length) console.log(`⚠ ${unset.join(", ")} ${unset.length === 1 ? "is" : "are"} not set: credentials come from the environment`);
+    if (unset.length) note(`⚠ ${unset.join(", ")} ${unset.length === 1 ? "is" : "are"} not set: credentials come from the environment`);
   }
   return done;
 }

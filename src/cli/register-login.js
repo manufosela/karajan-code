@@ -12,7 +12,7 @@ export function browserCommand(url, platform = process.platform) {
 }
 
 /** Detached and unreferenced, so kj never waits for the browser; a failed launch leaves the printed URL to open by hand. */
-function openInBrowser(url) {
+export function openInBrowser(url) {
   const { command, args } = browserCommand(url);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
