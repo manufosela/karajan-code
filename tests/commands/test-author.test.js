@@ -137,6 +137,17 @@ describe("kj test --card", () => {
     expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
     expect(d.runTestFiles).toHaveBeenCalledWith({ command: "npx", args: ["mocha", "--reporter", "json", "--reporter-option", expect.stringMatching(/^output=.+report$/), "tests/s.spec.js"], cwd: repo });
   });
+  it("runs rspec tests through bundle and records them verified red from its JSON (HU-5610)", async () => {
+    put(".rspec", "--require spec_helper\n"); put("Gemfile", 'gem "rspec"\n'); commit();
+    const d = deps(writer({ "spec/s_spec.rb": "RSpec.describe 'x' do end\n" }));
+    d.runTestFiles.mockImplementation(({ args }) => {
+      const example = { status: "failed", file_path: "./spec/s_spec.rb", exception: { class: "RSpec::Expectations::ExpectationNotMetError", message: "x" } };
+      writeFileSync(args[5], JSON.stringify({ examples: [example], summary: { errors_outside_of_examples_count: 0 } }));
+      return { exitCode: 1, output: "" };
+    });
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledWith({ command: "bundle", args: ["exec", "rspec", "--format", "json", "--out", expect.stringMatching(/report$/), "spec/s_spec.rb"], cwd: repo });
+  });
   it("runs dart tests and records them verified red from the JSON lines (HU-5607)", async () => {
     put("pubspec.yaml", "name: calc\n"); commit();
     const d = deps(writer({ "test/calc_test.dart": "void main() {}\n" }));

@@ -1,5 +1,5 @@
 // HU-5332: which runner runs the tester's files, and whether its report proves they fail before the code exists. Pure: nothing runs here.
-// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606), Go (HU-5608), mocha and node:test (HU-5611) are each read from their own failure format.
+// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606), Go (HU-5608), mocha and node:test (HU-5611), rspec (HU-5610) are each read from their own failure format.
 import { existsSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,7 +98,13 @@ function mochaOrNodeRunner(pkg, files, reportFile) {
   return { name: "node-test", command: "node", args: ["--test", `--test-reporter=${NODE_REPORTER}`, `--test-reporter-destination=${reportFile}`, ...asArgs(files)] };
 }
 
-/** The command that runs only `files`, writing its report (JSON; pytest and PHPUnit: JUnit XML; Dart, Flutter and node:test: JSON lines) to `reportFile`; Maven and Gradle
+function rspecRunner(has, source, files, reportFile) {
+  if (!has(".rspec") && !/\brspec\b/.test(source("Gemfile"))) return null;
+  const args = ["--format", "json", "--out", reportFile, ...asArgs(files)];
+  return has("Gemfile") ? { name: "rspec", command: "bundle", args: ["exec", "rspec", ...args] } : { name: "rspec", command: "rspec", args };
+}
+
+/** The command that runs only `files`, writing its report (JSON, rspec's too; pytest and PHPUnit: JUnit XML; Dart, Flutter and node:test: JSON lines) to `reportFile`; Maven and Gradle
  * write theirs in `reportDirs`, those `files` need (`instrumented` names the Android files that need a device). `has(name)` tells whether the project root has that file; `source(path)`
  * gives a file's text, "" when unreadable. null when no runner is known. */
 export function chooseRunner({ pkg = null, python = "", composer = null, has = () => false, source = () => "", reportFile }, files) {
@@ -109,6 +115,7 @@ export function chooseRunner({ pkg = null, python = "", composer = null, has = (
   const go = goRunner(has, source, files); // before the Node runners too: a Go repo may carry a package.json
   if (go) return go;
   if (files.every((f) => f.endsWith(".swift"))) return swiftRunner(has, files, reportFile); // no other runner reads Swift
+  if (files.every((f) => f.endsWith(".rb"))) return rspecRunner(has, source, files, reportFile); // no other runner reads Ruby
   // first: a PHP project may also have vitest for its front end
   // no result cache: phpunit.xml may ask for one, and kj test refuses a run that changes files
   // PHPUnit 10+ runs every file given; PHPUnit 9 runs only the first, and the others come out unverified, never red
@@ -348,6 +355,38 @@ function classifyMochaOrNode({ runner, exitCode, report, files, root }) {
   const events = runner === "node-test" ? jsonLines(report) : null;
   return byExit(exitCode, files.map((file) => (events ? judgeNodeTest(file, root, events) : judgeMocha(file, root, report))));
 }
+const RSPEC_ASSERTIONS = new Set(["RSpec::Expectations::ExpectationNotMetError", "RSpec::Expectations::MultipleExpectationsNotMetError"]);
+/** A file that fails to load aborts the whole run: only the report's top-level messages say which one and why. */
+function rspecLoadError(file, root, messages) {
+  const names = (path) => path && resolve(root, path) === resolve(root, file);
+  for (const message of messages) {
+    const raised = /While loading (.+?\.rb) a `raise ([\w:]+)` occurred/.exec(message);
+    if (names(raised?.[1])) return error(`${file} failed to load: ${raised[2]}`);
+  }
+  const broken = messages.find((message) => names(/An error occurred while loading (.+?\.rb)\./.exec(message)?.[1]));
+  if (!broken) return null;
+  if (broken.includes("LoadError:")) return { verdict: "unverified", reason: `${file} requires a file that does not exist yet or is not installed` };
+  return error(`${file} failed to load: ${/^[A-Z][\w:]*:$/m.exec(broken)?.[0] ?? broken.trim()}`);
+}
+const RSPEC_LOAD_WORDINGS = [/While loading .+?\.rb a `raise [\w:]+` occurred/, /An error occurred while loading .+?\.rb\./];
+/** An error outside the examples that is no file's load error (a hook, say), or one counted without a message: no example's failure proves red then. */
+function rspecOutsideError(messages, counted = 0) {
+  if (!counted) return null;
+  const outside = messages.find((message) => !RSPEC_LOAD_WORDINGS.some((wording) => wording.test(message)));
+  if (outside === undefined && counted <= messages.length) return null;
+  const line = outside?.trim().split("\n")[0] ?? "no message in the report";
+  return { verdict: "unverified", reason: `rspec reported an error outside the examples (a before(:all)/after(:all) hook or similar): ${line}` };
+}
+function judgeRspec(file, root, { examples = [], messages = [], summary }) {
+  const broken = rspecLoadError(file, root, messages) ?? rspecOutsideError(messages, summary?.errors_outside_of_examples_count);
+  if (broken) return broken;
+  const own = examples.filter((e) => resolve(root, e.file_path) === resolve(root, file));
+  if (!own.length && summary?.errors_outside_of_examples_count) return { verdict: "unverified", reason: `rspec stopped before running ${file} (another file failed to load)` };
+  if (!own.length) return notRun("rspec", file);
+  const failed = own.filter((e) => e.status === "failed");
+  if (!failed.every((e) => RSPEC_ASSERTIONS.has(e.exception?.class))) return untold(file);
+  return judge(file, failed.length, count(own, (e) => e.status === "passed"));
+}
 function judgePytest(file, cases, root) {
   const own = casesOf(file, cases, root);
   if (!own.length) return notRun("pytest", file);
@@ -362,7 +401,7 @@ const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ??
 /** A run judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
 export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {}, types = {}, tests = {} }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
-  const byReport = ["phpunit", "swift", "go", "mocha", "node-test"].includes(runner) || runner in JVM || DART.has(runner); // their passed run is read from the report too
+  const byReport = ["phpunit", "swift", "go", "mocha", "node-test", "rspec"].includes(runner) || runner in JVM || DART.has(runner); // their passed run is read from the report too
   if (exitCode === 0 && !byReport) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
   const empty = isEmptyJvm(runner, report);
@@ -370,6 +409,7 @@ export function classify({ runner = "vitest", exitCode, report, files, root = "/
   if (!report && exitCode !== 0 && DART.has(runner)) return { verdict: "unverified", reason: `${runner} wrote no report (exit ${exitCode})` };
   if (!report && exitCode !== 0 && runner === "mocha") return { verdict: "unverified", reason: "mocha wrote no report (a file failed to load: does it import code the card has not written yet?)" };
   if (empty || !report) return error(`${runner} wrote no report (exit ${exitCode})`);
+  if (runner === "rspec") return byExit(exitCode, files.map((file) => judgeRspec(file, root, report)));
   if (runner === "mocha" || runner === "node-test") return classifyMochaOrNode({ runner, exitCode, report, files, root });
   if (runner === "vitest" || runner === "jest") return worst(ownEntries(report, files, root).map((f) => judgeEntry(f, root, runner)));
   if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
