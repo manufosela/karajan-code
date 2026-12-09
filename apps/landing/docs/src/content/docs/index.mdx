@@ -84,7 +84,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.52.0: an update migrates every project kj governs, and the size gate counts code and tests apart (current)
+### v5.53.0: Linear can be the kj board with a per-person sign-in, and kj test verifies red tests in many more stacks (current)
+
+Linear can now be the kj board. Each person signs in through the browser with `kj login linear`, and kj keeps the token in the Karajan home, refreshes it on its own and signs out with `kj logout linear`. kj ships no client id: each team registers its own Linear app. `kj init` asks which board holds the stories, and `kj test` verifies red tests in jest, pytest, PHPUnit, Gradle, Maven, Android, Flutter, Swift, Go, mocha, rspec and .NET. `kj harden` turns git rerere on for the repo, so a conflict resolved in one lane is replayed in the others.
+
+### v5.52.0: an update migrates every project kj governs, and the size gate counts code and tests apart
 
 Installing or updating kj now migrates the Karajan home and every project it governs, and the first kj command in a project the pass missed migrates it before its own work. The Sonar token and admin password move out of the kj ymls into the Karajan home, `kj.config.yml` stops travelling in git, and `kj doctor` flags what is left. The size gate counts code and tests apart: 200 net lines of code and 400 of tests.
 

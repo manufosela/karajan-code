@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.52.0: una actualización migra cada proyecto que gobierna kj, y el límite de tamaño cuenta aparte código y tests (actual)
+### v5.53.0: Linear puede ser el tablero de kj con un inicio de sesión por persona, y kj test verifica tests en rojo en muchos más stacks (actual)
+
+Linear puede ser ya el tablero de kj. Cada persona inicia sesión desde el navegador con `kj login linear`, kj guarda el token en el home de Karajan, lo renueva por su cuenta y cierra la sesión con `kj logout linear`. kj no incluye ningún client id: cada equipo registra su propia aplicación en Linear. `kj init` pregunta qué tablero guarda las historias, y `kj test` verifica tests en rojo en jest, pytest, PHPUnit, Gradle, Maven, Android, Flutter, Swift, Go, mocha, rspec y .NET. `kj harden` activa rerere de git en el repo, de modo que un conflicto resuelto en un carril se reaplica en los demás.
+
+### v5.52.0: una actualización migra cada proyecto que gobierna kj, y el límite de tamaño cuenta aparte código y tests
 
 Instalar o actualizar kj migra ahora el home de Karajan y cada proyecto que gobierna, y el primer comando de kj en un proyecto que se quedó sin migrar lo migra antes de trabajar. El token y la contraseña de administración de Sonar salen de los yml de kj y pasan al home de Karajan, `kj.config.yml` deja de viajar en git y `kj doctor` avisa de lo que quede. El límite de tamaño cuenta aparte código y tests: 200 líneas netas de código y 400 de tests.
 
