@@ -13,6 +13,4 @@ const runInfo = (text) => `<RunInfo computerName="x" outcome="Error" timestamp="
 /** A TRX with results and, after them, an `Error` RunInfo per text. */
 export const trxWithErrors = (texts, ...tests) => trx(...tests).replace("</TestRun>", `<ResultSummary outcome="Failed"><RunInfos>${texts.map(runInfo).join("")}</RunInfos></ResultSummary></TestRun>`);
 /** The TRX of a framework whose test host did not start: no result, and a RunInfo that says why. */
-export const trxNotRun = (text) => `<?xml version="1.0" encoding="utf-8"?>
-<TestRun><ResultSummary outcome="Failed"><Counters total="0" executed="0" passed="0" failed="0" />
-<RunInfos>${runInfo(text)}</RunInfos></ResultSummary></TestRun>`;
+export const trxNotRun = (text) => trxWithErrors([text]);

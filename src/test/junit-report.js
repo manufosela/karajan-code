@@ -1,5 +1,5 @@
 // HU-5340: a generic JUnit XML reader. Pure, no dependency.
-const ATTRS = String.raw`(?:\s+[\w:.-]+="[^"]*")*`;
+export const ATTRS = String.raw`(?:\s+[\w:.-]+="[^"]*")*`;
 const TESTCASE = new RegExp(String.raw`<testcase\b(${ATTRS})\s*(?:/>|>([\s\S]*?)</testcase>)`, "g");
 const OUTCOME = new RegExp(String.raw`<(failure|error|skipped)\b(${ATTRS})\s*(?:/>|>([\s\S]*?)</\1>)`);
 const FAILURES = new RegExp(String.raw`<(failure|error)\b(${ATTRS})\s*(?:/>|>([\s\S]*?)</\1>)`, "g");

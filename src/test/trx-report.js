@@ -1,8 +1,7 @@
 // HU-5609: `dotnet test` with the TRX logger: which project and classes to run, and what each test did. Pure: nothing runs here.
 import { basename, dirname, join } from "node:path";
-import { attributes, decode } from "./junit-report.js";
+import { ATTRS, attributes, decode } from "./junit-report.js";
 
-const ATTRS = String.raw`(?:\s+[\w:.-]+="[^"]*")*`;
 const elements = (name, xml) => [...xml.matchAll(new RegExp(String.raw`<${name}\b(${ATTRS})\s*(?:/>|>([\s\S]*?)</${name}>)`, "g"))]
   .map(([, attrs, body = ""]) => ({ ...attributes(attrs), body }));
 
