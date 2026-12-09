@@ -32,6 +32,7 @@ import { hookTestCommands } from "../harden/hook-test-commands.js";
 import { makefileCommands, makefileNotes } from "../harden/makefile-targets.js";
 import { HOOK_STEPS, pinnedCommands } from "../harden/pinned-commands.js";
 import { installHooks } from "../harden/harden-engine.js";
+import { enableRerere, logRerere } from "../harden/rerere.js";
 import { basePinOf } from "../harden/critical-seal.js";
 import { installHarnessHooks } from "../harden/harness-hooks.js";
 import { installSentinelHooks } from "../harden/sentinel-hooks.js";
@@ -232,7 +233,11 @@ export async function hardenCommand({
     else logger.error?.(`kj harden: ${err.message}`);
     return { ok: false, error: err.message };
   }
-  const out = { ok: true, ...result, ...(await installExtras({ projectDir, roots, profile, ...scope, mutation, dryRun, logger, baseBranch, pin })) };
+  // HU-5580: rerere on in the repo config only, so conflict resolutions travel across lanes;
+  // a setting that keeps it off (or rerere.autoupdate on) is warned about, never claimed as done.
+  const rerere = enableRerere({ projectDir, dryRun });
+  logRerere(rerere, logger);
+  const out = { ok: true, ...result, rerere, ...(await installExtras({ projectDir, roots, profile, ...scope, mutation, dryRun, logger, baseBranch, pin })) };
   // KJC-BUG-0289 (#1984): what kj harden generates, kj commits (KJC-BUG-0273's
   // path): only that, never on the base branch. Left to the agent, 3.2k generated
   // lines exceeded its own PR size and stayed untracked. The seal (--commit, ADR
