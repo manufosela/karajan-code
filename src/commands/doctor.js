@@ -51,6 +51,7 @@ import { getAgentRulesChecks } from "../checks/agent-rules.js";
 import { getPanelPinChecks } from "../checks/panel-pin.js";
 import { getDanglingHookChecks } from "../checks/dangling-hooks.js";
 import { getHookGuardChecks } from "../checks/hook-guards.js";
+import { getRerereChecks } from "../checks/rerere.js";
 import { transversalWiringReport } from "../harden/transversal-install.js";
 
 /**
@@ -89,6 +90,7 @@ function buildChecks(config, { projectOnly = false } = {}) {
     ...getPanelPinChecks(config),
     ...getDanglingHookChecks(config),
     ...getHookGuardChecks(config),
+    ...getRerereChecks({ projectDir }),
     ...getAgentTokenChecks({ projectDir }),
     ...getAgentEnvChecks(),
     createEventPolicyCheck({ projectDir }),
