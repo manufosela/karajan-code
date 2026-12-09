@@ -122,7 +122,7 @@ export function chooseRunner({ pkg = null, python = "", composer = null, has = (
   // no result cache: phpunit.xml may ask for one, and kj test refuses a run that changes files
   // PHPUnit 10+ runs every file given; PHPUnit 9 runs only the first, and the others come out unverified, never red
   if (isPhpunit(composer, files)) return { name: "phpunit", command: "vendor/bin/phpunit", args: ["--do-not-cache-result", "--log-junit", reportFile, ...asArgs(files)], autoload: psr4(composer) };
-  if (hasDep(pkg, "vitest")) return { name: "vitest", command: "npx", args: ["vitest", "run", "--reporter=json", `--outputFile=${reportFile}`, ...asArgs(files)] };
+  if (hasDep(pkg, "vitest")) return vitestRunner(files, reportFile);
   if (hasDep(pkg, "jest")) return { name: "jest", command: "npx", args: ["jest", "--ci", "--json", `--outputFile=${reportFile}`, "--runTestsByPath", ...asArgs(files)] };
   const mochaOrNode = mochaOrNodeRunner(pkg, files, reportFile);
   if (mochaOrNode) return mochaOrNode;
@@ -132,6 +132,20 @@ export function chooseRunner({ pkg = null, python = "", composer = null, has = (
     return { name: "pytest", command: "pytest", args, env: { PYTHONDONTWRITEBYTECODE: "1" } }; // no cache, no __pycache__: the run must not change the tree
   }
   return null;
+}
+export const vitestRunner = (files, reportFile) => ({ name: "vitest", command: "npx", args: ["vitest", "run", "--reporter=json", `--outputFile=${reportFile}`, ...asArgs(files)] });
+const VITEST_CONFIGS = ["js", "mjs", "cjs", "ts", "mts", "cts"].map((ext) => `vitest.config.${ext}`);
+/** A package owns its vitest only by declaring it, a vitest dependency or a vitest config of its own: its scripts are never parsed. */
+const ownsVitest = (pkg, has) => hasDep(pkg, "vitest") || VITEST_CONFIGS.some(has);
+/** HU-5620: the directory ("" for the root) whose runner runs `file`: the nearest package.json's between the file and the root, when that package owns its vitest
+ * (a vitest dependency or a vitest config). `pkgAt(dir)` gives a directory's package.json, null when none; `has(path)` whether a file exists. */
+export function testHome(file, { pkgAt, has }) {
+  if (!/\.[cm]?[jt]sx?$/.test(file)) return ""; // only a file vitest runs
+  for (let dir = dirname(file); dir !== "." && dir !== "/"; dir = dirname(dir)) {
+    const pkg = pkgAt(dir);
+    if (pkg) return ownsVitest(pkg, (name) => has(`${dir}/${name}`)) ? dir : "";
+  }
+  return "";
 }
 const error = (reason) => ({ verdict: "error", reason }); const GREEN ={ verdict: "green", reason: "the run passed" };
 /** Each of the tester's files' report entry, by exact absolute path: vitest reads paths as filters, so other files may run. */
