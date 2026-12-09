@@ -352,6 +352,259 @@ describe("bootstrap", () => {
     });
   });
 
+  describe("short-circuit before SonarQube (HU-5650)", () => {
+    beforeEach(async () => {
+      const { getConfigPath } = await import("../src/config.js");
+      getConfigPath.mockReturnValue("/home/user/.karajan/kj.config.yml");
+    });
+
+    it("fails right away on missing coder CLI without checking or starting SonarQube even if Sonar would hang", async () => {
+      const { runCommand } = await import("../src/utils/process.js");
+      runCommand.mockImplementation((cmd) => {
+        if (cmd?.includes("claude")) {
+          return Promise.resolve({ exitCode: 1, stdout: "", stderr: "not found" });
+        }
+        return Promise.resolve({ exitCode: 0, stdout: "v1.0.0\n", stderr: "" });
+      });
+
+      const { isSonarReachable, sonarUp } = await import("../src/sonar/manager.js");
+      isSonarReachable.mockResolvedValue(false);
+      sonarUp.mockImplementation(() => new Promise(() => {}));
+
+      const fsPromises = await import("node:fs/promises");
+      let timer;
+      let outcome;
+      try {
+        outcome = await Promise.race([
+          ensureBootstrap(PROJECT_DIR, baseConfig).then(
+            () => ({ kind: "resolved" }),
+            (err) => ({ kind: "rejected", message: err.message })
+          ),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve({ kind: "MARKER_SONAR_HUNG" }), 200);
+          })
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+
+      expect(outcome.kind).toBe("rejected");
+      expect(outcome.message).toContain("BOOTSTRAP FAILED");
+      expect(outcome.message).toContain('FAIL  agents: Coder agent "claude" not found');
+      expect(outcome.message).not.toContain("sonarqube");
+      expect(isSonarReachable).not.toHaveBeenCalled();
+      expect(sonarUp).not.toHaveBeenCalled();
+      expect(fsPromises.default.writeFile).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        label: "gitRepo",
+        expectedLine: "FAIL  gitRepo: Not a git repository and git init failed",
+        setup: async () => {
+          const { ensureGitRepo } = await import("../src/utils/git.js");
+          ensureGitRepo.mockResolvedValue(false);
+          const { runCommand } = await import("../src/utils/process.js");
+          runCommand.mockImplementation((cmd, args) => {
+            if (cmd === "git" && args?.[0] === "init") {
+              return Promise.resolve({ exitCode: 128, stdout: "", stderr: "permission denied" });
+            }
+            return Promise.resolve({ exitCode: 0, stdout: "v1.0.0\n", stderr: "" });
+          });
+        }
+      },
+      {
+        label: "config",
+        expectedLine: "FAIL  config: Config file not found",
+        setup: async () => {
+          const { exists } = await import("../src/utils/fs.js");
+          exists.mockResolvedValue(false);
+        }
+      },
+      {
+        label: "coreBinaries",
+        expectedLine: "FAIL  coreBinaries: Missing: git",
+        setup: async () => {
+          const { runCommand } = await import("../src/utils/process.js");
+          runCommand.mockImplementation((cmd, args) => {
+            if (cmd?.includes("git") && args?.[0] === "--version") {
+              return Promise.resolve({ exitCode: 1, stdout: "", stderr: "not found" });
+            }
+            return Promise.resolve({ exitCode: 0, stdout: "v20.0.0\n", stderr: "" });
+          });
+        }
+      },
+      {
+        label: "agents (no coder provider)",
+        expectedLine: "FAIL  agents: No coder provider configured",
+        setup: async () => {
+          const { resolveRole } = await import("../src/config.js");
+          resolveRole.mockReturnValue({ provider: null, model: null });
+        }
+      },
+      {
+        label: "agents (missing coder CLI)",
+        expectedLine: 'FAIL  agents: Coder agent "claude" not found',
+        setup: async () => {
+          const { runCommand } = await import("../src/utils/process.js");
+          runCommand.mockImplementation((cmd) => {
+            if (cmd?.includes("claude")) {
+              return Promise.resolve({ exitCode: 1, stdout: "", stderr: "not found" });
+            }
+            return Promise.resolve({ exitCode: 0, stdout: "v1.0.0\n", stderr: "" });
+          });
+        }
+      }
+    ])("never checks or starts SonarQube when cheap check fails: $label", async ({ setup, expectedLine }) => {
+      await setup();
+      const { isSonarReachable, sonarUp } = await import("../src/sonar/manager.js");
+      isSonarReachable.mockResolvedValue(false);
+      sonarUp.mockRejectedValue(new Error("docker should not be called"));
+      const fsPromises = await import("node:fs/promises");
+
+      let caught = null;
+      try {
+        await ensureBootstrap(PROJECT_DIR, baseConfig);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught.message).toContain("BOOTSTRAP FAILED");
+      expect(caught.message).toContain(expectedLine);
+      expect(caught.message).not.toContain("sonarqube");
+      expect(isSonarReachable).not.toHaveBeenCalled();
+      expect(sonarUp).not.toHaveBeenCalled();
+      expect(fsPromises.default.writeFile).not.toHaveBeenCalled();
+    });
+
+    it("reports all failing cheap checks together without touching SonarQube", async () => {
+      const { exists } = await import("../src/utils/fs.js");
+      exists.mockResolvedValue(false);
+      const { runCommand } = await import("../src/utils/process.js");
+      runCommand.mockImplementation((cmd) => {
+        if (cmd?.includes("claude")) {
+          return Promise.resolve({ exitCode: 1, stdout: "", stderr: "not found" });
+        }
+        return Promise.resolve({ exitCode: 0, stdout: "v1.0.0\n", stderr: "" });
+      });
+
+      const { isSonarReachable, sonarUp } = await import("../src/sonar/manager.js");
+      isSonarReachable.mockResolvedValue(false);
+      sonarUp.mockRejectedValue(new Error("docker should not be called"));
+
+      let caught = null;
+      try {
+        await ensureBootstrap(PROJECT_DIR, baseConfig);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught.message).toContain("BOOTSTRAP FAILED");
+      expect(caught.message).toContain("FAIL  config: Config file not found");
+      expect(caught.message).toContain('FAIL  agents: Coder agent "claude" not found');
+      expect(caught.message).not.toContain("sonarqube");
+      expect(isSonarReachable).not.toHaveBeenCalled();
+      expect(sonarUp).not.toHaveBeenCalled();
+    });
+
+    it("still checks and starts SonarQube when all cheap checks pass, failing with the same message", async () => {
+      const { isSonarReachable, sonarUp } = await import("../src/sonar/manager.js");
+      isSonarReachable.mockResolvedValue(false);
+      sonarUp.mockRejectedValue(new Error("docker not available"));
+      const fsPromises = await import("node:fs/promises");
+
+      let caught = null;
+      try {
+        await ensureBootstrap(PROJECT_DIR, baseConfig);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(isSonarReachable).toHaveBeenCalledWith("http://localhost:9000");
+      expect(sonarUp).toHaveBeenCalledWith("http://localhost:9000");
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught.message).toContain("BOOTSTRAP FAILED");
+      expect(caught.message).toContain("FAIL  sonarqube: Not reachable at http://localhost:9000");
+      expect(caught.message).toContain(
+        "Start SonarQube: 'docker start karajan-sonarqube', or disable it: set sonarqube.enabled: false in kj.config.yml, or pass --no-sonar."
+      );
+      expect(fsPromises.default.writeFile).not.toHaveBeenCalled();
+    });
+
+    it("starts SonarQube when cheap checks pass and records all six checks in .kj-ready.json", async () => {
+      const { isSonarReachable, sonarUp } = await import("../src/sonar/manager.js");
+      isSonarReachable.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      sonarUp.mockResolvedValue(undefined);
+      const fsPromises = await import("node:fs/promises");
+
+      await expect(ensureBootstrap(PROJECT_DIR, baseConfig)).resolves.toBeUndefined();
+
+      expect(sonarUp).toHaveBeenCalledWith("http://localhost:9000");
+      expect(isSonarReachable).toHaveBeenCalledTimes(2);
+      const written = JSON.parse(fsPromises.default.writeFile.mock.calls[0][1]);
+      expect(Object.keys(written.checks).sort()).toEqual([
+        "agents",
+        "config",
+        "coreBinaries",
+        "gitRemote",
+        "gitRepo",
+        "sonarqube"
+      ]);
+      expect(written.checks).toEqual({
+        gitRepo: { ok: true, detail: "Inside a git repository" },
+        gitRemote: { ok: true, detail: "git@github.com:user/repo.git" },
+        config: { ok: true, detail: "/home/user/.karajan/kj.config.yml" },
+        coreBinaries: { ok: true, detail: "node, npm, git available" },
+        agents: { ok: true, detail: "coder: claude" },
+        sonarqube: { ok: true, detail: "Started and reachable at http://localhost:9000" }
+      });
+    });
+
+    it("records all six checks in .kj-ready.json when SonarQube is already reachable or disabled", async () => {
+      const { isSonarReachable, sonarUp } = await import("../src/sonar/manager.js");
+      const fsPromises = await import("node:fs/promises");
+
+      await expect(ensureBootstrap(PROJECT_DIR, baseConfig)).resolves.toBeUndefined();
+      const enabledReady = JSON.parse(fsPromises.default.writeFile.mock.calls[0][1]);
+      expect(Object.keys(enabledReady.checks).sort()).toEqual([
+        "agents",
+        "config",
+        "coreBinaries",
+        "gitRemote",
+        "gitRepo",
+        "sonarqube"
+      ]);
+      expect(enabledReady.checks.sonarqube).toEqual({
+        ok: true,
+        detail: "Reachable at http://localhost:9000"
+      });
+
+      fsPromises.default.writeFile.mockClear();
+      isSonarReachable.mockClear();
+      sonarUp.mockClear();
+
+      const disabledConfig = { ...baseConfig, sonarqube: { ...baseConfig.sonarqube, enabled: false } };
+      await expect(ensureBootstrap(PROJECT_DIR, disabledConfig)).resolves.toBeUndefined();
+      const disabledReady = JSON.parse(fsPromises.default.writeFile.mock.calls[0][1]);
+      expect(Object.keys(disabledReady.checks).sort()).toEqual([
+        "agents",
+        "config",
+        "coreBinaries",
+        "gitRemote",
+        "gitRepo",
+        "sonarqube"
+      ]);
+      expect(disabledReady.checks.sonarqube).toEqual({
+        ok: true,
+        detail: "Disabled in config"
+      });
+      expect(isSonarReachable).not.toHaveBeenCalled();
+      expect(sonarUp).not.toHaveBeenCalled();
+    });
+  });
+
   describe("invalidateBootstrap", () => {
     it("deletes .kj-ready.json when it exists", async () => {
       const fsPromises = await import("node:fs/promises");
