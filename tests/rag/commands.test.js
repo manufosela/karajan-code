@@ -237,6 +237,24 @@ describe("kj rag commands — KJC-PCS-0049 Step 6", () => {
       } finally { db.close(); }
     });
 
+    it("withConfig loads the repo root's config, so its rag.exclude keeps a path out of the delta", async () => {
+      const { withConfig } = await import("../../src/cli/_shared.js");
+      const { ragIndexCommand, ragRoot } = await import("../../src/commands/rag.js");
+      const { openVecStore } = await import("../../src/rag/vec-store.js");
+      writeFileSync(join(process.env.KARAJAN_HOME, "kj.config.yml"), "{}\n");
+      mkdirSync(join(repo, ".karajan"), { recursive: true });
+      writeFileSync(join(repo, ".karajan", "kj.config.yml"), "rag:\n  exclude:\n    - changed.js\n");
+      let totals;
+      await withConfig("0.0.0", "rag-index", { since: "HEAD~1" }, async ({ config }) => {
+        totals = await ragIndexCommand({ config: { ...config, rag: { ...config.rag, embedder: { dim: 8 } } }, logger: noopLogger, flags: { since: "HEAD~1" } });
+      }, { projectDir: ragRoot(null) });
+      expect(totals.files).toBe(0);
+      const db = openVecStore({ dim: 8, path: process.env.KJ_RAG_DB });
+      try {
+        expect(db.prepare("SELECT DISTINCT source FROM chunks").all().map((r) => r.source).some((s) => s.endsWith("changed.js"))).toBe(false);
+      } finally { db.close(); }
+    });
+
     it("a relative --file resolves against the cwd, not the root", async () => {
       const { ragIndexCommand } = await import("../../src/commands/rag.js");
       writeFileSync(join(sub, "local.js"), "export const local = 1;\n");

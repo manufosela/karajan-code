@@ -15,7 +15,7 @@ import { policyCommand } from "../commands/policy.js";
 import { claimsCommand, claimsGateCommand } from "../commands/claims.js";
 import { continuationGateCommand } from "../commands/continuation.js";
 import { stewardSweepCommand, stewardBenchCommand } from "../commands/steward.js";
-import { ragIndexCommand, ragQueryCommand, ragInstallHooksCommand, ragEvalCommand, ragCoversCommand, ragMigrateCommand } from "../commands/rag.js";
+import { ragIndexCommand, ragQueryCommand, ragInstallHooksCommand, ragEvalCommand, ragCoversCommand, ragMigrateCommand, ragRoot } from "../commands/rag.js";
 import { qmdQueryCommand } from "../commands/qmd.js";
 import { ragMcpCommand } from "../commands/rag-mcp.js";
 import { watchStartCommand, watchStopCommand, watchStatusCommand } from "../commands/watch.js";
@@ -1050,7 +1050,7 @@ export function registerMeta(program, { pkgVersion }) {
     .action(async (flags) => {
       await withConfig(pkgVersion, "rag-index", flags, async ({ config, logger }) => {
         await ragIndexCommand({ config, logger, flags });
-      });
+      }, { projectDir: ragRoot(null) });
     });
   // KJC-BUG-0216: el gate rag-first no puede pedir lo imposible. Esto responde
   // si el RAG PUEDE hablar de un fichero, y si no, por que.
@@ -1061,7 +1061,7 @@ export function registerMeta(program, { pkgVersion }) {
     .action(async (flags) => {
       await withConfig(pkgVersion, "rag-migrate", flags, async ({ config }) => {
         await ragMigrateCommand({ config, flags });
-      });
+      }, { projectDir: ragRoot(null) });
     });
   rag.command("covers <file>")
     .description("Whether the RAG can answer about a file: exit 0 when indexed, 1 with the reason it cannot (no adapter, skipped path, empty or stale index)")
@@ -1069,7 +1069,7 @@ export function registerMeta(program, { pkgVersion }) {
     .action(async (file, flags) => {
       await withConfig(pkgVersion, "rag-covers", flags, async ({ config, logger }) => {
         await ragCoversCommand({ file, config, logger, flags });
-      });
+      }, { projectDir: ragRoot(null) });
     });
   rag.command("install-hooks")
     .description("Install the post-merge git hook so the RAG index auto-refreshes after pulls/merges (KJC-TSK-0455)")
@@ -1077,7 +1077,7 @@ export function registerMeta(program, { pkgVersion }) {
     .action(async (flags) => {
       await withConfig(pkgVersion, "rag-install-hooks", flags, async ({ config, logger }) => {
         await ragInstallHooksCommand({ config, logger, flags });
-      });
+      }, { projectDir: ragRoot(null) });
     });
   rag.command("query <text>")
     .description("Run a semantic query against the indexed RAG corpus")
@@ -1107,7 +1107,7 @@ export function registerMeta(program, { pkgVersion }) {
       delete flags.ragMode;
       await withConfig(pkgVersion, "rag-query", flags, async ({ config, logger }) => {
         await ragQueryCommand({ text, config, logger, flags: { ...flags, mode: ragMode } });
-      });
+      }, { projectDir: ragRoot(null) });
     });
   // KJC-TSK-0483 — `kj rag eval` runs the golden-query harness and reports
   // recall@5/recall@10/MRR. `--min-recall` turns it into a CI gate.
@@ -1125,7 +1125,7 @@ export function registerMeta(program, { pkgVersion }) {
     .action(async (flags) => {
       await withConfig(pkgVersion, "rag-eval", flags, async ({ config, logger }) => {
         await ragEvalCommand({ config, logger, flags });
-      });
+      }, { projectDir: ragRoot(null) });
     });
 
   // KJC-TSK-0492 PR3 — `kj rag mcp` exposes the kj-rag-mcp binary under the
