@@ -34,6 +34,7 @@ import { isPhoneEnrolled } from "../harden/phone-sign.js";
 import { printManualSteps } from "../harden/manual-steps.js";
 import { identityCommand } from "./identity.js";
 import { installKarajanCommands } from "./init-atril.js";
+import { askBoardBackend } from "./init-board.js";
 import { ensureCoderRules } from "./init-coder-rules.js";
 import { hardenCommand } from "./harden.js";
 import { contractChanges } from "../environment/contract-commit.js";
@@ -418,6 +419,7 @@ async function runWizard(config, logger) {
       config.hu_board.auto_start = true;
     }
     logger.info(`  -> HU Board: ${enableHuBoard ? "enabled (auto-start on kj run)" : "disabled"}`);
+    if (enableHuBoard) await askBoardBackend(wizard, logger);
 
     // KJC-TSK-0571: per-role providers + fallback chains are advanced and
     // collapse a newcomer's first run by ~12 questions. Ask one gate; default
