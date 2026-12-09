@@ -232,6 +232,13 @@ export async function indexProjectDelta(projectDir, { db, embedder, since, logge
   for (const p of reconcile) if (!seen.has(p)) ops.push({ kind: existsSync(join(projectDir, p)) ? "idx" : "del", p });
   const adapters = detectAdaptersForProject(projectDir);
   await prepareAdapters(adapters, { logger });
+  const toIndex = ops.filter((o) => o.kind === "idx");
+  const missing = toIndex.filter((o) => !existsSync(isAbsolute(o.p) ? o.p : join(projectDir, o.p))).length;
+  totals.missing = missing;
+  // HU-5553: a delta whose paths are all absent means the wrong root, not an empty change.
+  if (toIndex.length > 0 && missing === toIndex.length) {
+    logger.warn?.(`[rag] none of the ${toIndex.length} path(s) changed since ${since.slice(0, 7)} exists under ${projectDir}: nothing was indexed; is this the repo root?`);
+  }
   for (const [n, { kind, p }] of ops.entries()) {
     const abs = isAbsolute(p) ? p : join(projectDir, p);
     if (kind === "del") {

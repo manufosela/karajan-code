@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 // KJC-PCS-0049 Step 6 — `kj rag` command group. Two subcommands:
 //   kj rag index [--project <slug>] [--with-sources]
 //   kj rag query <text>   [--scope plans|code|onboarding|all] [--top-k N] [--json]
@@ -23,9 +24,25 @@ import { noteRagAnswer, noteRagIndex, noteRagQuery } from "../rag/answer-note.js
 import { staleFromUpdate, traceRagQuery } from "../rag/rag-trace.js";
 import { resolveLaneDir } from "../utils/lane-dir.js";
 
+// HU-5553: the rag root is config.projectDir, else the repo top level of the cwd (so a subfolder
+// indexes and measures the repo, not itself), else the cwd when it is not a git repo.
+export function ragRoot(config, cwd = process.cwd()) {
+  if (config?.projectDir) return config.projectDir;
+  try {
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || cwd;
+  } catch {
+    return cwd;
+  }
+}
+
+// HU-5553: without a configured projectDir a relative path is the caller's, resolved against the cwd.
+function callerPath(config, file) {
+  return config?.projectDir ? file : resolve(process.cwd(), file);
+}
+
 // KJC-TSK-0882 (ADR 0011): el indice es del proyecto, no de la maquina.
 function openDb(config) {
-  return openProjectStore({ projectDir: config?.projectDir || process.cwd(), dim: config?.rag?.embedder?.dim || 768 });
+  return openProjectStore({ projectDir: ragRoot(config), dim: config?.rag?.embedder?.dim || 768 });
 }
 
 async function indexFiles({ files, projectDir, db, embedder, slug, logger, json, exclude }) {
@@ -83,7 +100,7 @@ export const BACKSTOP_GRACE_MS = 30 * 1000;
 
 export async function ragIndexCommand({ config, logger, flags = {}, backstop = {} }) {
   const { setTimer = setTimeout, clearTimer = clearTimeout, exit = process.exit } = backstop;
-  const projectDir = config?.projectDir || process.cwd();
+  const projectDir = ragRoot(config);
   const deadline = deadlineFromEnv();
   // Past already (a queued start, a slow machine): nothing is opened, claimed or embedded.
   if (deadline !== null && Date.now() >= deadline) return reportDeadline({ totals: { indexed: 0, failed: 0, files: 0, stopped: "deadline" }, projectDir, logger, json: flags.json });
@@ -102,7 +119,9 @@ export async function ragIndexCommand({ config, logger, flags = {}, backstop = {
     const embedder = makeGovernedEmbedder(config);
     // KJC-TSK-0891: exactly these files. The remedy rag-first names for a file
     // missing from the index: `--since auto` only reaches what changed.
-    if (flags.file?.length) return await indexFiles({ files: flags.file, projectDir, db, embedder, slug, logger, json: flags.json, exclude: ragExclude(config) });
+    // HU-5553: without a configured projectDir a relative --file is the caller's, resolved against the cwd.
+    const files = flags.file?.map((f) => callerPath(config, f));
+    if (files?.length) return await indexFiles({ files, projectDir, db, embedder, slug, logger, json: flags.json, exclude: ragExclude(config) });
     const sinceFlag = flags.since;
     // KJC-TSK-0455 — `--since auto` resolves to the last commit we indexed;
     // an explicit ref is honoured as-is. Without a baseline (first-time
@@ -178,7 +197,7 @@ export async function ragIndexCommand({ config, logger, flags = {}, backstop = {
 // silently writing under `.git/hooks/`; pre-run drift check covers users
 // who never run it.
 export async function ragInstallHooksCommand({ config, logger, flags = {} }) {
-  const projectDir = config?.projectDir || process.cwd();
+  const projectDir = ragRoot(config);
   const res = await installPostMergeHook({ projectDir, logger });
   if (flags.json) process.stdout.write(`${JSON.stringify(res)}\n`);
   else if (res.installed) logger.info(`[rag] installed post-merge hook at ${res.target}${res.hooksPath ? ` (core.hooksPath=${res.hooksPath})` : ""}`);
@@ -189,16 +208,16 @@ export async function ragInstallHooksCommand({ config, logger, flags = {} }) {
 export async function ragQueryCommand({ text, config, logger, flags = {} }) {
   if (!text) throw new Error("kj rag query: text argument required");
   // HU-4123: --lane answers from that lane's own index and files.
-  if (flags.lane) config = { ...config, projectDir: resolveLaneDir(flags.lane, config?.projectDir || process.cwd()) };
+  if (flags.lane) config = { ...config, projectDir: resolveLaneDir(flags.lane, ragRoot(config)) };
   // ENV-E1 (KJC-TSK-0640): never serve stale code — delta-update on drift
   // before searching. Same escape hatches as the pre-run check
   // (--no-rag-update / config.rag.autoUpdate); failures degrade to a warn
   // inside maybeAutoUpdate and the query proceeds with the current index.
-  const update = await maybeAutoUpdate({ projectDir: config?.projectDir || process.cwd(), config, logger, flags });
+  const update = await maybeAutoUpdate({ projectDir: ragRoot(config), config, logger, flags });
   // KJC-TSK-0883: --library abre la base del canon, no la del proyecto.
   const db = flags.library ? openLibraryStore({ dim: config?.rag?.embedder?.dim || 768 }) : openDb(config);
   try {
-    const projectDir = config?.projectDir || process.cwd();
+    const projectDir = ragRoot(config);
     const topK = Math.max(1, Number(flags.topK) || 5);
     const scope = flags.scope || "all";
     // KJC-TSK-0697 — `--library` targets the distilled-canon collection:
@@ -333,7 +352,7 @@ export async function ragEvalCommand({ config, logger, flags = {} }) {
     const goldenPath = flags.golden || DEFAULT_GOLDEN;
     const queries = loadGoldenQueries(goldenPath);
     const topK = Math.max(1, Number(flags.topK) || 10);
-    const detected = projectSlug(config?.projectDir || process.cwd());
+    const detected = projectSlug(ragRoot(config));
     const project = flags.project === "all" ? null : (flags.project || detected || null);
     const embedder = makeGovernedEmbedder(config);
     // KJC-TSK-1181: measured with the cross-encoder too, so its default is a number, not a hunch.
@@ -385,10 +404,10 @@ export async function ragEvalCommand({ config, logger, flags = {} }) {
  * excluido, indice vacio o por detras) va en la salida.
  */
 export async function ragCoversCommand({ file, config, flags = {} }) {
-  const projectDir = config?.projectDir || process.cwd();
+  const projectDir = ragRoot(config);
   const db = openDb(config);
   try {
-    const state = fileIndexState(projectDir, file, { db, exclude: ragExclude(config) });
+    const state = fileIndexState(projectDir, callerPath(config, file), { db, exclude: ragExclude(config) });
     if (flags.json) process.stdout.write(`${JSON.stringify(state)}\n`);
     else process.stdout.write(`${state.state}: ${state.reason}\n`);
     if (!state.canAnswer) process.exitCode = 1;
@@ -417,7 +436,7 @@ export function migrateKeep(projectDir, config) {
  * volver a embeber. La base global no se toca.
  */
 export async function ragMigrateCommand({ config, flags = {} }) {
-  const projectDir = config?.projectDir || process.cwd();
+  const projectDir = ragRoot(config);
   const keep = migrateKeep(projectDir, config);
   const res = migrateProjectIndex({
     slug: projectSlug(projectDir),
