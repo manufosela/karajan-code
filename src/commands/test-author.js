@@ -163,7 +163,7 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
 }
 const noRunner = (paths, has) => (paths.every((p) => p.endsWith(".swift")) && !has("Package.swift")
   ? "an Xcode project needs macOS and xcodebuild, which kj does not run yet"
-  : "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart, flutter, swift or go) in this project");
+  : "no test runner kj can read (vitest, jest, pytest, phpunit, maven, gradle, dart, flutter, swift, go, mocha or node:test) in this project");
 function runReport({ runner, reportFile, output, root, since, logger }) {
   if (runner.name === "go") return output; // HU-5608: the JSON events are on stdout
   if (runner.name === "swift") return { output, xunit: readText(`${reportFile}-swift-testing.xml`) || null }; // HU-5606: XCTest is only in the console
@@ -184,8 +184,8 @@ const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 const readSource = (file) => { try { return readText(file); } catch { return ""; } }; // unreadable: no package to read
 const readJson = (file) => { const text = readText(file); return text ? JSON.parse(text) : null; };
-const readReport = (file, runner) => { // pytest's and phpunit's are XML text, dart's and flutter's JSON lines; a truncated JSON reads as none
-  if (["pytest", "phpunit", "dart", "flutter"].includes(runner)) {
+const readReport = (file, runner) => { // pytest's and phpunit's are XML text, dart's, flutter's and node-test's JSON lines; a truncated JSON reads as none
+  if (["pytest", "phpunit", "dart", "flutter", "node-test"].includes(runner)) {
     return readText(file) || null;
   }
   try {

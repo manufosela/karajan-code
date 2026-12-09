@@ -1,7 +1,8 @@
 // HU-5332: which runner runs the tester's files, and whether its report proves they fail before the code exists. Pure: nothing runs here.
-// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606), Go (HU-5608) are each read from their own failure format.
+// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606), Go (HU-5608), mocha and node:test (HU-5611) are each read from their own failure format.
 import { existsSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { readDartTests } from "./dart-report.js";
 import { goRunner, readGoTests } from "./go-report.js";
 import { readTestcases } from "./junit-report.js";
@@ -90,7 +91,14 @@ function dartRunner(has, source, files, reportFile) {
   return { name, command: name, args: ["test", "--file-reporter", `json:${reportFile}`, ...asArgs(files)] };
 }
 
-/** The command that runs only `files`, writing its report (JSON; pytest and PHPUnit: JUnit XML; Dart and Flutter: JSON lines) to `reportFile`; Maven and Gradle
+const NODE_REPORTER = fileURLToPath(new URL("./node-test-reporter.js", import.meta.url));
+function mochaOrNodeRunner(pkg, files, reportFile) {
+  if (hasDep(pkg, "mocha")) return { name: "mocha", command: "npx", args: ["mocha", "--reporter", "json", "--reporter-option", `output=${reportFile}`, ...asArgs(files)] };
+  if (!/\bnode\b[^&|;]*\s--test\b/.test(pkg?.scripts?.test ?? "")) return null;
+  return { name: "node-test", command: "node", args: ["--test", `--test-reporter=${NODE_REPORTER}`, `--test-reporter-destination=${reportFile}`, ...asArgs(files)] };
+}
+
+/** The command that runs only `files`, writing its report (JSON; pytest and PHPUnit: JUnit XML; Dart, Flutter and node:test: JSON lines) to `reportFile`; Maven and Gradle
  * write theirs in `reportDirs`, those `files` need (`instrumented` names the Android files that need a device). `has(name)` tells whether the project root has that file; `source(path)`
  * gives a file's text, "" when unreadable. null when no runner is known. */
 export function chooseRunner({ pkg = null, python = "", composer = null, has = () => false, source = () => "", reportFile }, files) {
@@ -107,6 +115,8 @@ export function chooseRunner({ pkg = null, python = "", composer = null, has = (
   if (isPhpunit(composer, files)) return { name: "phpunit", command: "vendor/bin/phpunit", args: ["--do-not-cache-result", "--log-junit", reportFile, ...asArgs(files)], autoload: psr4(composer) };
   if (hasDep(pkg, "vitest")) return { name: "vitest", command: "npx", args: ["vitest", "run", "--reporter=json", `--outputFile=${reportFile}`, ...asArgs(files)] };
   if (hasDep(pkg, "jest")) return { name: "jest", command: "npx", args: ["jest", "--ci", "--json", `--outputFile=${reportFile}`, "--runTestsByPath", ...asArgs(files)] };
+  const mochaOrNode = mochaOrNodeRunner(pkg, files, reportFile);
+  if (mochaOrNode) return mochaOrNode;
   if (/\bpytest\b/.test(python)) {
     const args = ["-p", "no:cacheprovider", "--rootdir=.", "--tb=long", // wins over the project's addopts: only the long traceback ends a failure in `path:line: AssertionError`, what ASSERTED.pytest reads
       "-o", "junit_family=xunit1", `--junitxml=${reportFile}`, ...asArgs(files)];
@@ -306,6 +316,38 @@ function classifyGo({ exitCode, report, files, tests }) {
   const ran = readGoTests(report);
   return byExit(exitCode, files.map((file) => judgeGo(file, tests[file], ran)));
 }
+const isOwn = (file, root) => (t) => Boolean(t.file) && resolve(root, t.file) === resolve(root, file);
+/** `"before each" hook for "x"`, `"after all" hook in "suite"`, a named one as `"before each" hook: name for "x"`. */
+const MOCHA_HOOK = /^"[^"]+" hook(?::.*)? (?:for|in) "/;
+const mochaAsserted = ({ err }) => Boolean(err.stack?.startsWith("AssertionError"));
+function judgeMocha(file, root, { tests = [], passes = [], failures = [] }) {
+  const own = isOwn(file, root);
+  if (failures.some((t) => own(t) && MOCHA_HOOK.test(t.title))) return { verdict: "unverified", reason: `${file}: a mocha hook failed` };
+  const ran = tests.filter(own);
+  if (!ran.length) return notRun("mocha", file);
+  const failed = ran.filter((t) => Object.keys(t.err ?? {}).length);
+  if (!failed.every(mochaAsserted)) return untold(file);
+  return judge(file, failed.length, count(passes, own));
+}
+const jsonLines = (text) => text.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+function judgeNodeTest(file, root, events) {
+  // "subtestsFailed", on a suite or a parent test, only echoes its children's failures
+  const inFile = events.filter(isOwn(file, root)).filter((e) => e.failureType !== "subtestsFailed");
+  const own = inFile.filter((e) => !e.suite);
+  if (!own.length) return { verdict: "unverified", reason: `node --test reported no test for ${file}` };
+  const failed = own.filter((e) => e.result === "fail" && !e.skip);
+  // a file that cannot load is a failed top-level test named as the file itself
+  const broken = failed.some((e) => e.nesting === 0 && resolve(root, e.name) === resolve(root, file));
+  // a suite's own failure (hook, throwing body) is reported on the suite only
+  const hook = inFile.some((e) => e.failureType && (e.suite || e.failureType !== "testCodeFailure"));
+  if (broken || hook) return { verdict: "unverified", reason: `${file} failed to load or a hook failed` };
+  if (!failed.every((e) => e.assertion)) return untold(file);
+  return judge(file, failed.length, count(own, (e) => e.result === "pass" && !e.skip));
+}
+function classifyMochaOrNode({ runner, exitCode, report, files, root }) {
+  const events = runner === "node-test" ? jsonLines(report) : null;
+  return byExit(exitCode, files.map((file) => (events ? judgeNodeTest(file, root, events) : judgeMocha(file, root, report))));
+}
 function judgePytest(file, cases, root) {
   const own = casesOf(file, cases, root);
   if (!own.length) return notRun("pytest", file);
@@ -320,13 +362,15 @@ const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ??
 /** A run judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
 export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {}, types = {}, tests = {} }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
-  const byReport = runner === "phpunit" || runner in JVM || DART.has(runner) || runner === "swift" || runner === "go"; // their passed run is read from the report too
+  const byReport = ["phpunit", "swift", "go", "mocha", "node-test"].includes(runner) || runner in JVM || DART.has(runner); // their passed run is read from the report too
   if (exitCode === 0 && !byReport) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
   const empty = isEmptyJvm(runner, report);
   if (empty && exitCode !== 0) return notRun(runner, files[0]); // the build failed before any test ran
   if (!report && exitCode !== 0 && DART.has(runner)) return { verdict: "unverified", reason: `${runner} wrote no report (exit ${exitCode})` };
+  if (!report && exitCode !== 0 && runner === "mocha") return { verdict: "unverified", reason: "mocha wrote no report (a file failed to load: does it import code the card has not written yet?)" };
   if (empty || !report) return error(`${runner} wrote no report (exit ${exitCode})`);
+  if (runner === "mocha" || runner === "node-test") return classifyMochaOrNode({ runner, exitCode, report, files, root });
   if (runner === "vitest" || runner === "jest") return worst(ownEntries(report, files, root).map((f) => judgeEntry(f, root, runner)));
   if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
   if (runner === "swift") return classifySwift({ exitCode, report, files, types });

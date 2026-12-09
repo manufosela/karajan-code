@@ -126,6 +126,17 @@ describe("kj test --card", () => {
     expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
     expect(d.runTestFiles).toHaveBeenCalledWith({ ...call, cwd: repo });
   });
+  it("runs mocha tests and records them verified red from its JSON (HU-5611)", async () => {
+    put("package.json", JSON.stringify({ devDependencies: { mocha: "^11" } })); commit();
+    const d = deps(writer({ "tests/s.spec.js": TEST }));
+    d.runTestFiles.mockImplementation(({ args }) => {
+      const test = { title: "t", fullTitle: "t", file: join(repo, "tests/s.spec.js"), err: { stack: "AssertionError [ERR_ASSERTION]: x" } };
+      writeFileSync(args[4].slice("output=".length), JSON.stringify({ tests: [test], passes: [], failures: [test], pending: [] }));
+      return { exitCode: 1, output: "" };
+    });
+    expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledWith({ command: "npx", args: ["mocha", "--reporter", "json", "--reporter-option", expect.stringMatching(/^output=.+report$/), "tests/s.spec.js"], cwd: repo });
+  });
   it("runs dart tests and records them verified red from the JSON lines (HU-5607)", async () => {
     put("pubspec.yaml", "name: calc\n"); commit();
     const d = deps(writer({ "test/calc_test.dart": "void main() {}\n" }));
