@@ -156,7 +156,7 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     if (offline.length) unverified(logger, "no Android device or emulator is connected, so the instrumented tests did not run");
     const files = paths.filter((path) => !offline.includes(path));
     if (!files.length) return { status: "unverified" };
-    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests });
+    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks });
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
@@ -171,7 +171,16 @@ function noRunner(paths, has, list) {
 function runReport({ runner, reportFile, output, root, since, logger }) {
   if (runner.name === "go") return output; // HU-5608: the JSON events are on stdout
   if (runner.name === "swift") return { output, xunit: readText(`${reportFile}-swift-testing.xml`) || null }; // HU-5606: XCTest is only in the console
-  return runner.reportDirs ? junitReports({ root, dirs: runner.reportDirs, since, logger }) : readReport(reportFile, runner.name);
+  if (runner.name === "dotnet") return trxReports(reportFile, output);
+  return runner.reportDirs ?junitReports({ root, dirs: runner.reportDirs, since, logger }) : readReport(reportFile, runner.name);
+}
+function trxReports(reportFile, output) { // HU-5609: one <prefix>_<framework>_<stamp>.trx per target framework, in the run's own temporary directory; null when none
+  const [dir, prefix] = [dirname(reportFile), `${basename(reportFile)}_`];
+  const reports = listDir(dir).toSorted().flatMap((name) => {
+    const framework = name.startsWith(prefix) ? /^(.+)_\d+\.trx$/.exec(name.slice(prefix.length))?.[1] : null;
+    return framework ? [{ framework, text: readText(join(dir, name)) }] : [];
+  });
+  return reports.length ? { trx: reports, output } : null;
 }
 const touchedAt =(file) => { fs.writeFileSync(file, ""); return fs.statSync(file).mtimeMs; }; // the filesystem's own clock: Date.now() can be ahead of the mtime of a file written right after it
 const junitReports = ({ dirs, ...at }) => Object.fromEntries(dirs.map((dir) => [dir, reportsIn({ ...at, dir }).join("\n") || null])); // HU-5604: the runner's report directories, the only places read: each one's reports joined, null when none
@@ -189,8 +198,8 @@ const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") 
 const readSource = (file) => { try { return readText(file); } catch { return ""; } }; // unreadable: no package to read
 const listDir = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } }; // unreadable: no project to find
 const readJson = (file) => { const text = readText(file); return text ? JSON.parse(text) : null; };
-const readReport = (file, runner) => { // pytest's, phpunit's and dotnet's are XML text, dart's, flutter's and node-test's JSON lines; a truncated JSON reads as none
-  if (["pytest", "phpunit", "dotnet", "dart", "flutter", "node-test"].includes(runner)) {
+const readReport = (file, runner) => { // pytest's and phpunit's are XML text, dart's, flutter's and node-test's JSON lines; a truncated JSON reads as none
+  if (["pytest", "phpunit", "dart","flutter", "node-test"].includes(runner)) {
     return readText(file) || null;
   }
   try {

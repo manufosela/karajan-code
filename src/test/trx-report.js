@@ -17,6 +17,32 @@ export function readTrx(text) {
   });
 }
 
+// xUnit logs each failed test as an `Error` RunInfo: that one says nothing about the run
+const XUNIT_FAILED_TEST = /^\[xUnit\.net [\d:.]+\]\s.*\[FAIL\]$/;
+
+/** The first line of the report's first `Error` RunInfo (why a framework's run did not complete), else null. */
+export function trxRunError(text) {
+  const errors = elements("RunInfo", text).filter(({ outcome }) => outcome === "Error").map(({ body }) => textOf("Text", body).split(/\r?\n/)[0]);
+  return errors.find((line) => !XUNIT_FAILED_TEST.test(line)) ?? null;
+}
+
+const TAG_ATTRS = String.raw`((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*`;
+const FRAMEWORK_ELEMENT = new RegExp(String.raw`<(TargetFrameworks?)\b${TAG_ATTRS}(?:/>|>([^<]*)</\1>)`, "g");
+const GROUP_TAG = new RegExp(String.raw`</?PropertyGroup\b${TAG_ATTRS}/?>`, "g");
+const CONDITION = /\sCondition\s*=/;
+
+/** The frameworks a project file declares. [] when it declares none (inherited from Directory.Build.props) or when
+ * only MSBuild could tell which: a property reference, several declarations or a `Condition`. */
+export function targetFrameworks(xml) {
+  const code = xml.replaceAll(/<!--[\s\S]*?-->/g, "");
+  const found = [...code.matchAll(FRAMEWORK_ELEMENT)];
+  if (found.length !== 1) return [];
+  const [{ 2: attrs, 3: value = "", index }] = found;
+  const group = [...code.slice(0, index).matchAll(GROUP_TAG)].at(-1)?.[1] ?? "";
+  if (value.includes("$(") || CONDITION.test(attrs) || CONDITION.test(group)) return [];
+  return decode(value).split(";").map((name) => name.trim()).filter(Boolean);
+}
+
 // One left-to-right pass: whichever comment or literal opens first swallows the delimiters inside it.
 const NOT_CODE = new RegExp([
   /\/\*[\s\S]*?\*\//, // block comment
@@ -66,7 +92,7 @@ export const noTestProject = (file, reason = `kj found no .csproj in the directo
 const DOTNET_ENV = { DOTNET_CLI_UI_LANGUAGE: "en-US", VSLANG: "1033", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1" };
 
 /** `dotnet test` on the first file's test project, filtered to the classes of its files, `tests` giving each file's
- * project, classes and first partial class; else null. */
+ * project, classes and first partial class, and `frameworks` those the project declares; else null. */
 export function dotnetRunner(list, source, files, reportFile) {
   const found = files.map((file) => {
     const { classes, partials } = csharpDeclarations(source(file));
@@ -76,6 +102,7 @@ export function dotnetRunner(list, source, files, reportFile) {
   if (!project) return null;
   const classes = new Set(found.filter(([, t]) => t.project === project).flatMap(([, t]) => t.classes));
   const filter = [...classes].map((name) => `FullyQualifiedName~${name}.`).join("|");
-  const args = ["test", project.startsWith("-") ? `./${project}` : project, "--nologo", "--filter", filter, "--logger", `trx;LogFileName=${basename(reportFile)}`, "--results-directory", dirname(reportFile)];
-  return { name: "dotnet", command: "dotnet", args, env: DOTNET_ENV, tests: Object.fromEntries(found) };
+  const args = ["test", project.startsWith("-") ? `./${project}` : project, "--nologo", "--filter", filter, "--logger", `trx;LogFilePrefix=${basename(reportFile)}`, "--results-directory", dirname(reportFile)];
+  const frameworks = targetFrameworks(source(project));
+  return { name: "dotnet", command: "dotnet", args, env: DOTNET_ENV, tests: Object.fromEntries(found), ...(frameworks.length && { frameworks }) };
 }

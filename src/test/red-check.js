@@ -7,7 +7,7 @@ import { readDartTests } from "./dart-report.js";
 import { goRunner, readGoTests } from "./go-report.js";
 import { readTestcases } from "./junit-report.js";
 import { swiftRunner, swiftTests } from "./swift-report.js";
-import { dotnetRunner, noTestProject, readTrx } from "./trx-report.js";
+import { dotnetRunner, noTestProject, readTrx, trxRunError } from "./trx-report.js";
 const asArgs = (files) => files.map((f) => (f.startsWith("-") ? `./${f}` : f)); // a file starting with "-" would read as an option
 const hasDep = (pkg, name) => Boolean(pkg?.dependencies?.[name] || pkg?.devDependencies?.[name]);
 
@@ -346,10 +346,24 @@ function judgeDotnet(file, { project, classes, partial, reason: why }, ran, resu
   if (!failed.every(dotnetAsserted)) return untold(file);
   return judge(file, failed.length, own.length - failed.length);
 }
-function classifyDotnet({ exitCode, report, files, tests }) {
+const DOTNET_BUILD_ERROR = /\berror [A-Z]+\d+:/;
+/** Why part of the run is missing from the results (a framework that did not run, build or report), else null. */
+function dotnetIncomplete(runs, frameworks, output) {
+  const broken = runs.find((run) => run.failure !== null);
+  if (broken) return `dotnet test could not run ${broken.framework}: ${broken.failure}`;
+  const silent = frameworks.find((name) => !runs.some((run) => run.framework === name));
+  if (silent) return `dotnet test wrote no report for ${silent} (did it build and start?)`;
+  const line = output.split("\n").find((text) => DOTNET_BUILD_ERROR.test(text));
+  return line ? `dotnet test reported a build error: ${line.trim()}` : null;
+}
+/** `report` is { trx, output }, one TRX per target framework: an incomplete run leaves every file unverified. */
+function classifyDotnet({ exitCode, report, files, tests, frameworks = [] }) {
   if (!report && exitCode !== 0) return { verdict: "unverified", reason: "dotnet test did not build (does it use code the card has not written yet?)" };
   if (!report) return error(`dotnet wrote no report (exit ${exitCode})`);
-  const results = readTrx(report);
+  const runs = report.trx.map(({ framework, text }) => ({ framework, results: readTrx(text), failure: trxRunError(text) }));
+  const incomplete = dotnetIncomplete(runs, frameworks, report.output);
+  if (incomplete) return { verdict: "unverified", reason: incomplete };
+  const results = runs.flatMap((run) => run.results.map((result) => ({ ...result, framework: run.framework })));
   const ran = tests[files[0]].project; // the runner's project is the first file's
   return byExit(exitCode, files.map((file) => judgeDotnet(file, tests[file], ran, results)));
 }
@@ -429,9 +443,9 @@ const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytes
 /** A JVM report (one entry per report directory) with every entry null is no report. */
 const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
 /** A run judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
-export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {}, types = {}, tests = {} }) {
+export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {}, types = {}, tests = {}, frameworks }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
-  if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests }); // a passed run is read from the report too
+  if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests, frameworks }); // a passed run is read from the report too
   const byReport = ["phpunit", "swift", "go", "mocha", "node-test", "rspec"].includes(runner) || runner in JVM || DART.has(runner); // their passed run is read from the report too
   if (exitCode === 0 && !byReport) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);

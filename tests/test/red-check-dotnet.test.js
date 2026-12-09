@@ -1,7 +1,7 @@
 import { basename, dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 import { chooseRunner, classify } from "../../src/test/red-check.js";
-import { trx } from "./_trx.js";
+import { trx, trxNotRun, trxWithErrors } from "./_trx.js";
 
 const FILE = "Calc.Tests/Unit/Deep/RedTests.cs";
 const PROJECT = "Calc.Tests/Calc.Tests.csproj";
@@ -12,7 +12,7 @@ describe("chooseRunner, .NET (HU-5609)", () => {
   it("runs the nearest test project up from the file, filtered to its classes, in English", () => {
     expect(choose([FILE])).toEqual({
       name: "dotnet", command: "dotnet",
-      args: ["test", PROJECT, "--nologo", "--filter", "FullyQualifiedName~Calc.Tests.RedTests.", "--logger", "trx;LogFileName=report", "--results-directory", "/tmp/x"],
+      args: ["test", PROJECT, "--nologo", "--filter", "FullyQualifiedName~Calc.Tests.RedTests.", "--logger", "trx;LogFilePrefix=report", "--results-directory", "/tmp/x"],
       env: { DOTNET_CLI_UI_LANGUAGE: "en-US", VSLANG: "1033", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1" },
       tests: { [FILE]: { project: PROJECT, classes: ["Calc.Tests.RedTests"] } },
     });
@@ -33,7 +33,7 @@ describe("chooseRunner, .NET (HU-5609)", () => {
     const runner = choose([FILE, "two/X.cs"], [PROJECT, "two/A.csproj", "two/B.csproj", "Outer.csproj"]);
     const reason = "two holds several .csproj files (A.csproj, B.csproj), kj cannot tell which one builds two/X.cs";
     expect(runner.tests["two/X.cs"]).toMatchObject({ project: null, reason });
-    expect(classify({ runner: "dotnet", exitCode: 1, report: trx(), files: ["two/X.cs"], tests: runner.tests })).toEqual({ verdict: "unverified", reason });
+    expect(classify({ runner: "dotnet", exitCode: 1, report: { trx: [{ framework: "net8.0", text: trx() }], output: "" }, files: ["two/X.cs"], tests: runner.tests })).toEqual({ verdict: "unverified", reason });
   });
   it("filters only the classes of the first file's project", () => {
     const files = ["A.Tests/A.cs", "A.Tests/B.cs", "B.Tests/C.cs", "loose/D.cs"];
@@ -47,7 +47,7 @@ describe("chooseRunner, .NET (HU-5609)", () => {
 
 const tests = { [FILE]: { project: PROJECT, classes: ["Calc.Tests.RedTests"] } };
 const one = (outcome, message, stack) => ({ className: "Calc.Tests.RedTests", name: "t", outcome, message, stack });
-const judged = (results, { exitCode = 1, files = [FILE], map = tests } = {}) => classify({ runner: "dotnet", exitCode, report: results && trx(...results), files, tests: map });
+const judged = (results, { exitCode = 1, files = [FILE], map = tests } = {}) => classify({ runner: "dotnet", exitCode, report: results && { trx: [{ framework: "net8.0", text: trx(...results) }], output: "" }, files, tests: map });
 
 describe("classify, .NET (HU-5609)", () => {
   it.each([
@@ -115,5 +115,64 @@ describe("classify, .NET (HU-5609)", () => {
   });
   it.each(["NotExecuted", "Inconclusive"])("leaves a %s-only file unverified in a passed run", (outcome) => {
     expect(judged([one(outcome)], { exitCode: 0 })).toEqual({ verdict: "unverified", reason: `${FILE}: no test of it ran` });
+  });
+});
+
+describe("classify, .NET with several target frameworks (HU-5609)", () => {
+  const red = trx(one("Failed", "Assert.True() Failure"));
+  const both = (other, exitCode = 1) => classify({ runner: "dotnet", exitCode, files: [FILE], tests, report: { trx: [{ framework: "net6.0", text: other }, { framework: "net8.0", text: red }], output: "" } });
+  it("is red when both frameworks fail by assertion", () => {
+    expect(both(red)).toEqual({ verdict: "red", reason: "2 test(s) failed" });
+  });
+  it("is red when one fails by assertion and the other passes", () => {
+    expect(both(trx(one("Passed")))).toEqual({ verdict: "red", reason: "1 test(s) failed" });
+  });
+  it("is unverified when the other throws", () => {
+    expect(both(trx(one("Failed", "System.InvalidOperationException : boom")))).toMatchObject({ verdict: "unverified" });
+  });
+  it.each([1, 0])("is unverified, with the reason, when the other could not run (exit %i)", (exitCode) => {
+    const other = trxNotRun("Testhost process exited with error: You must install or update .NET\r\nArchitecture: x64");
+    expect(both(other, exitCode)).toEqual({ verdict: "unverified", reason: "dotnet test could not run net6.0: Testhost process exited with error: You must install or update .NET" });
+  });
+});
+
+describe("classify, .NET runs that did not complete (HU-5609)", () => {
+  const failed = one("Failed", "Assert.True() Failure");
+  const run = ({ text = trx(failed), output = "", frameworks } = {}) => classify({ runner: "dotnet", exitCode: 1, files: [FILE], tests, frameworks, report: { trx: [{ framework: "net8.0", text }], output } });
+  it("is unverified with results and an Error RunInfo", () => {
+    const text = trxWithErrors(["The active test run was aborted. Reason: Test host process crashed\nmore"], failed);
+    expect(run({ text })).toEqual({ verdict: "unverified", reason: "dotnet test could not run net8.0: The active test run was aborted. Reason: Test host process crashed" });
+  });
+  const xunitFail = "[xUnit.net 00:00:00.10]     Calc.Tests.RedTests.t [FAIL]";
+  it("is red when the Error RunInfo is only xUnit naming a failed test", () => {
+    expect(run({ text: trxWithErrors([xunitFail], failed) })).toMatchObject({ verdict: "red" });
+  });
+  it("sees a crash listed after xUnit's failed test", () => {
+    expect(run({ text: trxWithErrors([xunitFail, "crashed"], failed) })).toEqual({ verdict: "unverified", reason: "dotnet test could not run net8.0: crashed" });
+  });
+  it("is unverified when a declared framework wrote no report", () => {
+    expect(run({ frameworks: ["net6.0", "net8.0"] })).toEqual({ verdict: "unverified", reason: "dotnet test wrote no report for net6.0 (did it build and start?)" });
+  });
+  it.each([[["net8.0"]], [undefined]])("is red with the declared frameworks %j", (frameworks) => {
+    expect(run({ frameworks })).toMatchObject({ verdict: "red" });
+  });
+  it.each(["/src/A.cs(3,7): error CS0234: no such namespace", "error NETSDK1045: too old", "error MSB3027: could not copy"])("is unverified when the console says %j", (line) => {
+    expect(run({ output: `Build started\r\n  ${line}\r\nFailed!` })).toEqual({ verdict: "unverified", reason: `dotnet test reported a build error: ${line}` });
+  });
+});
+
+describe("chooseRunner, .NET target frameworks (HU-5609)", () => {
+  const frameworks = (xml) => choose([FILE], [PROJECT], (path) => (path === PROJECT ? `<Project><PropertyGroup>${xml}</PropertyGroup></Project>` : source())).frameworks;
+  it.each([
+    ["<TargetFrameworks> net6.0; net8.0;</TargetFrameworks>", ["net6.0", "net8.0"]],
+    ["<TargetFramework> net8.0 </TargetFramework>", ["net8.0"]],
+    ["<!-- <TargetFramework>net6.0</TargetFramework> --><TargetFramework>net8.0</TargetFramework>", ["net8.0"]],
+    ["", undefined],
+    ["<TargetFramework>$(TestTargetFramework)</TargetFramework>", undefined],
+    ["<TargetFramework>net6.0</TargetFramework><TargetFrameworks>net8.0</TargetFrameworks>", undefined],
+    [`<TargetFramework Condition="'$(CI)' == 'true'">net8.0</TargetFramework>`, undefined],
+    [`</PropertyGroup><PropertyGroup Condition="'$(V)' > '1'"><TargetFramework>net8.0</TargetFramework>`, undefined],
+  ])("reads them from %j", (xml, expected) => {
+    expect(frameworks(xml)).toEqual(expected);
   });
 });

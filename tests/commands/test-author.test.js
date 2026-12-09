@@ -190,12 +190,12 @@ describe("kj test --card", () => {
     put("Calc.Tests/Calc.Tests.csproj", "<Project />\n"); commit();
     const d = deps(writer({ "Calc.Tests/RedTests.cs": "namespace Calc.Tests;\npublic class RedTests { }\n" }));
     d.runTestFiles.mockImplementation(({ args }) => {
-      writeFileSync(join(args[8], "report"), trx({ className: "Calc.Tests.RedTests", name: "t", outcome: "Failed", message: "Assert.Equal() Failure: Values differ" }));
+      writeFileSync(join(args[8], "report_net8.0_20261209030412.trx"), trx({ className: "Calc.Tests.RedTests", name: "t", outcome: "Failed", message: "Assert.Equal() Failure: Values differ" }));
       return { exitCode: 1, output: "" };
     });
     expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
     expect(d.runTestFiles).toHaveBeenCalledWith({ command: "dotnet",
-      args: ["test", "Calc.Tests/Calc.Tests.csproj", "--nologo", "--filter", "FullyQualifiedName~Calc.Tests.RedTests.", "--logger", "trx;LogFileName=report", "--results-directory", expect.any(String)],
+      args: ["test", "Calc.Tests/Calc.Tests.csproj", "--nologo", "--filter", "FullyQualifiedName~Calc.Tests.RedTests.", "--logger", "trx;LogFilePrefix=report", "--results-directory", expect.any(String)],
       env: { DOTNET_CLI_UI_LANGUAGE: "en-US", VSLANG: "1033", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1" }, cwd: repo });
   });
   it("leaves .cs tests without a test project unverified, naming the missing .csproj (HU-5609)", async () => {
