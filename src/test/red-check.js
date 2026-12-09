@@ -329,8 +329,8 @@ function classifyGo({ exitCode, report, files, tests }) {
  * `Expected` or numbers the stack) and none of the ways each framework words an unexpected exception. */
 const DOTNET_ASSERT = /^(?:\w*Assert\.\w+(?:\(\) Failure| failed\.)|\s+Expected\b|Multiple failures or warnings in test:)/;
 const DOTNET_NUMBERED_STACK = /^1\)\s+at /m;
-const DOTNET_EXCEPTION = /^(?:\w+ ?: )?[\w.+`]+ : /;
-const dotnetThrew = (message) => message.includes("threw exception") || DOTNET_EXCEPTION.test(message.split("\n")[0]);
+const DOTNET_EXCEPTION = /^(?:\w+ ?: )?[\w.+`]+ : /m;
+const dotnetThrew = (message) => message.includes("threw exception") || DOTNET_EXCEPTION.test(message);
 const dotnetAsserted = ({ outcome, message, stack }) =>
   outcome === "Failed" && (DOTNET_ASSERT.test(message) || DOTNET_NUMBERED_STACK.test(stack)) && !dotnetThrew(message);
 const DOTNET_NOT_RUN = new Set(["NotExecuted", "Inconclusive"]);

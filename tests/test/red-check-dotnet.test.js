@@ -70,6 +70,7 @@ describe("classify, .NET (HU-5609)", () => {
     "OneTimeSetUp: System.InvalidOperationException : all boom", "TearDown : System.InvalidOperationException : boom",
     "Test method Calc.Mstest.Tests.ThrowsTests.Throws threw exception: \r\nSystem.InvalidOperationException: boom",
     "Initialization method X.Before threw exception. System.Exception", "Class Initialization method X.All threw exception. System.Exception",
+    "  Expected: 2\n  But was:  1\n\nTearDown : System.InvalidOperationException : boom",
   ])("leaves %j unverified", (message) => {
     expect(judged([one("Failed", message), one("Failed", "Assert.True() Failure")])).toMatchObject({ verdict: "unverified" });
   });
