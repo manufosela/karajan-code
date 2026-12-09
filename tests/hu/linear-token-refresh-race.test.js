@@ -56,7 +56,8 @@ it("HU-5618: a kj whose refresh another kj already spent waits for that one's sa
   expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ access_token: ACCESS_NEW, refresh_token: REFRESH_NEW });
 });
 // While the expired seed's refresh POST is pending, `change` saves a newer sign-in (nothing shared with the seed) or signs out.
-const SIGN_IN = { access_token: "MARKER_ACCESS_SIGNIN_RACE_HU5618", refresh_token: "MARKER_REFRESH_SIGNIN_RACE_HU5618", expires_at: Date.now() + 3600_000, client_id: "MARKER_CLIENT_SIGNIN_RACE_HU5618" };
+const [ACCESS_SIGNIN, REFRESH_SIGNIN] = ["ACCESS", "REFRESH"].map((name) => `MARKER_${name}_SIGNIN_RACE_HU5618`);
+const SIGN_IN = { access_token: ACCESS_SIGNIN, refresh_token: REFRESH_SIGNIN, expires_at: Date.now() + 3600_000, client_id: "MARKER_CLIENT_SIGNIN_RACE_HU5618" };
 const refreshWhile = (change) => { seed(Date.now() - 10_000); return storedTokenGetter({ env, fetch: async () => { await change(); return refreshed(); } })(); };
 it("HU-5618: a sign-in saved while the refresh POST is pending is the one used and stays on disk untouched", async () => {
   await expect(refreshWhile(() => writeLinearCredentials(SIGN_IN, { env }))).resolves.toBe(SIGN_IN.access_token);
