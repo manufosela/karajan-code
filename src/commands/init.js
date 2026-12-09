@@ -419,7 +419,7 @@ async function runWizard(config, logger) {
       config.hu_board.auto_start = true;
     }
     logger.info(`  -> HU Board: ${enableHuBoard ? "enabled (auto-start on kj run)" : "disabled"}`);
-    if (enableHuBoard) await askBoardBackend(wizard, logger);
+    if (enableHuBoard) await askBoardBackend(wizard, logger, { personal: config.harden?.personal === true });
 
     // KJC-TSK-0571: per-role providers + fallback chains are advanced and
     // collapse a newcomer's first run by ~12 questions. Ask one gate; default

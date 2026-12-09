@@ -9,6 +9,8 @@ const BOARD_OPTIONS = [
   { value: "linear", label: "linear: a Linear team, shared with the team" },
 ];
 
+const PERSONAL_BOARD = "  -> Board: personal mode, the shared board is a team file: turn it on from a team clone with kj hu backend";
+
 /** The board the repo already uses goes first: the wizard's select returns it on a plain Enter. */
 function boardOptions(current) {
   const first = BOARD_OPTIONS.find((o) => o.value === current) ?? { value: current, label: current };
@@ -43,8 +45,12 @@ async function switchBoard({ wizard, logger, projectDir, backend, current }) {
   }
 }
 
-/** Keeping the current board leaves its file untouched (the team's key, label and states); any other choice is written, local too. */
-export async function askBoardBackend(wizard, logger, { projectDir = process.cwd() } = {}) {
+/**
+ * Keeping the current board leaves its file untouched (the team's key, label and states); any other choice is written, local too.
+ * Personal mode (harden.personal) writes no team file, and a shared board is one: nothing is asked, only said.
+ */
+export async function askBoardBackend(wizard, logger, { projectDir = process.cwd(), personal = false } = {}) {
+  if (personal) return logger.info(PERSONAL_BOARD);
   const current = await currentBackend(projectDir, logger);
   if (current === null) return;
   const backend = await wizard.select("Which board holds the stories? (Enter keeps the current one)", boardOptions(current));
