@@ -5,6 +5,7 @@ import { registerPlan } from "../../src/cli/register-plan.js";
 import { registerRolesSkills } from "../../src/cli/register-roles-skills.js";
 import { registerMeta } from "../../src/cli/register-meta.js";
 import { registerSonar } from "../../src/cli/register-sonar.js";
+import { registerLogin } from "../../src/cli/register-login.js";
 import { registerRetired } from "../../src/cli/retired-commands.js";
 import {
   CORE_COMMANDS,
@@ -24,6 +25,7 @@ function buildProgram() {
   registerRolesSkills(program, opts);
   registerMeta(program, opts);
   registerSonar(program);
+  registerLogin(program);
   registerRetired(program);
   return program;
 }
