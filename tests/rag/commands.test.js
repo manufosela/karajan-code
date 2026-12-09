@@ -273,6 +273,23 @@ describe("kj rag commands — KJC-PCS-0049 Step 6", () => {
       expect(state.rel).toBe(join("packages", "sub", "local.js"));
     });
 
+    it("the repair command rag covers prints works from the subfolder", async () => {
+      const { ragCoversCommand, ragIndexCommand } = await import("../../src/commands/rag.js");
+      const config = { rag: { embedder: { dim: 8 } } };
+      await ragIndexCommand({ config, logger: noopLogger, flags: { file: [join(repo, "base.js")] } });
+      writeFileSync(join(sub, "local.js"), "export const local = 1;\n");
+      const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      let state;
+      try {
+        state = await ragCoversCommand({ file: "local.js", config, flags: { json: true } });
+      } finally { out.mockRestore(); process.exitCode = 0; }
+      expect(state.state).toBe("stale");
+      const target = state.reason.match(/kj rag index --file (.+)$/)[1];
+      expect(target).toBe(join(realpathSync(repo), "packages", "sub", "local.js"));
+      const totals = await ragIndexCommand({ config, logger: noopLogger, flags: { file: [target] } });
+      expect(totals).toMatchObject({ files: 1 });
+    });
+
     it("kj rag query measures its drift against the repo root", async () => {
       const { ragQueryCommand } = await import("../../src/commands/rag.js");
       await ragQueryCommand({ text: "x", config: { rag: { embedder: { dim: 8 } } }, logger: noopLogger, flags: {} });

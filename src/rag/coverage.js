@@ -11,6 +11,7 @@ import { execa } from "execa";
 import { isAbsolute, join, normalize, relative } from "node:path";
 import { indexableReason } from "./indexable.js";
 import { GENERATED_CONFIG_FILES } from "../harden/config-templates.js";
+import { shellQuote } from "../docs/index-first.js";
 import { getLastIndexedCommit, projectSlug } from "./vec-store.js";
 
 
@@ -98,5 +99,5 @@ export function fileIndexState(projectDir, file, { db, exclude = [] }) {
   if (out) return { state: "not-indexable", rel, canAnswer: false, reason: out };
   // KJC-TSK-0891: `--since auto` only reaches what changed, so it cannot fix an
   // unchanged file the index never held; indexing THIS file does.
-  return { state: "stale", rel, canAnswer: false, reason: `${rel} is indexable but absent from the index: kj rag index --file ${rel}` };
+  return { state: "stale", rel, canAnswer: false, reason: `${rel} is indexable but absent from the index: kj rag index --file ${shellQuote(join(projectDir, rel))}` };
 }

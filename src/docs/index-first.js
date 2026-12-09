@@ -5,7 +5,7 @@ import { indexMarkdown } from "./markdown-index.js";
 
 export const DEFAULT_INDEX_FIRST_BYTES = 12000;
 const PREAMBLE_MAX = 1500;
-const shellQuote = (s) => (/^[A-Za-z0-9_./:@%+=-]+$/.test(s) ? s : ["'", s.replaceAll("'", String.raw`'\''`), "'"].join(""));
+export const shellQuote = (s) => (/^[A-Za-z0-9_./:@%+=-]+$/.test(s) ? s : ["'", s.replaceAll("'", String.raw`'\''`), "'"].join(""));
 
 /**
  * What the agent reads instead of the whole document, or null when the whole fits or there is
