@@ -249,19 +249,26 @@ export async function ensureBootstrap(projectDir, config) {
     return; // Environment already validated
   }
 
-  const checks = await Promise.all([
+  // Cheap checks first: SonarQube may start a container and poll for 60 s,
+  // so it is only checked once everything else has passed (HU-5650).
+  const cheapChecks = await Promise.all([
     checkGitRepo(),
     checkGitRemote(),
     checkConfigExists(),
     checkCoreBinaries(),
-    checkConfiguredAgents(config),
-    checkSonarQubeReady(config)
+    checkConfiguredAgents(config)
   ]);
 
-  const failures = checks.filter(c => !c.ok);
-  if (failures.length > 0) {
-    throw new Error(formatBootstrapFailure(failures));
+  const cheapFailures = cheapChecks.filter(c => !c.ok);
+  if (cheapFailures.length > 0) {
+    throw new Error(formatBootstrapFailure(cheapFailures));
   }
+
+  const sonarCheck = await checkSonarQubeReady(config);
+  if (!sonarCheck.ok) {
+    throw new Error(formatBootstrapFailure([sonarCheck]));
+  }
+  const checks = [...cheapChecks, sonarCheck];
 
   await writeBootstrapFile(projectDir, checks);
 }
