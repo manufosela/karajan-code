@@ -12,9 +12,10 @@ import { createLogger } from "../utils/logger.js";
  * @param {object} flags            Flags parsed by Commander.
  * @param {(ctx: { config: object, logger: object, flags: object }) => Promise<any>} fn
  *                                  Body of the command — receives the merged config + logger.
+ * @param {{ projectDir?: string }} [opts]  Directory whose project config is loaded (default: the cwd).
  */
-export async function withConfig(pkgVersion, commandName, flags, fn) {
-  const { config } = await loadConfig();
+export async function withConfig(pkgVersion, commandName, flags, fn, { projectDir } = {}) {
+  const { config } = await loadConfig(projectDir);
   const merged = applyRunOverrides(config, flags || {});
   validateConfig(merged, commandName);
   const logger = createLogger(merged.output.log_level);

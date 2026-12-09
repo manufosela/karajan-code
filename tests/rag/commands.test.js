@@ -1,5 +1,6 @@
 // KJC-PCS-0049 Step 6 — kj rag command acceptance pins.
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +18,12 @@ vi.mock("karajan-core/rag/embedder", () => {
   return { OllamaEmbedder: FakeEmbedder, OllamaEmbedderError: class extends Error {} };
 });
 // KJC-TSK-1180: the options the command hands to the retriever are what the test reads.
-const seen = { query: [] };
+const seen = { query: [], autoUpdate: [] };
+// HU-5553: the root maybeAutoUpdate is handed is what the test reads.
+vi.mock("../../src/rag/auto-update.js", async () => {
+  const real = await vi.importActual("../../src/rag/auto-update.js");
+  return { ...real, maybeAutoUpdate: (opts) => { seen.autoUpdate.push(opts.projectDir); return real.maybeAutoUpdate(opts); } };
+});
 vi.mock("../../src/rag/retriever.js", async () => {
   const real = await vi.importActual("../../src/rag/retriever.js");
   return { ...real, query: (db, embedder, text, opts) => { seen.query.push(opts); return real.query(db, embedder, text, opts); } };
@@ -194,5 +200,125 @@ describe("kj rag commands — KJC-PCS-0049 Step 6", () => {
     rmSync(join(projectDir, "src", "a.js"));
     await ragIndexCommand({ config, logger: noopLogger, flags: { file: ["src/a.js"] } });
     expect(sources()).toEqual([]);
+  });
+
+  // HU-5553: from a subfolder the rag root is the repo top level, not the subfolder.
+  describe("run from a subfolder of the repo", () => {
+    let repo, sub, cwdSpy;
+    const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.t", ...args], { cwd: repo, stdio: "ignore" });
+    beforeEach(() => {
+      repo = join(root, "myrepo");
+      sub = join(repo, "packages", "sub");
+      mkdirSync(sub, { recursive: true });
+      writeFileSync(join(repo, "base.js"), "export const base = 0;\n");
+      git("init", "-q");
+      git("add", "."); git("commit", "-q", "-m", "base");
+      writeFileSync(join(repo, "changed.js"), "export const changed = 1;\n");
+      git("add", "."); git("commit", "-q", "-m", "change");
+      cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(sub);
+    });
+    afterEach(() => { cwdSpy.mockRestore(); });
+
+    it("ragRoot is the repo top level, and the cwd outside a git repo", async () => {
+      const { ragRoot } = await import("../../src/commands/rag.js");
+      expect(realpathSync(ragRoot({}))).toBe(realpathSync(repo));
+      expect(ragRoot({ projectDir: "/x" })).toBe("/x");
+      expect(ragRoot({}, root)).toBe(root);
+    });
+
+    it("kj rag index --since indexes the changed files and records the repo slug", async () => {
+      const { ragIndexCommand } = await import("../../src/commands/rag.js");
+      const { openVecStore } = await import("../../src/rag/vec-store.js");
+      const totals = await ragIndexCommand({ config: { rag: { embedder: { dim: 8 } } }, logger: noopLogger, flags: { since: "HEAD~1" } });
+      expect(totals.files).toBe(1);
+      const db = openVecStore({ dim: 8, path: process.env.KJ_RAG_DB });
+      try {
+        expect(db.prepare("SELECT DISTINCT project_slug FROM chunks").all().map((r) => r.project_slug)).toEqual(["myrepo"]);
+      } finally { db.close(); }
+    });
+
+    it("withConfig loads the repo root's config, so its rag.exclude keeps a path out of the delta", async () => {
+      const { withConfig } = await import("../../src/cli/_shared.js");
+      const { ragIndexCommand, ragRoot } = await import("../../src/commands/rag.js");
+      const { openVecStore } = await import("../../src/rag/vec-store.js");
+      writeFileSync(join(process.env.KARAJAN_HOME, "kj.config.yml"), "{}\n");
+      mkdirSync(join(repo, ".karajan"), { recursive: true });
+      writeFileSync(join(repo, ".karajan", "kj.config.yml"), "rag:\n  exclude:\n    - changed.js\n");
+      let totals;
+      await withConfig("0.0.0", "rag-index", { since: "HEAD~1" }, async ({ config }) => {
+        totals = await ragIndexCommand({ config: { ...config, rag: { ...config.rag, embedder: { dim: 8 } } }, logger: noopLogger, flags: { since: "HEAD~1" } });
+      }, { projectDir: ragRoot(null) });
+      expect(totals.files).toBe(0);
+      const db = openVecStore({ dim: 8, path: process.env.KJ_RAG_DB });
+      try {
+        expect(db.prepare("SELECT DISTINCT source FROM chunks").all().map((r) => r.source).some((s) => s.endsWith("changed.js"))).toBe(false);
+      } finally { db.close(); }
+    });
+
+    it("a relative --file resolves against the cwd, not the root", async () => {
+      const { ragIndexCommand } = await import("../../src/commands/rag.js");
+      writeFileSync(join(sub, "local.js"), "export const local = 1;\n");
+      const totals = await ragIndexCommand({ config: { rag: { embedder: { dim: 8 } } }, logger: noopLogger, flags: { file: ["local.js"] } });
+      expect(totals).toMatchObject({ files: 1 });
+    });
+
+    it("rag covers with a relative file checks it under the cwd subfolder", async () => {
+      const { ragCoversCommand } = await import("../../src/commands/rag.js");
+      writeFileSync(join(sub, "local.js"), "export const local = 1;\n");
+      const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      let state;
+      try {
+        state = await ragCoversCommand({ file: "local.js", config: { rag: { embedder: { dim: 8 } } }, flags: { json: true } });
+      } finally { out.mockRestore(); process.exitCode = 0; }
+      expect(state.rel).toBe(join("packages", "sub", "local.js"));
+    });
+
+    it("the repair command rag covers prints works from the subfolder", async () => {
+      const { ragCoversCommand, ragIndexCommand } = await import("../../src/commands/rag.js");
+      const config = { rag: { embedder: { dim: 8 } } };
+      await ragIndexCommand({ config, logger: noopLogger, flags: { file: [join(repo, "base.js")] } });
+      writeFileSync(join(sub, "local.js"), "export const local = 1;\n");
+      const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      let state;
+      try {
+        state = await ragCoversCommand({ file: "local.js", config, flags: { json: true } });
+      } finally { out.mockRestore(); process.exitCode = 0; }
+      expect(state.state).toBe("stale");
+      const target = state.reason.match(/kj rag index --file (.+)$/)[1];
+      expect(target).toBe(join(realpathSync(repo), "packages", "sub", "local.js"));
+      const totals = await ragIndexCommand({ config, logger: noopLogger, flags: { file: [target] } });
+      expect(totals).toMatchObject({ files: 1 });
+    });
+
+    it("kj rag query measures its drift against the repo root", async () => {
+      const { ragQueryCommand } = await import("../../src/commands/rag.js");
+      await ragQueryCommand({ text: "x", config: { rag: { embedder: { dim: 8 } } }, logger: noopLogger, flags: {} });
+      expect(realpathSync(seen.autoUpdate.at(-1))).toBe(realpathSync(repo));
+    });
+  });
+
+  it("a delta whose paths are all missing on disk warns loudly and reports them as missing", async () => {
+    const { indexProjectDelta } = await import("../../src/rag/indexer.js");
+    const { openVecStore } = await import("../../src/rag/vec-store.js");
+    const repo = join(root, "wrongroot");
+    mkdirSync(repo, { recursive: true });
+    const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.t", ...args], { cwd: repo, stdio: "ignore" });
+    git("init", "-q");
+    writeFileSync(join(repo, "a.js"), "export const a = 1;\n");
+    git("add", "."); git("commit", "-q", "-m", "a");
+    writeFileSync(join(repo, "b.js"), "export const b = 1;\n");
+    git("add", "."); git("commit", "-q", "-m", "b");
+    const sub = join(repo, "nested");
+    mkdirSync(sub);
+    const warn = vi.fn();
+    const db = openVecStore({ dim: 8, path: process.env.KJ_RAG_DB });
+    try {
+      // Git runs at the repo, the paths are joined under a folder where they do not exist.
+      const embedder = { dim: 8, embedBatch: async (ts) => ts.map(() => new Float32Array(8)) };
+      const totals = await indexProjectDelta(sub, { db, embedder, since: "HEAD~1", logger: { info: vi.fn(), warn } });
+      expect(totals.indexed).toBe(0);
+      expect(totals.missing).toBe(1);
+      expect(warn.mock.calls.map((c) => c[0]).join("\n")).toMatch(/none of the 1 path\(s\) changed since HEAD~1 exists under .*nested: nothing was indexed; is this the repo root\?/);
+    } finally { db.close(); }
   });
 });
