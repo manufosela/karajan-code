@@ -15,7 +15,7 @@ import { withRoleModel } from "../brain/role-fallback-chain.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
-import { chooseRunner, classify, lastLines } from "../test/red-check.js";
+import { chooseRunner, classify, lastLines, testHome, vitestRunner } from "../test/red-check.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, readContract } from "../test/contract.js";
 import { rejectedReview } from "../review/retry-findings.js";
@@ -140,13 +140,23 @@ function linkEntry(root, wt, entry, link) { // a workspace package links to the 
 }
 async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) { // HU-5332: the new tests must fail before the code exists; tests that already pass pin nothing new.
   if ((await deps.pinnedCommands(projectDir)).test) return unverified(logger, "the pinned test command's output cannot be read reliably");
+  const homes = Object.groupBy(paths, (path) => testHome(path, { pkgAt: (dir) => readReport(join(projectDir, dir, "package.json")), has: (p) => fs.existsSync(join(projectDir, p)) }));
+  const statuses = [];
+  for (const [home, files] of Object.entries(homes)) { // HU-5620: a workspace package's files run with its own vitest, from its directory, with paths relative to it
+    const red = await checkRedIn({ projectDir: join(projectDir, home), cwd: join(cwd, home), boundary: cwd, paths: files.map((f) => f.slice(home ? home.length + 1 : 0)), ownVitest: Boolean(home), logger, deps });
+    if (red.error) return red;
+    statuses.push(red.status);
+  }
+  return { status: statuses.every((s) => s === "verified") ? "verified" : "unverified" };
+}
+async function checkRedIn({ projectDir, cwd, boundary, paths, ownVitest, logger, deps }) { // one runner's run over the files it runs, from cwd; a module the tests import and the card creates must be in boundary, the project's root (HU-5620)
   const dir = fs.mkdtempSync(join(os.tmpdir(), "kj-red-check-"));
   try {
     const reportFile = join(dir, "report");
     const has = (name) => fs.existsSync(join(projectDir, name));
     const source = (path) => readSource(join(projectDir, path));
     const list = (path) => listDir(join(projectDir, path));
-    const runner = chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, source, list, reportFile }, paths);
+    const runner = ownVitest ? vitestRunner(paths, reportFile) : chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, source, list, reportFile }, paths);
     if (!runner) return unverified(logger, noRunner(paths, has, list));
     const since = touchedAt(join(dir, "started"));
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
@@ -156,7 +166,7 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     if (offline.length) unverified(logger, "no Android device or emulator is connected, so the instrumented tests did not run");
     const files = paths.filter((path) => !offline.includes(path));
     if (!files.length) return { status: "unverified" };
-    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks });
+    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, boundary, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks });
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
