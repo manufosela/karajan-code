@@ -65,14 +65,49 @@ A state named in `linear.states` always wins over its type. Any other state is r
 
 A state of any other type maps to no status: `list` leaves that card out and warns `<id> is in the Linear state "<name>" of type "<type>", which maps to no kj status: it is left out`. `move` and `claim` refuse such a card with an error naming the card and the state; they do not guess.
 
+## Signing in with OAuth (ADR 0079)
+kj ships no client id. Each team registers its own Linear OAuth app once, and every person signs kj in
+with it from their own machine.
+
+### The team admin registers the app (once per team)
+1. In Linear, open the workspace settings, then the API section, and create a new OAuth application.
+2. Set the callback (redirect) URL to exactly `http://localhost:41917/callback`. kj listens on that
+   loopback address during `kj login linear` and always sends that redirect, so the app must register it.
+3. The app is a public client: kj signs in with PKCE (S256) and never sends a client secret. Do not
+   hand out the client secret; nobody on the team needs it.
+4. Share the app's client id with the team **privately** (a password manager or a private team channel).
+   Never commit it, never paste it into an issue, a PR, a wiki page or any public site.
+
+### Each person signs kj in
+1. Give kj the team's client id, in one of these ways:
+   - export `LINEAR_CLIENT_ID=<client id>` in your shell;
+   - or run `kj login linear --client-id <client id>`, which keeps it for later logins;
+   - or answer the question kj asks when Linear becomes the board: `kj hu backend linear`, or
+     `kj init` in team mode, asks for it at a terminal (blank skips it) and offers to sign in right away.
+   Without any of them, `kj login linear` asks for it at a terminal, and fails with how to set it otherwise.
+2. Run `kj login linear`. It opens Linear's consent page in the browser (or prints the URL to open by
+   hand), waits for the callback on `http://localhost:41917/callback` and stores the tokens. The token
+   refreshes itself when it expires; if Linear refuses the refresh, run `kj login linear` again.
+3. To sign out, run `kj logout linear`. It deletes the stored sign-in (tokens and the kept client id); being
+   signed out already is fine.
+
+### Where the client id and the tokens live
+Only in the environment (`LINEAR_CLIENT_ID`, `LINEAR_API_KEY`) or in `linear-credentials.json` of the
+Karajan home (`KARAJAN_HOME`, else `~/.karajan`), mode 0600. They are never written to `board.yml`,
+`kj.config.yml` or any other yml, never to the repository and never to the web. Use placeholders such
+as `<client id>` in any document or example.
+
 ## What it needs
-- A personal API key in the `LINEAR_API_KEY` environment variable. It is sent as the `Authorization`
-  header and never appears in an error, a log or `board.yml`.
-- Or, when `LINEAR_API_KEY` is not set, the OAuth token `kj login linear` stores in
-  `linear-credentials.json` of `KARAJAN_HOME` (else `~/.karajan`), mode 0600, written atomically. It is read
-  again before each request, so a token rewritten there is the one sent, and after logout the next request is
-  refused. It is sent as `Authorization: Bearer <token>`; `LINEAR_API_KEY` wins when both exist. `readLinearCredentials`,
-  `writeLinearCredentials` and `deleteLinearCredentials` (logout) manage that file (ADR 0079).
+- ONE credential, either of these two. After `kj login linear` the board needs no personal API key; a key is
+  for where nobody signs in (CI) or for whoever prefers one.
+  - The OAuth sign-in of `kj login linear`, the default for a team (see "Signing in with OAuth" above). Its
+    token is stored in `linear-credentials.json` of `KARAJAN_HOME` (else `~/.karajan`), mode 0600, written
+    atomically. It is read again before each request, so a token rewritten there is the one sent, and after
+    logout the next request is refused. It is sent as `Authorization: Bearer <token>`. `readLinearCredentials`,
+    `writeLinearCredentials` and `deleteLinearCredentials` (logout) manage that file (ADR 0079).
+  - Or a personal API key in the `LINEAR_API_KEY` environment variable, useful for CI or a single person who
+    prefers a key. It is sent as the `Authorization` header and never appears in an error, a log or
+    `board.yml`. It wins when both exist: while `LINEAR_API_KEY` is set, the stored sign-in is not used.
 - A `linear` block in `board.yml`: `team` (the team key), `label` (default `kj:hu`), `states` (the Linear
   state name for each of `pending`, `running`, `done`, `failed`, `skipped`) and an optional `users` map
   from kj identity to email. `validateConfig` fails loud on a missing field, an unknown key or a key
