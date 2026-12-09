@@ -1,5 +1,5 @@
 // HU-5332: which runner runs the tester's files, and whether its report proves they fail before the code exists. Pure: nothing runs here.
-// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606), Go (HU-5608), mocha and node:test (HU-5611), rspec (HU-5610) are each read from their own failure format.
+// vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606), Go (HU-5608), mocha and node:test (HU-5611), rspec (HU-5610), .NET (HU-5609) are each read from their own failure format.
 import { existsSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import { readDartTests } from "./dart-report.js";
 import { goRunner, readGoTests } from "./go-report.js";
 import { readTestcases } from "./junit-report.js";
 import { swiftRunner, swiftTests } from "./swift-report.js";
+import { dotnetRunner, noTestProject, readTrx } from "./trx-report.js";
 const asArgs = (files) => files.map((f) => (f.startsWith("-") ? `./${f}` : f)); // a file starting with "-" would read as an option
 const hasDep = (pkg, name) => Boolean(pkg?.dependencies?.[name] || pkg?.devDependencies?.[name]);
 
@@ -106,14 +107,15 @@ function rspecRunner(has, source, files, reportFile) {
 
 /** The command that runs only `files`, writing its report (JSON, rspec's too; pytest and PHPUnit: JUnit XML; Dart, Flutter and node:test: JSON lines) to `reportFile`; Maven and Gradle
  * write theirs in `reportDirs`, those `files` need (`instrumented` names the Android files that need a device). `has(name)` tells whether the project root has that file; `source(path)`
- * gives a file's text, "" when unreadable. null when no runner is known. */
-export function chooseRunner({ pkg = null, python = "", composer = null, has = () => false, source = () => "", reportFile }, files) {
+ * gives a file's text, "" when unreadable; `list(dir)` a directory's file names, [] when unreadable. null when no runner is known. */
+export function chooseRunner({ pkg = null, python = "", composer = null, has = () => false, source = () => "", list = () => [], reportFile }, files) {
   const jvm = jvmRunner(has, source, files); // before the Node runners: an Android or Kotlin repo may carry a package.json
   if (jvm) return jvm;
   const dart = dartRunner(has, source, files, reportFile);
   if (dart) return dart;
   const go = goRunner(has, source, files); // before the Node runners too: a Go repo may carry a package.json
   if (go) return go;
+  if (files.every((f) => f.endsWith(".cs"))) return dotnetRunner(list, source, files, reportFile); // no other runner reads C#
   if (files.every((f) => f.endsWith(".swift"))) return swiftRunner(has, files, reportFile); // no other runner reads Swift
   if (files.every((f) => f.endsWith(".rb"))) return rspecRunner(has, source, files, reportFile); // no other runner reads Ruby
   // first: a PHP project may also have vitest for its front end
@@ -323,7 +325,35 @@ function classifyGo({ exitCode, report, files, tests }) {
   const ran = readGoTests(report);
   return byExit(exitCode, files.map((file) => judgeGo(file, tests[file], ran)));
 }
-const isOwn = (file, root) => (t) => Boolean(t.file) && resolve(root, t.file) === resolve(root, file);
+/** The TRX gives no exception type: an assertion needs positive evidence (xUnit and MSTest name the assert, NUnit says
+ * `Expected` or numbers the stack) and none of the ways each framework words an unexpected exception. */
+const DOTNET_ASSERT = /^(?:\w*Assert\.\w+(?:\(\) Failure| failed\.)|\s+Expected\b|Multiple failures or warnings in test:)/;
+const DOTNET_NUMBERED_STACK = /^1\)\s+at /m;
+const DOTNET_EXCEPTION = /^(?:\w+ ?: )?[\w.+`]+ : /;
+const dotnetThrew = (message) => message.includes("threw exception") || DOTNET_EXCEPTION.test(message.split("\n")[0]);
+const dotnetAsserted = ({ outcome, message, stack }) =>
+  outcome === "Failed" && (DOTNET_ASSERT.test(message) || DOTNET_NUMBERED_STACK.test(stack)) && !dotnetThrew(message);
+const DOTNET_NOT_RUN = new Set(["NotExecuted", "Inconclusive"]);
+function judgeDotnet(file, { project, classes, partial, reason: why }, ran, results) {
+  const unverified = (reason) => ({ verdict: "unverified", reason });
+  if (partial) return unverified(`${file} declares the partial class ${partial}; the TRX cannot tell which file its tests are in`);
+  if (!project) return unverified(noTestProject(file, why));
+  if (project !== ran) return unverified(`${file} is not in ${ran}, the test project kj ran`);
+  if (!classes.length) return unverified(`kj found no class in ${file}`);
+  const own = results.filter((t) => classes.includes(t.className) && !DOTNET_NOT_RUN.has(t.outcome));
+  if (!own.length) return unverified(`${file}: no test of it ran`);
+  const failed = own.filter((t) => t.outcome !== "Passed");
+  if (!failed.every(dotnetAsserted)) return untold(file);
+  return judge(file, failed.length, own.length - failed.length);
+}
+function classifyDotnet({ exitCode, report, files, tests }) {
+  if (!report && exitCode !== 0) return { verdict: "unverified", reason: "dotnet test did not build (does it use code the card has not written yet?)" };
+  if (!report) return error(`dotnet wrote no report (exit ${exitCode})`);
+  const results = readTrx(report);
+  const ran = tests[files[0]].project; // the runner's project is the first file's
+  return byExit(exitCode, files.map((file) => judgeDotnet(file, tests[file], ran, results)));
+}
+const isOwn = (file, root) =>(t) => Boolean(t.file) && resolve(root, t.file) === resolve(root, file);
 /** `"before each" hook for "x"`, `"after all" hook in "suite"`, a named one as `"before each" hook: name for "x"`. */
 const MOCHA_HOOK = /^"[^"]+" hook(?::.*)? (?:for|in) "/;
 const mochaAsserted = ({ err }) => Boolean(err.stack?.startsWith("AssertionError"));
@@ -401,6 +431,7 @@ const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ??
 /** A run judged per file of the tester's `files` (`root` resolves relative ones), so no file rides on another's failure. */
 export function classify({ runner = "vitest", exitCode, report, files, root = "/", autoload = {}, classes = {}, types = {}, tests = {} }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
+  if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests }); // a passed run is read from the report too
   const byReport = ["phpunit", "swift", "go", "mocha", "node-test", "rspec"].includes(runner) || runner in JVM || DART.has(runner); // their passed run is read from the report too
   if (exitCode === 0 && !byReport) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
