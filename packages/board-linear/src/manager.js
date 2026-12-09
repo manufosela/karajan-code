@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "./client.js";
 import { storedLinearToken } from "./credentials.js";
 import { validateConfig } from "./config.js";
+import { storedTokenGetter } from "./token-refresh.js";
 import { Q } from "./queries.js";
 import { BoardRejectedError, HuClaimedError } from "./board-errors.js";
 
@@ -146,7 +147,7 @@ export function createLinearManager({ config: raw, apiKey, getToken, fetch, warn
 export function createManager({ config, env = process.env, fetch, warn } = {}) {
   if (env.LINEAR_API_KEY) return createLinearManager({ config, apiKey: env.LINEAR_API_KEY, fetch, warn });
   storedLinearToken({ env }); // no sign-in fails here, so kj doctor and kj hu backend say how to get one
-  // Asked before each request, so a token rewritten in the kj home is the one sent; HU-5618 refreshes it here.
-  const getToken = async () => storedLinearToken({ env });
+  // Asked before each request, so a token rewritten in the kj home is the one sent; HU-5618: refreshed when it expires.
+  const getToken = storedTokenGetter({ env, fetch });
   return Object.assign(createLinearManager({ config, getToken, fetch, warn }), { credentials: [] });
 }
