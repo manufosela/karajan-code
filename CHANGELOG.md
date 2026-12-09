@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.53.0] - 2026-12-09
+
+Linear can be the kj board with a per-person browser sign-in, and kj test verifies red tests in many more stacks.
+
+### Added
+- **Linear as the kj board with OAuth per person** (ADR 0079): `kj login linear` signs a person in through the browser (OAuth PKCE, no client secret) and keeps the token in the Karajan home (0600), refreshed on its own when it expires; `kj logout linear` signs out. kj ships no client id: each team registers its own Linear app and each person gives its client id through `LINEAR_CLIENT_ID`, `--client-id` or the question `kj init` and `kj hu backend linear` now ask. The client id and the tokens never go to a yml, the repo or the web; `LINEAR_API_KEY` still works and wins when both exist (#5623, #5626, #5630, #5633, #5636).
+- **`kj init` asks which board holds the stories** (local, github, linear; the current one by default) when the HU Board is on (#5633).
+- **kj test verifies red tests in more stacks**: jest and pytest from their own reports, PHPUnit, Gradle and Maven, Android, Flutter and Dart, Swift, Go, mocha and node:test, rspec and .NET (#5612, #5613, #5615, #5621, #5622, #5625, #5627, #5629, #5631, #5632).
+- **`kj harden` turns git rerere on for the repo** (repo config only, autoupdate off) so a conflict resolved in one lane is replayed in the others; `kj doctor` warns when it is off (#5639).
+
+### Fixed
+- The red check runs a workspace package's test with that package's own vitest, from its directory (#5638).
+- `kj hu backend` and `kj init` in a personal-mode clone never touch a team file (#5633, #5637).
+
 ## [5.52.0] - 2026-12-08
 
 The kj ymls keep no secrets and travel with no repo: an update migrates every project kj governs, and the size gate counts code and tests apart.
