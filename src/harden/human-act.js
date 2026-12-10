@@ -80,7 +80,10 @@ export function agentAncestry({ pid = process.pid, readProc = null, maxDepth = 4
   for (let i = 0; i < maxDepth && cur > 1; i += 1) {
     let info;
     try { info = read(cur); } catch { return { agent: false, unknown: true }; }
-    if (info?.cmd && AGENT_PROC.test(info.cmd)) return { agent: true, match: info.cmd.slice(0, 80) };
+    // HU-5662: kj's own command line (`kj agents set solomon agy`) names agents; it is read
+    // only for its parent, and the search starts at that parent.
+    const self = cur === pid;
+    if (!self && info?.cmd && AGENT_PROC.test(info.cmd)) return { agent: true, match: info.cmd.slice(0, 80) };
     if (!Number.isFinite(info?.ppid) || info.ppid === cur) break;
     cur = info.ppid;
   }
