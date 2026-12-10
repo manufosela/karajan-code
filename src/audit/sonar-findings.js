@@ -22,7 +22,7 @@
 
 import { isSonarReachable } from "../sonar/manager.js";
 import { getOpenIssues, getQualityGateStatus } from "../sonar/api.js";
-import { canResolveSonarProjectKey } from "../sonar/project-key.js";
+import { canResolveSonarqubeProjectKey } from "../sonar/project-key.js";
 
 /**
  * Collect deterministic Sonar findings for the audit prompt.
@@ -48,7 +48,7 @@ export async function collectSonarFindings(config, logger = null) {
   // typical `kj run` in a fresh /tmp/... folder. Reporting it as a
   // warning treats it like an error (which it isn't — sonar simply
   // doesn't apply to a remoteless repo).
-  if (!(await canResolveSonarProjectKey(config))) {
+  if (!(await canResolveSonarqubeProjectKey(config))) {
     return {
       available: false,
       reason: "not applicable: no git remote and no sonarqube.project_key configured",

@@ -114,6 +114,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
     expect(runCommand.mock.calls[0][1].join(" ")).not.toContain("token-123");
     expect(result.projectKey).toBe("my-key");
     expect(result.ok).toBe(true);
+    expect((await runSonarScan({ ...baseConfig, sonarqube: { ...baseConfig.sonarqube, project_key: "sq-key" }, sonarcloud: { enabled: true, project_key: "Acme_Cloud" } })).projectKey).toBe("sq-key"); // HU-5656
   });
 
   it("scans a reused Sonar on its own host and reports it for the issues read", async () => {

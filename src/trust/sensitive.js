@@ -7,6 +7,7 @@ const LOCAL = /^(?:(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5}
 const NAME = /^\w[\w.-]*$/; // written raw into a compose file: more than a name adds keys or host mounts
 const REF = /^\w[\w./+#@-]*$/; // written raw into the pre-commit hook
 const OPTION = /^[\w.,*/:=?@+-]+$/; // joined into SONAR_SCANNER_OPTS: a space adds a JVM option (-javaagent)
+const OFF = false; // a switch: only off is harmless, as turning it on is the decision itself
 /** Key (`*` = any name or index) to the strings that are harmless there: commands, compose files, then hosts. */
 export const SENSITIVE = {
   "agents.*.review_args": ANY, "agents.*.task_args": ANY, // agents/base-agent.js declaredArgs
@@ -20,12 +21,14 @@ export const SENSITIVE = {
   "sonarqube.coverage.jacoco_xml_report_paths": OPTION, "sonarqube.coverage.lcov_report_path": OPTION,
   "sonarqube.scanner.*": OPTION, // sonar/scanner.js buildScannerOpts
   "sonarqube.scanner.command": /^(?:docker|native|sonar-scanner)$/, // pickSonarScanner: any other is a path it runs
+  "sonarcloud.organization": OPTION, "sonarcloud.project_key": OPTION, // sonar/config-resolver.js resolveSonarTarget: as written; the key joins SONAR_SCANNER_OPTS
   "rag.embedder.container_name": NAME, "rag.embedder.volume": NAME, // rag/ollama-manager.js
   "sonarqube.container_name": NAME, "sonarqube.network": NAME, "sonarqube.volumes.*": NAME, // sonar/manager.js
   "planning_game.api_url": LOCAL, // planning-game/client.js
   "rag.embedder.host": LOCAL, "rag.embedder.url": LOCAL, // rag/ollama-manager.js; core rag/embedders/factory.js: receives the code
   "rag.embedder.port": /^\d+$/, // checks/ollama.js: localhost:<port>, "80@host" is another host
   "review.third_party.catalogs": ANY, "skills.addyosmani.repoUrl": ANY, // review/third-party-skills.js, skills/addyosmani-catalog.js: git clone
+  "sonarcloud.enabled": OFF, // sonar/config-resolver.js resolveSonarTarget: on, the code and the SonarCloud token go to SonarCloud
   "sonarcloud.host": LOCAL, "sonarqube.host": LOCAL, // sonar/api.js, sonar/scanner.js: receives the token and the code
 };
 /** Looked at and left out: they decide neither a command nor where kj sends something. */
@@ -40,7 +43,9 @@ const entriesAt = (node, [head, ...rest], path = []) => {
   return keys.flatMap((k) => entriesAt(node[k], rest, [...path, k]));
 };
 const isHarmless = (value, allowed) => {
-  if (value === null || value === undefined || value === "" || typeof value === "number" || typeof value === "boolean") return true;
+  if (value === null || value === undefined || value === "") return true;
+  if (allowed === OFF) return value === false; // whatever else is written could turn it on
+  if (typeof value === "number" || typeof value === "boolean") return true;
   if (allowed === ANY) return false;
   return Array.isArray(value) ? value.every((v) => typeof v === "string" && isHarmless(v, allowed)) : typeof value === "string" && allowed.test(value);
 };

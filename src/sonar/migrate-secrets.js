@@ -5,9 +5,13 @@ import { readIfPresent, writeFileAtomic } from "../../packages/ai-trash/src/atom
 import { SECRET_PATHS } from "../config/secrets.js";
 import { getConfigPath, getLocalConfigPath, getProjectConfigPath, parseYamlOrThrow } from "../config/loader.js";
 import { keepSonarSecrets } from "./keep-secrets.js";
+import { keepSonarcloudToken } from "./sonarcloud.js";
 
-const HOME_KEYS = { "sonarqube.token": "token", "sonarqube.admin_password": "admin_password" }; // the ones the home keeps
-const sonarOf = (secrets) => Object.fromEntries(secrets.filter(({ name }) => HOME_KEYS[name]).map(({ name, value }) => [HOME_KEYS[name], value]));
+const HOME_KEYS = { "sonarqube.token": "token", "sonarqube.admin_password": "admin_password" }; // the ones the home's credentials keep
+const CLOUD_KEY = "sonarcloud.token"; // HU-5656: kept in the home's sonarcloud.token
+const byName = (secrets) => Object.fromEntries(secrets.map(({ name, value }) => [name, value]));
+const sonarOf = (values) => Object.fromEntries(Object.entries(HOME_KEYS).filter(([name]) => values[name]).map(([name, field]) => [field, values[name]]));
+const setsKey = (loaded, name) => { const [section, key] = name.split("."); return Object.hasOwn(Object(loaded[section] ?? {}), key); };
 const orNull = (read) => { try { return read(); } catch { return null; } };
 
 /** The global kj.config.yml. @returns {Promise<string[]>} one line per file changed or kept (file and key, never a value) */
@@ -20,7 +24,7 @@ export const migrateProjectSecrets = async (projectDir) => migrate([getProjectCo
 async function migrate(paths, { replace }) {
   const files = (await Promise.all(paths.map(readYml))).filter(Boolean);
   if (!files.some((file) => file.unparseable || file.secrets.length)) return [];
-  const outranking = replace ? {} : sonarOf(remaining(await readYml(getConfigPath()))); // the global yml's, in effect above a repo one
+  const outranking = replace ? {} : byName(remaining(await readYml(getConfigPath()))); // the global yml's, in effect above a repo one
   const plans = [];
   for (const [i, file] of files.entries()) plans.push(file.unparseable ? file : await plan(file, { replace, outranking, under: [...plans], over: files.slice(i + 1) }));
   for (const { path, text, cut } of plans) if (typeof cut === "string") await writeFileAtomic(path, cut, text); // a temp renamed over it, refused if it changed since read
@@ -49,11 +53,15 @@ const remaining = (file) => (typeof parsed(file)?.cut === "string" ? file.secret
 
 // A secret that differs from one staying in a repo yml it outranks stays too, never sent home: removing it hands over to that one.
 async function plan(file, { replace, outranking, under, over }) {
-  const judged = file.secrets.filter(({ name, ambiguous }) => HOME_KEYS[name] && !ambiguous), overridden = judged.length ? over.flatMap((above) => Object.keys(parsed(above).loaded.sonarqube ?? {})) : [];
-  const shadowed = judged.filter(({ name }) => overridden.includes(HOME_KEYS[name])).map(({ name }) => name); // a key a yml above sets, empty too, is that one's in kj's loader: this one is not in effect here
-  const sure = file.secrets.filter(({ name, ambiguous }) => !ambiguous && !shadowed.includes(name)), below = sure.some(({ name }) => HOME_KEYS[name]) ? sonarOf(under.flatMap(remaining)) : {};
-  const pinned = sure.filter(({ name, value }) => (below[HOME_KEYS[name]] ?? value) !== value).map(({ name }) => name);
-  const home = await keepSonarSecrets(sonarOf(sure.filter(({ name }) => !pinned.includes(name))), { replace, outranking }); // throws naming the credentials file, never a value
+  const judged = file.secrets.filter(({ ambiguous }) => !ambiguous);
+  const shadowed = judged.filter(({ name }) => over.some((above) => setsKey(parsed(above).loaded, name))).map(({ name }) => name); // a key a yml above sets, empty too, is that one's in kj's loader: this one is not in effect here
+  const sure = judged.filter(({ name }) => !shadowed.includes(name)), below = sure.length ? byName(under.flatMap(remaining)) : {};
+  const pinned = sure.filter(({ name, value }) => (below[name] ?? value) !== value).map(({ name }) => name);
+  const sent = byName(sure.filter(({ name }) => !pinned.includes(name)));
+  const home = [ // each throws naming its home file, never a value
+    ...await keepSonarSecrets(sonarOf(sent), { replace, outranking: sonarOf(outranking) }),
+    ...await keepSonarcloudToken(sent[CLOUD_KEY], { replace, outranking: outranking[CLOUD_KEY] }),
+  ];
   const kept = replace ? [] : [...pinned, ...home]; // as writeConfig: the global yml drops each one, a repo yml keeps one that differs
   const moved = sure.map(({ name }) => name).filter((name) => !kept.includes(name));
   return { ...file, moved, kept, shadowed, cut: moved.length ? cutSecrets(file.text, moved) : null };
@@ -63,10 +71,8 @@ async function plan(file, { replace, outranking, under, over }) {
 function report({ path, unparseable, secrets = [], moved = [], kept = [], shadowed = [], cut }) {
   if (unparseable) return `${path}: not valid YAML, left as it is`;
   const byHand = moved.length > 0 && cut === null, ambiguous = secrets.filter((secret) => secret.ambiguous).map(({ name }) => name);
-  const toHome = moved.filter((name) => HOME_KEYS[name]), dropped = moved.filter((name) => !HOME_KEYS[name]);
   const parts = [
-    toHome.length && `${toHome.join(", ")} ${byHand ? "kept in" : "moved to"} the Karajan home`,
-    dropped.length && `${dropped.join(", ")}${byHand ? "" : " removed"} (no reader uses it)`,
+    moved.length && `${moved.join(", ")} ${byHand ? "kept in" : "moved to"} the Karajan home`,
     byHand && "remove it from this file by hand, kj cannot cut it out keeping every other line as it is",
     kept.length && `${kept.join(", ")} stays, it differs from the one in effect (ADR 0078)`,
     shadowed.length && `${shadowed.join(", ")} stays, not in effect here as the local yml sets it: remove it by hand`,

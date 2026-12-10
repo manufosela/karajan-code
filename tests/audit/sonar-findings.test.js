@@ -129,6 +129,7 @@ describe("collectSonarFindings (KJC-TSK-0361)", () => {
       // ...the explicit project_key short-circuits the skip.
       expect(r.available).toBe(true);
       expect(getOpenIssues).toHaveBeenCalled();
+      expect((await collectSonarFindings({ sonarqube: { project_key: "explicit-key" }, sonarcloud: { enabled: true } })).available).toBe(true); // HU-5656: SonarQube's key, whatever sonarcloud says
     });
 
     it("bypasses the git-remote check when KJ_SONAR_PROJECT_KEY env var is set", async () => {

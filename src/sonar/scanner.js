@@ -5,8 +5,8 @@ import os from "node:os";
 import { runCommand } from "../utils/process.js";
 import { ensureSonarReady } from "./ready.js";
 import { waitForAnalysis } from "./api.js";
-import { resolveSonarProjectKey } from "./project-key.js";
-import { resolveSonarHost, serverAddress, resolveSonarTokenAsync } from "./config-resolver.js";
+import { resolveSonarqubeProjectKey } from "./project-key.js";
+import { resolveSonarHost, serverAddress, resolveSonarqubeToken } from "./config-resolver.js";
 import { checkSonarLogin, renewSonarToken } from "./token-renewal.js";
 import { planExtraSources } from "./extra-sources.js";
 import { kjContainerUrl } from "./own-container.js";
@@ -190,8 +190,9 @@ async function maybeRunCoverage(config) {
 
 /** HU-5157: the configured token unless the server rejects it, else a renewed one. Throws with the cause and one step. */
 export async function resolveSonarTokenWithFallback(config, apiHost) {
-  // KJC-BUG-0350: the async resolver also reads the token the bootstrap persisted. A reused server is another host.
-  const configured = await resolveSonarTokenAsync({ ...config, sonarqube: { ...config?.sonarqube, host: apiHost } });
+  // KJC-BUG-0350: the resolver also reads the token the bootstrap persisted. A reused server is another host.
+  // HU-5656: SonarQube's token alone, as the login check sends it to apiHost.
+  const configured = resolveSonarqubeToken({ ...config, sonarqube: { ...config?.sonarqube, host: apiHost } });
   if (configured && (await checkSonarLogin(apiHost, configured)) !== "rejected") return configured;
   return renewSonarToken(config, apiHost, configured);
 }
@@ -313,7 +314,7 @@ async function prepareServer(config, rawHost) {
 // A nested package (explicit cwd, no explicit key) scans under the key its properties declare.
 function scanProjectKey(config, projectKey, cwd, repoProps) {
   if (cwd && !projectKey && repoProps.declaredKey) return repoProps.declaredKey;
-  return resolveSonarProjectKey(config, { projectKey });
+  return resolveSonarqubeProjectKey(config, { projectKey });
 }
 
 // HU-5199: a local Sonar listens on 127.0.0.1 only, which the bridge gateway does not reach on Linux.

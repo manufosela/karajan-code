@@ -30,7 +30,7 @@ beforeEach(() => {
   tmp = realpathSync(mkdtempSync(join(tmpdir(), "kj-migrations-hu5579-")));
   home = join(tmp, "home"); mkdirSync(home, { recursive: true });
   vi.stubEnv("KARAJAN_HOME", home);
-  for (const key of ["KJ_HOME", "KJ_SONAR_TOKEN", "SONAR_TOKEN", "KJ_SONAR_ADMIN_PASSWORD"]) vi.stubEnv(key, "");
+  for (const key of ["KJ_HOME", "KJ_SONAR_TOKEN", "KJ_SONARCLOUD_TOKEN", "SONAR_TOKEN", "KJ_SONAR_ADMIN_PASSWORD"]) vi.stubEnv(key, "");
   vi.stubEnv("GIT_CONFIG_GLOBAL", join(tmp, "gitconfig")); vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1"); vi.stubEnv("XDG_CONFIG_HOME", tmp);
   return () => { vi.unstubAllEnvs(); rmSync(tmp, { recursive: true, force: true }); };
 });
@@ -78,11 +78,11 @@ describe("runProjectMigrations — tracked kj.config.yml and Sonar secrets (HU-5
     expect([resA.failures, resA.reports.length]).toEqual([[], 3]);
     expect(resA.reports).toEqual(expect.arrayContaining([
       `${globalYml}: sonarqube.token moved to the Karajan home`,
-      `${aProj}: sonarcloud.token removed (no reader uses it)`,
+      `${aProj}: sonarcloud.token moved to the Karajan home`,
       `${aLocal}: sonarqube.admin_password moved to the Karajan home`,
     ]));
-    expect([readJson(join(home, "sonar-credentials.json")), readFileSync(globalYml, "utf8")])
-      .toEqual([{ token: HOME_ONE, password: REPO_A_TWO }, "# MARKER_HOME_COMMENT\ncoder: claude\nsonarqube:\n  host: http://localhost:9000\n"]);
+    expect([readJson(join(home, "sonar-credentials.json")), existsSync(join(home, "sonarcloud.token")) ? readFileSync(join(home, "sonarcloud.token"), "utf8").trim() : null, readFileSync(globalYml, "utf8")])
+      .toEqual([{ token: HOME_ONE, password: REPO_A_TWO }, "MARKER_REPO_A_ONE", "# MARKER_HOME_COMMENT\ncoder: claude\nsonarqube:\n  host: http://localhost:9000\n"]);
     const ledgerA = readJson(join(home, "migrations.json")), keyA = realpathSync(join(repoA, ".git")), withoutA = structuredClone(ledgerA);
     delete withoutA?.projects?.[keyA];
     const hasHomeRecord = Object.values(withoutA?.projects ?? {}).some((v) => v && Object.keys(v).length > 0)
@@ -95,10 +95,10 @@ describe("runProjectMigrations — tracked kj.config.yml and Sonar secrets (HU-5
     expect([resB.failures, resB.reports.length]).toEqual([[], 2]);
     expect(resB.reports).toEqual(expect.arrayContaining([
       `${bProj}: sonarqube.token stays, it differs from the one in effect (ADR 0078)`,
-      `${bLocal}: sonarcloud.token removed (no reader uses it)`,
+      `${bLocal}: sonarcloud.token stays, it differs from the one in effect (ADR 0078)`,
     ]));
-    expect([readFileSync(globalYml, "utf8"), readFileSync(bProj, "utf8"), readJson(join(home, "sonar-credentials.json"))])
-      .toEqual([lateHome, bProjText, { token: HOME_ONE, password: REPO_A_TWO }]);
+    expect([readFileSync(globalYml, "utf8"), readFileSync(bProj, "utf8"), readJson(join(home, "sonar-credentials.json")), existsSync(join(home, "sonarcloud.token")) ? readFileSync(join(home, "sonarcloud.token"), "utf8").trim() : null])
+      .toEqual([lateHome, bProjText, { token: HOME_ONE, password: REPO_A_TWO }, "MARKER_REPO_A_ONE"]);
 
     const laneA = join(tmp, "lane-a"), lateProj = ymlBlock("sonarcloud", [["token", "MARKER_LATE_REPO"]]);
     git(repoA, "worktree", "add", "-q", laneA);

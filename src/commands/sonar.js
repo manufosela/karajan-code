@@ -1,6 +1,6 @@
 import os from "node:os";
 import { sonarDown, sonarLogs, sonarStatus, sonarUp, isSonarReachable } from "../sonar/manager.js";
-import { resolveSonarProjectKey } from "../sonar/project-key.js";
+import { resolveSonarqubeProjectKey } from "../sonar/project-key.js";
 import { runCommand } from "../utils/process.js";
 
 function openBrowserCmd() {
@@ -19,7 +19,7 @@ export async function sonarOpenCommand({ config }) {
 
   let projectKey;
   try {
-    projectKey = await resolveSonarProjectKey(config);
+    projectKey = await resolveSonarqubeProjectKey(config);
   } catch (err) {
     return { ok: false, error: err.message };
   }

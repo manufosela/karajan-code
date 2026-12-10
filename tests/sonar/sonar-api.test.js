@@ -5,7 +5,7 @@ vi.mock("../../src/utils/process.js", () => ({
 }));
 
 vi.mock("../../src/sonar/project-key.js", () => ({
-  resolveSonarProjectKey: vi.fn().mockResolvedValue("my-project")
+  resolveSonarqubeProjectKey: vi.fn().mockResolvedValue("my-project")
 }));
 
 vi.mock("../../src/sonar/token-recovery.js", () => ({ recoverSonarToken: vi.fn() }));
@@ -29,8 +29,8 @@ describe("[opt-in: sonar] sonar/api", () => {
     runCommand = processMod.runCommand;
     recover = (await import("../../src/sonar/token-recovery.js")).recoverSonarToken;
     recover.mockResolvedValue({ ok: false, reason: "no token" });
-    const { resolveSonarProjectKey } = await import("../../src/sonar/project-key.js");
-    resolveSonarProjectKey.mockResolvedValue("my-project");
+    const { resolveSonarqubeProjectKey } = await import("../../src/sonar/project-key.js");
+    resolveSonarqubeProjectKey.mockResolvedValue("my-project");
     const api = await import("../../src/sonar/api.js");
     getQualityGateStatus = api.getQualityGateStatus;
     getOpenIssues = api.getOpenIssues;
@@ -174,7 +174,7 @@ describe("[opt-in: sonar] sonar/api", () => {
     });
 
     it("passes custom projectKey when provided", async () => {
-      const { resolveSonarProjectKey } = await import("../../src/sonar/project-key.js");
+      const { resolveSonarqubeProjectKey } = await import("../../src/sonar/project-key.js");
       runCommand.mockResolvedValue({
         exitCode: 0,
         stdout: JSON.stringify({ total: 0, issues: [] }) + "\n200",
@@ -184,7 +184,7 @@ describe("[opt-in: sonar] sonar/api", () => {
       await getOpenIssues(baseConfig, "custom-key");
       // KJC-BUG-0226: la consulta dice ademas QUE directorio le importa, para
       // resolver la misma clave con la que el scanner subio el analisis.
-      expect(resolveSonarProjectKey).toHaveBeenCalledWith(
+      expect(resolveSonarqubeProjectKey).toHaveBeenCalledWith(
         baseConfig,
         expect.objectContaining({ projectKey: "custom-key", cwd: expect.any(String) }),
       );

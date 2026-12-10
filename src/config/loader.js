@@ -29,6 +29,7 @@ import { DEFAULTS } from "./defaults.js";
 import { resolveTestHarness } from "./test-harness.js";
 import { SECRET_PATHS } from "./secrets.js";
 import { keepSonarSecrets } from "../sonar/keep-secrets.js";
+import { keepSonarcloudToken } from "../sonar/sonarcloud.js";
 import { applyEffectiveGates } from "../gates/effective.js";
 import { WITHHELD, putBack, withheld } from "../trust/withhold.js";
 
@@ -251,7 +252,7 @@ const isProjectConfig = (configPath) =>
 
 // KJC-TSK-1234 (ADR 0032): the same secret paths the pre-commit check refuses (SonarCloud's token
 // included), one list for both, so writing never keeps what committing would reject.
-// sonarcloud.token is a dead schema field (no resolver reads it), so stripping it loses nothing that works.
+// HU-5656: sonarcloud.token is kept in <karajan home>/sonarcloud.token first, as the Sonar ones in the credentials.
 function stripSecrets(config, staying = []) {
   let out = config;
   const stripped = [];
@@ -273,11 +274,14 @@ const isLocalConfig = (configPath) =>
 const isRepoConfig = (configPath) => isProjectConfig(configPath) || isLocalConfig(configPath);
 
 // HU-5572 (ADR 0078): the Sonar secrets in effect above a repo yml: for the local yml, the project yml's, else the global's (key by key).
+// HU-5656: `cloud` is the sonarcloud.token in effect above it, the same way.
 async function outrankingSonar(configPath) {
-  const global = (await loadGlobalConfigFile())?.sonarqube ?? {};
+  const globalFile = await loadGlobalConfigFile();
+  const global = { ...globalFile?.sonarqube, cloud: globalFile?.sonarcloud?.token };
   if (!isLocalConfig(configPath)) return global;
-  const project = (await readYamlIfPresent(path.join(path.dirname(configPath), "kj.config.yml")))?.sonarqube ?? {};
-  return { token: project.token || global.token, admin_password: project.admin_password || global.admin_password };
+  const projectFile = await readYamlIfPresent(path.join(path.dirname(configPath), "kj.config.yml"));
+  const project = projectFile?.sonarqube ?? {};
+  return { token: project.token || global.token, admin_password: project.admin_password || global.admin_password, cloud: projectFile?.sonarcloud?.token || global.cloud };
 }
 
 /** HU-5557: no kj.config.yml holds a secret; a Sonar one goes to the home first (a withheld one never; a repo yml's never over a differing one in effect, ADR 0078). @returns {Promise<{strippedSecrets: string[], notKeptSecrets: string[]}>} */
@@ -286,7 +290,10 @@ export async function writeConfig(configPath, config) {
   const sanitized = stripRuntimeOnlyKeys(config);
   const repo = isRepoConfig(configPath);
   const outranking = repo ? await outrankingSonar(configPath) : {};
-  const notKeptSecrets = await keepSonarSecrets(sanitized?.sonarqube ?? {}, { replace: !repo, outranking }); // throws, with this file untouched, when the home cannot keep it
+  const notKeptSecrets = [
+    ...await keepSonarSecrets(sanitized?.sonarqube ?? {}, { replace: !repo, outranking }), // throws, with this file untouched, when the home cannot keep it
+    ...await keepSonarcloudToken(sanitized?.sonarcloud?.token, { replace: !repo, outranking: outranking.cloud }),
+  ];
   const toWrite = isProjectConfig(configPath) ? putBack(sanitized, config?.[WITHHELD]) : sanitized;
   const { out, stripped: strippedSecrets } = stripSecrets(toWrite, repo ? notKeptSecrets : []);
   await fs.writeFile(configPath, yaml.dump(out, { lineWidth: 120 }), "utf8");

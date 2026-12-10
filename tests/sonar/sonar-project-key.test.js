@@ -5,7 +5,7 @@ vi.mock("../../src/utils/process.js", () => ({
 }));
 
 const { runCommand } = await import("../../src/utils/process.js");
-const { resolveSonarProjectKey, canResolveSonarProjectKey } = await import("../../src/sonar/project-key.js");
+const { resolveSonarProjectKey, canResolveSonarProjectKey, resolveSonarqubeProjectKey, canResolveSonarqubeProjectKey } = await import("../../src/sonar/project-key.js");
 
 describe("[opt-in: sonar] resolveSonarProjectKey", () => {
   beforeEach(() => {
@@ -116,6 +116,12 @@ describe("[opt-in: sonar] resolveSonarProjectKey", () => {
     await expect(resolveSonarProjectKey(config)).rejects.toThrow(
       "Unable to parse git remote.origin.url. Use a valid SSH/HTTPS remote or set sonarqube.project_key explicitly."
     );
+  });
+
+  it("HU-5656: with SonarCloud enabled, the SonarQube-only resolvers keep sonarqube.project_key and never the cloud key", async () => {
+    const cloud = { sonarqube: { project_key: "SQ Key" }, sonarcloud: { enabled: true, organization: "AcmeOrg", project_key: "Acme_Cloud" } }, unset = { ...cloud, sonarcloud: { enabled: true } };
+    expect([await resolveSonarqubeProjectKey(cloud), await resolveSonarqubeProjectKey(unset), await canResolveSonarqubeProjectKey(unset)]).toEqual(["sq-key", "sq-key", true]);
+    expect(runCommand).not.toHaveBeenCalled();
   });
 });
 
