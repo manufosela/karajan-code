@@ -13,7 +13,7 @@
  * porque entran en su contexto en cada ejecucion.
  */
 import { describe, expect, it } from "vitest";
-import { budgetedAdded, budgetedNet, countsTowardBudget, movedLines, parseNumstat, showSpec } from "../../src/review/loc-budget.js";
+import { budgetedAdded, budgetedNet, countsTowardBudget, movedLines, parseNumstat, showSpec, weighedNet } from "../../src/review/loc-budget.js";
 
 // KJC-BUG-0504: `git diff -M --numstat -z`: plain = "a\tr\tpath\0", rename = "a\tr\t\0old\0new\0".
 const move = (a, r, from, to) => `${a}\t${r}\t\0${from}\0${to}\0`;
@@ -36,8 +36,9 @@ describe("renames in the budget", () => {
     expect(budgetedNet(stat)).toEqual({ net: 0, codeNet: 0, testNet: 0, exempt: 600 });
     expect(budgetedAdded(stat).exempt).toBe(600);
   });
-  it("a counted-to-counted rename keeps added - removed", () => {
+  it("a counted-to-counted rename keeps added - removed, weighed by its language with no line count", () => {
     expect(budgetedNet(move(5, 2, "src/a/x.js", "src/b/x.js"))).toEqual({ net: 3, codeNet: 3, testNet: 0, exempt: 0 });
+    expect(weighedNet(move(5, 2, "src/a/x.swift", "src/b/x.swift"))).toMatchObject({ net: 3, codeNet: 3, codeBudget: 1.5, testBudget: 0 });
   });
   it("a pure rename out of an exempt path counts the whole destination", () => {
     const stat = move(0, 0, "dist/notes.js", "src/notes.js");
@@ -51,6 +52,18 @@ describe("renames in the budget", () => {
     const linesOf = await movedLines(stat, async (p) => { read.push(p); return "x\ny\n"; });
     expect(read).toEqual(["src/a.js"]);
     expect(linesOf("src/a.js")).toBe(2);
+  });
+  it("a rename between languages weighs as deleting its source plus adding its destination, unless an end does not count", async () => {
+    const sized = async (stat) => weighedNet(stat, await movedLines(stat, async () => "x\n".repeat(300)));
+    const js = "375\t0\tsrc/app.js\0";
+    const deleteAdd = weighedNet(`0\t300\tsrc/helper.m\x00300\t0\ttests/helper.c\0${js}`);
+    expect(deleteAdd).toMatchObject({ codeNet: 75, codeBudget: 225, testBudget: 200 });
+    expect(await sized(`${move(0, 0, "src/helper.m", "tests/helper.c")}${js}`)).toEqual(deleteAdd);
+    const toJs = move(0, 0, "src/App.swift", "src/App.js");
+    expect(await sized(toJs)).toEqual(weighedNet("0\t300\tsrc/App.swift\x00300\t0\tsrc/App.js\0"));
+    expect(budgetedNet(toJs)).toEqual({ net: 0, codeNet: 0, testNet: 0, exempt: 0 });
+    expect(() => weighedNet(toJs)).toThrow(/linesOf/);
+    expect(weighedNet(`${move(0, 0, "dist/a.swift", "src/a.js")}${move(300, 300, "src/b.js", "dist/b.swift")}`, () => 300)).toMatchObject({ codeBudget: 300 });
   });
   it("showSpec reads the index when staged, else the head of the range", () => {
     expect([showSpec(null, "a.js"), showSpec("main...pr", "a.js"), showSpec("main..", "a.js")]).toEqual([":a.js", "pr:a.js", "HEAD:a.js"]);

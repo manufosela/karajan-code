@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { AI_ATTRIBUTION, CONVENTIONAL_HEADER } from "../harden/hook-templates.js";
 import { loadPolicy } from "../policy/engine.js";
 import { runCommand } from "../utils/process.js";
-import { budgetedNet, movedLines, parseNumstat, showSpec } from "./loc-budget.js";
+import { weighedNet, movedLines, parseNumstat, showSpec } from "./loc-budget.js";
+import { budgetNote } from "./language-budget.js";
 import { checkTestsWithCode } from "./tests-with-code.js";
 
 const HEADER_MAX = 100;
@@ -39,16 +40,19 @@ export function prSizeLimit({ projectDir, config }) {
 
 /** Net lines that count against the budget, as the CI gate counts them (generated output and human docs exempt). */
 export function sizeCheck({ numstat, limit, testLimit = 400, linesOf }) {
-  const { codeNet, testNet, exempt } = budgetedNet(numstat, linesOf);
+  const { codeNet, testNet, codeBudget, testBudget, exempt } = weighedNet(numstat, linesOf);
   const exemptNote = exempt > 0 ? ` (${exempt} exempt)` : "";
+  const codeNote = budgetNote(codeNet, codeBudget);
+  const testNote = budgetNote(testNet, testBudget);
   // HU-5525: code and tests are judged apart, and the detail names each limit crossed.
+  // HU-5655: the limits judge the lines weighed by language.
   const over = [
-    codeNet > limit && `${codeNet} net lines of code, over the ${limit}-line limit`,
-    testNet > testLimit && `${testNet} net lines of tests, over the ${testLimit}-line test limit`,
+    codeBudget > limit && `${codeNet} net lines of code${codeNote}, over the ${limit}-line limit`,
+    testBudget > testLimit && `${testNet} net lines of tests${testNote}, over the ${testLimit}-line test limit`,
   ].filter(Boolean);
   return over.length
     ? { id: "size", ok: false, detail: `${over.join("; ")}${exemptNote}: partition the PR` }
-    : { id: "size", ok: true, detail: `${codeNet} net lines of code and ${testNet} of tests${exemptNote}, within the ${limit}-line limit and the ${testLimit}-line test limit` };
+    : { id: "size", ok: true, detail: `${codeNet} net lines of code${codeNote} and ${testNet} of tests${testNote}${exemptNote}, within the ${limit}-line limit and the ${testLimit}-line test limit` };
 }
 
 /** Conventional Commits headers (at most 100 characters) and no AI attribution in base..head. */

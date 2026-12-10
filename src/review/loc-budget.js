@@ -19,6 +19,8 @@
  * unbounded growth there dilutes the signal the agent receives.
  */
 
+import { BUDGET_UNITS, unitsPerLine } from "./language-budget.js";
+
 // Generated or vendored: nobody typed it. KJC-BUG-0347: also what the review and
 // Solomon prompts summarize instead of pasting whole.
 const GENERATED = [
@@ -117,11 +119,15 @@ const entersBudget = (row, generated) => row.from !== row.to && !countsTowardBud
 // HU-5525: a counted file moved between tests and code changes the budget it is counted in.
 const changesSide = (row, generated) => isTestFile(row.from) !== isTestFile(row.to)
   && countsTowardBudget(row.from, generated) && countsTowardBudget(row.to, generated);
+// HU-5655: and one moved between languages that weigh differently changes the rate it is counted at.
+const changesLanguage = (row, generated) => unitsPerLine(row.from) !== unitsPerLine(row.to)
+  && countsTowardBudget(row.from, generated) && countsTowardBudget(row.to, generated);
 
 /**
  * A pure rename shows 0/0, so a move OUT of an exempt path into a counted one
  * would bring its whole file in for free: its destination is counted whole.
  * HU-5525: so is a move between tests and code, whose whole size changes budget.
+ * HU-5655: and a move between languages, whose whole size changes weight.
  *
  * @param {string} numstat `git diff -M --numstat -z` output
  * @param {(path: string) => Promise<string>} read the content of a destination path at the diffed revision
@@ -129,7 +135,7 @@ const changesSide = (row, generated) => isTestFile(row.from) !== isTestFile(row.
  */
 export async function movedLines(numstat, read, generated) {
   const lines = new Map();
-  const moved = rowsOf(numstat).filter((r) => entersBudget(r, generated) || changesSide(r, generated));
+  const moved = rowsOf(numstat).filter((r) => entersBudget(r, generated) || changesSide(r, generated) || changesLanguage(r, generated));
   for (const row of moved) lines.set(row.to, countLines(await read(row.to)));
   return (path) => lines.get(path);
 }
@@ -181,6 +187,43 @@ export function budgetedNet(numstat, linesOf, generated) {
     testNet += testShare(row, w, linesOf, generated);
   }
   return { net, codeNet: net - testNet, testNet, exempt };
+}
+
+/**
+ * HU-5655: a row's budget units, code and tests apart. A move between languages
+ * weighs as deleting its source plus adding its destination, each at its own
+ * language's rate: weighing the source's lines at the destination's would let
+ * detecting the rename decide whether an oversized PR passes.
+ */
+function rowUnits(row, linesOf, generated) {
+  const units = { code: 0, test: 0 };
+  if (changesLanguage(row, generated)) {
+    const after = linesAfterMove(row, linesOf);
+    units[isTestFile(row.to) ? "test" : "code"] += after * unitsPerLine(row.to);
+    units[isTestFile(row.from) ? "test" : "code"] -= (after - row.added + row.removed) * unitsPerLine(row.from);
+    return units;
+  }
+  const w = weigh(row, linesOf, generated);
+  units.test = testShare(row, w, linesOf, generated) * unitsPerLine(row.to);
+  units.code = w.net * unitsPerLine(row.to) - units.test;
+  return units;
+}
+
+/**
+ * HU-5655: budgetedNet plus codeBudget and testBudget, the same lines weighed
+ * by language (language-budget.js): the numbers the limits judge.
+ *
+ * @returns {{net: number, codeNet: number, testNet: number, codeBudget: number, testBudget: number, exempt: number}}
+ */
+export function weighedNet(numstat, linesOf, generated) {
+  let codeUnits = 0;
+  let testUnits = 0;
+  for (const row of rowsOf(numstat)) {
+    const units = rowUnits(row, linesOf, generated);
+    codeUnits += units.code;
+    testUnits += units.test;
+  }
+  return { ...budgetedNet(numstat, linesOf, generated), codeBudget: codeUnits / BUDGET_UNITS, testBudget: testUnits / BUDGET_UNITS };
 }
 
 /**

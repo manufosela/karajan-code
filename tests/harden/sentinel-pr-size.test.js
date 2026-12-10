@@ -12,12 +12,8 @@ import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
 
 let dir, bin, post;
-const fakeSize = (added, net = added, testAdded = 10) => {
-  fs.mkdirSync(bin, { recursive: true });
-  const file = path.join(bin, "kj");
-  fs.writeFileSync(file, `#!/bin/sh\necho '{"added":${added},"net":${net},"exempt":0,"testAdded":${testAdded},"base":"main"}'\n`);
-  fs.chmodSync(file, 0o755);
-};
+const fakeKj = (size) => fs.writeFileSync(path.join(bin, "kj"), `#!/bin/sh\necho '${JSON.stringify({ exempt: 0, base: "main", ...size })}'\n`, { mode: 0o755 });
+const fakeSize = (added, net = added, testAdded = 10) => fakeKj({ added, net, testAdded });
 const edit = () => spawnSync("node", [post], {
   input: JSON.stringify({ session_id: "s1", tool_name: "Edit", tool_input: { file_path: path.join(dir, "src", "a.js") } }),
   encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
@@ -27,6 +23,7 @@ const note = (res) => (res.stdout ? JSON.parse(res.stdout).hookSpecificOutput.ad
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-sen-size-"));
   bin = path.join(dir, "fakebin");
+  fs.mkdirSync(bin);
   fs.mkdirSync(path.join(dir, "src"));
   fs.writeFileSync(path.join(dir, "src", "a.js"), "x\n");
   execSync("git init -q -b main && git config user.email a@b.c && git config user.name t && git add -A && git commit -q -m init", { cwd: dir });
@@ -65,13 +62,8 @@ describe("sentinel × branch size", () => {
     expect(note(edit())).toMatch(/210 lineas.*200 del CI/);
   });
 
-  // HU-5590: code and tests have their own limits (200 and 400), as kj pr-size judges them.
-  const fakeSplit = (code, tests) => {
-    fs.mkdirSync(bin, { recursive: true });
-    const file = path.join(bin, "kj");
-    fs.writeFileSync(file, `#!/bin/sh\necho '{"added":${code + tests},"net":${code + tests},"codeNet":${code},"testNet":${tests},"exempt":0,"testAdded":${tests},"base":"main"}'\n`);
-    fs.chmodSync(file, 0o755);
-  };
+  // HU-5590: code and tests have their own limits (200 and 400). HU-5655: budget lines by language, absent in an older kj.
+  const fakeSplit = (code, tests, budgets = {}) => fakeKj({ added: code + tests, net: code + tests, codeNet: code, testNet: tests, testAdded: tests, ...budgets });
 
   it("measures code and tests apart: 180 of code and 300 of tests is only past the code ideal", () => {
     fakeSplit(180, 300);
@@ -98,5 +90,14 @@ describe("sentinel × branch size", () => {
     fakeSplit(20, 410);
     expect(note(edit())).toMatch(/20 lineas netas de codigo y 410 de tests.*tests pasan el limite de 400 del CI/);
     expect(note(edit())).toBeNull();
+  });
+
+  it("judges the budget lines by language and names them next to the raw ones; an older kj, the raw ones", () => {
+    fakeSplit(300, 600, { codeBudget: 150, testBudget: 300 }); // Swift: half the lines
+    expect(note(edit())).toBeNull();
+    fakeSplit(331, 802, { codeBudget: 170.66666666666666, testBudget: 401 }); // 300 Swift and 31 Kotlin lines
+    expect(note(edit())).toMatch(/331 lineas netas de codigo \(170\.67 lineas de presupuesto por lenguaje\) y 802 de tests \(401 lineas de presupuesto por lenguaje\); pasa de 150.*tests pasan el limite de 400/);
+    fakeSplit(300, 600); // no budget lines: the raw ones are judged, as before
+    expect(note(edit())).toMatch(/300 lineas netas de codigo y 600 de tests; pasa el limite de 200 del CI/);
   });
 });

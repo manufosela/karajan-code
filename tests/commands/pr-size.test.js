@@ -151,7 +151,8 @@ describe("prSizeCommand --base --limit", () => {
       const env = { ...process.env, KARAJAN_HOME: home, KJ_NO_UPDATE_CHECK: "1" };
       const res = spawnSync(process.execPath, [KJ, "pr-size", "--test-limit", "3", "--json"], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
       expect(res.status).toBe(1);
-      expect(JSON.parse(res.stdout)).toMatchObject({ testNet: 4, limit: 200, testLimit: 3, overTests: true, over: true });
+      // HU-5655: the JSON the Sentinel reads carries the budget lines the limits judge.
+      expect(JSON.parse(res.stdout)).toMatchObject({ testNet: 4, testBudget: 4, codeBudget: 0, limit: 200, testLimit: 3, overTests: true, over: true });
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
