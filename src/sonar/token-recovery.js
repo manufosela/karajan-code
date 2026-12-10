@@ -11,7 +11,7 @@
 
 import { bootstrapSonarToken } from "./token-bootstrap.js";
 import { saveSonarToken } from "./credentials.js";
-import { rememberRenewedToken, resolveSonarHost, resolveSonarToken, serverAddress } from "./config-resolver.js";
+import { rememberRenewedToken, resolveSonarHost, resolveSonarqubeToken, serverAddress } from "./config-resolver.js";
 import { externalTokenReason, renewSonarToken } from "./token-renewal.js";
 
 // Per-process latch: a single Sonar run that 401s on every endpoint must
@@ -41,7 +41,7 @@ export async function recoverSonarToken(config, logger = null) {
   _recoveryAttempted = true;
 
   const host = resolveSonarHost(config?.sonarqube?.host);
-  if (config?.sonarqube?.external === true) return { ok: false, reason: externalTokenReason(host, resolveSonarToken(config)) };
+  if (config?.sonarqube?.external === true) return { ok: false, reason: externalTokenReason(host, resolveSonarqubeToken(config)) };
   logger?.warn?.(`[sonar-recovery] 401 from ${serverAddress(host)}, attempting token re-bootstrap`);
 
   const boot = await bootstrapSonarToken({ host });
@@ -70,7 +70,7 @@ async function adoptBootstrap(boot, logger) {
 // HU-5157: the saved password. Of the bootstrap's reason only the login cause is safe and not a second step.
 async function renewInstead(config, host, bootReason) {
   try {
-    return { ok: true, newToken: await renewSonarToken(config, host, resolveSonarToken(config)) };
+    return { ok: true, newToken: await renewSonarToken(config, host, resolveSonarqubeToken(config)) };
   } catch (err) {
     const login = bootReason.match(/^admin\/admin login failed/)?.[0];
     return { ok: false, reason: login ? `${login}; ${err.message}` : err.message };

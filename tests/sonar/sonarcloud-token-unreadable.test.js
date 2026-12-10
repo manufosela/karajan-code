@@ -10,7 +10,6 @@ import { sonarcloudTokenFilePath } from "../../src/sonar/sonarcloud.js";
 
 const HELD = "MARKER_CLOUD_HELD", YML = "MARKER_CLOUD_YML";
 let tmp, repo;
-
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "kj-sonarcloud-unreadable-"));
   repo = join(tmp, "repo");
@@ -19,13 +18,7 @@ beforeEach(() => {
   vi.stubEnv("KARAJAN_HOME", join(tmp, "home"));
   for (const key of ["KJ_HOME", "KJ_SONARCLOUD_TOKEN"]) vi.stubEnv(key, "");
 });
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-  rmSync(tmp, { recursive: true, force: true });
-});
-
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); rmSync(tmp, { recursive: true, force: true }); });
 describe("a sonarcloud.token file kj cannot read (HU-5656)", () => {
   it("fails a repo migration naming the file, never the value, and leaves the file and the yml as they were", async () => {
     const file = sonarcloudTokenFilePath(), localYml = getLocalConfigPath(repo), localText = `sonarcloud:\n  token: ${YML}\n`;

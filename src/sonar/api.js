@@ -1,7 +1,7 @@
 import { runCommand } from "../utils/process.js";
 import { isTransientError, withRetry } from "../utils/retry.js";
 import { resolveSonarProjectKey } from "./project-key.js";
-import { resolveSonarToken } from "./config-resolver.js";
+import { resolveSonarqubeToken } from "./config-resolver.js";
 import { filterFalsePositives } from "./issue-filter.js";
 import { recoverSonarToken } from "./token-recovery.js";
 
@@ -16,7 +16,7 @@ class SonarApiError extends Error {
 }
 
 function tokenFromConfig(config) {
-  return resolveSonarToken(config) || "";
+  return resolveSonarqubeToken(config) || ""; // HU-5656: the request goes to config.sonarqube.host
 }
 
 function parseHttpResponse(stdout) {

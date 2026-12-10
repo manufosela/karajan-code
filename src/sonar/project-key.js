@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { runCommand } from "../utils/process.js";
-import { isSonarcloudEnabled, requiredSonarcloudSetting, sonarcloudSetting } from "./sonarcloud.js";
+import { isSonarcloudEnabled, isSonarcloudKey, requiredSonarcloudKey } from "./sonarcloud.js";
 
 function slug(value) {
   return String(value || "")
@@ -84,7 +84,7 @@ function declaredProjectKey(cwd) {
 // The resolver and the preflight pick it and validate it the same way, so the preflight never passes a key the resolver rejects.
 const writtenSonarcloudKey = (config, options) => options.projectKey || config.sonarcloud.project_key;
 const sonarcloudProjectKey = (config, options) =>
-  requiredSonarcloudSetting(writtenSonarcloudKey(config, options), "sonarcloud.project_key");
+  requiredSonarcloudKey(writtenSonarcloudKey(config, options), "sonarcloud.project_key");
 
 export async function resolveSonarProjectKey(config, options = {}) {
   if (isSonarcloudEnabled(config)) return sonarcloudProjectKey(config, options);
@@ -145,7 +145,7 @@ export async function resolveSonarProjectKey(config, options = {}) {
  * @returns {Promise<boolean>}
  */
 export async function canResolveSonarProjectKey(config, options = {}) {
-  if (isSonarcloudEnabled(config)) return sonarcloudSetting(writtenSonarcloudKey(config, options)) !== "";
+  if (isSonarcloudEnabled(config)) return isSonarcloudKey(writtenSonarcloudKey(config, options));
   const explicit = String(
     options.projectKey || process.env.KJ_SONAR_PROJECT_KEY || config?.sonarqube?.project_key || ""
   ).trim();

@@ -6,12 +6,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveSonarTokenWithFallback } from "../../src/sonar/scanner.js";
+import { resolveSonarqubeToken } from "../../src/sonar/config-resolver.js";
 
 const saved = {};
 let home;
 
 beforeEach(() => {
-  for (const k of ["KARAJAN_HOME", "KJ_SONAR_TOKEN", "SONAR_TOKEN"]) saved[k] = process.env[k];
+  for (const k of ["KARAJAN_HOME", "KJ_SONAR_TOKEN", "SONAR_TOKEN", "KJ_SONARCLOUD_TOKEN"]) saved[k] = process.env[k];
   home = fs.mkdtempSync(path.join(os.tmpdir(), "kj-sonar-home-"));
   process.env.KARAJAN_HOME = home;
   delete process.env.KJ_SONAR_TOKEN;
@@ -35,5 +36,12 @@ describe("scanner token resolution", () => {
     fs.writeFileSync(path.join(home, "sonar.token"), "squ_persisted\n", { mode: 0o600 });
     process.env.KJ_SONAR_TOKEN = "squ_env";
     expect(await resolveSonarTokenWithFallback({}, "http://127.0.0.1:1")).toBe("squ_env");
+  });
+
+  it("HU-5656: with sonarcloud.enabled and KJ_SONARCLOUD_TOKEN set, the SonarQube token resolution never returns the cloud token", async () => {
+    process.env.KJ_SONARCLOUD_TOKEN = "cloud_env";
+    const before = resolveSonarqubeToken({ sonarcloud: { enabled: true } });
+    fs.writeFileSync(path.join(home, "sonar.token"), "squ_persisted\n", { mode: 0o600 });
+    expect([before, await resolveSonarTokenWithFallback({ sonarcloud: { enabled: true } }, "http://127.0.0.1:1")]).toEqual([null, "squ_persisted"]);
   });
 });

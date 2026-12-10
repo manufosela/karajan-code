@@ -21,6 +21,22 @@ export function requiredSonarcloudSetting(value, key) {
   return text;
 }
 
+// SonarCloud's rule for a key: letters, digits, -, _, . and :, at least one non-digit. Anything else (a space, a leading -,
+// a quote) is refused, never rewritten: the key is joined into SONAR_SCANNER_OPTS, where it would add a JVM option.
+const ALLOWED_KEY = /^(?!-)(?!\d+$)[\w.:-]+$/;
+
+/** An organization or project key that SonarCloud allows, as written (trimmed). @returns {boolean} */
+export const isSonarcloudKey = (value) => ALLOWED_KEY.test(sonarcloudSetting(value));
+
+/** A key that must be written and that SonarCloud allows, kept as written; a wrong one fails naming the key, never its value. */
+export function requiredSonarcloudKey(value, key) {
+  const text = requiredSonarcloudSetting(value, key);
+  if (!ALLOWED_KEY.test(text)) {
+    throw new Error(`${key} has a character SonarCloud does not allow: only letters, digits, -, _, . and :, with at least one non-digit and no leading -; fix ${key} in kj.config.yml.`);
+  }
+  return text;
+}
+
 /** Where the SonarCloud token is kept (mode 0600), in the active Karajan home. */
 export const sonarcloudTokenFilePath = () => path.join(getKarajanHome(), "sonarcloud.token");
 
