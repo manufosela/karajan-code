@@ -1,7 +1,7 @@
 // KJC-BUG-0350: the scanner resolved its token with the sync resolver, which
 // never reads <karajan home>/sonar.token (KJC-BUG-0266 fixed only the async
 // one), so a valid persisted token read as "Unable to resolve Sonar token".
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +9,7 @@ import { resolveSonarTokenWithFallback } from "../../src/sonar/scanner.js";
 import { resolveSonarqubeToken } from "../../src/sonar/config-resolver.js";
 
 const saved = {};
+const CLOUD_ENV = "MARKER_CLOUD_ENV"; // a named fixture: no literal reads as a hardcoded secret
 let home;
 
 beforeEach(() => {
@@ -39,7 +40,7 @@ describe("scanner token resolution", () => {
   });
 
   it("HU-5656: with sonarcloud.enabled and KJ_SONARCLOUD_TOKEN set, the SonarQube token resolution never returns the cloud token", async () => {
-    process.env.KJ_SONARCLOUD_TOKEN = "cloud_env";
+    vi.stubEnv("KJ_SONARCLOUD_TOKEN", CLOUD_ENV);
     const before = resolveSonarqubeToken({ sonarcloud: { enabled: true } });
     fs.writeFileSync(path.join(home, "sonar.token"), "squ_persisted\n", { mode: 0o600 });
     expect([before, await resolveSonarTokenWithFallback({ sonarcloud: { enabled: true } }, "http://127.0.0.1:1")]).toEqual([null, "squ_persisted"]);
