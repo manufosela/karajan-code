@@ -9,8 +9,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { baseBranchFrom } from "../config/base-branch.js";
+import { budgetNote } from "../review/language-budget.js";
 import { linguistGenerated } from "../review/linguist-generated.js";
-import { budgetedAdded, budgetedNet, countLines, movedLines, parseNumstat } from "../review/loc-budget.js";
+import { budgetedAdded, weighedNet, countLines, movedLines, parseNumstat } from "../review/loc-budget.js";
 import { prSizeLimit } from "../review/pr-requirements.js";
 
 const git = (projectDir, args) =>
@@ -46,8 +47,8 @@ export async function branchSize({ projectDir = process.cwd(), base = "main", ex
   const generated = linguistGenerated(rows.map((r) => r.to), { cwd: projectDir });
   const linesOf = await movedLines(rows, (path) => readFileSync(join(projectDir, path), "utf8"), generated);
   // KJC-BUG-0434: `net` is what the CI gate and the policy measure; `added` stays for its readers.
-  const { net, codeNet, testNet } = budgetedNet(rows, linesOf, generated);
-  return { ...budgetedAdded(rows, linesOf, generated), net, codeNet, testNet, base };
+  const { net, codeNet, testNet, codeBudget, testBudget } = weighedNet(rows, linesOf, generated);
+  return { ...budgetedAdded(rows, linesOf, generated), net, codeNet, testNet, codeBudget, testBudget, base };
 }
 
 // KJC-TSK-1491 (KJC-BUG-0519): the CI gate passes the PR's base and the budget, so it counts as kj does.
@@ -67,19 +68,22 @@ function limitsOf(flags, { projectDir, config }) {
 }
 
 // HU-5525: code and tests are judged apart, each against its own limit.
+// HU-5655: what the limits judge are the lines weighed by language.
 function judge(size, { limit, testLimit }) {
-  const overCode = size.codeNet > limit;
-  const overTests = size.testNet > testLimit;
+  const overCode = size.codeBudget > limit;
+  const overTests = size.testBudget > testLimit;
   return { ...size, limit, testLimit, overCode, overTests, over: overCode || overTests };
 }
 
 function report(r, logger) {
   const { codeNet, testNet, base, limit, testLimit, added, exempt } = r;
-  if (r.overCode) logger.error(`pr-size: the branch adds ${codeNet} net line(s) of code against ${base}, over the limit of ${limit}: partition it`);
-  if (r.overTests) logger.error(`pr-size: the branch adds ${testNet} net line(s) of tests against ${base}, over the test limit of ${testLimit}: partition it`);
+  const code = `${codeNet} net line(s) of code${budgetNote(codeNet, r.codeBudget)}`;
+  const tests = `${testNet}${budgetNote(testNet, r.testBudget)}`;
+  if (r.overCode) logger.error(`pr-size: the branch adds ${code} against ${base}, over the limit of ${limit}: partition it`);
+  if (r.overTests) logger.error(`pr-size: the branch adds ${tests} net line(s) of tests against ${base}, over the test limit of ${testLimit}: partition it`);
   if (r.over) return;
-  if (limit === undefined) logger.info(`pr-size: ${codeNet} net line(s) of code and ${testNet} of tests against ${base}, as the CI gate counts them (${added} added, ${exempt} exempt)`);
-  else logger.info(`pr-size: ${codeNet} net line(s) of code (limit ${limit}) and ${testNet} of tests (limit ${testLimit}) against ${base}, as the CI gate counts them (${exempt} exempt)`);
+  if (limit === undefined) logger.info(`pr-size: ${code} and ${tests} of tests against ${base}, as the CI gate counts them (${added} added, ${exempt} exempt)`);
+  else logger.info(`pr-size: ${code} (limit ${limit}) and ${tests} of tests (limit ${testLimit}) against ${base}, as the CI gate counts them (${exempt} exempt)`);
 }
 
 export async function prSizeCommand({ config, logger = console, flags = {} }) {

@@ -31,7 +31,8 @@ import { generatedFiles, generatedForPrompt } from "../review/linguist-generated
 import { baseDiffReader } from "../review/base-diff.js";
 import { loadPrivacyList, scanText } from "../privacy/scan.js";
 import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
-import { budgetedNet, movedLines, showSpec } from "../review/loc-budget.js";
+import { annotateBudgetViolations, budgetNote } from "../review/language-budget.js";
+import { weighedNet, movedLines, showSpec } from "../review/loc-budget.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
 import { prSizeLimit } from "../review/pr-requirements.js";
 import { stewardBlocking } from "../steward/gate.js";
@@ -414,20 +415,22 @@ async function prSizeGate({ projectDir, config, range, generated, read }) {
   // implementations of one rule that disagree teach people to trust neither.
   // KJC-BUG-0434: measured NET, as CI and the policy's net_lines_added do — a rewrite in place is not growth.
   // HU-5525: code and tests apart, each against its own limit.
-  const { codeNet, testNet, exempt } = budgetedNet(numstat, linesOf, generated);
+  // HU-5655: the limits judge the lines weighed by language; the message names both.
+  const { codeNet, testNet, codeBudget, testBudget, exempt } = weighedNet(numstat, linesOf, generated);
+  const code = `${codeNet} net lines of code${budgetNote(codeNet, codeBudget)}`;
   // Said out loud: an exemption nobody sees is indistinguishable from a gate
   // that is not looking.
   if (exempt > 0) console.log(`ℓ pr-size: ${exempt} line(s) exempt from the budget (generated output and human docs; AI-rule files always count)`);
-  if (codeNet > sizeIdeal && codeNet <= sizeWarn) {
-    console.log(`ℓ pr-size: ${codeNet} net lines of code, over the ~${sizeIdeal} ideal, within the ${sizeWarn} limit: allowed, nothing to ask`);
+  if (codeBudget > sizeIdeal && codeBudget <= sizeWarn) {
+    console.log(`ℓ pr-size: ${code}, over the ~${sizeIdeal} ideal, within the ${sizeWarn} limit: allowed, nothing to ask`);
   }
   const over = [
-    codeNet > sizeWarn && {
-      what: `${codeNet} net lines of code`, limit: `${sizeWarn}-line limit`,
+    codeBudget > sizeWarn && {
+      what: code, limit: `${sizeWarn}-line limit`,
       block: `${sizeSource}; method_gates.pr_size: block`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`,
     },
-    testNet > testLimit && {
-      what: `${testNet} net lines of tests`, limit: `${testLimit}-line test limit`,
+    testBudget > testLimit && {
+      what: `${testNet} net lines of tests${budgetNote(testNet, testBudget)}`, limit: `${testLimit}-line test limit`,
       block: "method_gates.pr_test_size_max; method_gates.pr_size: block", warn: "method_gates.pr_test_size_max",
     },
   ].filter(Boolean);
@@ -521,13 +524,17 @@ async function policyGate({ projectDir, diff, pol, changedFiles, std, range, che
   // regla en dos lineas seguidas del mismo comando.
   const numstat = await read(["-M", "--numstat", "-z"]);
   // HU-5525: the policy's net_lines_added is the code budget.
-  const { codeNet } = budgetedNet(numstat, await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated), generated);
+  // HU-5655: the invariant judges the lines weighed by language; its reasons name both numbers.
+  const { codeNet, codeBudget } = weighedNet(numstat, await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated), generated);
   const gate = evaluatePolicyGate({
-    policy: pol.policy, errors: pol.errors, files: changedFiles, netLinesAdded: codeNet,
+    policy: pol.policy, errors: pol.errors, files: changedFiles, netLinesAdded: codeBudget,
     diffHashValue: diffHash(diff),
     recordException: (entry) => recordPolicyException({ projectDir, entry }),
     standingExceptions: std.standing,
   });
+  const lines = { raw: codeNet, budget: codeBudget };
+  gate.denials = annotateBudgetViolations(gate.denials, pol.policy, lines);
+  gate.warns = annotateBudgetViolations(gate.warns, pol.policy, lines);
   // ADR 0009 (KJC-BUG-0161): la exención ESTRUCTURAL del supervisor — un
   // diff de .karajan/hooks respaldado por la provenance sellada Y el render
   // canónico no es una edición: es la regeneración de kj harden --commit.

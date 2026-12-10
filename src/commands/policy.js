@@ -18,7 +18,8 @@ import { rosterViolation } from "../policy/roster-check.js";
 import { adrNumberViolation } from "../policy/adr-number-check.js";
 import { loadExceptionRecords, loadGlobalExceptionRecords, loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
 import { buildPolicyReport } from "../policy/report.js";
-import { budgetedNet, movedLines, showSpec } from "../review/loc-budget.js";
+import { annotateBudgetViolations } from "../review/language-budget.js";
+import { weighedNet, movedLines, showSpec } from "../review/loc-budget.js";
 import { baseDiffArgs } from "../review/base-diff.js";
 import { sealPanel } from "../environment/panel.js";
 import { policyFileHash, recordGateDecision } from "../policy/decisions.js";
@@ -56,8 +57,9 @@ async function stagedFacts(projectDir, gitFn, range = null) {
   const numstat = await run([...base, "-M", "--numstat", "-z"]);
   const linesOf = await movedLines(numstat, (path) => run(["show", showSpec(range, path)]));
   // HU-5525: the policy's net_lines_added is the code budget.
-  const { codeNet } = budgetedNet(numstat, linesOf);
-  return { files, netLinesAdded: codeNet };
+  // HU-5655: weighed by language; codeNet stays to name the raw lines.
+  const { codeNet, codeBudget } = weighedNet(numstat, linesOf);
+  return { files, netLinesAdded: codeBudget, codeNet };
 }
 
 /**
@@ -331,7 +333,10 @@ async function checkAction({ projectDir, policy, flags, logger, deps }) {
 }
 
 async function checkViolations({ projectDir, policy, flags, logger, deps, facts }) {
-  let violations = checkStagedDiff(policy, { role: flags.role || "coder", ...facts });
+  let violations = annotateBudgetViolations(
+    checkStagedDiff(policy, { role: flags.role || "coder", files: facts.files, netLinesAdded: facts.netLinesAdded }),
+    policy, { raw: facts.codeNet, budget: facts.netLinesAdded },
+  );
   // ADR 0009 (KJC-BUG-0161): en CI la misma exención estructural que en la
   // review — supervisor respaldado por provenance sellada + render canónico.
   const base = await sealBase(gitRunner(projectDir, deps.gitFn), flags.range || null);

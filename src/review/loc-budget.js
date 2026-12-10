@@ -19,6 +19,8 @@
  * unbounded growth there dilutes the signal the agent receives.
  */
 
+import { BUDGET_UNITS, unitsPerLine } from "./language-budget.js";
+
 // Generated or vendored: nobody typed it. KJC-BUG-0347: also what the review and
 // Solomon prompts summarize instead of pasting whole.
 const GENERATED = [
@@ -170,17 +172,34 @@ function testShare(row, w, linesOf, generated) {
  * @returns {{net: number, codeNet: number, testNet: number, exempt: number}}
  */
 export function budgetedNet(numstat, linesOf, generated) {
+  const { net, codeNet, testNet, exempt } = weighedNet(numstat, linesOf, generated);
+  return { net, codeNet, testNet, exempt };
+}
+
+/**
+ * HU-5655: budgetedNet plus codeBudget and testBudget, the same lines weighed
+ * by language (language-budget.js): the numbers the limits judge.
+ *
+ * @returns {{net: number, codeNet: number, testNet: number, codeBudget: number, testBudget: number, exempt: number}}
+ */
+export function weighedNet(numstat, linesOf, generated) {
   let net = 0;
   let testNet = 0;
   let exempt = 0;
+  let codeUnits = 0;
+  let testUnits = 0;
   for (const row of rowsOf(numstat)) {
     const w = weigh(row, linesOf, generated);
+    // HU-5525: tests are counted apart from code.
+    const tests = testShare(row, w, linesOf, generated);
     net += w.net;
     exempt += w.exempt;
-    // HU-5525: tests are counted apart from code.
-    testNet += testShare(row, w, linesOf, generated);
+    testNet += tests;
+    codeUnits += (w.net - tests) * unitsPerLine(row.to);
+    testUnits += tests * unitsPerLine(row.to);
   }
-  return { net, codeNet: net - testNet, testNet, exempt };
+  const codeBudget = codeUnits / BUDGET_UNITS;
+  return { net, codeNet: net - testNet, testNet, codeBudget, testBudget: testUnits / BUDGET_UNITS, exempt };
 }
 
 /**
