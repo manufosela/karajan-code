@@ -17,8 +17,8 @@ vi.mock("../../src/utils/process.js", () => ({
   }),
 }));
 vi.mock("../../src/sonar/project-key.js", () => ({
-  resolveSonarProjectKey: vi.fn(async () => "mine"),
-  canResolveSonarProjectKey: vi.fn(async () => true),
+  resolveSonarqubeProjectKey: vi.fn(async () => "mine"),
+  canResolveSonarqubeProjectKey: vi.fn(async () => true),
 }));
 
 const { getOpenIssues } = await import("../../src/sonar/api.js");
@@ -32,9 +32,9 @@ describe("getOpenIssues keeps to the current project", () => {
   });
 
   it("a project key with colons (Maven-style) keeps its components without a project field", async () => {
-    const { resolveSonarProjectKey } = await import("../../src/sonar/project-key.js");
+    const { resolveSonarqubeProjectKey } = await import("../../src/sonar/project-key.js");
     const { runCommand } = await import("../../src/utils/process.js");
-    resolveSonarProjectKey.mockResolvedValueOnce("org.acme:app");
+    resolveSonarqubeProjectKey.mockResolvedValueOnce("org.acme:app");
     runCommand.mockResolvedValueOnce({
       exitCode: 0, stderr: "",
       stdout: `${JSON.stringify({ issues: [{ key: "a", component: "org.acme:app:src/A.java" }, { key: "b", component: "org.acme:other:src/B.java" }] })}\n200`,

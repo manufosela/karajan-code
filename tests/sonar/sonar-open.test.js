@@ -5,7 +5,7 @@ vi.mock("../../src/sonar/manager.js", () => ({
 }));
 
 vi.mock("../../src/sonar/project-key.js", () => ({
-  resolveSonarProjectKey: vi.fn()
+  resolveSonarqubeProjectKey: vi.fn()
 }));
 
 vi.mock("../../src/config.js", () => ({
@@ -19,7 +19,7 @@ vi.mock("../../src/utils/process.js", () => ({
 describe("[opt-in: sonar] sonarOpenCommand", () => {
   let sonarOpenCommand;
   let isSonarReachable;
-  let resolveSonarProjectKey;
+  let resolveSonarqubeProjectKey;
   let loadConfig;
   let runCommand;
 
@@ -34,7 +34,7 @@ describe("[opt-in: sonar] sonarOpenCommand", () => {
     isSonarReachable = managerMod.isSonarReachable;
 
     const pkMod = await import("../../src/sonar/project-key.js");
-    resolveSonarProjectKey = pkMod.resolveSonarProjectKey;
+    resolveSonarqubeProjectKey = pkMod.resolveSonarqubeProjectKey;
 
     const configMod = await import("../../src/config.js");
     loadConfig = configMod.loadConfig;
@@ -50,7 +50,7 @@ describe("[opt-in: sonar] sonarOpenCommand", () => {
 
   it("returns dashboard URL when SonarQube is reachable", async () => {
     isSonarReachable.mockResolvedValue(true);
-    resolveSonarProjectKey.mockResolvedValue("kj-my-project-abc123");
+    resolveSonarqubeProjectKey.mockResolvedValue("kj-my-project-abc123");
 
     const result = await sonarOpenCommand({ config: baseConfig });
 
@@ -62,7 +62,7 @@ describe("[opt-in: sonar] sonarOpenCommand", () => {
   it("uses config host for the URL", async () => {
     const config = { sonarqube: { host: "http://sonar.example.com:9000" } };
     isSonarReachable.mockResolvedValue(true);
-    resolveSonarProjectKey.mockResolvedValue("my-project");
+    resolveSonarqubeProjectKey.mockResolvedValue("my-project");
 
     const result = await sonarOpenCommand({ config });
 
@@ -81,7 +81,7 @@ describe("[opt-in: sonar] sonarOpenCommand", () => {
 
   it("returns error when project key resolution fails", async () => {
     isSonarReachable.mockResolvedValue(true);
-    resolveSonarProjectKey.mockRejectedValue(new Error("Missing git remote"));
+    resolveSonarqubeProjectKey.mockRejectedValue(new Error("Missing git remote"));
 
     const result = await sonarOpenCommand({ config: baseConfig });
 
@@ -92,7 +92,7 @@ describe("[opt-in: sonar] sonarOpenCommand", () => {
   it("defaults host to localhost:9000 when not configured", async () => {
     const config = { sonarqube: {} };
     isSonarReachable.mockResolvedValue(true);
-    resolveSonarProjectKey.mockResolvedValue("kj-test");
+    resolveSonarqubeProjectKey.mockResolvedValue("kj-test");
 
     const result = await sonarOpenCommand({ config });
 

@@ -5,7 +5,7 @@ import os from "node:os";
 import { runCommand } from "../utils/process.js";
 import { ensureSonarReady } from "./ready.js";
 import { waitForAnalysis } from "./api.js";
-import { resolveSonarProjectKey } from "./project-key.js";
+import { resolveSonarqubeProjectKey } from "./project-key.js";
 import { resolveSonarHost, serverAddress, resolveSonarqubeToken } from "./config-resolver.js";
 import { checkSonarLogin, renewSonarToken } from "./token-renewal.js";
 import { planExtraSources } from "./extra-sources.js";
@@ -314,7 +314,7 @@ async function prepareServer(config, rawHost) {
 // A nested package (explicit cwd, no explicit key) scans under the key its properties declare.
 function scanProjectKey(config, projectKey, cwd, repoProps) {
   if (cwd && !projectKey && repoProps.declaredKey) return repoProps.declaredKey;
-  return resolveSonarProjectKey(config, { projectKey });
+  return resolveSonarqubeProjectKey(config, { projectKey });
 }
 
 // HU-5199: a local Sonar listens on 127.0.0.1 only, which the bridge gateway does not reach on Linux.

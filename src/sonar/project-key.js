@@ -86,8 +86,14 @@ const writtenSonarcloudKey = (config, options) => options.projectKey || config.s
 const sonarcloudProjectKey = (config, options) =>
   requiredSonarcloudKey(writtenSonarcloudKey(config, options), "sonarcloud.project_key");
 
+/** HU-5656: the key of the server resolveSonarTarget names, for it alone: SonarCloud's as written, else SonarQube's. */
 export async function resolveSonarProjectKey(config, options = {}) {
   if (isSonarcloudEnabled(config)) return sonarcloudProjectKey(config, options);
+  return resolveSonarqubeProjectKey(config, options);
+}
+
+// HU-5656: SonarQube's key alone, whatever sonarcloud says: scanner.js, api.js, the audit and `kj sonar open` send it to its host.
+export async function resolveSonarqubeProjectKey(config, options = {}) {
   const explicit = String(
     options.projectKey || process.env.KJ_SONAR_PROJECT_KEY || config?.sonarqube?.project_key || ""
   ).trim();
@@ -124,10 +130,10 @@ export async function resolveSonarProjectKey(config, options = {}) {
 }
 
 /**
- * Non-throwing predicate: can a Sonar project key be resolved for `config`?
+ * Non-throwing predicate: can a SonarQube project key be resolved for `config`?
  *
  * Used by callers (audit collector, run-loop SonarStage) that want to skip
- * the Sonar work cleanly instead of letting `resolveSonarProjectKey` throw
+ * the Sonar work cleanly instead of letting `resolveSonarqubeProjectKey` throw
  * "Missing git remote.origin.url" deep inside the scanner. The scanner's
  * thrown error is fine for an explicit `kj sonar` call (the user asked
  * for it), but for implicit pipeline gates it produces a noisy "Sonar
@@ -144,8 +150,7 @@ export async function resolveSonarProjectKey(config, options = {}) {
  * @param {string} [options.projectKey]
  * @returns {Promise<boolean>}
  */
-export async function canResolveSonarProjectKey(config, options = {}) {
-  if (isSonarcloudEnabled(config)) return isSonarcloudKey(writtenSonarcloudKey(config, options));
+export async function canResolveSonarqubeProjectKey(config, options = {}) {
   const explicit = String(
     options.projectKey || process.env.KJ_SONAR_PROJECT_KEY || config?.sonarqube?.project_key || ""
   ).trim();
@@ -159,4 +164,10 @@ export async function canResolveSonarProjectKey(config, options = {}) {
   catch { return false; }
   if (!remote) return false;
   return remote.exitCode === 0 && String(remote.stdout || "").trim().length > 0;
+}
+
+/** HU-5656: resolveSonarProjectKey's preflight: SonarCloud's key as written, else canResolveSonarqubeProjectKey's answer. */
+export async function canResolveSonarProjectKey(config, options = {}) {
+  if (isSonarcloudEnabled(config)) return isSonarcloudKey(writtenSonarcloudKey(config, options));
+  return canResolveSonarqubeProjectKey(config, options);
 }

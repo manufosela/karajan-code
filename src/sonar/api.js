@@ -1,6 +1,6 @@
 import { runCommand } from "../utils/process.js";
 import { isTransientError, withRetry } from "../utils/retry.js";
-import { resolveSonarProjectKey } from "./project-key.js";
+import { resolveSonarqubeProjectKey } from "./project-key.js";
 import { resolveSonarqubeToken } from "./config-resolver.js";
 import { filterFalsePositives } from "./issue-filter.js";
 import { recoverSonarToken } from "./token-recovery.js";
@@ -168,7 +168,7 @@ export async function waitForAnalysis(config, taskId, {
 const queryCwd = (config) => config?.projectDir || process.cwd();
 
 export async function getQualityGateStatus(config, projectKey = null) {
-  const effectiveProjectKey = await resolveSonarProjectKey(config, { projectKey, cwd: queryCwd(config) });
+  const effectiveProjectKey = await resolveSonarqubeProjectKey(config, { projectKey, cwd: queryCwd(config) });
   const body = await sonarFetch(config, `/api/qualitygates/project_status?projectKey=${effectiveProjectKey}`);
 
   try {
@@ -181,13 +181,13 @@ export async function getQualityGateStatus(config, projectKey = null) {
 
 /** KJC-TSK-1051 (TEAM-E): the names of the quality profiles the project runs on. */
 export async function getProjectQualityProfiles(config, projectKey = null) {
-  const effectiveProjectKey = await resolveSonarProjectKey(config, { projectKey, cwd: queryCwd(config) });
+  const effectiveProjectKey = await resolveSonarqubeProjectKey(config, { projectKey, cwd: queryCwd(config) });
   const body = await sonarFetch(config, `/api/qualityprofiles/search?project=${encodeURIComponent(effectiveProjectKey)}`);
   return (JSON.parse(body).profiles ?? []).map((p) => p.name);
 }
 
 export async function getOpenIssues(config, projectKey = null) {
-  const effectiveProjectKey = await resolveSonarProjectKey(config, { projectKey, cwd: queryCwd(config) });
+  const effectiveProjectKey = await resolveSonarqubeProjectKey(config, { projectKey, cwd: queryCwd(config) });
   // KJC-BUG-0339 (#2099): current SonarQube ignores projectKeys and answered with
   // every project's issues, so the audit of one repo listed others' paths. The
   // project goes in `components` (and projectKeys stays for old servers), and the
