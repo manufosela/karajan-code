@@ -14,23 +14,30 @@ import { traceHost } from "./sentinel-activity.mjs";
 // CI limit (200 and 400), said once per threshold crossed. A kj older than HU-5525 reports the
 // total net and the tests' GROSS additions: the total is judged as the CI judged it then, and the
 // gross additions are labelled so, never judged against the net test limit.
+// HU-5655: the limits judge the lines weighed by language (codeBudget, testBudget); the raw net
+// lines are still said, with the budget lines when they differ. A kj older than HU-5655 reports
+// no budget lines: its raw net lines are judged, as before.
+const budgetOf = (budget, raw) => (Number.isFinite(budget) ? budget : raw);
+const budgetSaid = (raw, budget) => (budget === raw ? "" : " (" + Math.round(budget * 100) / 100 + " lineas de presupuesto por lenguaje)");
 function branchSizeNote(size, s) {
   const split = Number.isFinite(size.codeNet) && Number.isFinite(size.testNet);
   // KJC-BUG-0435: net lines, as the CI gate counts them; a kj older than 0434 reports only added.
   const code = split ? size.codeNet : (size.net ?? size.added);
+  const codeBudget = budgetOf(size.codeBudget, code);
+  const testBudget = budgetOf(size.testBudget, size.testNet);
   const said = [];
-  const crossed = [200, 150].find((t) => code > t);
+  const crossed = [200, 150].find((t) => codeBudget > t);
   if (crossed && (s.size_warned || 0) < crossed) {
     s.size_warned = crossed;
     said.push(crossed >= 200 ? "pasa el limite de 200 del CI: parte antes de seguir" : "pasa de 150: planea la particion ahora, no en el stage");
   }
-  if (split && size.testNet > 400 && (s.tests_warned || 0) < 400) {
+  if (split && testBudget > 400 && (s.tests_warned || 0) < 400) {
     s.tests_warned = 400;
     said.push("los tests pasan el limite de 400 del CI: parte antes de seguir");
   }
   if (said.length === 0) return null;
   const counted = split
-    ? code + " lineas netas de codigo y " + size.testNet + " de tests"
+    ? code + " lineas netas de codigo" + budgetSaid(code, codeBudget) + " y " + size.testNet + " de tests" + budgetSaid(size.testNet, testBudget)
     : code + " lineas netas contables (" + (size.testAdded ?? 0) + " de tests, en bruto)";
   return "karajan sentinel: la rama ya suma " + counted + "; " + said.join("; ");
 }
