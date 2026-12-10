@@ -50,6 +50,15 @@ describe("refuseAgentSession", () => {
     expect(agentAncestry(ancestry)).toMatchObject({ agent: false, unknown: true });
     expect(() => refuseAgentSession("kj x", { ...HUMAN, ancestry })).toThrow(/no se pudo comprobar la ascendencia/);
   });
+
+  // HU-5662: with no pid given, the process itself is kj, whose argv names agents.
+  it("skips the running process's own command line by default and still reads its parent", () => {
+    const seen = [];
+    const cmds = { [process.pid]: { ppid: 150, cmd: "node kj agents set coder claude" }, 150: { ppid: 1, cmd: "bash" } };
+    const readProc = (p) => { seen.push(p); return cmds[p]; };
+    expect(agentAncestry({ readProc })).toEqual({ agent: false });
+    expect(seen).toEqual([process.pid, 150]);
+  });
 });
 
 describe("agentAncestry without /proc", () => {
