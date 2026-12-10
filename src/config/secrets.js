@@ -11,11 +11,10 @@ export const SECRET_PATHS = [["sonarqube", "token"], ["sonarqube", "admin_passwo
 
 // HU-5557: from where kj really reads each secret (src/sonar/config-resolver.js); never another yml, never a value.
 const HOME = "the Karajan home's credentials (sonar-credentials.json,";
-const READ_NOWHERE = "kj reads it from nowhere, so only remove it";
 const SECRET_ADVICE = {
   "sonarqube.token": `export KJ_SONAR_TOKEN, or keep it in ${HOME} sonar.token)`,
   "sonarqube.admin_password": `export KJ_SONAR_ADMIN_PASSWORD, or keep it in ${HOME} sonar.admin-password)`,
-  "sonarcloud.token": READ_NOWHERE,
+  "sonarcloud.token": "export KJ_SONARCLOUD_TOKEN, or keep it in the Karajan home's sonarcloud.token file",
 };
 
 /** @param {string[]} found secret paths, as configSecrets names them @returns {string[]} one removal line per secret */

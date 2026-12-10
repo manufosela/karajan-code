@@ -64,7 +64,7 @@ Every feature card the v3 pipeline shipped, in the order it was built (fundament
     Run any pre-build role independently: `kj discover`, `kj triage`, `kj researcher`, `kj architect`. Available as both CLI commands and MCP tools.
   </Card>
   <Card title="SonarQube + optional SonarCloud" icon="seti:config">
-    SonarQube (local Docker, blocking quality gates) runs by default and powers the static analysis stage. SonarCloud is **opt-in and complementary** — enable via `--enable-sonarcloud` flag, `enableSonarcloud: true` (MCP), or `sonarcloud.enabled: true` in `kj.config.yml`. Requires `sonarcloud.token` and `sonarcloud.organization` (or `KJ_SONARCLOUD_TOKEN` / `KJ_SONARCLOUD_ORG` env vars). When both run, SonarCloud results are advisory.
+    SonarQube (local Docker, blocking quality gates) runs by default and powers the static analysis stage. SonarCloud is **opt-in and complementary** — enable via `--enable-sonarcloud` flag, `enableSonarcloud: true` (MCP), or `sonarcloud.enabled: true` in `kj.config.yml`. Requires `sonarcloud.organization` and `sonarcloud.project_key` (used exactly as written) in `kj.config.yml`, and a token in `KJ_SONARCLOUD_TOKEN` or the Karajan home's `sonarcloud.token` file (0600), never in a yml: a `sonarcloud.token` found in one is moved there. When both run, SonarCloud results are advisory.
   </Card>
   <Card title="Impeccable Design Audit" icon="approve-check">
     Automated UI/UX quality gate. Audits changed frontend files for accessibility, performance, theming, responsive, and anti-pattern issues. Runs after SonarQube, applies fixes automatically.

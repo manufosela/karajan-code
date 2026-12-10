@@ -64,7 +64,7 @@ Cada card de feature que entregó el pipeline v3, en el orden en que se construy
     Ejecuta cualquier rol pre-build de forma independiente: `kj discover`, `kj triage`, `kj researcher`, `kj architect`. Disponibles como comandos CLI y herramientas MCP.
   </Card>
   <Card title="SonarQube + SonarCloud opcional" icon="seti:config">
-    SonarQube (Docker local, quality gates bloqueantes) corre por defecto y es el motor del stage de análisis estático. SonarCloud es **opt-in y complementario** — actívalo con el flag `--enable-sonarcloud`, `enableSonarcloud: true` (MCP) o `sonarcloud.enabled: true` en `kj.config.yml`. Requiere `sonarcloud.token` y `sonarcloud.organization` (o las env vars `KJ_SONARCLOUD_TOKEN` / `KJ_SONARCLOUD_ORG`). Cuando ambos están activos, los resultados de SonarCloud son informativos.
+    SonarQube (Docker local, quality gates bloqueantes) corre por defecto y es el motor del stage de análisis estático. SonarCloud es **opt-in y complementario** — actívalo con el flag `--enable-sonarcloud`, `enableSonarcloud: true` (MCP) o `sonarcloud.enabled: true` en `kj.config.yml`. Requiere `sonarcloud.organization` y `sonarcloud.project_key` (se usa tal cual está escrita) en `kj.config.yml`, y un token en `KJ_SONARCLOUD_TOKEN` o en el fichero `sonarcloud.token` del home de Karajan (0600), nunca en un yml: un `sonarcloud.token` que aparezca en uno se mueve allí. Cuando ambos están activos, los resultados de SonarCloud son informativos.
   </Card>
   <Card title="Auditoría de Diseño Impeccable" icon="approve-check">
     Quality gate automatizado de UI/UX. Audita ficheros frontend modificados buscando problemas de accesibilidad, rendimiento, theming, responsive y anti-patrones. Se ejecuta después de SonarQube y aplica correcciones automáticamente.

@@ -8,6 +8,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadSonarCredentials } from "./credentials.js";
+import { isSonarcloudEnabled, requiredSonarcloudSetting, resolveSonarcloudToken } from "./sonarcloud.js";
+import { resolveSonarProjectKey } from "./project-key.js";
 import { getKarajanHome } from "../utils/paths.js";
 
 /** KJC-BUG-0266: the places a token is looked for, named in every "no token" message. */
@@ -28,6 +30,24 @@ export function resolveSonarHost(rawHost) {
     .replaceAll(/host\.docker\.internal/g, "localhost")
     .replace(/\/+$/, "");
   return host;
+}
+
+const SONARCLOUD_HOST = "https://sonarcloud.io";
+
+/**
+ * HU-5656: the one Sonar server kj talks to. With sonarcloud.enabled it is SonarCloud (organization and
+ * project_key required, the key as written); without it, SonarQube exactly as before.
+ * @param {object} [config={}] @param {{projectKey?: string, cwd?: string}} [options]
+ * @returns {Promise<{kind: "cloud"|"sonarqube", host: string, organization: string|null, projectKey: string}>}
+ */
+export async function resolveSonarTarget(config = {}, options = {}) {
+  if (!isSonarcloudEnabled(config)) {
+    return { kind: "sonarqube", host: resolveSonarHost(config.sonarqube?.host), organization: null, projectKey: await resolveSonarProjectKey(config, options) };
+  }
+  const cloud = config.sonarcloud;
+  const organization = requiredSonarcloudSetting(cloud.organization, "sonarcloud.organization");
+  const host = String(cloud.host || "").trim().replace(/\/+$/, "") || SONARCLOUD_HOST;
+  return { kind: "cloud", host, organization, projectKey: await resolveSonarProjectKey(config, options) };
 }
 
 /** The only form of a host that is printed: a URL may carry credentials. */
@@ -55,10 +75,13 @@ export const __resetRenewedSonarTokensForTests = () => renewedTokens.clear();
  * HU-5561: writeConfig moves a yml token into the home, so the home takes the yml's place (ADR 0077),
  * ahead of SONAR_TOKEN, and saving a config never switches the token in effect.
  *
+ * HU-5656: with sonarcloud.enabled, only KJ_SONARCLOUD_TOKEN or <karajan home>/sonarcloud.token, never a yml nor any of the above.
+ *
  * @param {object} [config={}] - Karajan config object
  * @returns {string|null} Token string or null if none found
  */
 export function resolveSonarToken(config = {}) {
+  if (isSonarcloudEnabled(config)) return resolveSonarcloudToken();
   const token =
     renewedTokens.get(renewedKey(config.sonarqube?.host)) ||
     process.env.KJ_SONAR_TOKEN ||

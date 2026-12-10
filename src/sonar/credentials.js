@@ -66,7 +66,7 @@ export async function updateSonarCredentials(decide) {
   if (Object.keys(decision.set).length === 0) return decision;
   if (unreadable) throw unreadable; // written over, it would lose the fields kj could not read
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await writePrivate(filePath, { ...saved, ...decision.set });
+  await writePrivate(filePath, JSON.stringify({ ...saved, ...decision.set }, null, 2));
   return decision;
 }
 
@@ -89,11 +89,11 @@ function parseObject(raw) {
   } catch { return null; }
 }
 
-// A temp created exclusively 0600 then renamed over the file: the result is 0600 whatever mode the old file had.
-async function writePrivate(filePath, data) {
+/** A temp created exclusively 0600 then renamed over the file: the result is 0600 whatever mode the old file had. @param {string} filePath @param {string} text */
+export async function writePrivate(filePath, text) {
   const temp = `${filePath}.${randomUUID()}.tmp`;
   try {
-    await fs.writeFile(temp, JSON.stringify(data, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
+    await fs.writeFile(temp, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
     await fs.rename(temp, filePath);
   } catch (err) {
     await fs.rm(temp, { force: true });
