@@ -1,9 +1,11 @@
-import { runCommand } from "../utils/process.js";
 import { isTransientError, withRetry } from "../utils/retry.js";
-import { resolveSonarqubeProjectKey } from "./project-key.js";
-import { resolveSonarqubeToken } from "./config-resolver.js";
+import { sonarGet } from "./http.js";
+import { resolveSonarProjectKey, resolveSonarqubeProjectKey } from "./project-key.js";
+import { resolveSonarqubeToken, serverAddress } from "./config-resolver.js";
 import { filterFalsePositives } from "./issue-filter.js";
 import { recoverSonarToken } from "./token-recovery.js";
+import { isSonarcloudEnabled, resolveSonarcloudToken, sonarcloudHost } from "./sonarcloud.js";
+import { sonarcloudQuery, sonarcloudTokenFix } from "./sonarcloud-scope.js";
 
 class SonarApiError extends Error {
   constructor(message, { url, httpStatus, hint } = {}) {
@@ -15,36 +17,43 @@ class SonarApiError extends Error {
   }
 }
 
-function tokenFromConfig(config) {
-  return resolveSonarqubeToken(config) || ""; // HU-5656: the request goes to config.sonarqube.host
+// HU-5657: the server a request goes to and its own token: SonarCloud's never reaches SonarQube, nor the reverse.
+function serverOf(config) {
+  if (isSonarcloudEnabled(config)) return { cloud: true, host: sonarcloudHost(config), token: resolveSonarcloudToken() || "" };
+  return { cloud: false, host: config.sonarqube.host, token: resolveSonarqubeToken(config) || "" };
 }
 
-function parseHttpResponse(stdout) {
-  const lines = stdout.split("\n");
-  const httpCode = Number.parseInt(lines.pop(), 10) || 0;
-  const body = lines.join("\n");
-  return { httpCode, body };
-}
+// HU-5657: SonarCloud reads are scoped to the organization and the branch just analysed; SonarQube's are as before.
+const scopeOf = (config) => (isSonarcloudEnabled(config) ? sonarcloudQuery(config) : "");
+
+// SonarCloud's token is the user's: kj never logs into SonarCloud nor renews it, it names the one fix.
+const cloudRejected = (host, url) => new SonarApiError(
+  `SonarCloud authentication failed (HTTP 401) at ${serverAddress(host)}: ${sonarcloudTokenFix()}`,
+  { url, httpStatus: 401, hint: sonarcloudTokenFix() }
+);
 
 // `limit` is asked before each request (0 = none); `recover` lets a caller time the recovery.
 async function sonarFetchOnce(config, urlPath, { _retriedAfterRecovery = false, logger = null, limit = () => 0, recover = recoverSonarToken } = {}) {
   const limitMs = limit();
-  const token = tokenFromConfig(config);
-  const url = `${config.sonarqube.host}${urlPath}`;
-  const maxTime = limitMs ? ["--max-time", String(limitMs / 1000)] : [];
-  const res = await runCommand("curl", ["-s", "-w", "\n%{http_code}", ...maxTime, "-u", `${token}:`, url], limitMs ? { timeout: limitMs } : {});
+  const { cloud, host, token } = serverOf(config);
+  const url = `${host}${urlPath}`;
+  // HU-5657: in-process, so the token never sits in a process's arguments.
+  const res = await sonarGet(url, token, limitMs).catch(() => null);
 
-  if (res.exitCode !== 0) {
-    const err = new SonarApiError(
-      `SonarQube is not reachable at ${config.sonarqube.host}. Check that SonarQube is running ('kj sonar start').`,
-      { url, hint: "Run 'kj sonar start' or verify Docker is running." }
-    );
+  if (!res) {
+    const err = cloud
+      ? new SonarApiError(`SonarCloud is not reachable at ${serverAddress(host)}. Check the network and sonarcloud.host.`, { url })
+      : new SonarApiError(
+        `SonarQube is not reachable at ${host}. Check that SonarQube is running ('kj sonar start').`,
+        { url, hint: "Run 'kj sonar start' or verify Docker is running." }
+      );
     err.httpStatus = 503;
     throw err;
   }
 
-  const { httpCode, body } = parseHttpResponse(res.stdout);
+  const { status: httpCode, body } = res;
 
+  if (httpCode === 401 && cloud) throw cloudRejected(host, url);
   if (httpCode === 401) {
     // KJC-BUG-0057 (v2.19.2): try to bootstrap a fresh token via the Sonar
     // REST API and retry ONCE. If recovery still fails — or this was already
@@ -96,7 +105,7 @@ async function queueState(config, taskId, componentKey) {
   const read = async (urlPath) => JSON.parse(await sonarFetchOnce(config, urlPath, { _retriedAfterRecovery: true, limit: () => DIAGNOSTIC_MS }));
   const activity = await read("/api/ce/activity_status").catch(() => null);
   if (Number.isInteger(activity?.pending)) return `${activity.pending} pending, ${Number(activity.inProgress)} in progress`;
-  const own = await read(`/api/ce/component?component=${encodeURIComponent(componentKey)}`).catch(() => null);
+  const own = await read(`/api/ce/component?component=${encodeURIComponent(componentKey)}${await scopeOf(config)}`).catch(() => null);
   if (!Array.isArray(own?.queue)) return null;
   return `position ${own.queue.findIndex((t) => t.id === taskId) + 1} of ${own.queue.length}`;
 }
@@ -135,7 +144,7 @@ export async function waitForAnalysis(config, taskId, {
   let deadline = now() + timeoutMs;
   const left = () => deadline - now();
   const poll = {
-    // Never 0: for curl and runCommand that means no limit at all.
+    // Never 0: for sonarGet that means no limit at all.
     limit: () => Math.max(1, Math.min(POLL_MS, left())),
     recover: async (...args) => {
       const start = now();
@@ -167,9 +176,14 @@ export async function waitForAnalysis(config, taskId, {
  */
 const queryCwd = (config) => config?.projectDir || process.cwd();
 
+// HU-5657: SonarCloud is asked for the key it was scanned with (sonarcloud.project_key), SonarQube for its own.
+const queryKey = (config, projectKey) => (isSonarcloudEnabled(config)
+  ? resolveSonarProjectKey(config, { projectKey })
+  : resolveSonarqubeProjectKey(config, { projectKey, cwd: queryCwd(config) }));
+
 export async function getQualityGateStatus(config, projectKey = null) {
-  const effectiveProjectKey = await resolveSonarqubeProjectKey(config, { projectKey, cwd: queryCwd(config) });
-  const body = await sonarFetch(config, `/api/qualitygates/project_status?projectKey=${effectiveProjectKey}`);
+  const effectiveProjectKey = await queryKey(config, projectKey);
+  const body = await sonarFetch(config, `/api/qualitygates/project_status?projectKey=${effectiveProjectKey}${await scopeOf(config)}`);
 
   try {
     const parsed = JSON.parse(body);
@@ -181,19 +195,19 @@ export async function getQualityGateStatus(config, projectKey = null) {
 
 /** KJC-TSK-1051 (TEAM-E): the names of the quality profiles the project runs on. */
 export async function getProjectQualityProfiles(config, projectKey = null) {
-  const effectiveProjectKey = await resolveSonarqubeProjectKey(config, { projectKey, cwd: queryCwd(config) });
-  const body = await sonarFetch(config, `/api/qualityprofiles/search?project=${encodeURIComponent(effectiveProjectKey)}`);
+  const effectiveProjectKey = await queryKey(config, projectKey);
+  const body = await sonarFetch(config, `/api/qualityprofiles/search?project=${encodeURIComponent(effectiveProjectKey)}${await scopeOf(config)}`);
   return (JSON.parse(body).profiles ?? []).map((p) => p.name);
 }
 
 export async function getOpenIssues(config, projectKey = null) {
-  const effectiveProjectKey = await resolveSonarqubeProjectKey(config, { projectKey, cwd: queryCwd(config) });
+  const effectiveProjectKey = await queryKey(config, projectKey);
   // KJC-BUG-0339 (#2099): current SonarQube ignores projectKeys and answered with
   // every project's issues, so the audit of one repo listed others' paths. The
   // project goes in `components` (and projectKeys stays for old servers), and the
   // answer is filtered by the key too: an issue of another project never leaves.
   const key = encodeURIComponent(effectiveProjectKey);
-  const body = await sonarFetch(config, `/api/issues/search?components=${key}&projectKeys=${key}&statuses=OPEN`);
+  const body = await sonarFetch(config, `/api/issues/search?components=${key}&projectKeys=${key}&statuses=OPEN${await scopeOf(config)}`);
 
   let parsedIssues = [];
   let parsedRaw = body;

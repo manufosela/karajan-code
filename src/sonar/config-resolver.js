@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadSonarCredentials } from "./credentials.js";
-import { isSonarcloudEnabled, requiredSonarcloudKey, resolveSonarcloudToken } from "./sonarcloud.js";
+import { isSonarcloudEnabled, requiredSonarcloudKey, resolveSonarcloudToken, sonarcloudHost } from "./sonarcloud.js";
 import { resolveSonarProjectKey } from "./project-key.js";
 import { getKarajanHome } from "../utils/paths.js";
 
@@ -32,8 +32,6 @@ export function resolveSonarHost(rawHost) {
   return host;
 }
 
-const SONARCLOUD_HOST = "https://sonarcloud.io";
-
 /**
  * HU-5656: the one Sonar server kj talks to. With sonarcloud.enabled it is SonarCloud (organization and
  * project_key required, the key as written); without it, SonarQube exactly as before.
@@ -46,8 +44,7 @@ export async function resolveSonarTarget(config = {}, options = {}) {
   }
   const cloud = config.sonarcloud;
   const organization = requiredSonarcloudKey(cloud.organization, "sonarcloud.organization");
-  const host = String(cloud.host || "").trim().replace(/\/+$/, "") || SONARCLOUD_HOST;
-  return { kind: "cloud", host, organization, projectKey: await resolveSonarProjectKey(config, options) };
+  return { kind: "cloud", host: sonarcloudHost(config), organization, projectKey: await resolveSonarProjectKey(config, options) };
 }
 
 /** The only form of a host that is printed: a URL may carry credentials. */
