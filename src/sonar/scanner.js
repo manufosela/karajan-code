@@ -5,11 +5,13 @@ import os from "node:os";
 import { runCommand } from "../utils/process.js";
 import { ensureSonarReady } from "./ready.js";
 import { waitForAnalysis } from "./api.js";
-import { resolveSonarqubeProjectKey } from "./project-key.js";
+import { resolveSonarProjectKey, resolveSonarqubeProjectKey } from "./project-key.js";
 import { resolveSonarHost, serverAddress, resolveSonarqubeToken } from "./config-resolver.js";
 import { checkSonarLogin, renewSonarToken } from "./token-renewal.js";
 import { planExtraSources } from "./extra-sources.js";
 import { kjContainerUrl } from "./own-container.js";
+import { isSonarcloudEnabled, resolveSonarcloudToken, sonarcloudHost } from "./sonarcloud.js";
+import { checkSonarcloudToken, sonarcloudScope, sonarcloudTokenFix } from "./sonarcloud-scope.js";
 
 async function findNativeSonarScanner() {
   const which = await runCommand("sh", ["-c", "command -v sonar-scanner"]);
@@ -77,10 +79,13 @@ export function isLinkedWorktree(dir) {
  *
  * @param {string} projectKey
  * @param {object} scanner  config del scanner (scm_disabled lo fuerza siempre)
- * @param {{linkedWorktree?: boolean}} [where]
+ * @param {{linkedWorktree?: boolean, organization?: string, branch?: string}} [where]
  */
 export function buildScannerOpts(projectKey, scanner = {}, where = {}) {
   const opts = [`-Dsonar.projectKey=${projectKey}`];
+  // HU-5657: SonarCloud's organization and the current branch, always: SonarCloud files it under its main branch only by name.
+  if (where.organization) opts.push(`-Dsonar.organization=${where.organization}`);
+  if (where.branch) opts.push(`-Dsonar.branch.name=${where.branch}`);
   if (scanner.scm_disabled || where.linkedWorktree) opts.push("-Dsonar.scm.disabled=true");
   // KJC-TSK-0838: verbose is what makes the scanner name every indexed file.
   if (scanner.verbose) opts.push("-Dsonar.verbose=true");
@@ -200,9 +205,11 @@ export async function resolveSonarTokenWithFallback(config, apiHost) {
 // The scanner's 401 is the evidence, whatever the login check says: the token is renewed and the scan runs once more.
 // A 401 as a status, not any 401 in the log ("line 401") nor "not authorized to", which is a permission.
 const TOKEN_REJECTED = /\b(?:HTTP|error|code) 401\b|\[401\]|\b401 unauthorized\b|not authorized\./i;
-async function scanWithRenewal(scan, { config, apiHost, token }) {
+async function scanWithRenewal(scan, { config, apiHost, token, cloud = false }) {
   const first = await scan(token);
   if (first.exitCode === 0 || !TOKEN_REJECTED.test(`${first.stdout}\n${first.stderr}`)) return first;
+  // HU-5657: SonarCloud's token is the user's, kj never renews it.
+  if (cloud) return { ...first, stderr: `SonarCloud rejected the token at ${serverAddress(apiHost)}: ${sonarcloudTokenFix()}` };
   try {
     return await scan(await renewSonarToken(config, apiHost, token));
   } catch (error) {
@@ -299,6 +306,10 @@ async function prepareServer(config, rawHost) {
   const token = await resolveSonarTokenWithFallback(config, apiHost).catch((error) => error);
   if (token instanceof Error) return { failure: { ok: false, stdout: "", stderr: `Unable to resolve Sonar token: ${token.message}`, exitCode: 1 } };
   process.env.KJ_SONAR_TOKEN = token;
+  return withCoverage(config, { token, apiHost, readyHost: server.host });
+}
+
+async function withCoverage(config, prepared) {
   const coverage = await maybeRunCoverage(config);
   if (!coverage.ok) {
     return { failure: {
@@ -308,11 +319,20 @@ async function prepareServer(config, rawHost) {
       exitCode: coverage.exitCode || 1
     } };
   }
-  return { token, coverage, apiHost, readyHost: server.host };
+  return { ...prepared, coverage };
+}
+
+// HU-5657: SonarCloud is an external server: no container, no admin login, its own token checked and never exported.
+async function prepareCloud(config, host) {
+  const token = resolveSonarcloudToken();
+  const checked = await checkSonarcloudToken(host, token);
+  if (!checked.ok) return { failure: { ok: false, stdout: "", stderr: checked.reason, exitCode: 1 } };
+  return withCoverage(config, { token, apiHost: host, readyHost: host });
 }
 
 // A nested package (explicit cwd, no explicit key) scans under the key its properties declare.
 function scanProjectKey(config, projectKey, cwd, repoProps) {
+  if (isSonarcloudEnabled(config)) return resolveSonarProjectKey(config, { projectKey }); // HU-5657: as written
   if (cwd && !projectKey && repoProps.declaredKey) return repoProps.declaredKey;
   return resolveSonarqubeProjectKey(config, { projectKey });
 }
@@ -366,7 +386,7 @@ const serverError = (message) => String(message || "no error message").split(/[\
 
 // KJC-BUG-0263: the scan is done when the server has processed it; whoever reads
 // the issues next would otherwise get the previous analysis, so no task is not ok.
-async function serverAnalysis(result, { apiConfig, scanCwd, projectKey }, startedAt) {
+async function serverAnalysis(result, { apiConfig, scanCwd, projectKey, host }, startedAt) {
   const taskId = /api\/ce\/task\?id=([\w-]+)/.exec(String(result.stdout || ""))?.[1] ?? reportedTaskId(scanCwd, startedAt);
   if (!taskId) {
     return { ok: false, analysisNote: "sonar: the scanner log names no analysis task and this scan wrote no .scannerwork/report-task.txt, so kj cannot wait for the server" };
@@ -376,7 +396,7 @@ async function serverAnalysis(result, { apiConfig, scanCwd, projectKey }, starte
   const why = done.timedOut
     ? `(${done.status}, timed out; queue: ${done.queue ?? "not readable"})`
     : `(${done.status}): ${serverError(done.errorMessage)}`;
-  const step = `open ${serverAddress(apiConfig.sonarqube.host)}/project/background_tasks?id=${encodeURIComponent(projectKey)}`;
+  const step = `open ${serverAddress(host)}/project/background_tasks?id=${encodeURIComponent(projectKey)}`;
   return { ok: false, retry: !done.timedOut, analysisNote: `sonar: the server did not finish analysis ${taskId} ${why}. Fix: ${step}` };
 }
 
@@ -423,9 +443,10 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
   if (repoProps.nothingToScan && !extra.sources) {
     return { ok: false, skipped: true, projectKey: null, stdout: "", stderr: `sonar: ${repoProps.nothingToScan}`, exitCode: 0 };
   }
-  let effectiveProjectKey;
+  let effectiveProjectKey, cloud;
   try {
     effectiveProjectKey = await scanProjectKey(config, projectKey, cwd, repoProps);
+    cloud = isSonarcloudEnabled(config) ? await sonarcloudScope(config, scanCwd) : null;
   } catch (error) {
     return {
       ok: false,
@@ -436,11 +457,11 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
     };
   }
   const sonarConfig = config?.sonarqube || {};
-  const prepared = await prepareServer(config, scanSettings(sonarConfig).rawHost);
+  const prepared = cloud ? await prepareCloud(config, sonarcloudHost(config)) : await prepareServer(config, scanSettings(sonarConfig).rawHost);
   if (prepared.failure) return prepared.failure;
   const { token, coverage, apiHost, readyHost } = prepared;
-  // HU-5156: the host that is UP (maybe a reused one) serves the whole scan.
-  const settings = scanSettings({ ...sonarConfig, host: readyHost });
+  // HU-5156: the host that is UP (maybe a reused one) serves the whole scan. HU-5657: SonarCloud is reached as an external one.
+  const settings = scanSettings({ ...sonarConfig, host: readyHost, ...(cloud ? { external: true } : {}) });
   const { rawHost, scannerTimeout } = settings;
   // KJC-BUG-0156: kj's -Dsonar.projectKey stays (scan and query must use the
   // SAME key), but the repo's properties own the LAYOUT from here on.
@@ -468,13 +489,13 @@ export async function runSonarScan(config, projectKey = null, { verbose = false,
   const env = {
     ...process.env,
     SONAR_HOST_URL: route.url,
-    SONAR_SCANNER_OPTS: buildScannerOpts(effectiveProjectKey, scannerConfig, { linkedWorktree })
+    SONAR_SCANNER_OPTS: buildScannerOpts(effectiveProjectKey, scannerConfig, { linkedWorktree, ...cloud })
   };
 
   const { cmd, args } = scannerCommand(pick, scanCwd, route.networkArgs);
   const scan = (sonarToken) => runCommand(cmd, args, { timeout: scannerTimeout, env: { ...env, SONAR_TOKEN: sonarToken }, cwd: scanCwd });
   const apiConfig = { ...config, sonarqube: { ...sonarConfig, host: apiHost } };
-  const { result, ok, analysisNote } = await analysedScan(scan, { config, apiHost, token }, { apiConfig, scanCwd, projectKey: effectiveProjectKey });
+  const { result, ok, analysisNote } = await analysedScan(scan, { config, apiHost, token, cloud: Boolean(cloud) }, { apiConfig, scanCwd, projectKey: effectiveProjectKey, host: apiHost });
   return {
     ok,
     projectKey: effectiveProjectKey,

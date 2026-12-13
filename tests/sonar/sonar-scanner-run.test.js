@@ -34,6 +34,8 @@ vi.mock("../../src/sonar/api.js", async (original) => {
   return { ...real, waitForAnalysis: (config, id) => (id === "DONE" ? { ok: true, status: "SUCCESS" } : real.waitForAnalysis(config, id)) };
 });
 const SCANNED = "api/ce/task?id=DONE";
+// HU-5657: the other tasks are polled in-process: the server answers whatever sonarGet is given.
+vi.mock("../../src/sonar/http.js", () => ({ sonarGet: vi.fn() }));
 
 // The wait for UP is tested in sonar-ready: here ready is whatever sonarUp answers.
 vi.mock("../../src/sonar/ready.js", () => ({
@@ -59,6 +61,7 @@ const created = (token) => ({ token });
 const loginOf = (call) => Buffer.from(call[1].headers.Authorization.slice(6), "base64").toString();
 
 const { runCommand } = await import("../../src/utils/process.js");
+const { sonarGet } = await import("../../src/sonar/http.js");
 const { sonarUp } = await import("../../src/sonar/manager.js");
 const { loadSonarCredentials } = await import("../../src/sonar/credentials.js");
 const { kjContainerUrl } = await import("../../src/sonar/own-container.js");
@@ -84,6 +87,7 @@ describe("[opt-in: sonar] runSonarScan", () => {
     vi.clearAllMocks();
     __resetRenewedSonarTokensForTests();
     fetchMock.mockReset().mockRejectedValue(new Error("no network"));
+    sonarGet.mockReset();
     delete process.env.KJ_SONAR_TOKEN;
     // On arm64 the scanner probes for a native sonar-scanner before docker;
     // pin x64 so these tests describe the docker path on every host.
@@ -114,7 +118,10 @@ describe("[opt-in: sonar] runSonarScan", () => {
     expect(runCommand.mock.calls[0][1].join(" ")).not.toContain("token-123");
     expect(result.projectKey).toBe("my-key");
     expect(result.ok).toBe(true);
-    expect((await runSonarScan({ ...baseConfig, sonarqube: { ...baseConfig.sonarqube, project_key: "sq-key" }, sonarcloud: { enabled: true, project_key: "Acme_Cloud" } })).projectKey).toBe("sq-key"); // HU-5656
+    // HU-5657: with SonarCloud enabled the scan goes there, under its key and organization, never SonarQube's key.
+    const cloud = await runSonarScan({ ...baseConfig, sonarqube: { ...baseConfig.sonarqube, project_key: "sq-key" }, sonarcloud: { enabled: true, project_key: "Acme_Cloud" } });
+    expect(cloud).toMatchObject({ ok: false, projectKey: null });
+    expect(cloud.stderr).toContain("sonarcloud.organization");
   });
 
   it("scans a reused Sonar on its own host and reports it for the issues read", async () => {
@@ -151,33 +158,33 @@ describe("[opt-in: sonar] runSonarScan", () => {
     expect(args.slice(4, args.indexOf("-e"))).toEqual(network);
   });
 
+  const upload = { exitCode: 0, stdout: "api/ce/task?id=AZ2", stderr: "" };
+  const task = (body) => ({ status: 200, body: JSON.stringify({ task: body }) });
+  // Each scan uploads, then its task is polled once and found in the given state.
+  const scans = (...states) => states.forEach((state) => { runCommand.mockResolvedValueOnce(upload); sonarGet.mockResolvedValueOnce(task(state)); });
+
   // KJC-BUG-0263: the upload returns before the server processes it.
   it("returns once the server has processed the analysis the scanner uploaded", async () => {
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand
-      .mockResolvedValueOnce({ exitCode: 0, stdout: "INFO More about the report processing at http://localhost:9000/api/ce/task?id=AZ-task_1", stderr: "" })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '{"task":{"status":"IN_PROGRESS"}}\n200', stderr: "" })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '{"task":{"status":"SUCCESS"}}\n200', stderr: "" });
+    runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: "INFO More about the report processing at http://localhost:9000/api/ce/task?id=AZ-task_1", stderr: "" });
+    sonarGet.mockResolvedValueOnce(task({ status: "IN_PROGRESS" })).mockResolvedValueOnce(task({ status: "SUCCESS" }));
     const result = await runSonarScan(baseConfig, "my-key");
     expect(result.ok).toBe(true);
-    expect(runCommand).toHaveBeenCalledTimes(3);
-    expect(runCommand.mock.calls[2][1].at(-1)).toContain("/api/ce/task?id=AZ-task_1");
+    expect([runCommand.mock.calls.length, sonarGet.mock.calls.length]).toEqual([1, 2]);
+    expect(sonarGet.mock.calls[1].slice(0, 2)).toEqual([expect.stringContaining("/api/ce/task?id=AZ-task_1"), "token-123"]);
   });
-
-  const upload = { exitCode: 0, stdout: "api/ce/task?id=AZ2", stderr: "" };
-  const task = (body) => ({ exitCode: 0, stdout: `${JSON.stringify({ task: body })}\n200`, stderr: "" });
 
   it("an analysis the server failed is a failed scan, said as such; no task in the log is said too", async () => {
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
     const credentialUrl = ["https://u:pw", "db.local/x"].join("@");
     const errorMessage = `\u001b[31mbad ${credentialUrl} squ_abc123 ${"z".repeat(300)}\nsecond line`;
-    for (let i = 0; i < 2; i++) runCommand.mockResolvedValueOnce(upload).mockResolvedValueOnce(task({ status: "FAILED", errorMessage }));
+    scans({ status: "FAILED", errorMessage }, { status: "FAILED", errorMessage });
     const failed = await runSonarScan(baseConfig, "my-key");
     expect(failed.ok).toBe(false);
     expect(failed.stderr).toMatch(/did not finish analysis AZ2 \(FAILED\)/);
     expect(failed.stderr).toContain("open http://localhost:9000/project/background_tasks?id=my-key");
     expect(failed.stderr).not.toMatch(/pw@|squ_|second line|\u001b|z{201}/);
-    expect(runCommand).toHaveBeenCalledTimes(4);
+    expect([runCommand.mock.calls.length, sonarGet.mock.calls.length]).toEqual([2, 2]);
     runCommand.mockResolvedValueOnce({ exitCode: 0, stdout: "ok", stderr: "" });
     const blind = await runSonarScan(baseConfig, "my-key");
     expect(blind.ok).toBe(false);
@@ -186,17 +193,16 @@ describe("[opt-in: sonar] runSonarScan", () => {
 
   it("links the background tasks under the server's context path", async () => {
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    for (let i = 0; i < 2; i++) runCommand.mockResolvedValueOnce(upload).mockResolvedValueOnce(task({ status: "FAILED" }));
+    scans({ status: "FAILED" }, { status: "FAILED" });
     const config = { ...baseConfig, sonarqube: { ...baseConfig.sonarqube, host: "https://example.com/sonar/", external: true } };
     expect((await runSonarScan(config, "my-key")).stderr).toContain("open https://example.com/sonar/project/background_tasks?id=my-key");
   });
 
   it("runs the scan once more after a canceled analysis, with the same options", async () => {
     sonarUp.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-    runCommand.mockResolvedValueOnce(upload).mockResolvedValueOnce(task({ status: "CANCELED" }))
-      .mockResolvedValueOnce(upload).mockResolvedValueOnce(task({ status: "SUCCESS" }));
+    scans({ status: "CANCELED" }, { status: "SUCCESS" });
     expect((await runSonarScan(baseConfig, "my-key")).ok).toBe(true);
-    expect(runCommand.mock.calls[2]).toEqual(runCommand.mock.calls[0]);
+    expect(runCommand.mock.calls[1]).toEqual(runCommand.mock.calls[0]);
   });
 
   it.each([["this scan", 5000, true], ["an earlier scan", -5000, false]])("reads the task from the report-task.txt of %s", async (_name, age, ok) => {

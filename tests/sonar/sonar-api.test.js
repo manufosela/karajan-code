@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-vi.mock("../../src/utils/process.js", () => ({
-  runCommand: vi.fn()
+// HU-5657: the requests go in-process; here the server answers whatever sonarGet is given.
+vi.mock("../../src/sonar/http.js", () => ({
+  sonarGet: vi.fn()
 }));
 
 vi.mock("../../src/sonar/project-key.js", () => ({
@@ -13,7 +14,7 @@ vi.mock("../../src/sonar/token-recovery.js", () => ({ recoverSonarToken: vi.fn()
 vi.stubGlobal("fetch", async () => { throw new Error("no network in tests"); });
 
 describe("[opt-in: sonar] sonar/api", () => {
-  let getQualityGateStatus, getOpenIssues, runCommand, recover;
+  let getQualityGateStatus, getOpenIssues, sonarGet, recover;
 
   const baseConfig = {
     sonarqube: {
@@ -22,11 +23,13 @@ describe("[opt-in: sonar] sonar/api", () => {
       max_scan_retries: 1
     }
   };
+  // What the server answers, and a request that never reaches it.
+  const http = (status, body = "") => ({ status, body });
+  const [down, timedOut] = [new TypeError("fetch failed"), new DOMException("The operation was aborted due to timeout", "TimeoutError")];
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    const processMod = await import("../../src/utils/process.js");
-    runCommand = processMod.runCommand;
+    sonarGet = (await import("../../src/sonar/http.js")).sonarGet;
     recover = (await import("../../src/sonar/token-recovery.js")).recoverSonarToken;
     recover.mockResolvedValue({ ok: false, reason: "no token" });
     const { resolveSonarqubeProjectKey } = await import("../../src/sonar/project-key.js");
@@ -38,11 +41,7 @@ describe("[opt-in: sonar] sonar/api", () => {
 
   describe("getQualityGateStatus", () => {
     it("returns gate status for successful response", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        stdout: JSON.stringify({ projectStatus: { status: "OK" } }) + "\n200",
-        stderr: ""
-      });
+      sonarGet.mockResolvedValue(http(200, JSON.stringify({ projectStatus: { status: "OK" } })));
 
       const result = await getQualityGateStatus(baseConfig);
       expect(result.ok).toBe(true);
@@ -50,54 +49,34 @@ describe("[opt-in: sonar] sonar/api", () => {
     });
 
     it("returns ERROR status when gate fails", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        stdout: JSON.stringify({ projectStatus: { status: "ERROR" } }) + "\n200",
-        stderr: ""
-      });
+      sonarGet.mockResolvedValue(http(200, JSON.stringify({ projectStatus: { status: "ERROR" } })));
 
       const result = await getQualityGateStatus(baseConfig);
       expect(result.ok).toBe(true);
       expect(result.status).toBe("ERROR");
     });
 
-    it("throws SonarApiError on connection failure (curl exit != 0)", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 7,
-        stdout: "",
-        stderr: "Failed to connect to localhost port 9000"
-      });
+    it("throws SonarApiError on connection failure (no answer)", async () => {
+      sonarGet.mockRejectedValue(down);
 
       await expect(getQualityGateStatus(baseConfig)).rejects.toThrow(/not reachable/i);
     });
 
     it("throws SonarApiError with 401 hint on auth failure", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        stdout: "Unauthorized\n401",
-        stderr: ""
-      });
+      sonarGet.mockResolvedValue(http(401, "Unauthorized"));
 
       await expect(getQualityGateStatus(baseConfig)).rejects.toThrow(/401/);
       await expect(getQualityGateStatus(baseConfig)).rejects.toThrow(/token|auth/i);
     });
 
     it("throws SonarApiError on non-200 HTTP status", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        stdout: "Not Found\n404",
-        stderr: ""
-      });
+      sonarGet.mockResolvedValue(http(404, "Not Found"));
 
       await expect(getQualityGateStatus(baseConfig)).rejects.toThrow(/404/);
     });
 
     it("throws on unparseable JSON body with 200 status", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        stdout: "this is not json\n200",
-        stderr: ""
-      });
+      sonarGet.mockResolvedValue(http(200, "this is not json"));
 
       const result = await getQualityGateStatus(baseConfig);
       expect(result.ok).toBe(false);
@@ -105,11 +84,7 @@ describe("[opt-in: sonar] sonar/api", () => {
     });
 
     it("includes URL in error for connection failures", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 7,
-        stdout: "",
-        stderr: "Connection refused"
-      });
+      sonarGet.mockRejectedValue(down);
 
       await expect(getQualityGateStatus(baseConfig)).rejects.toThrow(/localhost:9000/);
     });
@@ -117,12 +92,8 @@ describe("[opt-in: sonar] sonar/api", () => {
 
   describe("getOpenIssues", () => {
     it("returns issues for successful response", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        // KJC-BUG-0339: real issues name their project; one that cannot is not kept.
-        stdout: JSON.stringify({ total: 2, issues: [{ key: "i1", project: "my-project" }, { key: "i2", component: "my-project:src/a.js" }] }) + "\n200",
-        stderr: ""
-      });
+      // KJC-BUG-0339: real issues name their project; one that cannot is not kept.
+      sonarGet.mockResolvedValue(http(200, JSON.stringify({ total: 2, issues: [{ key: "i1", project: "my-project" }, { key: "i2", component: "my-project:src/a.js" }] })));
 
       const result = await getOpenIssues(baseConfig);
       expect(result.total).toBe(2);
@@ -130,11 +101,7 @@ describe("[opt-in: sonar] sonar/api", () => {
     });
 
     it("returns empty issues for successful response with no issues", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        stdout: JSON.stringify({ total: 0, issues: [] }) + "\n200",
-        stderr: ""
-      });
+      sonarGet.mockResolvedValue(http(200, JSON.stringify({ total: 0, issues: [] })));
 
       const result = await getOpenIssues(baseConfig);
       expect(result.total).toBe(0);
@@ -142,31 +109,19 @@ describe("[opt-in: sonar] sonar/api", () => {
     });
 
     it("throws SonarApiError on connection failure", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 7,
-        stdout: "",
-        stderr: "Connection refused"
-      });
+      sonarGet.mockRejectedValue(down);
 
       await expect(getOpenIssues(baseConfig)).rejects.toThrow(/not reachable/i);
     });
 
     it("throws SonarApiError on 401", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        stdout: "Unauthorized\n401",
-        stderr: ""
-      });
+      sonarGet.mockResolvedValue(http(401, "Unauthorized"));
 
       await expect(getOpenIssues(baseConfig)).rejects.toThrow(/401/);
     });
 
     it("returns empty on unparseable JSON body with 200", async () => {
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        stdout: "not json\n200",
-        stderr: ""
-      });
+      sonarGet.mockResolvedValue(http(200, "not json"));
 
       const result = await getOpenIssues(baseConfig);
       expect(result.total).toBe(0);
@@ -175,11 +130,7 @@ describe("[opt-in: sonar] sonar/api", () => {
 
     it("passes custom projectKey when provided", async () => {
       const { resolveSonarqubeProjectKey } = await import("../../src/sonar/project-key.js");
-      runCommand.mockResolvedValue({
-        exitCode: 0,
-        stdout: JSON.stringify({ total: 0, issues: [] }) + "\n200",
-        stderr: ""
-      });
+      sonarGet.mockResolvedValue(http(200, JSON.stringify({ total: 0, issues: [] })));
 
       await getOpenIssues(baseConfig, "custom-key");
       // KJC-BUG-0226: la consulta dice ademas QUE directorio le importa, para
@@ -196,12 +147,12 @@ describe("[opt-in: sonar] sonar/api", () => {
     it("polls until a final status, and gives up when the time runs out", async () => {
       const { waitForAnalysis } = await import("../../src/sonar/api.js");
       const sleep = vi.fn().mockResolvedValue();
-      runCommand
-        .mockResolvedValueOnce({ exitCode: 0, stdout: '{"task":{"status":"PENDING"}}\n200', stderr: "" })
-        .mockResolvedValueOnce({ exitCode: 0, stdout: '{"task":{"status":"SUCCESS"}}\n200', stderr: "" });
+      sonarGet
+        .mockResolvedValueOnce(http(200, '{"task":{"status":"PENDING"}}'))
+        .mockResolvedValueOnce(http(200, '{"task":{"status":"SUCCESS"}}'));
       expect(await waitForAnalysis(baseConfig, "T1", { sleep })).toEqual({ ok: true, status: "SUCCESS" });
       expect(sleep).toHaveBeenCalledTimes(1);
-      runCommand.mockResolvedValue({ exitCode: 0, stdout: '{"task":{"status":"IN_PROGRESS"}}\n200', stderr: "" });
+      sonarGet.mockResolvedValue(http(200, '{"task":{"status":"IN_PROGRESS"}}'));
       expect(await waitForAnalysis(baseConfig, "T2", { timeoutMs: 0, sleep })).toMatchObject({ ok: false, timedOut: true });
     });
 
@@ -209,12 +160,11 @@ describe("[opt-in: sonar] sonar/api", () => {
     const server = (taskStatus, queueBody) => {
       let t = 0;
       let polls = 0;
-      runCommand.mockImplementation(async (_cmd, args) => {
-        const url = args.at(-1);
+      sonarGet.mockImplementation(async (url) => {
         const body = url.includes("/api/ce/task?")
           ? { task: { status: taskStatus(++polls), componentKey: "k", ...(taskStatus(polls) === "FAILED" ? { errorMessage: "boom" } : {}) } }
           : queueBody(url, polls);
-        return { exitCode: 0, stdout: body ? `${JSON.stringify(body)}\n200` : "\n403", stderr: "" };
+        return body ? http(200, JSON.stringify(body)) : http(403);
       });
       return { now: () => t, sleep: async () => { t += 60_000; }, log: vi.fn() };
     };
@@ -248,79 +198,78 @@ describe("[opt-in: sonar] sonar/api", () => {
     });
 
     it.each([
-      ["fails", { exitCode: 28, stdout: "", stderr: "" }],
-      ["times out", { exitCode: 143, stdout: "", stderr: "", timedOut: true }],
+      ["fails", down],
+      ["times out", timedOut],
     ])("limits every request, and a diagnostic that %s gives no queue", async (_name, expired) => {
       const clock = server(() => "PENDING", () => null);
-      const answer = runCommand.getMockImplementation();
-      runCommand.mockImplementation(async (cmd, args, opts) => (args.at(-1).includes("/api/ce/task?") ? answer(cmd, args, opts) : expired));
+      const answer = sonarGet.getMockImplementation();
+      sonarGet.mockImplementation(async (url, ...rest) => (url.includes("/api/ce/task?") ? answer(url, ...rest) : Promise.reject(expired)));
       expect(await wait(clock, { sonarqube: { ...baseConfig.sonarqube, timeouts: { analysis_ms: 70_000 } } }))
         .toEqual({ ok: false, status: "PENDING", timedOut: true, queue: null });
-      const limits = runCommand.mock.calls.map(([, args, opts]) => [args[args.indexOf("--max-time") + 1], opts.timeout]);
-      expect(limits).toEqual([["30", 30_000], ["10", 10_000], ["5", 5000], ["5", 5000]]); // polls: the 30s cap, then what is left
+      const limits = sonarGet.mock.calls.map(([, , timeoutMs]) => timeoutMs);
+      expect(limits).toEqual([30_000, 10_000, 5000, 5000]); // polls: the 30s cap, then what is left
     });
 
     it("reports a poll cut by the deadline as timed out", async () => {
       const clock = server(() => "PENDING", () => null);
-      runCommand.mockImplementation(async () => { await clock.sleep(); return { exitCode: 28, stdout: "", stderr: "" }; });
+      sonarGet.mockImplementation(async () => { await clock.sleep(); throw timedOut; });
       expect(await wait({ ...clock, timeoutMs: 1000 })).toMatchObject({ ok: false, timedOut: true, queue: null });
     });
 
-    const http = (code, body = "") => ({ exitCode: 0, stdout: `${body}\n${code}`, stderr: "" });
-    const [down, success] = [{ exitCode: 7, stdout: "", stderr: "" }, http(200, '{"task":{"status":"SUCCESS"}}')];
+    const success = http(200, '{"task":{"status":"SUCCESS"}}');
+    // One answer per request, in order: an Error is a request that never reached the server.
+    const replies = (...answers) => answers.forEach((a) => (a instanceof Error ? sonarGet.mockRejectedValueOnce(a) : sonarGet.mockResolvedValueOnce(a)));
     const retrying = { sonarqube: { ...baseConfig.sonarqube, max_scan_retries: 3 } };
 
     it.each([down, http(501), http(429)])("takes a transient failure as no answer yet: the next poll is the retry (%o)", async (failure) => {
       const clock = { now: () => 0, sleep: vi.fn(), log: vi.fn() };
-      runCommand.mockResolvedValueOnce(failure).mockResolvedValueOnce(failure).mockResolvedValueOnce(success);
+      replies(failure, failure, success);
       expect(await wait(clock, retrying)).toEqual({ ok: true, status: "SUCCESS" });
-      expect([runCommand.mock.calls.length, clock.sleep.mock.calls.length]).toEqual([3, 2]);
+      expect([sonarGet.mock.calls.length, clock.sleep.mock.calls.length]).toEqual([3, 2]);
     });
 
     it("times out at the bound on a server that stays unreachable, with no backoff of its own", async () => {
       const clock = server(() => "PENDING", () => null);
-      runCommand.mockResolvedValue(down);
+      sonarGet.mockRejectedValue(down);
       expect(await wait(clock, retrying)).toMatchObject({ ok: false, timedOut: true, queue: null });
-      expect([clock.now(), runCommand.mock.calls.length]).toEqual([600_000, 12]); // 10 polls, 2 diagnostics
+      expect([clock.now(), sonarGet.mock.calls.length]).toEqual([600_000, 12]); // 10 polls, 2 diagnostics
     });
 
     it("throws a permanent error of a poll at once", async () => {
-      runCommand.mockResolvedValue(http(404));
+      sonarGet.mockResolvedValue(http(404));
       await expect(wait({})).rejects.toThrow(/404/);
-      expect(runCommand).toHaveBeenCalledTimes(1);
+      expect(sonarGet).toHaveBeenCalledTimes(1);
     });
 
     it("recovers the token on a later poll, after a transient first read, then succeeds", async () => {
       const clock = server(() => "PENDING", () => null);
       recover.mockImplementation(async () => { await clock.sleep(); return { ok: true }; });
-      runCommand.mockResolvedValueOnce(down).mockResolvedValueOnce(http(401)).mockResolvedValueOnce(success);
+      replies(down, http(401), success);
       expect(await wait({ ...clock, timeoutMs: 70_000 })).toEqual({ ok: true, status: "SUCCESS" });
       // The request after the recovery is bounded like a poll: what was left, not eaten by the recovery.
-      expect(runCommand.mock.calls.map(([, , opts]) => opts.timeout)).toEqual([30_000, 10_000, 10_000]);
+      expect(sonarGet.mock.calls.map(([, , timeoutMs]) => timeoutMs)).toEqual([30_000, 10_000, 10_000]);
     });
 
     it("throws a second 401 with its message, and never starts a second recovery", async () => {
       recover.mockResolvedValue({ ok: true });
-      runCommand.mockResolvedValue(http(401));
+      sonarGet.mockResolvedValue(http(401));
       await expect(wait({})).rejects.toThrow(/even after auto-recovery/);
-      expect([runCommand.mock.calls.length, recover.mock.calls.length]).toEqual([2, 1]);
+      expect([sonarGet.mock.calls.length, recover.mock.calls.length]).toEqual([2, 1]);
     });
 
     it("does not let a recovery eat the bound, and the rest never exceeds it", async () => {
       const clock = server(() => "PENDING", () => null);
-      const answer = runCommand.getMockImplementation();
+      const answer = sonarGet.getMockImplementation();
       recover.mockImplementation(async () => { await clock.sleep(); return { ok: true }; });
-      runCommand.mockImplementation(answer).mockResolvedValueOnce(http(401));
+      sonarGet.mockImplementation(answer).mockResolvedValueOnce(http(401));
       expect(await wait({ ...clock, timeoutMs: 180_000 })).toMatchObject({ ok: false, timedOut: true });
       expect(clock.now()).toBe(240_000); // 60s of recovery, then exactly the bound
     });
 
     it("leaves other requests without a time limit", async () => {
-      runCommand.mockResolvedValue({ exitCode: 0, stdout: "{}\n200", stderr: "" });
+      sonarGet.mockResolvedValue(http(200, "{}"));
       await getQualityGateStatus(baseConfig);
-      const [, args, opts] = runCommand.mock.calls[0];
-      expect(args).not.toContain("--max-time");
-      expect(opts?.timeout).toBeUndefined();
+      expect(sonarGet.mock.calls[0][2]).toBe(0); // 0 = no time limit
     });
 
     it("hands over the server's error of a failed analysis", async () => {

@@ -14,6 +14,9 @@ export const isSonarcloudEnabled = (config) => config?.sonarcloud?.enabled === t
 /** A SonarCloud setting as written, trimmed; "" when it is blank or not a string. @returns {string} */
 export const sonarcloudSetting = (value) => (typeof value === "string" ? value.trim() : "");
 
+/** HU-5657: the SonarCloud host kj sends the code and the token to, without a trailing slash. */
+export const sonarcloudHost = (config) => sonarcloudSetting(config?.sonarcloud?.host).replace(/\/+$/, "") || "https://sonarcloud.io";
+
 /** A SonarCloud setting that must be written, trimmed; a missing one fails naming the key to set. */
 export function requiredSonarcloudSetting(value, key) {
   const text = sonarcloudSetting(value);
