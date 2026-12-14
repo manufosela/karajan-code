@@ -1,6 +1,9 @@
 // HU-5674: kj review walks roles.reviewer.fallback from the link that answered, never from its provider's name: a follow-up
 // goes on down the chain, a backup's AccountsExhaustedError leads on to the candidates, and auto_fallback false walks nothing.
 import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { AccountsExhaustedError } from "../../src/accounts/exhausted.js";
 import { createAgent } from "../../src/agents/index.js";
 import { runOneShotReview } from "../../src/review/one-shot-review.js";
@@ -17,17 +20,14 @@ const said = (logger, pattern) => logger.warn.mock.calls.flat().filter((line) =>
 // The host's link is skipped; agy (on g) and opencode (on its default) back up codex, pinned the legacy way (reviewer_options.model).
 const PIN = "gpt-legacy-pin";
 const CHAIN = { provider: "claude", fallback: { provider: "agy", model: "g", fallback: { provider: "opencode" } } };
-
 function review({ agents, fallback = CHAIN, autoFallback, statuses = authenticated("agy", "opencode", "copilot") }) {
-  const [calls, logger] = [[], createNoopLogger()];
+  const [calls, logger, projectDir] = [[], createNoopLogger(), mkdtempSync(join(tmpdir(), "kj-reviewer-chain-"))];
   const createAgentFn = (who, cfg) => { calls.push([who, createAgent(who, cfg).getRoleModel("reviewer")]); return agents[who]; };
   const config = { roles: { coder: { provider: "claude" }, reviewer: { provider: "codex", fallback } }, reviewer_options: { auto_fallback: autoFallback, model: PIN } };
-  return { calls, logger, run: runOneShotReview({ diff: "diff --git a/x.js b/x.js\n+const ok = true;\n", config, logger, hostAgent: "claude", createAgentFn, candidateStatusFn: async () => statuses, persist: false }) };
+  return { calls, logger, run: runOneShotReview({ diff: "diff --git a/x.js b/x.js\n+const ok = true;\n", config, logger, projectDir, hostAgent: "claude", createAgentFn, candidateStatusFn: async () => statuses, persist: false }).finally(() => rmSync(projectDir, { recursive: true, force: true })) };
 }
-
 it.each([[QUOTA, true], [{ ok: false, error: "429 rate limit exceeded" }, true], [quotaAnswerOf(EXHAUSTED), true], [{ ok: false, error: "401 Unauthorized" }, false], [{ ok: true, output: "{}" }, false]])(
   "outOfQuota(%j) is %s", (answer, expected) => expect(outOfQuota(answer)).toBe(expected));
-
 describe("kj review walks the reviewer's configured backups from whoever answered (HU-5674)", () => {
   it.each([
     ["agy; the follow-up returns a quota error", CHAIN.fallback, { agy: [verdict(false, [GHOST]), QUOTA] }, [["agy", "g"]]],
