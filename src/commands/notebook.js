@@ -13,6 +13,7 @@ import { excludeLocalArtifacts } from "../review/gate-gitignore.js";
 
 const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent };
 const ROLES = ["coder", "reviewer", "solomon"];
+const READ_ONLY_PROVIDERS = ["claude", "codex", "agy"]; // their reviewTask enforces read-only: claude pins --tools, codex runs --sandbox read-only, agy keeps tool prompts denied; aider and the rest may write
 const KINDS = [["use_cases", "Use cases"], ["corner_cases", "Corner cases"], ["security", "Security"], ["rules", "Applicable rules"]];
 const MAX_ITEM = 500; // a longer item fails its turn: kj never truncates one, so two items alike up to the limit stay two
 const TURN_SHAPE = `{"agree": boolean, "use_cases": [string], "corner_cases": [string], "security": [string], "rules": [string]} (each string at most ${MAX_ITEM} characters)`;
@@ -35,8 +36,8 @@ export async function notebookCommand({ config, logger, flags = {}, deps = {} })
     return { ok: true, applies: false, card: card.huId };
   }
   const panel = ROLES.map((role) => ({ role, ...resolveRole(config, role) }));
-  const missing = panel.find((s) => !s.provider);
-  if (missing) return refuse(logger, `no agent resolves for the ${missing.role}: set roles.${missing.role}.provider`);
+  const unfit = panel.find((s) => !READ_ONLY_PROVIDERS.includes(s.provider)); // unset, or an agent whose turn could write
+  if (unfit) return refuse(logger, `the ${unfit.role}'s agent is ${unfit.provider ?? "unset"}: a notebook turn runs only where read-only is enforced, so set roles.${unfit.role}.provider to one of ${READ_ONLY_PROVIDERS.join(", ")}`);
   try { await d.assertAgentsAvailable([...new Set(panel.map((s) => s.provider))]); } catch (err) { return refuse(logger, err.message); }
   const notebook = await openNotebook(projectDir, card).catch((err) => ({ error: err.message }));
   if (notebook.error) return refuse(logger, `${card.huId}: kj cannot open its notebook: ${notebook.error}`);
@@ -112,7 +113,7 @@ async function debate({ config, logger, deps, card, panel, notebook }) {
   return stop(logger, notebook, card, `no agreement between the coder, the reviewer and Solomon after ${MAX_ROUNDS} rounds: the debate stays in ${notebook.path}`);
 }
 
-/** One turn under its panel role, so the adapter runs the model configured for it, always on the read-only path (reviewTask): what others wrote in the card or the notebook can never make it write or run a command. */
+/** One turn under its panel role, so the adapter runs the model configured for it, always on the read-only path (reviewTask, enforced by each of READ_ONLY_PROVIDERS): what others wrote in the card or the notebook can never make it write or run a command. */
 async function askTurn({ config, logger, deps, card, signerOf, notebook }) {
   const { role, provider, model } = signerOf;
   const agent = deps.createAgent(provider, withRoleModel(config, role, provider, model), logger);
