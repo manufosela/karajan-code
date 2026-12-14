@@ -14,6 +14,15 @@ export const ASSIGNABLE_ROLES = [
 
 export const VALID_PROVIDERS = KNOWN_AGENTS.map((a) => a.name);
 
+/** HU-5688: the providers a role falls over to, in declared order (fallback of a fallback...). */
+function backupChain(roleConfig) {
+  const chain = [];
+  for (let link = roleConfig?.fallback; link?.provider; link = link.fallback) chain.push(link.provider);
+  return chain;
+}
+
+const providerCell = (a) => [a.provider, ...a.backups].join(" -> ");
+
 export function listAgents(config, sessionOverrides = {}, projectConfig = null) {
   return ASSIGNABLE_ROLES.map((role) => {
     const resolved = resolveRole(config, role);
@@ -24,6 +33,7 @@ export function listAgents(config, sessionOverrides = {}, projectConfig = null) 
     else if (projectProvider) scope = "project";
     return {
       role,
+      backups: backupChain(config?.roles?.[role]),
       provider: sessionProvider || resolved.provider || "-",
       model: resolved.model || "-",
       scope
@@ -123,12 +133,12 @@ export async function agentsCommand({ config, subcommand, role, provider, local:
   const projectConfig = await loadProjectConfig();
   const agents = listAgents(config, {}, projectConfig);
   const roleWidth = Math.max(...agents.map((a) => a.role.length), 4);
-  const provWidth = Math.max(...agents.map((a) => a.provider.length), 8);
+  const provWidth = Math.max(...agents.map((a) => providerCell(a).length), 8);
   const scopeWidth = Math.max(...agents.map((a) => a.scope.length), 5);
   console.log(`${"Role".padEnd(roleWidth)}  ${"Provider".padEnd(provWidth)}  ${"Scope".padEnd(scopeWidth)}  Model`);
   console.log("-".repeat(roleWidth + provWidth + scopeWidth + 14));
   for (const a of agents) {
-    console.log(`${a.role.padEnd(roleWidth)}  ${a.provider.padEnd(provWidth)}  ${a.scope.padEnd(scopeWidth)}  ${a.model}`);
+    console.log(`${a.role.padEnd(roleWidth)}  ${providerCell(a).padEnd(provWidth)}  ${a.scope.padEnd(scopeWidth)}  ${a.model}`);
   }
   return agents;
 }

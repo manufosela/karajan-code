@@ -10,7 +10,9 @@ import { exists, ensureDir } from "../utils/fs.js";
 import { ensureContractBlockPresent, ensureGateTrackable, excludeLocalArtifacts, PERSONAL_EXCLUDES } from "../review/gate-gitignore.js";
 import { getKarajanHome } from "../utils/paths.js";
 import { getTemplatesRoot } from "../utils/templates-root.js";
-import { detectAvailableAgents } from "../utils/agent-detect.js";
+import { detectAvailableAgents, detectHostAgent } from "../utils/agent-detect.js";
+import { resolveRole, resolveTester } from "../config/role-resolver.js";
+import { pickThirdParty } from "../review/solomon-arbitration.js";
 import { createWizard, isTTY } from "../utils/wizard.js";
 import { detectRulesync } from "../utils/rulesync.js";
 import { offerRulesyncAdoption } from "../utils/rulesync-adopt.js";
@@ -169,6 +171,46 @@ async function askPerRoleProviders(wizard, available, config, { coder, reviewer 
 }
 
 /**
+ * HU-5688: the roles that get a backup offer, each on the agent its own command runs it on (kj test's tester
+ * through resolveTester, kj solomon's arbiter through pickThirdParty over the agents installed here), and the
+ * agents never proposed: its own, and the ones its run skips as a backup (the coder's for the reviewer and the
+ * tester, the host for the reviewer and Solomon, the reviewer for Solomon). No agent runs the role: primary null.
+ */
+async function fallbackRoles(config, available, host) {
+  const [coder, reviewer] = [resolveRole(config, "coder").provider, resolveRole(config, "reviewer").provider];
+  const solomon = await pickThirdParty({ config, hostAgent: host, reviewers: [reviewer], detectAgents: async () => available });
+  const role = (key, primary, skipped) => ({ key, primary, exclude: new Set([primary, ...skipped]) });
+  return [
+    role("coder", coder, []),
+    role("reviewer", reviewer, [coder, host]),
+    role("planner", resolveRole(config, "planner").provider, []),
+    role("tester", resolveTester(config).provider, [coder]),
+    role("solomon", solomon, [reviewer, host]),
+  ];
+}
+
+/**
+ * HU-5688: one role's backup question. With nothing to back up, or no agent its run would take as a backup, it asks
+ * nothing and drops any backup saved before, as the "No fallback" answer does.
+ */
+async function askRoleFallback(wizard, available, roleConfig, role, maxHours, logger) {
+  const opts = [{ label: "No fallback (hibernate)", value: "__none__", available: true }];
+  for (const a of available) {
+    if (role.exclude.has(a.name)) continue;
+    opts.push({ label: a.name, value: a.name, available: true });
+  }
+  const eligible = Boolean(role.primary) && opts.length > 1;
+  const choice = eligible ? await wizard.select(`  Fallback for ${role.key} when ${role.primary} runs out of credits:`, opts) : "__none__";
+  if (choice === "__none__") {
+    delete roleConfig.fallback;
+    logger.info(`    -> ${role.key}: no fallback (${eligible ? "will hibernate" : "no eligible backup"})`);
+  } else {
+    roleConfig.fallback = { provider: choice, max_wait_hours: maxHours };
+    logger.info(`    -> ${role.key}: ${role.primary} → ${choice} (after ${maxHours}h)`);
+  }
+}
+
+/**
  * KJC-TSK-0415: Plan B — fallback chain. Cuando el provider primario se
  * queda sin créditos (QUOTA_EXHAUSTED_DAILY/MONTHLY) y el cooldown excede
  * max_wait_hours, Brain switchea al fallback en vez de hibernar.
@@ -176,7 +218,7 @@ async function askPerRoleProviders(wizard, available, config, { coder, reviewer 
  * Solo pregunta si hay >= 2 providers disponibles (sin alternativas reales
  * no tiene sentido el fallback).
  */
-async function askFallbackChain(wizard, available, config, { coder, reviewer }, logger) {
+async function askFallbackChain(wizard, available, config, logger, host = detectHostAgent()) {
   if (available.length < 2) return;
 
   logger.info("");
@@ -191,26 +233,9 @@ async function askFallbackChain(wizard, available, config, { coder, reviewer }, 
   const maxHours = Number.parseFloat(maxHoursRaw) || 12;
 
   config.roles = config.roles || {};
-  const KEY_ROLES = [
-    { key: "coder", label: "coder", primary: coder },
-    { key: "reviewer", label: "reviewer", primary: reviewer },
-    { key: "planner", label: "planner", primary: coder },
-  ];
-  for (const role of KEY_ROLES) {
+  for (const role of await fallbackRoles(config, available, host)) {
     config.roles[role.key] = config.roles[role.key] || {};
-    const opts = [{ label: "No fallback (hibernate)", value: "__none__", available: true }];
-    for (const a of available) {
-      if (a.name === role.primary) continue;
-      opts.push({ label: a.name, value: a.name, available: true });
-    }
-    const choice = await wizard.select(`  Fallback for ${role.label} when ${role.primary} runs out of credits:`, opts);
-    if (choice === "__none__") {
-      delete config.roles[role.key].fallback;
-      logger.info(`    -> ${role.key}: no fallback (will hibernate)`);
-    } else {
-      config.roles[role.key].fallback = { provider: choice, max_wait_hours: maxHours };
-      logger.info(`    -> ${role.key}: ${role.primary} → ${choice} (after ${maxHours}h)`);
-    }
+    await askRoleFallback(wizard, available, config.roles[role.key], role, maxHours, logger);
   }
 }
 
@@ -432,7 +457,7 @@ async function runWizard(config, logger) {
       ));
     await askPerRoleProviders(wizard, available, config, { coder, reviewer }, logger, advancedRouting);
     if (advancedRouting) {
-      await askFallbackChain(wizard, available, config, { coder, reviewer }, logger);
+      await askFallbackChain(wizard, available, config, logger);
     }
     await askMethodology(wizard, config, logger);
     await askLanguages(wizard, config, logger);
@@ -1058,6 +1083,7 @@ export async function initCommand({ logger, flags = {} }) {
 export const __test__ = {
   askAgents,
   askPerRoleProviders,
+  askFallbackChain,
   askMethodology,
   askLanguages,
   askGitAutomation,
