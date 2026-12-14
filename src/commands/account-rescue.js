@@ -72,4 +72,8 @@ export function rescueAction({ provider, remove, ...flags }, opts, print) {
   const rules = mergeRules(stored, given);
   setRescue(provider, { key, rules }, { home });
   print(`✓ rescue rules for ${provider}: ${describeRules(rules)}; key set`);
+  // HU-5673: a new key with no budget spends on the API without a ceiling; say so and how to cap it.
+  if (fresh !== null && rules.dailyBudget === undefined && rules.monthlyBudget === undefined) {
+    print(`! the API spend on the ${provider} rescue key is uncapped: cap it with --daily <usd> and/or --monthly <usd>`);
+  }
 }

@@ -10,7 +10,7 @@ import { rescueDecision, rescueFor, rescueKey } from "./rescue.js";
 const KEY_VAR = { claude: "ANTHROPIC_API_KEY", codex: "OPENAI_API_KEY" };
 
 /** USD the provider's rescue key cost today and this month (UTC, like the usage files). */
-function spentOn(provider, now, home) {
+export function spentOn(provider, now, home) {
   const iso = now.toISOString();
   const calls = readUsage(iso.slice(0, 7), { home }).filter((c) => c.rescue === true && c.provider === provider);
   const sum = (list) => list.reduce((total, c) => total + (Number.isFinite(c.costUsd) ? c.costUsd : 0), 0);
