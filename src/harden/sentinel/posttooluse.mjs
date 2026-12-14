@@ -7,7 +7,7 @@ import process from "node:process";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
-import { CODE, TESTS, ROOT, boardCardOf, branchOf, enterLane, insideRepo, laneFor, laneTop, load, save, session } from "./sentinel-lib.mjs";
+import { CODE, TESTS, ROOT, boardCardOf, branchOf, enterLane, insideRepo, laneFor, laneTop, load, recordFor, save, session } from "./sentinel-lib.mjs";
 import { remindersFor } from "./sentinel-reminders.mjs";
 import { traceHost } from "./sentinel-activity.mjs";
 // HU-5590: the branch size as kj pr-size reports it, code and tests apart, each against its own
@@ -293,7 +293,8 @@ process.stdin.on("end", () => {
     // ADR 0034 (KJC-TSK-1245): a write in another lane is recorded under that lane, relative to it,
     // so the Stop gate judges it with that lane's branch and tree.
     const top = laneFor(file);
-    const rec = top === laneTop() ? s : (((s.lanes ||= {})[top]) ||= { edited_sources: [], edited_tests: [] });
+    // HU-5669: one lane, one record, whatever cwd the write came from.
+    const rec = recordFor(s, top);
     const rel = relative(top, file).replaceAll("\\", "/");
     // KJC-BUG-0279 (#1981): a file outside the repository is not one of its sources.
     const inside = insideRepo(rel);
@@ -303,6 +304,7 @@ process.stdin.on("end", () => {
     };
     const bucket = inside ? bucketOf() : null;
     if (bucket && !bucket.includes(rel)) bucket.push(rel);
+    if (bucket && rec === s) s.top ||= top;
     // KJC-TSK-0910: the branch size while it is written, with the CI budget
     // (kj pr-size), said once per threshold crossed. Context, never a block.
     let sizeNote = null;

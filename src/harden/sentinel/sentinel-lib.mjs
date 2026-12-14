@@ -342,24 +342,93 @@ export const violations = (rec, branch, pending = pendingMoves(rec), top = laneT
   const s = rec && { edited_sources: notIgnored((rec.edited_sources || []).filter(insideRepo), top), edited_tests: (rec.edited_tests || []).filter(insideRepo) };
   if (!s || !s.edited_sources.length) return v;
   if (bootstrapPhase()) return v;
-  if (!holdsPendingSource(s.edited_sources, top, laneBases(top, branch))) return v;
+  const bases = laneBases(top, branch);
+  if (!holdsPendingSource(s.edited_sources, top, bases)) return v;
   if (BASE_BRANCHES.has(branch)) { if (baseHoldsWork(s.edited_sources, top)) v.push("Fuentes editadas en la rama base '" + branch + "' — crea una rama: git checkout -b feat/<CARD-ID>-descripcion"); }
   else if (branch && !CARD.test(branch)) v.push("La rama '" + branch + "' no referencia ninguna card — usa feat/<CARD-ID>-descripcion (y una card VIVA en el board)");
-  if (!s.edited_tests.length && sessionAddsCode(s, top)) v.push("Fuentes editadas sin tocar un solo test (" + s.edited_sources.join(", ") + ") — escribe o actualiza el test que prueba el cambio");
+  if (!s.edited_tests.length && sessionAddsCode(s, top, bases)) v.push("Fuentes editadas sin tocar un solo test (" + s.edited_sources.join(", ") + ") — escribe o actualiza el test que prueba el cambio");
   return v;
 };
-// KJC-TSK-0795 AC1: deleting code adds no behavior to test — a session whose
-// source edits only REMOVED lines owes no test. Unreadable git = conservative
-// (the violation stands): a gate must never stand down on a shrug.
-const sessionAddsCode = (s, top) => {
+// HU-5669 (#5666): the tree the session's own record is relative to. It is fixed by the first
+// write recorded there, so a later cwd (EnterWorktree, a call from the main checkout) never
+// splits one lane's record in two; an older state without it keeps today's lane.
+export const ownTop = (s) => s?.top ?? laneTop();
+// The record a write landing in lane `top` belongs to: that lane's if the session already keeps
+// one, else its own when `top` is its tree, else a new one for that lane (ADR 0034).
+export const recordFor = (s, top) => {
+  if (s.lanes?.[top]) return s.lanes[top];
+  if (top === ownTop(s)) return s;
+  return ((s.lanes ||= {})[top] = { edited_sources: [], edited_tests: [] });
+};
+// The session's own record judged in its tree with that tree's branch; a tree already removed
+// (HU-4112) has nothing left to judge but the board moves it owes.
+export const ownViolations = (s) => {
+  const top = ownTop(s);
+  return existsSync(top) ? violations(s, branchOf(top), pendingMoves(s), top) : pendingMoves(s).map(pendingText);
+};
+// Git run over the recorded paths (literal pathspecs); null when git fails, never a guess.
+const gitOver = (top, args, files) => {
+  const r = spawnSync("git", ["--literal-pathspecs", "-C", top, ...args, "--", ...files], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+};
+// Where the pending work is measured from: where each lane base meets HEAD (committed work
+// counts), or HEAD only when there is no base. A base git cannot meet HEAD from (a shallow
+// clone, an unrelated history) is null: what the branch committed is unknown, never HEAD.
+const mergeBase = (top, base) => {
+  const r = spawnSync("git", ["-C", top, "merge-base", base, "HEAD"], { encoding: "utf8" });
+  return r.status === 0 && r.stdout.trim() !== "" ? r.stdout.trim() : null;
+};
+const workRefs = (top, bases) => (bases.length ? bases.map((b) => mergeBase(top, b)) : ["HEAD"]);
+// HU-5669 (#5666): whitespace changes no program only in a JS/TS source (another kind's is not
+// known here: Python's indentation, a heredoc) where, in neither version, a string may span lines
+// (a template literal, a triple quote, a line ending in a backslash) or JSX keeps the spaces in
+// its text and attributes; nor when a hashbang leaves or reaches the first byte.
+const WS_KINDS = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+const WS_HELD = /`|"""|'''|\\$|<\/|\/>/m;
+// The lines that make the program: blank ones dropped, each trimmed and, with no quote or slash
+// on it (a string, a regex) to hold spaces in a value, each run of spaces and tabs read as one.
+const programLines = (t) => t.split("\n").map((l) => l.trim()).filter(Boolean)
+  .map((l) => (/["'/]/.test(l) ? l : l.replaceAll(/[ \t]+/g, " "))).join("\n");
+// Both versions read (a path missing from either is no whitespace edit), the same program but for whitespace.
+const sameProgram = (a, b) => a !== null && b !== null && !WS_HELD.test(a) && !WS_HELD.test(b)
+  && a.startsWith("#!") === b.startsWith("#!") && programLines(a) === programLines(b);
+const refText = (top, ref, file) => {
+  const r = spawnSync("git", ["-C", top, "show", ref + ":" + file], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout : null;
+};
+const treeText = (top, file) => { try { return readFileSync(join(top, file), "utf8"); } catch { return null; } };
+// The index version (`git show :<path>`, null when the index lacks the path) is what a plain
+// `git commit` takes whatever the working tree reads, so a source is judged in both.
+const indexText = (top, file) => refText(top, "", file);
+const VERSIONS = [{ cached: ["--cached"], text: indexText }, { cached: [], text: treeText }];
+// One source measured from `ref`: code unless, in each version, it only removes lines
+// (KJC-TSK-0795 AC1) or is the same program but for whitespace (above). A binary one is code.
+const fileAddsCode = (top, ref, file) => VERSIONS.some(({ cached, text }) => {
+  const stat = gitOver(top, ["diff", "--numstat", ...cached, ref], [file]);
+  if (stat === null || stat.startsWith("-")) return true;
+  return Number.parseInt(stat, 10) > 0
+    && (!WS_KINDS.test(file) || !sameProgram(refText(top, ref, file), text(top, file)));
+});
+// A recorded path new to the branch, whatever its size (an empty module still changes what
+// resolves; a rename is a new path): untracked, or absent at `ref` but held by the index (what a
+// plain `git commit` takes, its working copy removed or not) or the working tree. A git failure
+// counts as one.
+const addsPaths = (top, ref, files) => gitOver(top, ["ls-files", "--others", "--exclude-standard"], files) !== ""
+  || VERSIONS.some(({ cached }) => gitOver(top, ["diff", "--name-only", "--diff-filter=A", "--no-renames", ...cached, ref], files) !== "");
+// Neither version differs from `ref` (a recorded path git never held; measured from HEAD, work
+// already committed), or git fails: no edit is left for an exemption to judge, the violation
+// stands. An edit in one version only (staged, its working copy back at `ref`) is judged above.
+const holdsNothing = (top, ref, files) => VERSIONS.every(({ cached }) => !gitOver(top, ["diff", "--numstat", ...cached, ref], files));
+// KJC-TSK-0795 AC1: deleting code adds no behavior to test — a session whose source edits only
+// REMOVED lines owes no test. HU-5669 (#5666): nor does one whose edits only change whitespace
+// no program reads (above). A new file is code, checked before either exemption. Unreadable
+// git, or a base it cannot meet HEAD from, = conservative (the violation stands): a gate must
+// never stand down on a shrug.
+const sessionAddsCode = (s, top, bases = []) => {
   const files = s.edited_sources || [];
-  // _git builds a shell string: any path outside a strict charset stays out of
-  // it — and the gate stays ARMED for it (conservative, and injection-proof).
   if (files.some((f) => !/^[A-Za-z0-9._/-]+$/.test(f))) return true;
-  const stat = _git("diff HEAD --numstat -- " + files.join(" "), top);
-  if (!stat) return true;
-  return stat.split(String.fromCharCode(10)).some((l) => {
-    const a = l.trim().replaceAll(String.fromCharCode(9), " ").split(" ").filter(Boolean)[0];
-    return a === "-" || Number(a) > 0;
-  });
+  const refs = workRefs(top, bases);
+  if (refs.includes(null)) return true;
+  return refs.some((ref) => addsPaths(top, ref, files) || holdsNothing(top, ref, files)
+    || files.some((f) => fileAddsCode(top, ref, f)));
 };
