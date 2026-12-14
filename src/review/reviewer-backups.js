@@ -21,6 +21,12 @@ export const outOfQuota = (answer) => !answer?.ok && (Boolean(answer?.thrown) ||
 /** False with reviewer_options.auto_fallback: false, which turns every reviewer failover off: no backup, no candidate. */
 export const autoFallbackOn = (config) => config?.reviewer_options?.auto_fallback ?? true;
 
+/**
+ * Without reviewer_options.model, the declared reviewer's legacy pin, which getRoleModel falls back to when the role pins
+ * no model (a codex model name means nothing to opencode): any other reviewer runs on its own model or its provider's default.
+ */
+export const withoutLegacyPin = (config) => ({ ...config, reviewer_options: { ...config?.reviewer_options, model: null } });
+
 const authorOf = (provider, { hostAgent, coder }) => {
   if (provider === hostAgent) return "host";
   return provider === coder ? "panel coder" : null;
@@ -65,7 +71,7 @@ async function walkBackups({ answer, from, backups, attempt, logger }) {
 export function reviewerChain(config, { reviewer, hostAgent, coder, logger }) {
   let links;
   const linksOf = () => (links ??= [...reviewerBackups(config, { hostAgent, coder, logger })]
-    .map((link, i) => ({ ...link, at: i + 1, config: withRoleModel(config, "reviewer", link.provider, link.model) })));
+    .map((link, i) => ({ ...link, at: i + 1, config: withoutLegacyPin(withRoleModel(config, "reviewer", link.provider, link.model)) })));
   function* after(link) {
     if (Number.isInteger(link.at)) yield* linksOf().slice(link.at);
   }

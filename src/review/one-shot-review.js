@@ -27,7 +27,7 @@ import { detectWorkspace } from "./workspace.js";
 import { branchOf } from "./correction-rounds.js";
 import { candidateStatus, pickQuotaFallback, formatCandidateMenu, reviewerFailureMessage } from "./reviewer-fallback.js";
 import { recordRoleActing } from "./active-panel.js";
-import { autoFallbackOn, outOfQuota, quotaAnswerOf, reviewerChain } from "./reviewer-backups.js";
+import { autoFallbackOn, outOfQuota, quotaAnswerOf, reviewerChain, withoutLegacyPin } from "./reviewer-backups.js";
 import { projectFileReader, splitFindings, unanchoredNote } from "./unanchored-findings.js";
 import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 import { batchDiff, MAX_REVIEW_BATCHES } from "./diff-batches.js";
@@ -70,9 +70,9 @@ function noCrossReviewerMessage(config, hostAgent = "unknown") {
 const needsQuotaFailover = (result, config) =>
   outOfQuota(result) && autoFallbackOn(config);
 
-// The role's model pin belongs to the declared provider (a codex model name means nothing to
-// copilot): any other reviewer runs on its own default model.
-const withoutModelPin = (config) => ({ ...config, roles: { ...config?.roles, reviewer: { ...config?.roles?.reviewer, model: null } } });
+// The role's model pins, roles.reviewer.model and the legacy reviewer_options.model, belong to the declared provider
+// (a codex model name means nothing to copilot): any other reviewer runs on its own default model.
+const withoutModelPin = (config) => withoutLegacyPin({ ...config, roles: { ...config?.roles, reviewer: { ...config?.roles?.reviewer, model: null } } });
 
 // HU-4837: a rejection that holds only findings that do not anchor.
 const onlyUnanchored = (split) => split.blocking.length === 0 && split.unanchored.length > 0;
