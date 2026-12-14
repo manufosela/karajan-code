@@ -28,6 +28,7 @@ import { mountWallPanel } from './wall-panel.js';
 import { mountMailPanel } from './mail-panel.js';
 import { panelCells } from './governance-card.js';
 import { factoryHref, noticeTitle, panelEvery, rememberView, viewHref, viewOf, viewSwitch } from './view-mode.js';
+import { benchFrames, createProbe } from './bench.js';
 import { EVENT_BUSY_MS, INPUT_BUSY_MS, MAX_PIXEL_RATIO, createPacer, shadowDue } from './frame-pace.js';
 
 // KJC-TSK-1892: the list view starts no 3D; switching reloads the page so nothing of it stays running.
@@ -238,6 +239,20 @@ function drawGovernance(panel, quota) {
 }
 
 /**
+ * KJC-TSK-1934 (ADR 0081 phase 0): with ?bench=N, a probe of the first N frames the loop draws that
+ * publishes their summary once; null without ?bench, so nothing is measured.
+ */
+function benchProbe() {
+  const frames = benchFrames(location.search);
+  if (frames === 0) return null;
+  return createProbe(frames, (summary) => {
+    globalThis.__stageBench = summary;
+    // eslint-disable-next-line no-console -- the one opt-in line a script reads (npm run bench:stage)
+    console.info('[kj-stage bench]', JSON.stringify(summary));
+  });
+}
+
+/**
  * KJC-TSK-1613: draws `project`'s factory until `signal` aborts; then its events, timers and
  * frames stop and its renderer lets the canvas go.
  */
@@ -258,6 +273,8 @@ async function start(signal) {
   // KJC-TSK-1893: 30 frames a second while something moves, about 6 at rest; the opening settles at full pace.
   const pacer = createPacer();
   pacer.wake(performance.now(), EVENT_BUSY_MS);
+  const probe = benchProbe();
+  if (still && probe) probe.cannot('reduced motion: the stage draws no frame loop to measure');
   // KJC-BUG-0578: the factory's mailbox at the front right of its hall, lit while handoffs wait.
   const mailbox = createMailbox();
   scene.scene.add(mailbox.group);
@@ -330,8 +347,11 @@ async function start(signal) {
     if (signal.aborted) return;
     requestAnimationFrame(frame);
     if (!pacer.due(ms, document.hidden)) return;
+    // KJC-TSK-1934 (ADR 0081 phase 0): the whole frame, update and render, is what the budget counts.
+    const t0 = probe ? performance.now() : 0;
     play(ms);
     scene.render();
+    probe?.record({ calls: scene.renderer.info.render.calls, triangles: scene.renderer.info.render.triangles, cpuMs: performance.now() - t0 });
   };
   if (!still) requestAnimationFrame(frame);
 }
