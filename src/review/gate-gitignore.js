@@ -107,6 +107,7 @@ const LOCAL_ARTIFACTS = [
   ".karajan/reviews/",
   ".karajan/steward/",
   ".karajan/plans/",
+  ".karajan/notebooks/",          // HU-5699: the pair notebook is the lane's, never a commit's
 ];
 
 // HU-5001: in personal mode the whole of .karajan/ is the clone's; nothing of it travels.

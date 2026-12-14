@@ -63,36 +63,36 @@ export class CodexAgent extends BaseAgent {
   async reviewTask(task) {
     const role = task.role || "reviewer";
     const model = this.getRoleModel(role);
-    return this._exec(task, model, role);
+    return this._exec(task, model, role, true);
   }
 
-  async _exec(task, model, role) {
+  async _exec(task, model, role, readOnly = role === "reviewer") {
     // KJC-BUG-0143 (campo, issue #1471): codex exec >= 0.146 rechaza
     // --full-auto ("unexpected argument"); el auto-approve moderno para un
     // coder que escribe es --sandbox workspace-write. Los CLIs antiguos no
     // conocen --sandbox: si lo rechazan, se reintenta con el flag legacy.
-    const autoApprove = role !== "reviewer" && this.isAutoApproveEnabled(role);
-    const res = await this._execOnce(task, model, role, { autoApprove, legacyAutoFlag: false });
-    // HU-5195: the reviewer always runs with --sandbox read-only; there is no
+    const autoApprove = !readOnly && this.isAutoApproveEnabled(role);
+    const res = await this._execOnce(task, model, { autoApprove, legacyAutoFlag: false, readOnly });
+    // HU-5195, HU-5699: every reviewTask, whatever its role, runs with --sandbox read-only; there is no
     // retry without it (the user's config would decide), an old CLI fails loudly.
-    if (!res.ok && role === "reviewer" && /unexpected argument '--sandbox'/.test(res.error || "")) {
-      return { ...res, error: "codex CLI does not support --sandbox read-only, which the reviewer requires: update the codex CLI" };
+    if (!res.ok && readOnly && /unexpected argument '--sandbox'/.test(res.error || "")) {
+      return { ...res, error: "codex CLI does not support --sandbox read-only, which a review requires: update the codex CLI" };
     }
     if (!res.ok && autoApprove && /unexpected argument '--sandbox'/.test(res.error || "")) {
       this.logger?.warn("codex CLI sin --sandbox — reintentando con el flag legacy --full-auto");
-      return this._execOnce(task, model, role, { autoApprove, legacyAutoFlag: true });
+      return this._execOnce(task, model, { autoApprove, legacyAutoFlag: true, readOnly });
     }
     return res;
   }
 
-  async _execOnce(task, model, role, { autoApprove, legacyAutoFlag }) {
+  async _execOnce(task, model, { autoApprove, legacyAutoFlag, readOnly }) {
     const args = ["exec", "--skip-git-repo-check"];
     if (model) args.push("--model", model);
     if (autoApprove) {
       if (legacyAutoFlag) args.push("--full-auto");
       else args.push("--sandbox", "workspace-write");
     }
-    if (role === "reviewer") args.push("--sandbox", "read-only");
+    if (readOnly) args.push("--sandbox", "read-only");
     args.push("-");
     const res = await this.runCommand(resolveBin("codex"), args, {
       onOutput: task.onOutput,

@@ -88,14 +88,11 @@ describe("CodexAgent", () => {
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("--full-auto"));
     });
 
-    it("reviewer on an old CLI without --sandbox fails clearly, never runs without it (HU-5195)", async () => {
+    it.each([["reviewer", {}], ["notebook-coder", { coder_options: { auto_approve: true } }], ["solomon", { coder_options: { auto_approve: true } }]])("reviewTask as %s runs only under --sandbox read-only, never workspace-write: an old CLI without it fails clearly, never retried (HU-5195, HU-5699)", async (role, override) => {
       runCommand.mockResolvedValue({ exitCode: 2, stdout: "", stderr: "error: unexpected argument '--sandbox' found" });
-      const result = await new CodexAgent("codex", baseConfig, logger).reviewTask({ prompt: "t", role: "reviewer" });
-      expect(result.ok).toBe(false);
-      expect(result.error).toMatch(/update the codex CLI/);
-      expect(runCommand).toHaveBeenCalledTimes(1);
-      const args = runCommand.mock.calls[0][1];
-      expect(args[args.indexOf("--sandbox") + 1]).toBe("read-only");
+      const result = await new CodexAgent("codex", { ...baseConfig, ...override }, logger).reviewTask({ prompt: "t", role });
+      expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/--sandbox read-only, which a review requires: update the codex CLI/) });
+      expect(runCommand.mock.calls.map(([, args]) => args)).toEqual([["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"]]);
     });
 
     it("does NOT retry on unrelated errors or when the flag was never sent", async () => {

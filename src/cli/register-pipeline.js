@@ -4,6 +4,7 @@ import { configCommand } from "../commands/config.js";
 import { checkSecretsCommand } from "../config/secrets.js";
 import { codeCommand } from "../commands/code.js";
 import { testAuthorCommand } from "../commands/test-author.js";
+import { notebookCommand } from "../commands/notebook.js";
 import { retire } from "./retired-commands.js";
 import { tournamentCommand } from "../commands/tournament.js";
 import { resolveTaskInput } from "../utils/task-file.js";
@@ -102,6 +103,12 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--task-file <path>", "With --retry: a file with the findings, instead of the last review's")
     .option("--brief", "For the agent that orchestrates: no live stream")
     .action(async (flags) => withConfig(pkgVersion, "test", flags, ({ config, logger }) => testAuthorCommand({ config, logger, flags })));
+
+  // HU-5699: the pair notebook, the card's contract agreed by the panel before the tests.
+  program.command("notebook")
+    .description("Have the coder, the reviewer and Solomon agree a card's contract (use cases, corner cases, security, rules) before its tests")
+    .requiredOption("--card <ref>", "Card/HU whose contract the panel agrees")
+    .action(async (flags) => withConfig(pkgVersion, "notebook", flags, ({ config, logger }) => notebookCommand({ config, logger, flags })));
 
   // AB-E (KJC-TSK-0651): third-AI arbitration for the v4 environment.
   program

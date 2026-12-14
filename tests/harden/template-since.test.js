@@ -41,7 +41,8 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 // Changing a hook template means bumping its TEMPLATE_SINCE to the release that ships it, and updating
 // the hash pinned here: a judge older than that release cannot render the new template.
 describe("TEMPLATE_SINCE", () => {
-  it.each([["pre-push", "5.41.0", "d1a79ab508d60d38098fe2f01c8efce51d1586ed63f5d3fea97fbfa08d51fd12"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
+  it.each([["pre-push", "5.41.0", "d1a79ab508d60d38098fe2f01c8efce51d1586ed63f5d3fea97fbfa08d51fd12"],
+    ["pre-commit", "5.54.0", "10e3081d84998ae8693f0978c71e509f5e3bb962d2ef1b83d1a6e46b8b5c4846"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
     expect(sha256(renderCanonicalHook(hook, {}))).toBe(hash);
   });
@@ -57,7 +58,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     await installHooks({ projectDir: repo, cmds: OLD });
     const res = await installHooks({ projectDir: repo, cmds: NEW, judgeVersion: OLDER_JUDGE });
     expect(prePush(res).action).toBe("deferred");
-    expect(res.generation.previousTemplate).toEqual({ "pre-push": true });
+    expect(res.generation.previousTemplate).toEqual({ "pre-commit": true, "pre-push": true });
     expect(sha256(read())).toBe(V540[JSON.stringify(NEW)]);
     expect(res.generation.bodySha256["pre-push"]).toBe(sha256(managedBody(read())));
     const files = [{ file: ".karajan/hooks/pre-push", sha256: sha256(read()) }];
@@ -66,7 +67,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
   });
 
   it.each([
-    ["the judges run the kj that ships it", [5, 41, 0]],
+    ["the judges run the kj that ships it", [5, 54, 0]],
     ["the base has no judge workflows", null],
   ])("writes the new template when %s", async (_, judgeVersion) => {
     await installHooks({ projectDir: repo, cmds: OLD });
@@ -101,6 +102,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     await hardenCommand({ projectDir: repo, config: false, ci: false, guidelines: false, dryRun: true, logger });
     expect(logger.warn.mock.calls.map(([l]) => l).filter((l) => l.includes("two steps"))).toEqual([
+      "⚠ the pre-commit changes in two steps because the base branch's judges run kj 5.40.0, which cannot verify the new one: merge this seal PR (it moves the judges to this kj), then run kj harden again to bring the new pre-commit.",
       "⚠ the pre-push changes in two steps because the base branch's judges run kj 5.40.0, which cannot verify the new one: merge this seal PR (it moves the judges to this kj), then run kj harden again to bring the new pre-push.",
     ]);
   });
