@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { releaseAt } from './layout.js';
 import { cardNote } from './wall-drone-mesh.js';
 import { releaseSign } from './release.js';
+import { mergeByMaterial } from './merge-static.js';
 
 const TOP = { width: 1.6, depth: 1, height: 0.75 };
 const PILE_MAX = 12; // a taller pile says no more: the sign gives the count
@@ -44,9 +45,12 @@ export function createReleaseTable(parent) {
     leg.position.set(sx * (TOP.width / 2 - 0.1), TOP.height / 2, sz * (TOP.depth / 2 - 0.1));
     return leg;
   });
+  // KJC-TSK-1935: the wooden top and legs are one mesh, before the sign and the pile join the table.
+  table.add(top, ...legs);
+  mergeByMaterial(table);
   const { plate, paint } = sign();
   const pile = new THREE.Group();
-  table.add(top, ...legs, plate, pile);
+  table.add(plate, pile);
   const place = (n) => {
     const at = releaseAt(n);
     table.position.set(at.x, 0, at.z);

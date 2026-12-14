@@ -2,6 +2,7 @@
 // from, out of the row of posts: a deck on four legs with a low rail along its front, dark matte like the posts.
 import * as THREE from 'three';
 import { LOOKOUT } from './layout.js';
+import { mergeByMaterial } from './merge-static.js';
 
 const DECK_THICKNESS = 0.12;
 const LEG = 0.1;
@@ -33,5 +34,7 @@ export function createLookout() {
     z: LOOKOUT.depth / 2 - RAIL.thickness / 2,
   });
   group.add(deck, rail, ...legs(dark));
+  // KJC-TSK-1935: the six boxes of one material are one mesh.
+  mergeByMaterial(group);
   return group;
 }
