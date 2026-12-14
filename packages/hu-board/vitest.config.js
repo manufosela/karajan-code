@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 // Local config for the hu-board package. The root `vitest.config.js`
@@ -6,6 +7,10 @@ import { defineConfig } from "vitest/config";
 // and omits that setup file.
 
 export default defineConfig({
+  resolve: {
+    // The stage imports the bare `three`; tests build geometry with the stage's own bundle.
+    alias: { three: fileURLToPath(new URL("./public/stage/three.min.js", import.meta.url)) },
+  },
   test: {
     include: ["tests/**/*.test.js"],
     testTimeout: 15000,
