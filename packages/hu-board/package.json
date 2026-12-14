@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bench:stage": "node scripts/bench-stage.mjs"
   },
   "dependencies": {
     "@xterm/xterm": "^6.0.0",
