@@ -81,6 +81,20 @@ describe('the probe', () => {
   });
 });
 
+// codex on PR #5697: with reduced motion the stage runs no frame loop, so a probe would wait for ever.
+describe('a probe that cannot measure', () => {
+  it('says why, once, instead of never answering', () => {
+    const published = [];
+    const probe = createProbe(3, (result) => published.push(result));
+    probe.cannot('reduced motion');
+    probe.cannot('again');
+    probe.record(sample(1, 10, 1));
+    probe.record(sample(2, 20, 2));
+    probe.record(sample(3, 30, 3));
+    expect(published).toEqual([{ error: 'reduced motion' }]);
+  });
+});
+
 describe('the stage', () => {
   const main = readFileSync(new URL('../public/stage/main.js', import.meta.url), 'utf8');
 
@@ -101,6 +115,10 @@ describe('the stage', () => {
     expect(loop).toMatch(/scene\.render\(\)/);
     expect(loop).toMatch(/probe/);
     expect(loop.indexOf('performance.now()')).toBeLessThan(loop.indexOf('play(ms)'));
+  });
+
+  it('with reduced motion, where no loop draws frames, answers that it cannot measure', () => {
+    expect(main).toMatch(/still[^\n]*probe[^\n]*\.cannot\(|probe[^\n]*still[^\n]*\.cannot\(/);
   });
 
   it('leaves the result where a script or a person can read it', () => {

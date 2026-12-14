@@ -274,6 +274,7 @@ async function start(signal) {
   const pacer = createPacer();
   pacer.wake(performance.now(), EVENT_BUSY_MS);
   const probe = benchProbe();
+  if (still && probe) probe.cannot('reduced motion: the stage draws no frame loop to measure');
   // KJC-BUG-0578: the factory's mailbox at the front right of its hall, lit while handoffs wait.
   const mailbox = createMailbox();
   scene.scene.add(mailbox.group);

@@ -32,11 +32,18 @@ export function summarise(samples) {
 /** Collects samples and publishes the summary once, on the frame that completes the count. */
 export function createProbe(frames, publish) {
   const samples = [];
+  let done = false;
   return {
     record(sample) {
-      if (samples.length >= frames) return;
+      if (done || samples.length >= frames) return;
       samples.push(sample);
-      if (samples.length === frames) publish(summarise(samples));
+      if (samples.length === frames) { done = true; publish(summarise(samples)); }
+    },
+    /** Publishes why the frames cannot be measured, once; later samples and reasons are ignored. */
+    cannot(reason) {
+      if (done) return;
+      done = true;
+      publish({ error: reason });
     },
   };
 }
