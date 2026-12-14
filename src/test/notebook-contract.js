@@ -1,15 +1,17 @@
 // HU-5705: the Contract section of a card's signed pair notebook, for the tester's and the coder's prompts.
 import fs from "node:fs";
 import { dirname, join } from "node:path";
+import { plainDir } from "../utils/plain-dir.js";
 
 const [OPEN, CLOSE, MARKER] = ["<<<UNTRUSTED_NOTEBOOK_CONTRACT>>>", "<<<END_UNTRUSTED_NOTEBOOK_CONTRACT>>>", /UNTRUSTED_NOTEBOOK_CONTRACT/gi];
 const ROLES = ["coder", "reviewer", "solomon"];
 const HINTED_TIERS = ["standard", "deep"];
 
-/** The notebook's text, or null when there is none or it is not a plain file (a link is never followed). */
+/** The notebook's text, or null when there is none or it is not a plain file (a link is never followed, nor a linked .karajan or .karajan/notebooks: plainDir throws). */
 function readNotebook(projectDir, cardId) {
-  const file = join(projectDir, ".karajan", "notebooks", `${cardId}.md`);
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  const dir = plainDir(projectDir, [".karajan", "notebooks"], { create: false });
+  const file = dir && join(dir, `${cardId}.md`);
+  const stat = file && fs.lstatSync(file, { throwIfNoEntry: false });
   return stat?.isFile() ? fs.readFileSync(file, "utf8") : null;
 }
 
@@ -40,7 +42,12 @@ function hintOnce(projectDir, cardId, logger) {
 export function notebookContractSection({ projectDir, card, logger }) {
   const cardId = card?.huId;
   if (!cardId || card.external || card.tier === "trivial" || !/^[\w-]+$/.test(cardId)) return null;
-  const text = readNotebook(projectDir, cardId);
+  let text;
+  try { text = readNotebook(projectDir, cardId); } catch (err) {
+    if (err.code !== "ENOTPLAINDIR") throw err;
+    logger.warn(`The notebook of ${cardId} is not read: ${err.message}, so kj uses no contract.`); // nor the hint: its marker would go through the link
+    return null;
+  }
   if (text === null) {
     if (HINTED_TIERS.includes(card.tier)) hintOnce(projectDir, cardId, logger);
     return null;
