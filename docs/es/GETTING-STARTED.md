@@ -15,7 +15,7 @@ El pipeline de audit de Karajan corre scanners deterministas en paralelo y mete 
 
 | Tool | Instalación | Usado por | Te da |
 |------|-------------|-----------|-------|
-| **SonarQube** | `docker compose -f ~/sonarqube/docker-compose.yml up -d` | `kj audit`, `kj run` | Code quality + security rules con line-precision; `kj audit` cruza los hallazgos del LLM con los rule IDs de Sonar |
+| **SonarQube** | `docker compose -f ~/sonarqube/docker-compose.yml up -d` | `kj audit`, `kj review` | Code quality + security rules con line-precision; `kj audit` cruza los hallazgos del LLM con los rule IDs de Sonar |
 | **OSV-Scanner** | `go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest` | `kj audit` | Cobertura CVE de dependencias más amplia que `npm audit` (GitHub Advisory DB + GLSA + Go vuln DB + otros). Sin cuenta, sin upload |
 | **Semgrep** | `pipx install semgrep` (o `brew install semgrep`) | `kj audit` | SAST: XSS, SQLi, taint flow, secrets hardcodeados, anti-patrones específicos por lenguaje. Equivalente a `snyk code` pero gratis para OSS. `--config auto` trae 2 000+ reglas |
 | **Lighthouse** | `npm install -g lighthouse` | `kj webperf`, `kj audit` (cuando hay scan) | Core Web Vitals (LCP, CLS, INP) + audits de oportunidades (render-blocking, CSS sin uso, formato de imagen, font-display) para proyectos frontend. `kj webperf` escribe el resultado en `~/.karajan/webperf/<slug>/last.json` y `kj audit` lo lee automáticamente |
@@ -72,20 +72,36 @@ kj doctor       # Comprobar entorno
 
 ```bash
 mkdir mi-proyecto && cd mi-proyecto
-kj run "Construye una API REST para una lista de tareas con Express y tests Vitest"
+git init -b main
+kj bootstrap
 ```
 
-Karajan auto-inicializa:
-1. Crea repo git + `.gitignore`
-2. Crea `.karajan/` con plantillas de roles
-3. Asigna automáticamente agentes de IA a roles según capacidad
-4. Ejecuta pipeline: **spec-reviewer** → triage → (auto-descomposición en HUs si es compleja) → coder → reviewer → tester → security → audit
+`kj bootstrap` pone el repositorio nuevo bajo el método sin preguntar nada: la configuración, el método en los ficheros de reglas de tu agente (`AGENTS.md`, `CLAUDE.md`), los gates (hooks de git, el Sentinel y el gate de review), el índice RAG y un primer commit con los ficheros que ha generado kj. Si un paso te necesita, se para y dice cuál.
 
-El **spec-reviewer** corre primero y audita tu tarea en busca de deficiencias (ambigüedades, falta de scope, falta de criterios de aceptación, …). Si la spec es limpia imprime una sola línea `✓ spec OK` y sigue en silencio. Si hay findings muestra un bloque coloreado en stderr y pregunta `[c]ontinue / [r]efine / [x]cancel?` — pulsa `r` para que el rol reescriba la spec en una v2 que puedes editar antes de que arranque el pipeline. Bypass con `--skip-spec-review`. Referencia completa: [../spec-reviewer.md](../spec-reviewer.md).
+Después abre Claude Code en la carpeta y pídele el cambio. Trabaja la tarjeta con estos comandos en su propia sesión, donde los hooks del Sentinel registran lo que hace (Claude Code es el anfitrión que los ejecuta) y la review comprueba ese registro.
 
-Si triage detecta que la tarea es compleja, Karajan la descompone automáticamente en HUs atómicas (Historias de Usuario). Cada HU se ejecuta como sub-pipeline independiente con su propia rama, commit y PR. Cada HU también lleva tests de aceptación ejecutables que Brain lanza tras cada iteración del coder — todos pasan → aprobada, alguno falla → Brain diagnostica con el error exacto.
+```bash
+kj hu add "Construye una API REST para una lista de tareas con Express y tests Vitest"
+git switch -c feat/HU-0001-api-tareas
+kj code --card HU-0001
+kj rag query "¿qué toca la API de la lista de tareas?"
+git status --short                 # los ficheros que ha escrito el coder
+git add <fichero> <fichero>        # prepara (stage) los cambios que quieres, por nombre
+git diff --cached --stat           # el diff exacto que juzgará la review
+kj review --staged
+git commit -m "feat: añade la API REST de la lista de tareas"
+```
 
-Al terminar, revisa `.reviews/session_*/summary.md`.
+`kj hu add` imprime el id de la tarjeta: `✓ HU created: HU-0001 (pending, …)`. La primera tarjeta de un proyecto nuevo es `HU-0001`; si ha impreso otro id, usa ese donde los comandos dicen `HU-0001`, también en el nombre de la rama.
+
+Karajan no escribe el código por sí mismo; gobierna cómo se escribe:
+1. `kj hu add` pone la tarjeta en el tablero antes de empezar (`kj board start` la muestra). La rama lleva su id: la review solo acepta trabajo en una rama que nombre una tarjeta viva.
+2. `kj code --card HU-0001` hace que el coder escriba el cambio, test first, con lo que el RAG sabe de la tarjeta; o lo escribe tu agente. No prepara ni commitea nada: el cambio se queda en el árbol de trabajo.
+3. `kj rag query`: antes de la review, tu agente pregunta al RAG qué toca el cambio y dónde más vive ese concepto. La review comprueba que su sesión lo hizo.
+4. `git add` por nombre y luego `git diff --cached --stat`: eliges qué se revisa. `kj review --staged` solo lee el diff preparado (staged); una edición sin preparar no se revisa.
+5. `kj review --staged` pasa SonarQube por el código cambiado (con Docker en marcha, kj lo arranca) y luego pide a otra IA un veredicto ligado al diff exacto. Solo un diff aprobado se commitea: el gate de pre-commit comprueba el veredicto, y un diff que cambia después de su review necesita otra.
+
+`kj brief <rol>` indica a tu agente lo que un rol (planner, architect, tester, security) debe dejar cierto antes de empezar.
 
 ### Opción B: Setup interactivo
 
@@ -107,14 +123,12 @@ Escribe `~/.karajan/kj.config.yml`. Sobrescríbelo por proyecto con `.karajan/kj
 ## Comandos habituales
 
 ```bash
-kj run "tarea"                # Pipeline completo
-kj run "tarea" --enable-brain # Con Karajan Brain (v2)
-kj code "tarea"               # Solo coder, sin review
-kj plan "tarea"               # Generar plan + HUs (v2.5)
-kj review                     # Review de cambios no commiteados
+kj hu add "tarea"             # Poner una tarjeta en el tablero antes del trabajo
+kj hu list                    # Tarjetas del tablero
+kj brief planner              # Lo que el planner debe dejar cierto
+kj code --card <id>           # El coder escribe el cambio de la tarjeta
+kj review --staged            # Review cruzado del diff preparado (antes, git add <fichero>)
 kj audit                      # Auditar toda la base de código
-kj status                     # Estado de la sesión actual
-kj resume <session-id>        # Reanudar sesión pausada
 kj doctor                     # Comprobar entorno
 kj harden                     # Instalar el harness de calidad (hooks, config, CI, guías)
 kj check                      # Verificar que el harness está presente e íntegro
@@ -127,7 +141,6 @@ kj plan ready <planId>        # Certificar todas las HUs, marcar listo para ejec
 kj plan add-hu <planId>       # Añadir HU (--title, --type, --deps, --scope)
 kj plan remove-hu <planId> <huId>  # Eliminar HU del plan
 kj plan delete <planId>       # Borrar plan del disco
-kj run --plan <planId> "tarea"     # Ejecutar un plan aprobado
 
 # Dashboard HU Board
 kj board start                # Iniciar dashboard web (puerto 4000, fallback 4001-4009)
@@ -155,7 +168,7 @@ kj harden --sandbox             # Enciende también el sandbox de Bash del anfit
 Qué instala (según el stack detectado):
 
 - **El sandbox de Bash del anfitrión, solo con `--sandbox`.** Viene apagado:
-  dentro de él, `kj run` no puede hacer push, abrir la PR con `gh` ni llegar a
+  dentro de él, el agente no puede hacer push, abrir la PR con `gh` ni llegar a
   Sonar en localhost, y el Sentinel protege el harness sin él. Con `--sandbox`
   va a `.claude/settings.local.json`, solo donde puede arrancar en esta máquina (Linux: bubblewrap y socat; macOS: el
   sandbox del sistema). Las escrituras se quedan en el proyecto, más el estado
@@ -190,28 +203,28 @@ kj check --json     # Salida procesable, para CI
 que añadiste después de endurecer y cuya config nunca se sembró— y te dice que
 reejecutes `kj harden`.
 
-## Flujo de planificación (v2.5+)
+## Flujo de planificación (v5)
 
-`kj plan` introduce un flujo en dos fases: **planificar → revisar → ejecutar**. En lugar de codificar inmediatamente, primero se genera un plan estructurado con HUs, se inspecciona y ajusta, y se ejecuta cuando está listo.
+Tu agente planifica el trabajo y cada pieza entra en el tablero como tarjeta. Nada se ejecuta antes de que exista su tarjeta.
 
 ```bash
-# Fase 1: generar un plan con HUs y tests de aceptación
-kj plan "Refactorizar la capa de autenticación para usar JWT"
-# → escribe el plan en disco, imprime planId (p.ej. plan_1234)
+# Planificar con el brief del planner y poner cada pieza en el tablero
+kj brief planner
+kj hu add "Añadir endpoint de refresh token"
+kj hu add "Refactorizar la capa de autenticación para usar JWT"
 
-# Inspeccionar y ajustar
-kj plan show plan_1234        # Revisar tabla de HUs, deps, criterios de aceptación
-kj plan validate plan_1234    # Verificar estructura, sin deps rotas
-kj plan add-hu plan_1234 --title "Añadir endpoint de refresh token" --type feat
-kj plan remove-hu plan_1234 hu_03
-
-# Fase 2: certificar y ejecutar
-kj plan ready plan_1234       # Certifica todas las HUs, marca el plan como listo
-kj run --plan plan_1234 "Refactorizar la capa de autenticación para usar JWT"
-# → omite las etapas researcher/architect/planner, carga el plan directamente
+# Después, una tarjeta cada vez, en una rama desde main con su id
+git switch -c feat/HU-0002-refresh-token main
+kj code --card HU-0002
+kj rag query "¿dónde más se emiten o se comprueban tokens?"
+git status --short                 # los ficheros que ha escrito el coder
+git add <fichero> <fichero>        # prepara (stage) los cambios que quieres, por nombre
+git diff --cached --stat           # el diff exacto que juzgará la review
+kj review --staged
+git commit -m "feat: añade el endpoint de refresh token"
 ```
 
-El plan se guarda en `.karajan/plans/` y persiste entre sesiones. Usa `kj plan list` para ver todos los planes del proyecto actual.
+Cada `kj hu add` imprime el id de su tarjeta; `HU-0002` representa el que imprimió para la tarjeta del refresh token, así que usa el tuyo. Las tarjetas viven en el HU Board (`kj board start`); `kj hu list` las muestra con sus ids.
 
 ## Configuración
 
@@ -291,8 +304,7 @@ Problemas comunes: [troubleshooting.md](../troubleshooting.md)
 ## Siguientes pasos
 
 - Lee [ARCHITECTURE.md](../ARCHITECTURE.md) para entender el pipeline
-- ¿Partes de una spec de alto nivel? `kj spec refine --task-file spec.md [--e2e <tests>]` propone una spec detallada para aceptarla antes de `kj plan generate`
-- Usa las [plantillas de task file](../task-templates/README.md) cuando ejecutes `kj plan generate`, `kj run`, `kj researcher`, `kj architect`, `kj discover` o `kj refactorer` — codifican el sweet spot entre demasiado-breve y demasiado-pre-procesado
+- ¿Partes de una spec de alto nivel? `kj spec refine --task-file spec.md [--e2e <tests>]` propone una spec detallada para aceptarla antes de que tu agente la planifique (`kj brief planner` y luego `kj hu add`)
 - Revisa [SKILLS.md](../SKILLS.md) para la integración con OpenSkills
 - Navega [templates/roles/](../../templates/roles/) para ver las definiciones de roles
 - Si migras desde v1: [MIGRATION-v2.md](../../MIGRATION-v2.md)
