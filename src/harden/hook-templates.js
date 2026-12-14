@@ -42,7 +42,7 @@ export const PROFILE_HOOKS = {
  * previous template (hookBody's previousTemplate) and the current settings.
  * Changing a hook template means bumping its entry here (and the hashes tests/harden/template-since pins).
  */
-export const TEMPLATE_SINCE = { "pre-push": "5.41.0" };
+export const TEMPLATE_SINCE = { "pre-push": "5.41.0", "pre-commit": "5.54.0" };
 
 /** Build the managed body for a single hook. */
 // KJC-TSK-0645: `core.hooksPath .karajan/hooks` eclipses the user's global
@@ -221,6 +221,15 @@ function bakedConvention(value) {
   return value;
 }
 
+// HU-5699: a pair notebook is the lane's, never a commit's. git answers by pathspec: the name list
+// quotes a name with non-ASCII bytes, which an anchored grep misses. Deletions left out: untracking is the fix.
+const notebookGuard = (previousTemplate) => (previousTemplate ? [] : [
+  "# HU-5699: a pair notebook (.karajan/notebooks/) never enters a commit, whatever its name.",
+  "if git diff --cached --name-only --diff-filter=d -- .karajan/notebooks/ | grep -q .; then",
+  "  echo 'kj harden: a pair notebook is staged (.karajan/notebooks/), unstage it: git restore --staged <path>'; exit 1",
+  "fi",
+]);
+
 // HU-3731: with no test command the push still goes through, but the hook says
 // so. A suite dropped because CI runs it per PR (cmds.testSkippedByCi, set by
 // `kj harden`) is not a missing command, so it gets its own comment instead.
@@ -263,6 +272,7 @@ export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention 
         "if git diff --cached --name-only --diff-filter=d | grep -qE '^(\\.claude/[^/]*\\.lock|\\.claude/scheduled_tasks\\.lock|\\.kj/|\\.karajan/identity\\.local\\.yml|\\.karajan/harness/sentinel-state\\.json)'; then",
         "  echo 'kj harden: agent runtime files are staged (.claude/*.lock, .kj/, identity.local.yml, sentinel-state.json) — unstage them: git restore --staged <path>'; exit 1",
         "fi",
+        ...notebookGuard(previousTemplate),
         "# KJC-TSK-1234 (ADR 0032): the project's kj.config.yml travels with the repo, so its staged",
         "# version is checked for secrets by kj, which parses the YAML (raw text can spell a key in",
         "# too many ways). HU-3530: the hooks of kj apply to whoever has kj; without it the check is",

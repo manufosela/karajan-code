@@ -14,7 +14,7 @@ export function parseMaybeJsonString(value) {
  * KJC-BUG-0357 (#2151): claude's reviewTask answers with its whole stream-json
  * event stream, which opens with hook and init events, so its first JSON is no
  * answer. The answer is the text of the final `result` event; any other output
- * is returned as it came.
+ * is returned as it came, but for opencode's events and gemini's { response } envelope.
  */
 export function agentAnswerText(raw) {
   if (typeof raw !== "string") return raw;
@@ -23,7 +23,8 @@ export function agentAnswerText(raw) {
     const event = extractFirstJson(lines[i]);
     if (event?.type === "result" && typeof event.result === "string") return event.result;
   }
-  return opencodeText(lines) ?? raw;
+  const envelope = extractFirstJson(raw); // HU-5699: gemini's --output-format json answers in a { response, stats } envelope
+  return opencodeText(lines) ?? (typeof envelope?.response === "string" ? envelope.response : raw);
 }
 
 // HU-4569: opencode run --format json streams step_start / text / tool_use / step_finish events;
