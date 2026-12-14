@@ -32,7 +32,7 @@ function scanYml(file) {
 function secretsResult(findings) {
   const held = findings.filter((f) => f.keys?.length);
   const unreadable = findings.filter((f) => f.error);
-  if (!held.length && !unreadable.length) return { ok: true, severity: "info", detail: "No kj yml holds a Sonar secret" };
+  if (!held.length && !unreadable.length) return { ok: true, severity: "info", detail: "No kj yml holds a Sonar secret or an API key" };
   const detail = [...held.map((f) => `${f.label} (${f.file}) holds ${f.keys.join(", ")}`),
     ...unreadable.map((f) => `${f.label} cannot be checked for secrets (${f.error})`)].join("; ");
   const fix = [...held.flatMap((f) => [`In ${f.label}:`, ...secretAdvice(f.keys)]),

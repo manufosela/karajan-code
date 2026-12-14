@@ -18,6 +18,7 @@ import { STATUS } from "../checks/types.js";
 import { getSystemChecks } from "../checks/system.js";
 import { getConfigFileChecks } from "../checks/config-files.js";
 import { getKjConfigHygieneChecks } from "../checks/kj-config-hygiene.js";
+import { getRescueChecks } from "../checks/rescue.js";
 import { getBinaryChecks } from "../checks/binaries.js";
 import { getSonarChecks } from "../checks/sonar.js";
 import { getOllamaChecks } from "../checks/ollama.js";
@@ -79,6 +80,7 @@ function buildChecks(config, { projectOnly = false } = {}) {
     ...getDirSetupChecks(),
     ...getConfigFileChecks(),
     ...getKjConfigHygieneChecks({ projectDir }),
+    ...getRescueChecks(),
     ...getBinaryChecks(),
     ...getSonarChecks(),
     ...getOllamaChecks(),
