@@ -25,8 +25,9 @@ import { reportUnparseableVerdict } from "./unparseable-verdict.js";
 import { verdictSchemaProblems } from "./verdict-schema.js";
 import { detectWorkspace } from "./workspace.js";
 import { branchOf } from "./correction-rounds.js";
-import { isQuotaExhausted, candidateStatus, pickQuotaFallback, formatCandidateMenu, reviewerFailureMessage } from "./reviewer-fallback.js";
+import { candidateStatus, pickQuotaFallback, formatCandidateMenu, reviewerFailureMessage } from "./reviewer-fallback.js";
 import { recordRoleActing } from "./active-panel.js";
+import { autoFallbackOn, outOfQuota, quotaAnswerOf, reviewerChain, withoutLegacyPin } from "./reviewer-backups.js";
 import { projectFileReader, splitFindings, unanchoredNote } from "./unanchored-findings.js";
 import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 import { batchDiff, MAX_REVIEW_BATCHES } from "./diff-batches.js";
@@ -65,12 +66,13 @@ function noCrossReviewerMessage(config, hostAgent = "unknown") {
     `install another supported CLI (${CROSS_ORDER.join(", ")}) or set roles.reviewer.provider to one`;
 }
 
+// HU-5674: a configured backup's AccountsExhaustedError is out of quota too, told by its type.
 const needsQuotaFailover = (result, config) =>
-  !result?.ok && isQuotaExhausted(result?.error) && (config?.reviewer_options?.auto_fallback ?? true);
+  outOfQuota(result) && autoFallbackOn(config);
 
-// The role's model pin belongs to the declared provider (a codex model name means nothing to
-// copilot): any other reviewer runs on its own default model.
-const withoutModelPin = (config) => ({ ...config, roles: { ...config?.roles, reviewer: { ...config?.roles?.reviewer, model: null } } });
+// The role's model pins, roles.reviewer.model and the legacy reviewer_options.model, belong to the declared provider
+// (a codex model name means nothing to copilot): any other reviewer runs on its own default model.
+const withoutModelPin = (config) => withoutLegacyPin({ ...config, roles: { ...config?.roles, reviewer: { ...config?.roles?.reviewer, model: null } } });
 
 // HU-4837: a rejection that holds only findings that do not anchor.
 const onlyUnanchored = (split) => split.blocking.length === 0 && split.unanchored.length > 0;
@@ -80,10 +82,11 @@ const onlyUnanchored = (split) => split.blocking.length === 0 && split.unanchore
 // (loud notice, never silent), or an actionable menu. Never the host nor
 // the panel coder: no agent reviews its own work. HU-4837: asked again from a
 // fallback, the declared reviewer is already known out of quota, so it is skipped too.
-async function quotaFailover({ reviewer, declared = reviewer, hostAgent, config, logger, candidateStatusFn, attempt }) {
+// HU-5674: nor is a configured backup (`tried`): each one is out of quota by the time the candidates are asked.
+async function quotaFailover({ reviewer, declared = reviewer, tried = [], hostAgent, config, logger, candidateStatusFn, attempt }) {
   const statuses = await candidateStatusFn();
   const authors = authorsOf(config, hostAgent);
-  const fallback = pickQuotaFallback(statuses, { exclude: [reviewer, declared, ...authors].filter(Boolean) });
+  const fallback = pickQuotaFallback(statuses, { exclude: [reviewer, declared, ...tried, ...authors].filter(Boolean) });
   if (!fallback) {
     throw new Error(
       `reviewer ${reviewer} sin cuota y ningún candidato autenticado con adaptador.\n` +
@@ -95,8 +98,9 @@ async function quotaFailover({ reviewer, declared = reviewer, hostAgent, config,
     `⚠ reviewer ${reviewer} sin cuota → usando ${fallback} SOLO en esta invocación; ` +
     `the next review tries ${declared} again. Do not pin ${fallback} in the config for this (KJC-TSK-0730).`
   );
-  const result = await attempt(fallback, withoutModelPin(config));
-  return { result, activeReviewer: fallback };
+  // HU-5674: a candidate has no place in the configured chain, so out of quota on a follow-up it hands over to no backup.
+  const link = { provider: fallback, config: withoutModelPin(config) };
+  return { result: await attempt(link), link };
 }
 
 /**
@@ -158,13 +162,20 @@ export async function runOneShotReview({
     return traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf: verdictWordOf });
   };
 
+  // HU-5674: roles.reviewer.fallback over the whole review. Who answered is kept as its link (provider, model and
+  // place in the chain): out of quota, it hands over to the links after its own, the declared reviewer to the first.
+  const chain = reviewerChain(config, { reviewer, hostAgent, coder: resolveRole(config, "coder").provider, logger });
+
   // HU-4837: every question to the reviewer, the one asked again included, fails over the same
   // way on exhausted quota, and its verdict names the reviewer that actually answered it.
-  const ask = async (who, note = "", text = shownText, batch = null) => {
-    const answer = await attempt(who, who === reviewer ? config : withoutModelPin(config), note, text, batch);
-    const { result, activeReviewer } = needsQuotaFailover(answer, config)
-      ? await quotaFailover({ reviewer: who, declared: reviewer, hostAgent, config, logger, candidateStatusFn, attempt: (fallback, cfg) => attempt(fallback, cfg, note, text, batch) })
-      : { result: answer, activeReviewer: who };
+  const ask = async (from, note = "", text = shownText, batch = null) => {
+    const run = (link) => attempt(link.provider, link.config, note, text, batch);
+    const answer = await run(from).catch(quotaAnswerOf);
+    const walked = await chain.walk({ from, answer, run });
+    const { result, link } = needsQuotaFailover(walked.result, config)
+      ? await quotaFailover({ reviewer: walked.link.provider, declared: reviewer, tried: chain.backups(), hostAgent, config, logger, candidateStatusFn, attempt: run })
+      : walked;
+    const activeReviewer = link.provider;
     if (!result?.ok) {
       throw new Error(reviewerFailureMessage(activeReviewer, result?.error, { account: accountLabel(activeReviewer, { env }) }));
     }
@@ -174,20 +185,20 @@ export async function runOneShotReview({
     // back, wrapper and all. Yesterday's fix taught normalizeReviewPayload to unwrap {ok, result},
     // but this path never called it, so the bug survived with a green test on the wrong function.
     // A test can only prove the code it actually exercises.
-    return { activeReviewer, parsed: await parseVerdictAnswer(result, { config, projectDir, diff, reviewer: activeReviewer }) };
+    return { link, parsed: await parseVerdictAnswer(result, { config, projectDir, diff, reviewer: activeReviewer }) };
   };
 
   // HU-4837: what does not anchor is kept apart; a rejection made only of it is asked again once.
   const readFile = projectFileReader(projectDir);
   const splitOf = (verdict) => (verdict.approved ? { blocking: [], unanchored: [] } : splitFindings(verdict.blocking_issues, { diff: rendered, readFile }));
   const reviewText = async (text, batch = null) => {
-    let { activeReviewer, parsed } = await ask(reviewer, "", text, batch);
+    let { link, parsed } = await ask(chain.declared, "", text, batch);
     let split = splitOf(parsed);
     if (onlyUnanchored(split)) {
-      ({ activeReviewer, parsed } = await ask(activeReviewer, unanchoredNote(split.unanchored), text, batch));
+      ({ link, parsed } = await ask(link, unanchoredNote(split.unanchored), text, batch));
       split = splitOf(parsed);
     }
-    return { activeReviewer, parsed, split };
+    return { activeReviewer: link.provider, parsed, split };
   };
 
   // HU-4907: a diff larger than one prompt is reviewed whole, in batches of whole files.
