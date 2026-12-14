@@ -111,14 +111,14 @@ async function debate({ config, logger, deps, card, panel, notebook }) {
   return stop(logger, notebook, card, `no agreement between the coder, the reviewer and Solomon after ${MAX_ROUNDS} rounds: the debate stays in ${notebook.path}`);
 }
 
-/** One turn, always on the read-only path (reviewTask): what others wrote in the card or the notebook can never make it write or run a command. */
+/** One turn under its panel role, so the adapter runs the model configured for it, always on the read-only path (reviewTask): what others wrote in the card or the notebook can never make it write or run a command. */
 async function askTurn({ config, logger, deps, card, signerOf, notebook }) {
   const { role, provider, model } = signerOf;
   const agent = deps.createAgent(provider, withRoleModel(config, role, provider, model), logger);
-  const result = await agent.reviewTask({ prompt: buildPrompt(card, role, readNotebook(notebook)), role: `notebook-${role}` })
+  const result = await agent.reviewTask({ prompt: buildPrompt(card, role, readNotebook(notebook)), role })
     .catch((err) => ({ ok: false, error: err.message, quota: err instanceof AccountsExhaustedError }));
   if (!result.ok) return { error: failureOf(role, provider, result) };
-  const reply = parseMaybeJsonString(agentAnswerText(result.output)); // claude's reviewTask answers in stream-json
+  const reply = parseMaybeJsonString(agentAnswerText(result.output)); // claude's stream-json and gemini's { response } envelope, unwrapped
   if (!isTurn(reply)) return { error: `the ${role}'s agent ${provider} answered without a valid notebook turn, not ${TURN_SHAPE}` };
   return { reply };
 }
