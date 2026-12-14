@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { doc, load, save, branchOf, enterLane, laneTop, laneViolations, violations, ROOT } from "./sentinel-lib.mjs";
+import { doc, load, save, enterLane, laneTop, laneViolations, ownViolations, ROOT } from "./sentinel-lib.mjs";
 import { takeReminder } from "./sentinel-handoffs.mjs";
 import { takeMailReminder } from "./sentinel-mail.mjs";
 import { traceHost } from "./sentinel-activity.mjs";
@@ -25,12 +25,13 @@ const boardHint = () => {
 };
 if (process.argv.includes("--status")) {
   const st = load();
-  const branch = branchOf();
   const sessions = Object.entries(st.sessions || {});
   if (!sessions.length) console.log("sentinel: sin actividad registrada en esta sesion");
   for (const [sid, s] of sessions) {
     console.log("session " + sid + ": sources=[" + (s.edited_sources || []).join(", ") + "] tests=[" + (s.edited_tests || []).join(", ") + "] escapes=[" + (s.escapes || []).join(", ") + "] blocks=" + (s.blocks || 0) + ((s.errors || []).length ? " errors=" + s.errors.length : "") + " rag=" + (s.rag_queries || []).length + " queries/" + (s.rag_hits || []).length + " sources");
-    for (const x of [...violations(s, branch), ...laneViolations(s)]) console.log("  ROJO: " + x);
+    // HU-5669: every lane record the Stop gate judges, listed as it reads it.
+    for (const [top, rec] of Object.entries(s.lanes || {})) console.log("  lane " + top + ": sources=[" + (rec?.edited_sources || []).join(", ") + "] tests=[" + (rec?.edited_tests || []).join(", ") + "]");
+    for (const x of [...ownViolations(s), ...laneViolations(s)]) console.log("  ROJO: " + x);
   }
   process.exit(0);
 }
@@ -125,7 +126,7 @@ process.stdin.on("end", () => {
         if ((p.stdout || "").trim()) console.error(p.stdout.trim());
       }
     }
-    const v = [...violations(s, branchOf()), ...laneViolations(s)];
+    const v = [...ownViolations(s), ...laneViolations(s)];
     if (claimsBlock) v.push(claimsBlock);
     if (!v.length) {
       s.blocks = 0;
