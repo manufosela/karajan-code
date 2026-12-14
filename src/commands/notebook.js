@@ -28,6 +28,7 @@ export async function notebookCommand({ config, logger, flags = {}, deps = {} })
   const d = { ...DEFAULT_DEPS, ...deps };
   const projectDir = config?.projectDir || process.cwd();
   const card = await d.resolveCardContext({ projectDir, ref: flags.card || null });
+  if (card?.external) return refuse(logger, `${card.huId} is not an HU Board card: kj notebook cannot read its statement, criteria or tier; pass its HU Board id instead (kj hu list)`);
   if (!/^[\w-]+$/.test(card?.huId ?? "")) return refuse(logger, `not a card id kj can name a file after: ${card?.huId}`);
   if (card.tier === "trivial") {
     logger.info(`${card.huId} is a trivial card: kj notebook does not apply, no notebook opened.`);
