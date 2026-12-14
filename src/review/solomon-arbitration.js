@@ -29,6 +29,8 @@ import { loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "./correction-rounds.js";
 import { reviewId } from "./review-events.js";
 import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
+import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
+import { backupConfig, solomonBackups } from "./solomon-backups.js";
 
 /** HU-5497: said in place of the diff when the review under dispute was recorded before kj kept rejected diffs. */
 const NOT_KEPT = "(not kept: this review was recorded before kj kept the diffs it rejects; rule on its findings)";
@@ -212,11 +214,29 @@ async function arbiterFailure({ solomon, result, hostAgent, reviewers, detectAge
   return new Error(`solomon ${solomon} failed: ${String(result?.error || "no output").slice(0, 400)}\n${hint}`);
 }
 
-async function askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents }) {
+/** One try: every account out of its limit reads as an out-of-quota answer (kept as `thrown`); any other throw propagates. */
+async function tryArbiter({ solomon, prompt, config, logger, projectDir, createAgentFn }) {
   const agent = traceActivity(createAgentFn(solomon, config, logger), { name: solomon, role: "solomon", projectDir, logger, config });
-  const result = await agent.reviewTask({ prompt, role: "solomon" });
-  if (!result?.ok) throw await arbiterFailure({ solomon, result, hostAgent, reviewers, detectAgents });
-  return parseRuling(result, solomon);
+  return agent.reviewTask({ prompt, role: "solomon" }).catch(quotaAnswerOf);
+}
+
+/** HU-5675: Solomon, then while out of quota each configured backup; the answer carries who gave it. */
+async function askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents }) {
+  const backups = solomonBackups(config, { hostAgent, reviewers, logger });
+  let [arbiter, runConfig, switched] = [solomon, config, false];
+  let result;
+  for (;;) {
+    result = await tryArbiter({ solomon: arbiter, prompt, config: runConfig, logger, projectDir, createAgentFn });
+    const backup = result?.ok || !outOfQuota(result) ? null : backups.next().value;
+    if (!backup) break;
+    logger?.warn?.(`⚠ solomon ${arbiter} hit its quota or rate limit → its configured backup ${backup.provider}${backup.model ? ` (${backup.model})` : ""} arbitrates in this command`);
+    [arbiter, runConfig, switched] = [backup.provider, backupConfig(config, backup), true];
+  }
+  if (!result?.ok) {
+    if (result?.thrown && !switched) throw result.thrown;
+    throw await arbiterFailure({ solomon: arbiter, result, hostAgent, reviewers, detectAgents });
+  }
+  return { parsed: parseRuling(result, arbiter), solomon: arbiter };
 }
 
 /**
@@ -289,6 +309,6 @@ export async function runSolomonArbitration({
   const criteria = await cardCriteria(projectDir, card);
   const prompt = solomonPrompt({ verdict, disputed, findingId, earlier, criteria, position, shown: dispute.shown });
   logger?.info?.(`kj solomon: brain=${hostAgent || "?"} vs reviewer=${verdict.reviewer} → arbiter=${solomon}`);
-  const parsed = await askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });
-  return recordRuling({ projectDir, dispute, parsed, all, disputed, findingId, position, solomon, hostAgent });
+  const answer = await askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });
+  return recordRuling({ projectDir, dispute, parsed: answer.parsed, all, disputed, findingId, position, solomon: answer.solomon, hostAgent });
 }
