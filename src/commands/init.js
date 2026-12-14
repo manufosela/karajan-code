@@ -276,7 +276,7 @@ async function askLanguages(wizard, config, logger) {
 
 async function askGitAutomation(wizard, config, logger) {
   config.git = config.git || {};
-  const autoCommit = await wizard.confirm("Auto-commit per user story? (recommended for `kj run` so commits show up in git log)", false);
+  const autoCommit = await wizard.confirm("Auto-commit per user story? (not used in v5: `kj code` never commits; you commit after `kj review --staged`)", false);
   config.git.auto_commit = autoCommit;
   logger.info(`  -> auto_commit: ${autoCommit}`);
 
@@ -383,12 +383,12 @@ async function askTelemetry(wizard, config, logger) {
   const t = {
     question: "Help improve Karajan by sending anonymous telemetry to the project?",
     detail: "  (version, OS, commands, pipeline duration — no code, no tasks, no personal data)",
-    previewIntro: "  Example of the exact payload sent when you run `kj run` (inspect more with `kj telemetry preview`):",
+    previewIntro: "  Example of the exact payload sent when you run `kj review` (inspect more with `kj telemetry preview`):",
     enabled: "  -> Telemetry: enabled (thank you!)",
     disabled: "  -> Telemetry: disabled",
   };
   logger.info(t.detail);
-  const example = buildTelemetryPayload("cli_command", { version: "x.y.z", command: "run" });
+  const example = buildTelemetryPayload("cli_command", { version: "x.y.z", command: "review" });
   logger.info(t.previewIntro);
   logger.info(`    ${JSON.stringify(example)}`);
   const enabled = await wizard.confirm(t.question, false);
@@ -443,7 +443,7 @@ async function runWizard(config, logger) {
       config.hu_board.port = 4000;
       config.hu_board.auto_start = true;
     }
-    logger.info(`  -> HU Board: ${enableHuBoard ? "enabled (auto-start on kj run)" : "disabled"}`);
+    logger.info(`  -> HU Board: ${enableHuBoard ? "enabled (start it with kj board start)" : "disabled"}`);
     if (enableHuBoard) await askBoardBackend(wizard, logger, { personal: config.harden?.personal === true });
 
     // KJC-TSK-0571: per-role providers + fallback chains are advanced and
@@ -673,7 +673,7 @@ async function scaffoldCiGateway(config, flags, logger) {
   logger.info("  1. Create a GitHub App named 'kj-reviewer' with pull_request write permissions");
   logger.info("  2. Install the App on your repository");
   logger.info("  3. Add secrets: KJ_CI_APP_ID and KJ_CI_PRIVATE_KEY");
-  logger.info("  4. Push the workflow files and enable 'kj run --enable-ci'");
+  logger.info("  4. Push the workflow files; the CI gateway reviews every pull request");
 }
 
 // KJC-TSK-0436 — RAG embedder bootstrap. Default-on, opt-out with
