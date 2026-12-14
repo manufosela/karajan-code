@@ -673,7 +673,8 @@ async function scaffoldCiGateway(config, flags, logger) {
   logger.info("  1. Create a GitHub App named 'kj-reviewer' with pull_request write permissions");
   logger.info("  2. Install the App on your repository");
   logger.info("  3. Add secrets: KJ_CI_APP_ID and KJ_CI_PRIVATE_KEY");
-  logger.info("  4. Push the workflow files; the CI gateway reviews every pull request");
+  logger.info("  4. Push the workflow files. The gateway publishes, as the kj-reviewer App, the PR comments and reviews");
+  logger.info("     sent to it as repository_dispatch events (kj-comment, kj-review); it never reviews a pull request itself");
 }
 
 // KJC-TSK-0436 — RAG embedder bootstrap. Default-on, opt-out with
@@ -1088,5 +1089,6 @@ export const __test__ = {
   askLanguages,
   askGitAutomation,
   askBoardSecurity,
+  scaffoldCiGateway,
   PER_ROLE_QUESTIONS,
 };
