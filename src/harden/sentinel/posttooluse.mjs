@@ -159,7 +159,9 @@ process.stdin.on("end", () => {
       if (Array.isArray(value)) return value.map((v) => collectMoved(v, ids)).includes(true);
       if (!isPlainObject(value)) return false;
       if (failed(value)) return true;
-      const id = value.cardId ?? value.identifier;
+      // The Linear MCP answers with the issue key in `id`; only an issue-key shape counts (never a UUID).
+      const issueKey = typeof value.id === "string" && /^[A-Z][A-Z0-9]*-\d+$/.test(value.id) ? value.id : undefined;
+      const id = value.cardId ?? value.identifier ?? issueKey;
       if (typeof id === "string" && typeof value.status === "string" && MOVED.has(value.status.toLowerCase())) ids.add(id);
       return Object.values(value).map((v) => collectMoved(v, ids)).includes(true);
     };
