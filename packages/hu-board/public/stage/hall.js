@@ -7,6 +7,7 @@ import { plateName } from './lane-status.js';
 import { NAMEPLATE } from './hall-sizes.js';
 import { deskParts } from './desk-layout.js';
 import { createBelt } from './belt.js';
+import { mergeByMaterial } from './merge-static.js';
 import { gapDue, gapSince, leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
 import { CRANE, craneParkAt, hookAt, loadAt } from './crane.js';
 import { createWallDrone } from './wall-drone-mesh.js';
@@ -92,6 +93,7 @@ function desks(wood) {
     one.rotation.y = desk.yaw;
     group.add(one);
   }
+  mergeByMaterial(group); // KJC-TSK-1935: the desks never move inside the workshop
   return group;
 }
 
