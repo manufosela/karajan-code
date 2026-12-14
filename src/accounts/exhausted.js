@@ -12,6 +12,11 @@ import { parseCooldown } from "../utils/rate-limit-detector.js";
 const DEFAULT_HOLD_MS = 60 * 60 * 1000;
 const fileOf = (home) => path.join(home, "exhausted.json");
 
+/** HU-5672: every account of a provider is out of its limit and no rescue key took over: a quota exhaustion a caller tells by its type, never by its message. */
+export class AccountsExhaustedError extends Error {
+  name = "AccountsExhaustedError";
+}
+
 /** @returns {Record<string, string>} id to ISO time; {} for a missing, empty or unreadable file. */
 function readAll(home) {
   try {

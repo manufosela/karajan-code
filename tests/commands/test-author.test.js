@@ -1,12 +1,14 @@
 // HU-5329: kj test --card has the tester (never the coder) write the card's failing tests; kj records only what it wrote.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
+import { MAX_CHAIN_LINKS } from "../../src/brain/role-fallback-chain.js";
+import { AccountsExhaustedError } from "../../src/accounts/exhausted.js";
 import { expectFailure, lines, loaded } from "../test/_dart-events.js";
 import { XCTEST } from "../test/_swift-output.js";
 import { GO } from "../test/_go-events.js";
@@ -70,6 +72,54 @@ describe("kj test --card", () => {
     expect([process.exitCode, existsSync(MANIFEST()), d.createAgent.mock.calls.map((c) => c[0])]).toEqual([1, false, ["agy"]]);
     expect((await run(deps(writer({}, "claude")))).error).toMatch(/coder's agent \(claude\) wrote the tests/);
     expect(await run(deps(writer({ "tests/b.test.js": TEST }, "codex")))).toMatchObject({ ok: true, ranBy: "codex", tester: { provider: "agy" } });
+  });
+  const backupConfig = (fallback = { provider: "codex" }) => ({ ...config(), roles: { ...config().roles, tester: { fallback } } });
+  it("keeps a provider outage on the tester's agent: no switch to roles.tester.fallback, which is only for quota (HU-5672)", async () => {
+    const d = deps({ runTask: vi.fn(async () => ({ ok: false, exitCode: 1, error: "503 Service Unavailable" })) });
+    expect((await run(d, backupConfig({ provider: "codex", model: "gpt-5.4" }))).error).toBe("503 Service Unavailable");
+    expect(d.createAgent.mock.calls.map((c) => c[0])).toEqual(["agy"]);
+  });
+  const QUOTA = "You've hit your usage limit · resets 5pm";
+  const quotaAfter = (act) => ({ runTask: vi.fn(async () => { act(); return { ok: false, exitCode: 1, error: QUOTA }; }) });
+  const withBackup = (primary, backup) => { const d = deps(null); d.createAgent.mockImplementation((p) => (p === "agy" ? primary : backup)); return d; };
+  const notRun = (changed) => `${QUOTA}\nagy hit its quota after changing the tree, so its backup codex did not run: ${changed}`;
+  it.each([
+    ["wrote a test", () => put("tests/left.test.js", TEST), "tests/left.test.js"],
+    ["only changed a file's mode", () => chmodSync(join(repo, "src/a.js"), 0o755), "src/a.js"],
+    ["committed a test", () => { put("tests/left.test.js", TEST); commit(); }, "HEAD, the index, tests/left.test.js"],
+  ])("runs no backup when the attempt that hit its quota %s: says what it changed and when the quota resets, records nothing (HU-5672)", async (_, act, changed) => {
+    const backup = writer({ "tests/b.test.js": TEST }, "codex");
+    const r = await run(withBackup(quotaAfter(act), backup), backupConfig());
+    expect([r.ok, r.error, backup.runTask.mock.calls.length, process.exitCode, existsSync(MANIFEST())]).toEqual([false, notRun(changed), 0, 1, false]);
+  });
+  it("on a retry runs no backup when the attempt only changed the mode of a file the coder had changed (HU-5672)", async () => {
+    put("tests/s.test.js", TEST); put("src/a.js", "coder\n"); put(".karajan/findings.md", "MARKER_FINDING\n");
+    put(MANIFEST().slice(repo.length + 1), JSON.stringify({ card: "HU-7", ranBy: "agy", files: [{ path: "tests/s.test.js", sha256: createHash("sha256").update(TEST).digest("hex") }] }));
+    const backup = writer({ "tests/s.test.js": `${TEST}// new\n` }, "codex");
+    const d = withBackup(quotaAfter(() => chmodSync(join(repo, "src/a.js"), 0o755)), backup);
+    const r = await testAuthorCommand({ config: backupConfig(), logger, flags: { card: "HU-7", retry: true, taskFile: join(repo, ".karajan/findings.md") }, deps: d });
+    expect([r.ok, r.error, backup.runTask.mock.calls.length]).toEqual([false, notRun("src/a.js"), 0]);
+  });
+  it("runs the backup when the attempt only rewrote a file with its same bytes: kj's own git diff refreshing the index is no change of the attempt's (HU-5672)", async () => {
+    const old = new Date(Date.now() - 60_000); utimesSync(join(repo, "src/a.js"), old, old); git("update-index", "--refresh"); // a stat older than the rewrite, already in the index
+    const d = withBackup(quotaAfter(() => put("src/a.js", "a\n")), writer({ "tests/b.test.js": TEST }, "codex"));
+    expect(await run(d, backupConfig())).toMatchObject({ ok: true, ranBy: "codex", files: [{ path: "tests/b.test.js" }] });
+  });
+  it("takes every registered account of the tester's agent out of its limit as its quota, by its type: the backup writes the tests on the untouched tree and is ranBy; any other throw still propagates (HU-5672)", async () => {
+    const out = new AccountsExhaustedError("accounts: every agy account is out of its limit: a until 2026-12-14T17:00:00.000Z");
+    const throwing = (err) => ({ runTask: vi.fn(async () => { throw err; }) });
+    const unused = writer({}, "codex");
+    await expect(run(withBackup(throwing(new Error(out.message)), unused), backupConfig())).rejects.toThrow(out.message);
+    const backup = writer({ "tests/b.test.js": TEST }, "codex");
+    expect(await run(withBackup(throwing(out), backup), backupConfig())).toMatchObject({ ok: true, ranBy: "codex", files: [{ path: "tests/b.test.js" }] });
+    expect([unused.runTask.mock.calls.length, backup.runTask.mock.calls.length, JSON.parse(readFileSync(MANIFEST(), "utf8")).ranBy]).toEqual([0, 1, "codex"]);
+  });
+  it("tries at most MAX_CHAIN_LINKS backups in the whole command, a skipped coder's link counted, and says the rest are ignored (HU-5672)", async () => {
+    const links = ["claude", ...Array.from({ length: MAX_CHAIN_LINKS }, (_, i) => `backup${i}`)];
+    const d = deps(quotaAfter(() => {}));
+    expect((await run(d, backupConfig(links.reduceRight((fallback, provider) => ({ provider, fallback }), undefined)))).error).toBe(QUOTA);
+    expect(d.createAgent.mock.calls.map((c) => c[0])).toEqual(["agy", ...links.slice(1, MAX_CHAIN_LINKS)]);
+    expect(logger.warn.mock.calls.flat().join("\n")).toContain(`backups after the first ${MAX_CHAIN_LINKS} are ignored`);
   });
   it("leaves no contract the tester forged before failing, by a refusal or by throwing", async () => {
     const forge = () => put(MANIFEST().slice(repo.length + 1), "{}\n");

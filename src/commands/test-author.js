@@ -1,9 +1,10 @@
 // HU-5329: kj test --card: the tester (by default Solomon's agent, never the coder) writes the card's failing tests, kj records only those.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { createAgent } from "../agents/index.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
@@ -11,7 +12,9 @@ import { takeCard } from "../hu/take-card.js";
 import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
-import { withRoleModel } from "../brain/role-fallback-chain.js";
+import { MAX_CHAIN_LINKS, withRoleModel } from "../brain/role-fallback-chain.js";
+import { isQuotaExhausted } from "../review/reviewer-fallback.js";
+import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
@@ -47,13 +50,13 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   let recorded = null; // the tester runs outside the sandbox (kj test *): from here on only a contract kj writes survives
   try {
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
-    const [result, changed] = await watching(projectDir, base, () => runTester({ config, flags, card, tester, logger, deps: d, findings: prior?.findings }));
+    const [result, changed] = await watching(projectDir, base, () => runTesterWithBackups({ config, flags, card, tester, logger, deps: d, findings: prior?.findings, projectDir, base }));
     if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`);
     const ranBy = result.provider ?? tester.provider;
     if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`);
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, logger, deps: d }) : await firstRun({ projectDir, base, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error);
-    recorded = record({ projectDir, logger, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString() } });
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString() } });
     return recorded;
   } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
 }
@@ -102,7 +105,33 @@ async function redInHeadCopy({ projectDir, base, paths, logger, deps }) { // HU-
   } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
 }
 
-async function runTester({ config, flags, card, tester, logger, deps, findings }) { // one attempt, no fallback chain: a fallback could hand the tests to the coder's agent
+function* usableBackups(link, coder, logger) { // HU-5672: roles.tester.fallback's links in order, never the coder's agent (skipped, said); at most MAX_CHAIN_LINKS in the whole command, a skipped one counted
+  for (let depth = 1; link?.provider && depth <= MAX_CHAIN_LINKS; depth++, link = link.fallback) {
+    if (link.provider !== coder) yield link;
+    else logger.warn(`Skipped the tester's backup ${link.provider}: it is the coder's agent, and the tests must be written by a different AI than the code.`);
+  }
+  if (link?.provider) logger.warn(`The tester's backups after the first ${MAX_CHAIN_LINKS} are ignored: a longer chain is a config smell, not a plan.`);
+}
+const outOfAccounts = (err) => { if (err instanceof AccountsExhaustedError) return { ok: false, error: err.message, accountsExhausted: true }; throw err; }; // HU-5672: every registered account of the agent out of its limit, no rescue key: its quota, told by its type; any other throw propagates
+async function runTesterWithBackups({ tester, config, logger, deps, projectDir, base, ...rest }) { // HU-5672: out of quota on a tree it left as it found it, the next configured backup runs in the same command; none left, or a tree it changed, and its error (with its reset time) stands
+  const chain = config?.roles?.tester?.fallback;
+  const backups = usableBackups(chain, resolveRole(config, "coder").provider, logger);
+  let [current, backupOf] = [tester, null];
+  for (;;) {
+    const found = chain ? stateOf(projectDir, base) : null; // the tree as this attempt finds it: only a backup needs it
+    const ran = await runTester({ ...rest, config, logger, deps, tester: current }).catch(outOfAccounts);
+    const result = { ...ran, provider: ran.provider ?? current.provider, backupOf }; // who actually ran, as the agent reports it
+    const backup = !result.ok && (result.accountsExhausted || isQuotaExhausted(result.error)) ? backups.next().value : null;
+    if (!backup) return result;
+    const changed = changedFrom(projectDir, base, found); // a backup never works on, nor records, what a failed attempt left
+    if (changed.length) return { ...result, error: `${result.error}\n${current.provider} hit its quota after changing the tree, so its backup ${backup.provider} did not run: ${changed.join(", ")}` };
+    logger.warn(`The tester's agent ${current.provider} hit its quota or rate limit (${result.error.split("\n")[0].slice(0, 200)}): switching to its backup ${backup.provider}.`);
+    await deps.assertAgentsAvailable([backup.provider]);
+    backupOf ??= current.provider;
+    current = { provider: backup.provider, model: backup.model ?? null, source: tester.source };
+  }
+}
+async function runTester({ config, flags, card, tester, logger, deps, findings }) { // one attempt; the backups are runTesterWithBackups', never the coder's agent
   const prompt = buildTesterPrompt({ card, findings, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
   const agent = deps.createAgent(tester.provider, withRoleModel(config, "tester", tester.provider, tester.model), logger);
   const progress = createCliProgressReporter({ role: "tester", quiet: Boolean(flags.brief) });
@@ -114,6 +143,25 @@ async function runTester({ config, flags, card, tester, logger, deps, findings }
 const changedSince = (before, dir, base) => { const after = fingerprint(dir, base); return [...new Set(before.keys()).union(after)].filter((path) => before.get(path) !== after.get(path)).toSorted(); };
 const watching = async (dir, base, run) => { const before = fingerprint(dir, base); return [await run(), changedSince(before, dir, base)]; }; // what run returns, and the paths of dir it changed
 const fingerprint = (dir, base) => new Map(treeChanges(dir, base).map((c) => [c.path, c.status !== "D" && fs.statSync(join(dir, c.path)).isFile() ? sha256Of(join(dir, c.path)) : c.status])); // no file, no hash: a path gone ("D") or a directory, like a link in a node_modules mirror of the copy that no ignore rule covers
+const revParse = (dir, ...args) => execFileSync("git", ["rev-parse", ...args], { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim(); // scalar answers (a commit, a ref, a path), never a NUL-delimited list; a git that fails throws
+const lstatOf = (file) => { try { return fs.lstatSync(file, { throwIfNoEntry: false }); } catch (err) { if (err.code === "ENOTDIR") return undefined; throw err; } }; // no entry either when one of its directories is now a file (ENOTDIR)
+function onDisk(file) { // a path as it is: a link's target, a file's bytes and mode, a directory, or null when there is none
+  const st = lstatOf(file);
+  if (!st) return null;
+  if (st.isSymbolicLink()) return { link: fs.readlinkSync(file) };
+  return st.isFile() ? { data: fs.readFileSync(file), mode: st.mode & 0o7777 } : { dir: true };
+}
+const indexBytes = (dir) => { const index = resolve(dir, revParse(dir, "--git-path", "index")); return fs.existsSync(index) ? fs.readFileSync(index) : null; }; // null when the repository has no index
+const headAndIndex = (dir) => ({ head: revParse(dir, "HEAD", "--symbolic-full-name", "HEAD"), index: indexBytes(dir) }); // HEAD's commit and branch, the index's bytes
+function stateOf(dir, base) { // HU-5672: the tree as an attempt finds it: each path that differs from base as it is on disk, then HEAD and the index, read once kj's own git diff has refreshed the index
+  const files = new Map(treeChanges(dir, base).map((c) => [c.path, onDisk(join(dir, c.path))]));
+  return { files, ...headAndIndex(dir) };
+}
+function changedFrom(dir, base, before) { // HU-5672: what an attempt changed: HEAD and the index as it left them (read before kj's own git diff may refresh the index), and each path that differs from base, before or after it, not on disk as it was (type, bytes, mode or link target)
+  const { head, index } = headAndIndex(dir);
+  const paths = [...new Set(before.files.keys()).union(new Set(treeChanges(dir, base).map((c) => c.path)))].filter((p) => !isDeepStrictEqual(onDisk(join(dir, p)), before.files.get(p)));
+  return [...(head === before.head ? [] : ["HEAD"]), ...(isDeepStrictEqual(index, before.index) ? [] : ["the index"]), ...paths.toSorted()];
+}
 const modulesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatMap((name) => (name.startsWith("@") ? modulesIn(join(dir, name)) : [join(dir, name)])).filter((entry) => fs.existsSync(entry)); // node_modules' entries, those in its @scope dirs too; a dangling link is none
 const isWorkspacePackage = (rel) => !rel.split(sep).some((s) => s === ".." || s === "node_modules"); // HU-5481: a workspace package's real path is in the project, outside node_modules
 const manifestOf = (dir) => readReport(join(dir, "package.json")) ?? {}; // like a report, a missing or unreadable package.json reads as none: it names and declares nothing
@@ -223,12 +271,13 @@ const readReport = (file, runner) => { // pytest's and phpunit's are XML text, d
 };
 const readPython = (dir) => ["pyproject.toml", "requirements.txt", "requirements-dev.txt", "setup.cfg"].map((f) => readText(join(dir, f))).join("\n");
 
-function record({ projectDir, logger, manifest }) {
+function record({ projectDir, logger, manifest, backupOf }) {
   const file = contractFile(projectDir, manifest.card);
   fs.mkdirSync(dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
   const state = manifest.red === "verified" ? "checked that they fail" : "not yet checked that they fail: run them";
-  logger.info(`Tests written by ${manifest.ranBy} (${manifest.tester.source}): ${manifest.files.length} file(s), ${state} before kj code --card ${manifest.card} (the coder may not change them).`);
+  const why = backupOf ? `, the backup of ${backupOf}, which hit its quota or rate limit` : "";
+  logger.info(`Tests written by ${manifest.ranBy} (${manifest.tester.source}${why}): ${manifest.files.length} file(s), ${state} before kj code --card ${manifest.card} (the coder may not change them).`);
   return { ok: true, ...manifest };
 }
 

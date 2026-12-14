@@ -14,7 +14,7 @@ import { defaultEnvironment } from "../infrastructure/environment.js";
 import { buildAgentEnv } from "../utils/role-env.js";
 import { accountFor } from "../accounts/store.js";
 import { pacer } from "../accounts/pacer.js";
-import { markExhausted, limitHold } from "../accounts/exhausted.js";
+import { AccountsExhaustedError, markExhausted, limitHold } from "../accounts/exhausted.js";
 import { detectRateLimit } from "../utils/rate-limit-detector.js";
 import { projectKey } from "../accounts/project-key.js";
 import { callContext } from "../accounts/call-context.js";
@@ -95,7 +95,7 @@ export class BaseAgent {
     if (rescue?.env) return this.#runOn({ id: null, env: rescue.env }, command, args, options);
     const list = all.map(({ id, until }) => `${id} until ${until.toISOString()}`).join(", ");
     const why = rescue?.denied ? `; rescue key not used: ${rescue.denied}` : "";
-    throw new Error(`accounts: every ${this.name} account is out of its limit: ${list}${why}`);
+    throw new AccountsExhaustedError(`accounts: every ${this.name} account is out of its limit: ${list}${why}`);
   }
 
   /**
