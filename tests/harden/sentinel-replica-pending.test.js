@@ -40,6 +40,7 @@ const answer = (body, extra = {}) => ({ content: [{ type: "text", text: JSON.str
 const mcpRaw = (tool, cardId, response, server = "planning-game-personal") => hook("posttooluse.mjs", `mcp__${server}__${tool}`, { cardId }, response);
 const mcp = (tool, cardId, status, server) => mcpRaw(tool, cardId, answer({ card: { cardId, status } }), server);
 const TAKEN = { id: "HU-7", status: "running", taken: true, replica: "move KJC-TSK-9 to In Progress in Planning Game now", replicaRef: "KJC-TSK-9", replicaMcp: "planning-game" };
+const LINEAR_TAKEN = { id: "HU-7", status: "running", taken: true, replica: "move BACK-559 to In Progress in Linear now", replicaRef: "BACK-559", replicaMcp: "linear" };
 
 describe("Sentinel: a taken card's replica moves on its board before the work advances", () => {
   it("commit and PR stop, naming the replica, until its board's MCP says it is In Progress", () => {
@@ -82,5 +83,54 @@ describe("Sentinel: a taken card's replica moves on its board before the work ad
     fakeKj({ ...TAKEN, replica: null, replicaRef: null });
     expect(edit().status).toBe(0);
     expect(bash("git commit -m x").status).toBe(0);
+  });
+
+  // HU-5668 (#5665): Linear MCP save_issue/get_issue returns the issue key in `id`, not `identifier`.
+  it.each(["save_issue", "get_issue"])("Linear MCP %s with an issue-key id clears the pending replica and unblocks commits", (tool) => {
+    fakeKj(LINEAR_TAKEN);
+    expect(edit().status).toBe(0);
+    const blocked = bash("git commit -m x");
+    expect(blocked.status).toBe(2);
+    expect(blocked.stderr).toMatch(/BACK-559/);
+    mcpRaw(tool, "BACK-559", answer({ id: "BACK-559", status: "Todo" }), "claude_ai_Linear");
+    mcpRaw(tool, "BACK-559", answer({ id: "BACK-559", status: "Todo", state: { id: "aaaaaaaa-1234-4ccc-8ddd-eeeeeeeeeeee", status: "In Progress" } }), "claude_ai_Linear");
+    mcpRaw(tool, "BACK-559", answer({ id: "BACK-559", status: "In Progress" }), "planning-game-personal");
+    expect(bash("git commit -m x").status).toBe(2);
+    mcpRaw(tool, "BACK-559", answer({ id: "BACK-559", status: "In Progress" }), "claude_ai_Linear");
+    expect(bash("git commit -m x").status).toBe(0);
+  });
+
+  it.each([
+    ["a Linear UUID", "aaaaaaaa-1234-4ccc-8ddd-eeeeeeeeeeee"],
+    ["a numeric object id", "12345"],
+    ["a slug object id", "cycle-active"],
+    ["an underscore object id", "usr_123"],
+  ])("id only counts with the shape of an issue key: %s (%s) never clears a replica", (_kind, nonKeyId) => {
+    fakeKj({ ...LINEAR_TAKEN, replica: `move ${nonKeyId} to In Progress in Linear now`, replicaRef: nonKeyId });
+    expect(edit().status).toBe(0);
+    expect(bash("git commit -m x").status).toBe(2);
+    mcpRaw("save_issue", nonKeyId, answer({ id: nonKeyId, status: "In Progress" }), "claude_ai_Linear");
+    mcpRaw("get_issue", nonKeyId, answer({ id: nonKeyId, status: "In Progress" }), "claude_ai_Linear");
+    expect(bash("git commit -m x").status).toBe(2);
+  });
+
+  it.each([
+    ["identifier", LINEAR_TAKEN, "get_issue", "BACK-559", { id: "aaaaaaaa-1234-4ccc-8ddd-eeeeeeeeeeee", identifier: "BACK-559", status: "In Progress" }, "claude_ai_Linear"],
+    ["cardId", TAKEN, "update_card", "KJC-TSK-9", { card: { id: "doc-abc", cardId: "KJC-TSK-9", status: "In Progress" } }, "planning-game-personal"],
+  ])("%s still clears its replica even alongside a non-key id", (_field, taken, tool, ref, body, server) => {
+    fakeKj(taken);
+    expect(edit().status).toBe(0);
+    expect(bash("git commit -m x").status).toBe(2);
+    mcpRaw(tool, ref, answer(body), server);
+    expect(bash("git commit -m x").status).toBe(0);
+  });
+
+  it("a failed Linear answer carrying an issue-key id still clears nothing", () => {
+    fakeKj(LINEAR_TAKEN);
+    expect(edit().status).toBe(0);
+    mcpRaw("save_issue", "BACK-559", answer({ id: "BACK-559", status: "In Progress", error: "transition refused" }), "claude_ai_Linear");
+    mcpRaw("save_issue", "BACK-559", answer({ id: "BACK-559", status: "In Progress" }, { isError: true }), "claude_ai_Linear");
+    mcpRaw("get_issue", "BACK-559", answer({ result: { error: "permission denied", issue: { id: "BACK-559", status: "In Progress" } } }), "claude_ai_Linear");
+    expect(bash("git commit -m x").status).toBe(2);
   });
 });
