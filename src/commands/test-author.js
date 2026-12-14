@@ -21,6 +21,7 @@ import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines, testHome, vitestRunner } from "../test/red-check.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, readContract } from "../test/contract.js";
+import { notebookContractSection } from "../test/notebook-contract.js";
 import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
 
@@ -47,10 +48,11 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   await d.assertAgentsAvailable([tester.provider]);
   // KJC-TSK-1880 (ADR 0073): the card is in progress before the tester works it.
   await d.takeCard({ config: { ...config, projectDir }, card, logger });
+  const notebook = notebookContractSection({ projectDir, card, logger }); // HU-5705: read once, before the tester can touch the tree
   let recorded = null; // the tester runs outside the sandbox (kj test *): from here on only a contract kj writes survives
   try {
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
-    const [result, changed] = await watching(projectDir, base, () => runTesterWithBackups({ config, flags, card, tester, logger, deps: d, findings: prior?.findings, projectDir, base }));
+    const [result, changed] = await watching(projectDir, base, () => runTesterWithBackups({ config, flags, card, tester, logger, deps: d, findings: prior?.findings, notebook, projectDir, base }));
     if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`);
     const ranBy = result.provider ?? tester.provider;
     if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`);
@@ -131,8 +133,8 @@ async function runTesterWithBackups({ tester, config, logger, deps, projectDir, 
     current = { provider: backup.provider, model: backup.model ?? null, source: tester.source };
   }
 }
-async function runTester({ config, flags, card, tester, logger, deps, findings }) { // one attempt; the backups are runTesterWithBackups', never the coder's agent
-  const prompt = buildTesterPrompt({ card, findings, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
+async function runTester({ config, flags, card, tester, logger, deps, findings, notebook }) { // one attempt; the backups are runTesterWithBackups', never the coder's agent
+  const prompt = buildTesterPrompt({ card, findings, notebook, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
   const agent = deps.createAgent(tester.provider, withRoleModel(config, "tester", tester.provider, tester.model), logger);
   const progress = createCliProgressReporter({ role: "tester", quiet: Boolean(flags.brief) });
   const result = await agent.runTask({ prompt, onOutput: progress.onOutput, role: "tester" }).catch((err) => { progress.finish("failed"); throw err; });

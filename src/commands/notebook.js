@@ -10,6 +10,7 @@ import { isQuotaExhausted } from "../review/reviewer-fallback.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
 import { excludeLocalArtifacts } from "../review/gate-gitignore.js";
+import { plainDir } from "../utils/plain-dir.js";
 
 const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent };
 const ROLES = ["coder", "reviewer", "solomon"];
@@ -74,17 +75,6 @@ function holdCard(lock) {
     if (err.code !== "EEXIST") throw err;
     throw new Error(`another kj notebook run holds the card (lock ${lock}): wait for it to end, or delete the lock if none is running`, { cause: err });
   }
-}
-
-/** Each part a real directory under root, never a link: the notebook stays inside the project. */
-function plainDir(root, parts) {
-  let dir = root;
-  for (const part of parts) {
-    dir = join(dir, part);
-    fs.mkdirSync(dir, { recursive: true });
-    if (!fs.lstatSync(dir).isDirectory()) throw new Error(`${dir} is a link or a file, not a directory inside the project`);
-  }
-  return dir;
 }
 
 function header(card, panel) {
