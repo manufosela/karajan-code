@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
 import { MAX_CHAIN_LINKS } from "../../src/brain/role-fallback-chain.js";
+import { AccountsExhaustedError } from "../../src/accounts/exhausted.js";
 import { expectFailure, lines, loaded } from "../test/_dart-events.js";
 import { XCTEST } from "../test/_swift-output.js";
 import { GO } from "../test/_go-events.js";
@@ -103,6 +104,15 @@ describe("kj test --card", () => {
     const old = new Date(Date.now() - 60_000); utimesSync(join(repo, "src/a.js"), old, old); git("update-index", "--refresh"); // a stat older than the rewrite, already in the index
     const d = withBackup(quotaAfter(() => put("src/a.js", "a\n")), writer({ "tests/b.test.js": TEST }, "codex"));
     expect(await run(d, backupConfig())).toMatchObject({ ok: true, ranBy: "codex", files: [{ path: "tests/b.test.js" }] });
+  });
+  it("takes every registered account of the tester's agent out of its limit as its quota, by its type: the backup writes the tests on the untouched tree and is ranBy; any other throw still propagates (HU-5672)", async () => {
+    const out = new AccountsExhaustedError("accounts: every agy account is out of its limit: a until 2026-12-14T17:00:00.000Z");
+    const throwing = (err) => ({ runTask: vi.fn(async () => { throw err; }) });
+    const unused = writer({}, "codex");
+    await expect(run(withBackup(throwing(new Error(out.message)), unused), backupConfig())).rejects.toThrow(out.message);
+    const backup = writer({ "tests/b.test.js": TEST }, "codex");
+    expect(await run(withBackup(throwing(out), backup), backupConfig())).toMatchObject({ ok: true, ranBy: "codex", files: [{ path: "tests/b.test.js" }] });
+    expect([unused.runTask.mock.calls.length, backup.runTask.mock.calls.length, JSON.parse(readFileSync(MANIFEST(), "utf8")).ranBy]).toEqual([0, 1, "codex"]);
   });
   it("tries at most MAX_CHAIN_LINKS backups in the whole command, a skipped coder's link counted, and says the rest are ignored (HU-5672)", async () => {
     const links = ["claude", ...Array.from({ length: MAX_CHAIN_LINKS }, (_, i) => `backup${i}`)];

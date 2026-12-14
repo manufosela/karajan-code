@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BaseAgent } from "../../src/agents/base-agent.js";
 import { addAccount, assignAccounts, setPace } from "../../src/accounts/store.js";
+import { AccountsExhaustedError } from "../../src/accounts/exhausted.js";
 import { projectKey } from "../../src/accounts/project-key.js";
 import { setRescue } from "../../src/accounts/rescue.js";
 import { callContext } from "../../src/accounts/call-context.js";
@@ -96,6 +97,12 @@ describe("BaseAgent.runCommand and the default account (HU-4587)", () => {
       await expect(go(agent)).rejects.toThrow(/every claude account.*a until .*b until /);
       expect(agent.onAllExhausted).toHaveBeenCalledOnce();
       expect(run).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops with an AccountsExhaustedError, so a caller tells it from any other failure by its type (HU-5672)", async () => {
+      const { agent } = setup([limited, limited]);
+      agent.onAllExhausted = async () => null;
+      await expect(go(agent)).rejects.toBeInstanceOf(AccountsExhaustedError);
     });
 
     it("lets the hook take over with a rescue env", async () => {

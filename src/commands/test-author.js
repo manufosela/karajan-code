@@ -14,6 +14,7 @@ import { buildTesterPrompt } from "../prompts/tester.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
 import { MAX_CHAIN_LINKS, withRoleModel } from "../brain/role-fallback-chain.js";
 import { isQuotaExhausted } from "../review/reviewer-fallback.js";
+import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
@@ -111,15 +112,16 @@ function* usableBackups(link, coder, logger) { // HU-5672: roles.tester.fallback
   }
   if (link?.provider) logger.warn(`The tester's backups after the first ${MAX_CHAIN_LINKS} are ignored: a longer chain is a config smell, not a plan.`);
 }
+const outOfAccounts = (err) => { if (err instanceof AccountsExhaustedError) return { ok: false, error: err.message, accountsExhausted: true }; throw err; }; // HU-5672: every registered account of the agent out of its limit, no rescue key: its quota, told by its type; any other throw propagates
 async function runTesterWithBackups({ tester, config, logger, deps, projectDir, base, ...rest }) { // HU-5672: out of quota on a tree it left as it found it, the next configured backup runs in the same command; none left, or a tree it changed, and its error (with its reset time) stands
   const chain = config?.roles?.tester?.fallback;
   const backups = usableBackups(chain, resolveRole(config, "coder").provider, logger);
   let [current, backupOf] = [tester, null];
   for (;;) {
     const found = chain ? stateOf(projectDir, base) : null; // the tree as this attempt finds it: only a backup needs it
-    const ran = await runTester({ ...rest, config, logger, deps, tester: current });
+    const ran = await runTester({ ...rest, config, logger, deps, tester: current }).catch(outOfAccounts);
     const result = { ...ran, provider: ran.provider ?? current.provider, backupOf }; // who actually ran, as the agent reports it
-    const backup = !result.ok && isQuotaExhausted(result.error) ? backups.next().value : null;
+    const backup = !result.ok && (result.accountsExhausted || isQuotaExhausted(result.error)) ? backups.next().value : null;
     if (!backup) return result;
     const changed = changedFrom(projectDir, base, found); // a backup never works on, nor records, what a failed attempt left
     if (changed.length) return { ...result, error: `${result.error}\n${current.provider} hit its quota after changing the tree, so its backup ${backup.provider} did not run: ${changed.join(", ")}` };
