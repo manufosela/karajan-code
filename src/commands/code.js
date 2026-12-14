@@ -22,6 +22,7 @@ import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
 import { diffFacts } from "../review/diff-facts.js";
 import { contractDrift, contractSection, readContract } from "../test/contract.js";
+import { notebookContractSection } from "../test/notebook-contract.js";
 
 export async function codeCommand({ task, config, logger, flags = {} }) {
   // KJC-BUG-0512: a config without projectDir is the project kj runs in, as for every other command.
@@ -48,6 +49,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     if (!effectiveTask) throw new Error("No task provided. Pass a task argument or --task-file <path>.");
     const contract = card && !card.external ? testerContract(projectDir, card.huId, logger) : null;
     if (contract?.error) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: contract.error, extra: { contractDrift: contract.drift } });
+    const notebook = notebookContractSection({ projectDir, card, logger }); // HU-5705: the no-notebook hint is said once per card, by whichever of kj test and kj code comes first
     // HU-3533: the card's tier picks the coder's model, as kj run's coder stage did.
     if (review) logger.info(`Retry: ${review.count} finding(s) of ${review.reviewer}'s rejection reach the coder`);
     const routed = routedCoderConfig({ config, card, attempt: flags.retry ? 2 : 1 });
@@ -64,7 +66,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // rule and the skills section) and the provider. `kj code` did not, so the
     // declared coder got a weaker prompt from the session than from `kj run`.
     const prompt = await buildCoderPrompt({
-      task: composeTask(effectiveTask, [card?.section, contract ? contractSection(contract) : null, review?.section, rag?.section, mail]),
+      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, rag?.section, mail]),
       coderRules,
       methodology: config.development?.methodology || "tdd",
       projectDir,
