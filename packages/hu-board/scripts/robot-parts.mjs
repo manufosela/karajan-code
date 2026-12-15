@@ -2,7 +2,8 @@
 // so it looks the same. robotParts lists what bpy needs from a robot built by the cast (public/stage/cast):
 // the rig's bones, every mesh's triangles in the robot's frame with the bone that carries it, and each
 // material's look. The baton stays out: the stage swaps what the hand holds.
-// `node --import ./scripts/three-alias.mjs scripts/robot-parts.mjs <out.json>` writes the conductor's.
+// `node --import ./scripts/three-alias.mjs scripts/robot-parts.mjs <out.json> [robot|figure]` writes the conductor's
+// (the default) or the agent figure's.
 /* global process */
 import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -10,6 +11,7 @@ import * as THREE from 'three';
 
 import { createContactShadow } from '../public/stage/cast/props.js';
 import { createRobot } from '../public/stage/cast/robot.js';
+import { createAgentFigure } from '../public/stage/agent-figure.js';
 
 const CONDUCTOR = { accent: 0x34e07f, bow: 0xeef1f6, name: 'Karajan Code' };
 const round = (v) => Math.round(v * 1e6) / 1e6 + 0;
@@ -42,10 +44,20 @@ function relativeTo(frame, object) {
 }
 
 /** Which role each material object plays, read from the robot's structure, never from its colour. */
-function materialRoles(robot) {
+function robotRoles(robot) {
   const torso = robot.hover.children[0].children;
   const [, frame, visor] = robot.head.children;
   const named = { white: torso[0], grey: torso[1], accent: torso[2], bow: torso.at(-1), frame, visor, glow: robot.eyes.children[0] };
+  return rolesOf(named);
+}
+
+/** The agent figure's four roles, read from its structure: the head's box, its screen, an eye, a shoulder ball. */
+function figureRoles(figure) {
+  const [box, screen] = figure.head.children;
+  return rolesOf({ paint: box, dark: screen, glow: figure.eyes.children[0], trim: figure.armL.swing.children[0] });
+}
+
+function rolesOf(named) {
   return new Map(Object.entries(named).map(([role, mesh]) => [mesh.material, role]));
 }
 
@@ -76,8 +88,8 @@ function nearestBone(object, boneByObject) {
   throw new Error(`robot-parts: mesh "${object.name}" hangs from no bone`);
 }
 
-/** @param {ReturnType<typeof createRobot>} robot */
-export function robotParts(robot) {
+/** The bones, parts and materials of a robot-shaped figure, the roles of its materials given by `roles`. */
+function buildParts(robot, roles) {
   robot.root.updateMatrixWorld(true);
   const rig = boneObjects(robot);
   const objectOf = Object.fromEntries(rig.map(([name, object]) => [name, object]));
@@ -86,7 +98,6 @@ export function robotParts(robot) {
   }));
   const held = new Set();
   robot.armR.hand.children.forEach((child) => child.traverse((o) => held.add(o)));
-  const roles = materialRoles(robot);
   const boneByObject = new Map(rig.map(([name, object]) => [object, name]));
   const parts = [];
   robot.hover.traverse((o) => {
@@ -99,8 +110,22 @@ export function robotParts(robot) {
   return { bones, parts, materials };
 }
 
+/** @param {ReturnType<typeof createRobot>} robot */
+export function robotParts(robot) {
+  return buildParts(robot, robotRoles(robot));
+}
+
+/** @param {ReturnType<typeof createAgentFigure>} figure */
+export function figureParts(figure) {
+  return buildParts(figure, figureRoles(figure));
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const out = process.argv[2];
-  if (!out) throw new Error('usage: node --import ./scripts/three-alias.mjs scripts/robot-parts.mjs <out.json>');
-  await writeFile(out, JSON.stringify(robotParts(createRobot(CONDUCTOR))));
+  const [, , out, kind = 'robot'] = process.argv;
+  const builders = {
+    robot: () => robotParts(createRobot(CONDUCTOR)),
+    figure: () => figureParts(createAgentFigure({ color: 0xd97757, name: 'agent' })),
+  };
+  if (!out || !builders[kind]) throw new Error('usage: node --import ./scripts/three-alias.mjs scripts/robot-parts.mjs <out.json> [robot|figure]');
+  await writeFile(out, JSON.stringify(builders[kind]()));
 }
