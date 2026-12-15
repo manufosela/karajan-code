@@ -41,7 +41,7 @@ describe('a rigged robot leaving the floor', () => {
     const meshes = skinned(robot.root);
     const skeletons = meshes.map((m) => vi.spyOn(m.skeleton, 'dispose'));
     const own = meshes.map((m) => m.material);
-    expect(own).toHaveLength(7);
+    expect(own).toHaveLength(1); // one body, one material per robot (stage-rigged-robot-one-mesh)
     const disposed = watch(own);
     robot.dispose();
     for (const spy of skeletons) expect(spy).toHaveBeenCalled();

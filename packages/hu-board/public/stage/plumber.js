@@ -55,8 +55,9 @@ function pipeWrench() {
 /** The plumber, as createRobot answers a robot; `wrench` swings as it works. */
 export function createPlumber() {
   const robot = makeRobot({ accent: PLUMBER.overalls, name: 'plumber' });
-  // Gray where the family is white.
-  robot.root.traverse((o) => { if (o.isMesh && o.material.color?.getHex() === WHITE_SHELL) o.material.color.setHex(PLUMBER.body); });
+  // Gray where the family is white: the rigged robot's shell is a part of its one mesh, the cast's a mesh.
+  if (typeof robot.look === 'function') robot.look('white').color.setHex(PLUMBER.body);
+  else robot.root.traverse((o) => { if (o.isMesh && o.material.color?.getHex() === WHITE_SHELL) o.material.color.setHex(PLUMBER.body); });
   robot.hover.add(overalls());
   robot.head.add(hardHat());
   // The baton out of the right hand, the wrench in.

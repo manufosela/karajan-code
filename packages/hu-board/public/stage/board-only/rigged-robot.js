@@ -1,5 +1,5 @@
 // KJC-TSK-1938 (ADR 0081 phase 2, ADR 0082): the pilot robot from robot.glb (scripts/build-robot.sh), a
-// rigged mesh per material, answering to the handles of cast/robot.js createRobot so the stage poses it
+// rigged mesh merged into one when it loads (one draw call, its parts coloured by role), answering to the handles of cast/robot.js createRobot so the stage poses it
 // as it poses the cast's robot. Board only, loaded by a dynamic import behind ?rig=1 (main.js).
 import * as THREE from 'three';
 import { createContactShadow } from '../cast/props.js';
@@ -32,15 +32,98 @@ function materialsOf(root) {
   return required('material', MATERIALS, found);
 }
 
+// The parts of the body, one per material Blender wrote; a vertex's `role` is its part's index here.
+const ROLES = ['white', 'grey', 'frame', 'visor', 'glow', 'accent', 'bow'];
+
+/** The look `material` was authored with, as plain values every robot starts from. */
+const authoredLook = (material) => ({
+  color: material.color.getHex(),
+  roughness: material.roughness,
+  metalness: material.metalness,
+  clearcoat: material.clearcoat ?? 0,
+  clearcoatRoughness: material.clearcoatRoughness ?? 0,
+  emissive: material.emissive.getHex(),
+  emissiveIntensity: material.emissiveIntensity,
+});
+
+/** `mesh`'s geometry with its skinIndex remapped onto `bones` (by bone identity) and tagged with `role`. */
+function partGeometry(mesh, bones, role) {
+  const source = mesh.geometry;
+  const at = mesh.skeleton.bones.map((bone) => {
+    if (!bones.includes(bone)) bones.push(bone);
+    return bones.indexOf(bone);
+  });
+  const skinIndex = source.attributes.skinIndex.clone();
+  for (let i = 0; i < skinIndex.array.length; i++) skinIndex.array[i] = at[skinIndex.array[i]];
+  const geometry = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'skinWeight']) geometry.setAttribute(name, source.attributes[name]);
+  geometry.setAttribute('skinIndex', skinIndex);
+  const count = source.attributes.position.count;
+  geometry.setAttribute('role', new THREE.BufferAttribute(new Float32Array(count).fill(ROLES.indexOf(role)), 1));
+  if (source.index) geometry.setIndex(source.index);
+  return geometry;
+}
+
+/**
+ * The skinned meshes of `root`, one per role; refused when one has no role or they are not bound alike:
+ * one parent, one bind matrix and one local transform (position, quaternion, scale), the one mesh keeps.
+ */
+function partsOf(root) {
+  const parts = new Map();
+  let count = 0;
+  root.traverse((o) => { if (o.isSkinnedMesh) { count++; parts.set(o.material.name, o); } });
+  const unknown = [...parts.keys()].filter((role) => !ROLES.includes(role));
+  if (unknown.length > 0) throw new Error(`kj stage: the rigged robot has parts of no role: ${unknown.join(', ')}`);
+  if (count !== parts.size) throw new Error('kj stage: the rigged robot has two parts of one role');
+  const meshes = Object.values(required('material', ROLES, parts));
+  for (const mesh of meshes) mesh.updateMatrix();
+  const [first] = meshes;
+  const alike = (m) => m.parent === first.parent && m.bindMatrix.equals(first.bindMatrix) && m.matrix.equals(first.matrix);
+  if (!meshes.every(alike)) {
+    throw new Error("kj stage: the rigged robot's parts are not bound alike, they cannot be one mesh");
+  }
+  return meshes;
+}
+
+/** The bind inverse of each of `bones`, from the skeleton of the first of `meshes` that holds it. */
+const inversesOf = (bones, meshes) => bones.map((bone) => {
+  const { skeleton } = meshes.find((m) => m.skeleton.bones.includes(bone));
+  return skeleton.boneInverses[skeleton.bones.indexOf(bone)].clone();
+});
+
+/**
+ * Merges the template's skinned meshes into one, on one skeleton, drawn as Blender made each part: its
+ * material reads each role's authored look (roleMaterial), the looks every robot starts its own from.
+ */
+function mergeBody(root) {
+  const meshes = partsOf(root);
+  const bones = [];
+  const geometry = THREE.BufferGeometryUtils.mergeGeometries(meshes.map((m) => partGeometry(m, bones, m.material.name)));
+  if (!geometry) throw new Error("kj stage: the rigged robot's parts could not be merged into one mesh");
+  const authored = Object.fromEntries(meshes.map((m) => [m.material.name, authoredLook(m.material)]));
+  const [first] = meshes;
+  const body = new THREE.SkinnedMesh(geometry, roleMaterial(liveLooks(authored)));
+  body.name = 'body';
+  body.position.copy(first.position);
+  body.quaternion.copy(first.quaternion);
+  body.scale.copy(first.scale);
+  first.parent.add(body);
+  body.bind(new THREE.Skeleton(bones, inversesOf(bones, meshes)), first.bindMatrix);
+  root.userData.roleLooks = authored;
+  for (const mesh of meshes) mesh.removeFromParent();
+}
+
 /**
  * @param {ArrayBuffer} arrayBuffer the glb's bytes.
- * @returns {Promise<THREE.Object3D>} the template scene; rejected when it lacks a bone the stage poses or a
- * material it colours, so the board keeps the cast's robot (main.js) instead of failing when it builds one.
+ * @returns {Promise<THREE.Object3D>} the template scene, its parts merged into one skinned mesh (one draw
+ * call); rejected when it lacks a bone the stage poses or a material it colours, so the board keeps the
+ * cast's robot (main.js) instead of failing when it builds one.
  */
 export async function parseRiggedRobot(arrayBuffer) {
   const gltf = await new THREE.GLTFLoader().parseAsync(arrayBuffer, '');
   bonesOf(gltf.scene);
   materialsOf(gltf.scene);
+  mergeBody(gltf.scene);
   return gltf.scene;
 }
 
@@ -56,40 +139,128 @@ const shell = (color, extra = {}) => new THREE.MeshPhysicalMaterial({
   color, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.15, ...extra,
 });
 
-/** The cast's baton (cast/robot.js buildBaton): same stick, tip, sizes and transform. */
+/** `geometry` moved down to `y` and painted `color` (vertex colours), ready to merge with another part. */
+function painted(geometry, y, color) {
+  geometry.translate(0, y, 0);
+  const { r, g, b } = new THREE.Color(color);
+  const colors = new Float32Array(geometry.attributes.position.count * 3);
+  for (let i = 0; i < colors.length; i += 3) colors.set([r, g, b], i);
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+/** The cast's baton (cast/robot.js buildBaton): same stick, tip, sizes and transform, in one mesh. */
 function buildBaton() {
-  const baton = new THREE.Group();
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 1.45, 10), shell(0xd8dde3, { roughness: 0.25 }));
-  stick.position.y = -0.72;
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 8), shell(0xe6eaf0));
-  tip.position.y = -1.45;
-  baton.add(stick, tip);
+  const parts = [
+    painted(new THREE.CylinderGeometry(0.018, 0.026, 1.45, 10), -0.72, 0xd8dde3),
+    painted(new THREE.SphereGeometry(0.04, 12, 8), -1.45, 0xe6eaf0),
+  ];
+  const baton = new THREE.Mesh(THREE.BufferGeometryUtils.mergeGeometries(parts), shell(0xffffff, { roughness: 0.25, vertexColors: true }));
+  for (const part of parts) part.dispose();
   baton.position.y = -0.95;
   baton.rotation.z = 0.35;
-  for (const part of baton.children) part.castShadow = true;
+  baton.castShadow = true;
   return baton;
 }
 
+// Three's physical shader lines the role shader replaces, exactly; each must be there (patchRoleShader).
+const ROLE_LINES = {
+  uniforms: 'uniform vec3 diffuse;\nuniform vec3 emissive;\nuniform float roughness;\nuniform float metalness;\n',
+  clearcoat: '\tuniform float clearcoat;\n\tuniform float clearcoatRoughness;\n',
+  diffuse: 'vec4 diffuseColor = vec4( diffuse, opacity );',
+  vertexMain: 'void main() {',
+};
+const N = ROLES.length;
+const ROLE_FRAGMENT = {
+  uniforms: `uniform vec3 roleColor[ ${N} ];\nuniform vec3 roleEmissive[ ${N} ];\nuniform vec4 roleSurface[ ${N} ];\nvarying float vRole;\n`,
+  clearcoat: '',
+  diffuse: [
+    'int role = int( vRole + 0.5 );',
+    'vec3 diffuse = roleColor[ role ];',
+    'vec3 emissive = roleEmissive[ role ];',
+    'float roughness = roleSurface[ role ].x;',
+    'float metalness = roleSurface[ role ].y;',
+    'float clearcoat = roleSurface[ role ].z;',
+    'float clearcoatRoughness = roleSurface[ role ].w;',
+    ROLE_LINES.diffuse,
+  ].join('\n\t'),
+};
+// Every robot's material compiles to the same source, so they share one program.
+const ROLE_PROGRAM = 'kj-stage-rigged-robot-roles';
+
+/** `source` with `line` replaced by `by`; throws when three no longer writes `line`. */
+function replaceLine(source, line, by) {
+  if (!source.includes(line)) {
+    throw new Error(`kj stage: three's physical shader no longer has "${line.trim()}", the rigged robot cannot colour its parts`);
+  }
+  return source.replace(line, () => by);
+}
+
 /**
- * This robot's own materials, never the template's: the stage repaints some (plumber.js turns the white
- * grey), as it does the cast's own. Accent, bow and glow are coloured as the cast colours them.
+ * Patches a MeshPhysicalMaterial's shader (onBeforeCompile) so each fragment takes its role's colour,
+ * roughness, metalness, clearcoat and emissive from `uniforms` (roleColor, roleEmissive, roleSurface),
+ * indexed by the vertex attribute `role`.
+ * @param {{ vertexShader: string, fragmentShader: string, uniforms: object }} shader
+ * @param {object} uniforms
  */
-function dress(root, accent, bow) {
-  root.traverse((o) => {
-    if (!o.isSkinnedMesh) return;
-    o.castShadow = true;
-    o.frustumCulled = false; // its bounds stay where the bones were at rest
-    o.material = o.material.clone();
-  });
-  const own = materialsOf(root);
-  own.accent.color.set(accent);
-  own.accent.emissive.set(accent);
-  own.accent.emissiveIntensity = 0.12;
-  own.bow.color.set(bow);
-  own.glow.color.set(accent);
-  own.glow.emissive.set(accent);
-  own.glow.emissiveIntensity = 2.4;
-  return own;
+export function patchRoleShader(shader, uniforms) {
+  let fragment = shader.fragmentShader;
+  for (const key of Object.keys(ROLE_FRAGMENT)) fragment = replaceLine(fragment, ROLE_LINES[key], ROLE_FRAGMENT[key]);
+  shader.vertexShader = replaceLine(shader.vertexShader, ROLE_LINES.vertexMain,
+    `attribute float role;\nvarying float vRole;\n${ROLE_LINES.vertexMain}\n\tvRole = role;`);
+  shader.fragmentShader = fragment;
+  Object.assign(shader.uniforms, uniforms);
+}
+
+/** A robot's live look of a part, from its authored `look`. */
+const liveLook = (look) => ({ ...look, color: new THREE.Color(look.color), emissive: new THREE.Color(look.emissive) });
+
+/** Every part's live look, by role, from the `authored` looks (the template keeps them, mergeBody). */
+const liveLooks = (authored) => Object.fromEntries(ROLES.map((role) => [role, liveLook(authored[role])]));
+
+/** This robot's looks, by role: as Blender wrote them, accent, bow and glow coloured as the cast colours them. */
+function dress(authored, accent, bow) {
+  const looks = liveLooks(authored);
+  looks.accent.color.set(accent);
+  looks.accent.emissive.set(accent);
+  looks.accent.emissiveIntensity = 0.12;
+  looks.bow.color.set(bow);
+  looks.glow.color.set(accent);
+  looks.glow.emissive.set(accent);
+  looks.glow.emissiveIntensity = 2.4;
+  return looks;
+}
+
+/** The uniforms of `looks`, read when three draws: changing a look changes what is drawn. */
+function roleUniforms(looks) {
+  const ordered = ROLES.map((role) => looks[role]);
+  const emissive = new Float32Array(N * 3);
+  const surface = new Float32Array(N * 4);
+  const lit = new THREE.Color();
+  return {
+    roleColor: { value: ordered.map((look) => look.color) },
+    roleEmissive: {
+      get value() {
+        ordered.forEach((look, i) => lit.copy(look.emissive).multiplyScalar(look.emissiveIntensity).toArray(emissive, i * 3));
+        return emissive;
+      },
+    },
+    roleSurface: {
+      get value() {
+        ordered.forEach((l, i) => surface.set([l.roughness, l.metalness, l.clearcoat, l.clearcoatRoughness], i * 4));
+        return surface;
+      },
+    },
+  };
+}
+
+/** One material for the whole body, built fresh (a clone drops onBeforeCompile), reading `looks`. */
+function roleMaterial(looks) {
+  const material = new THREE.MeshPhysicalMaterial({ clearcoat: 1 });
+  const uniforms = roleUniforms(looks);
+  material.onBeforeCompile = (shader) => patchRoleShader(shader, uniforms);
+  material.customProgramCacheKey = () => ROLE_PROGRAM;
+  return material;
 }
 
 /** Adds to `owned` what `o` holds that its robot frees: never a skinned mesh's geometry (see disposerOf). */
@@ -106,7 +277,7 @@ function collect(o, owned) {
 
 /**
  * What a robot leaving the floor frees, found when it leaves: each skinned mesh's skeleton (its bone
- * texture) and the material dress cloned for it, never its geometry, shared with the template and every
+ * texture) and the material built for it (roleMaterial), never its geometry, shared with the template and every
  * other robot; every other mesh (the baton, the shadow, whatever the stage hung on it later) whole: its
  * geometry, its material and the material's map. The props it built for itself (`props`) are its own even
  * once the stage took them off (plumber.js clears the hand for its wrench). Each thing is freed once.
@@ -131,8 +302,12 @@ const armOf = (bones, side) => ({
 export function createRiggedRobot(template, { accent, bow = accent, name }) {
   const root = THREE.SkeletonUtils.clone(template);
   root.name = name;
-  const own = dress(root, accent, bow);
-  const { glow } = own;
+  const looks = dress(template.userData.roleLooks, accent, bow);
+  const glow = looks.glow;
+  const body = root.getObjectByName('body');
+  body.material = roleMaterial(looks);
+  body.castShadow = true;
+  body.frustumCulled = false; // its bounds stay where the bones were at rest
   const accentColor = new THREE.Color(accent);
   const bones = bonesOf(root);
   const { hover, head, eyes } = bones;
@@ -146,6 +321,14 @@ export function createRiggedRobot(template, { accent, bow = accent, name }) {
     root, hover, head, eyes, armL, armR,
     /** Frees what this robot owns when it leaves the floor (agents-floor.js dispose). */
     dispose: disposerOf(root, [baton, shadow]),
+    /**
+     * This robot's live look of a part (`ROLES`): change its colour or emissive intensity and the part
+     * draws so (plumber.js turns the white grey).
+     */
+    look(role) {
+      if (!Object.hasOwn(looks, role)) throw new Error(`kj stage: the rigged robot has no part ${role}`);
+      return looks[role];
+    },
     /** Glow of eyes and mouth: 0 is off, 1 is the resting glow. */
     setGlow(level) {
       glow.emissiveIntensity = 2.4 * level;
