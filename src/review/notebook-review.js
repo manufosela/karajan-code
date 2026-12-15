@@ -7,14 +7,17 @@ const JUDGE_AGAINST_CONTRACT = [
   "\"inside\" when the diff breaks one of the contract's items, \"outside\" when it is a corner case the contract does not cover.",
 ].join("\n");
 
+/** The id the card's notebook is filed under: its HU's own id, as kj notebook names it; the branch's ref only for a card with no HU (external-only). */
+const notebookIdOf = (card) => card.huId ?? card.ref;
+
 /**
  * The contract block for the reviewer's task, or null when the branch card has no signed notebook (kj reviews as before).
- * @param {{projectDir: string, card: {ref?: string, tier?: string|null}|null, logger: {info: Function, warn: Function}}} args
+ * @param {{projectDir: string, card: {ref?: string, huId?: string, tier?: string|null}|null, logger: {info: Function, warn: Function}}} args
  * @returns {string|null}
  */
 export function reviewContractNote({ projectDir, card, logger }) {
   if (!card?.ref) return null;
-  const section = notebookContractSection({ projectDir, card: { huId: card.ref, tier: card.tier ?? undefined }, logger });
+  const section = notebookContractSection({ projectDir, card: { huId: notebookIdOf(card), tier: card.tier ?? undefined }, logger });
   return section === null ? null : `${section}\n${JUDGE_AGAINST_CONTRACT}`;
 }
 
@@ -36,19 +39,20 @@ const proposalOf = (issue) => {
 /**
  * Appends the blocking findings outside the contract to the card's notebook, for the next kj notebook run to agree.
  * One try, no retry: when kj notebook holds the card, the review says so and its verdict stands.
- * @param {{projectDir: string, card: {ref: string}, issues?: Array<{contract?: string}>}} args
+ * @param {{projectDir: string, card: {ref: string, huId?: string}, issues?: Array<{contract?: string}>}} args
  * @returns {string|null} what the review says of it (the items proposed, why none was saved, or why kj left the card's lock); null when nothing new is proposed
  */
 export function proposeOutsideFindings({ projectDir, card, issues = [] }) {
   const outside = issues.filter((issue) => issue?.contract === "outside");
   if (outside.length === 0) return null;
+  const cardId = notebookIdOf(card);
   try {
-    const { proposed, lockLeft } = appendProposedItems({ projectDir, cardId: card.ref, items: outside.map(proposalOf) }); // formatted here: a malformed finding loses the proposals, never the verdict
-    const done = `${proposed.length} finding(s) proposed as contract items in the notebook of ${card.ref}`;
+    const { proposed, lockLeft } = appendProposedItems({ projectDir, cardId, items: outside.map(proposalOf) }); // formatted here: a malformed finding loses the proposals, never the verdict
+    const done = `${proposed.length} finding(s) proposed as contract items in the notebook of ${cardId}`;
     if (lockLeft) return `⚠ notebook: ${done}, but kj cannot free its lock: ${lockLeft}`; // as kj notebook says it
-    return proposed.length === 0 ? null : `ℹ notebook: ${done}; kj notebook --card ${card.ref} lets the panel agree them`;
+    return proposed.length === 0 ? null : `ℹ notebook: ${done}; kj notebook --card ${cardId} lets the panel agree them`;
   } catch (err) {
     const why = err.code === "ECARDHELD" ? `kj notebook holds the card (lock ${err.lock}); review again once it ends to propose them` : err.message;
-    return `⚠ notebook: the ${outside.length} finding(s) outside the contract were not saved to the notebook of ${card.ref}: ${why}`;
+    return `⚠ notebook: the ${outside.length} finding(s) outside the contract were not saved to the notebook of ${cardId}: ${why}`;
   }
 }
