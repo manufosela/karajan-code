@@ -12,3 +12,9 @@ export function useRobotMaker(next) {
 
 /** A robot with createRobot's handles, built by the current maker. */
 export const makeRobot = (look) => maker(look);
+
+/**
+ * KJC-TSK-1943: the rigged robot is the board's default; only ?rig=0 keeps the primitive robot.
+ * @param {string} search the query string, with or without its leading '?'
+ */
+export const rigWanted = (search) => new URLSearchParams(search).get('rig') !== '0';
