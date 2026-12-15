@@ -1,5 +1,6 @@
 // KJC-TSK-1854: TDD is a traffic light on its own post, with createPiece's { group, setLight }.
 import * as THREE from 'three';
+import { mergeByMaterial } from './merge-static.js';
 import { TRAFFIC_LIGHT_POST, lampLevels } from './traffic-light.js';
 
 const BASE = { radius: 0.32, height: 0.08 };
@@ -37,6 +38,7 @@ export function createTrafficLightPost() {
     group.add(solid(new THREE.SphereGeometry(lampRadius, 16, 12), material, centre + lamps[name], housing.depth / 2));
     return { name, material, glow };
   });
+  mergeByMaterial(group);
   return {
     group,
     /** gold: a green result (0..1); red: a refusal (0..1); amber: a run under way (0..1). */

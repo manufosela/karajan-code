@@ -1,6 +1,7 @@
 // KJC-TSK-1872: a workshop's Sonar light: one bulb on a short post, blue (pulsing) while its lane is
 // analysed, then green or red; dark when off. Its lamp comes from traffic-light.js `sonarLamp`.
 import * as THREE from 'three';
+import { mergeByMaterial } from './merge-static.js';
 
 const BASE = { radius: 0.26, height: 0.08 };
 const POLE = { height: 1.2, radius: 0.06 };
@@ -25,6 +26,7 @@ export function createSonarLight() {
   group.add(solid(new THREE.CylinderGeometry(BASE.radius, BASE.radius, BASE.height, 24), dark, BASE.height / 2),
     solid(new THREE.CylinderGeometry(POLE.radius, POLE.radius, POLE.height, 12), dark, POLE.height / 2),
     solid(new THREE.SphereGeometry(BULB_RADIUS, 16, 12), bulb, POLE.height + BULB_RADIUS * 0.8, POLE.radius));
+  mergeByMaterial(group);
   return {
     group,
     /** lamp: 'blue' | 'green' | 'red' | null (dark); now: the frame time in ms, for the blue pulse. */
