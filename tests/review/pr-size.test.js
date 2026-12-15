@@ -46,7 +46,8 @@ beforeEach(() => {
 const cfg = (pr_size) => ({ projectDir: dir, method_gates: { pr_size, pr_size_warn: 150 } });
 
 describe("pr-size policy", () => {
-  it("block rejects an oversized diff WITHOUT invoking the reviewer, naming the user's label", async () => {
+  // HU-5749 (ADR 0083): the staged diff is a commit; the PR label is no escape for it, so the gate says partition.
+  it("block rejects an oversized diff WITHOUT invoking the reviewer, saying partition the commit", async () => {
     const logs = [];
     const spy = vi.spyOn(console, "log").mockImplementation((...a) => logs.push(a.join(" ")));
     const r = await reviewGateCommand({ config: cfg("block"), flags: { staged: true } });
@@ -54,8 +55,8 @@ describe("pr-size policy", () => {
     expect(r).toMatchObject({ verdict: "rejected", reviewer: "pr-size" });
     expect(reviewMock).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
-    expect(logs.join("\n")).toMatch(/large-pr-justified/);
-    expect(logs.join("\n")).not.toMatch(/KJ_ALLOW/);
+    expect(logs.join("\n")).toMatch(/partition the commit/);
+    expect(logs.join("\n")).not.toMatch(/KJ_ALLOW|large-pr-justified/);
   });
 
   it("KJ_ALLOW_LARGE_PR=1 no longer opens the gate (ADR 0015)", async () => {

@@ -34,7 +34,8 @@ import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
 import { annotateBudgetViolations, budgetNote } from "../review/language-budget.js";
 import { weighedNet, movedLines, showSpec } from "../review/loc-budget.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
-import { prSizeLimit } from "../review/pr-requirements.js";
+import { commitSizeLimit } from "../review/commit-budget.js";
+import { rangeCommits, remergedTree } from "../review/range-commits.js";
 import { stewardBlocking } from "../steward/gate.js";
 import { traceMethod } from "../review/method-trace.js";
 import { loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
@@ -372,14 +373,38 @@ async function pruneAction(projectDir, flags) {
 async function diffContext({ config, projectDir, range, changedFiles }) {
   const baseRef = `origin/${baseBranchFrom({ config, projectDir, announce: false })}`;
   const attrBase = range ? (await sealBase(rawGit, range)) ?? "" : baseRef;
-  const read = await baseDiffReader({ base: attrBase, range, git: rawGit });
-  // KJC-BUG-0612: the configs kj harden writes are generated too.
-  const generated = await generatedFiles(changedFiles, { cwd: projectDir, source: attrBase, textOf: (file) => resultingContent(range, file, projectDir) });
+  const { read, generated } = await diffReading({ projectDir, range, attrBase, changedFiles });
   const liveFiles = (await rawDiff(range, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
   return { baseRef, read, generated, liveFiles };
 }
 
-const sizeBinding = (config) => ({ ...config, method_gates: { ...config?.method_gates, pr_size: "block" } });
+/** A diff as the gates read it: with the attributes of `attrBase`, never the diff's own. */
+async function diffReading({ projectDir, range, attrBase, changedFiles }) {
+  const read = await baseDiffReader({ base: attrBase, range, git: rawGit });
+  // KJC-BUG-0612: the configs kj harden writes are generated too.
+  const generated = await generatedFiles(changedFiles, { cwd: projectDir, source: attrBase, textOf: (file) => resultingContent(range, file, projectDir) });
+  return { read, generated };
+}
+
+/**
+ * HU-5749 (ADR 0083): what the line budget judges. Staged, the diff is the commit. A range, commit by commit
+ * against each one's parent, a merge against git's automatic merge of its parents (range-commits.js), named
+ * by its short sha and read with the RANGE base's attributes (HU-5201): no commit of the range exempts the
+ * files of another.
+ */
+async function budgetedCommits({ projectDir, range, generated, read }) {
+  if (!range) return [{ range, generated, read, label: "" }];
+  const attrBase = (await sealBase(rawGit, range)) ?? "";
+  const commits = [];
+  for (const { sha, short, parent, merge } of await rangeCommits(rawGit, range)) {
+    const own = `${merge ? await remergedTree((args) => runCommand("git", args), sha) : parent}..${sha}`;
+    const changedFiles = (await rawDiff(own, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
+    commits.push({ range: own, label: `commit ${short}: `, ...(await diffReading({ projectDir, range: own, attrBase, changedFiles })) });
+  }
+  return commits;
+}
+
+const sizeBinding = (config) => ({ ...config, method_gates: { ...config?.method_gates, pr_size: "block", commit_size: "block" } });
 
 /**
  * HU-5497: the deterministic gates no ruling that opens the gate for the staged (or range) diff skips: the line
@@ -409,12 +434,22 @@ function rejected(reviewer, issues) {
  * KJC-BUG-0326 (#2085): two tiers. ~150 is the ideal (method_gates.pr_size_warn);
  * up to the limit (the policy's net_lines_added max, else method_gates.pr_size_max,
  * 200) is allowed without asking; above the limit, partition. KJC-TSK-1076: one
- * source, shared with the third-party PR checks.
+ * source, shared with the third-party PR checks. HU-5749 (ADR 0083): the budget binds each COMMIT
+ * (method_gates.commit_size_max / commit_test_size_max, commit_size: block), see commit-budget.js;
+ * a range is judged commit by commit (budgetedCommits).
  * @returns {Promise<object|null>} the rejection, or null to go on
  */
 async function prSizeGate({ projectDir, config, range, generated, read }) {
-  const { ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource } = prSizeLimit({ projectDir, config });
-  if (sizeWarn <= 0) return null;
+  const budget = commitSizeLimit({ projectDir, config });
+  if (budget.notice) console.log(budget.notice);
+  if (budget.limit <= 0) return null;
+  const over = [];
+  for (const commit of await budgetedCommits({ projectDir, range, generated, read })) over.push(...(await commitOverage(budget, commit)));
+  return over.length ? judgeOversize(budget.block, over) : null;
+}
+
+/** One commit's diff against the budget: what it says on the way and the limits it crosses, named by its label. */
+async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource }, { range, generated, read, label }) {
   const numstat = await read(["-M", "--numstat", "-z"]);
   const linesOf = await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated);
   // KJC-BUG-0205: the budget caps CODE growth, so generated output and human
@@ -425,35 +460,34 @@ async function prSizeGate({ projectDir, config, range, generated, read }) {
   // HU-5525: code and tests apart, each against its own limit.
   // HU-5655: the limits judge the lines weighed by language; the message names both.
   const { codeNet, testNet, codeBudget, testBudget, exempt } = weighedNet(numstat, linesOf, generated);
-  const code = `${codeNet} net lines of code${budgetNote(codeNet, codeBudget)}`;
+  const code = `${label}${codeNet} net lines of code${budgetNote(codeNet, codeBudget)}`;
   // Said out loud: an exemption nobody sees is indistinguishable from a gate
   // that is not looking.
-  if (exempt > 0) console.log(`ℓ pr-size: ${exempt} line(s) exempt from the budget (generated output and human docs; AI-rule files always count)`);
+  if (exempt > 0) console.log(`ℓ pr-size: ${label}${exempt} line(s) exempt from the budget (generated output and human docs; AI-rule files always count)`);
   if (codeBudget > sizeIdeal && codeBudget <= sizeWarn) {
     console.log(`ℓ pr-size: ${code}, over the ~${sizeIdeal} ideal, within the ${sizeWarn} limit: allowed, nothing to ask`);
   }
-  const over = [
+  return [
     codeBudget > sizeWarn && {
       what: code, limit: `${sizeWarn}-line limit`,
-      block: `${sizeSource}; method_gates.pr_size: block`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`,
+      block: `${sizeSource}; method_gates.commit_size: block`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`,
     },
     testBudget > testLimit && {
-      what: `${testNet} net lines of tests${budgetNote(testNet, testBudget)}`, limit: `${testLimit}-line test limit`,
-      block: "method_gates.pr_test_size_max; method_gates.pr_size: block", warn: "method_gates.pr_test_size_max",
+      what: `${label}${testNet} net lines of tests${budgetNote(testNet, testBudget)}`, limit: `${testLimit}-line test limit`,
+      block: "method_gates.commit_test_size_max; method_gates.commit_size: block", warn: "method_gates.commit_test_size_max",
     },
   ].filter(Boolean);
-  return over.length ? judgeOversize(config, over) : null;
 }
 
-/** ADR 0015: no env escape — an exception is the user's label on the PR, judged in CI. */
-function judgeOversize(config, over) {
-  if ((config?.method_gates?.pr_size || "warn") === "block") {
+/** ADR 0015: no env escape. ADR 0083: an oversized commit is partitioned. */
+function judgeOversize(block, over) {
+  if (block) {
     const crossed = over.map((o) => `${o.what} is over the ${o.limit} (${o.block})`).join("; ");
-    const reason = `${crossed} — partition the work; an exception is your user's large-pr-justified label on the PR`;
+    const reason = `${crossed} — partition the commit (ADR 0083: the line budget binds each commit)`;
     console.log(`✗ pr-size gate: ${reason}`);
     return rejected("pr-size", [{ severity: "high", description: reason }]);
   }
-  for (const o of over) console.log(`⚠ pr-size: ${o.what}, over the ${o.limit} (${o.warn}) — partition the work before committing (method_gates.pr_size: block to harden)`);
+  for (const o of over) console.log(`⚠ pr-size: ${o.what}, over the ${o.limit} (${o.warn}) — partition the commit (method_gates.commit_size: block to harden)`);
   return null;
 }
 
