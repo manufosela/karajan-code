@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { buildHead } from './cast/robot-head.js';
 import { NOTE, noteLines } from './wall-drone.js';
 import { DRONE_SHAPE, PAD } from './wall-drone-shape.js';
+import { mergeByMaterial } from './merge-static.js';
 
 /** The card's note, its id painted on it, as the wall shows it (bench-notes.js puts it on the benches too). */
 export function cardNote(id) {
@@ -54,8 +55,8 @@ function buildBody(mats) {
   return [head, ring];
 }
 
-/** Four arms, each with a rotor inside a thin guard ring; returns the spinning blades. */
-function buildRotors(drone, mats) {
+/** Four arms, each with a rotor inside a thin guard ring; spokes and guards go to `fixed`, the spinning blades to `drone`. Returns the blades. */
+function buildRotors(drone, fixed, mats) {
   const { arm: reach, radius } = DRONE_SHAPE.rotors;
   const dark = new THREE.MeshStandardMaterial({ color: 0x1b1f27, roughness: 0.5 });
   return [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([sx, sz]) => {
@@ -67,7 +68,8 @@ function buildRotors(drone, mats) {
     guard.position.set(sx * reach, 0.1, sz * reach);
     const blade = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.8, 0.015, 0.07), dark);
     blade.position.copy(guard.position);
-    drone.add(spoke, guard, blade);
+    fixed.add(spoke, guard);
+    drone.add(blade);
     return blade;
   });
 }
@@ -102,8 +104,12 @@ export function placePad(pad, dock) {
 export function createWallDrone(parent, { pad: withPad = true, colours = DRONE_SHAPE.colours } = {}) {
   const drone = new THREE.Group();
   const mats = droneMaterials(colours);
-  drone.add(...buildBody(mats), ...buildGripper(mats));
-  const rotors = buildRotors(drone, mats);
+  // KJC-TSK-1947: the parts that never move go in one group, merged per material; only the blades spin.
+  const fixed = new THREE.Group();
+  fixed.add(...buildBody(mats), ...buildGripper(mats));
+  const rotors = buildRotors(drone, fixed, mats);
+  drone.add(fixed);
+  mergeByMaterial(fixed);
   const pad = withPad ? buildPad(colours) : null;
   if (pad) parent.add(pad);
   let note = null;
