@@ -238,6 +238,36 @@ describe("pair notebook 5: loop-stop brief reports (HU-5722)", () => {
     expect([run.output.includes("MARKER_SOLOMON_CAUSE"), readTreeText(join(repo, ".karajan", "reviews")).includes("MARKER_CODER_POV")]).toEqual([true, true]);
   });
 
+  it("resolves coder and reviewer providers from prefixed role models when no provider field is set", async () => {
+    const branch = await seedCard({ id: "HU-7", tier: "standard" });
+    writeNotebook("HU-7", buildNotebookMd({ signatures: ["- coder: codex (gpt-5.4)", "- reviewer: claude (claude-sonnet-4-6)", "- solomon: agy (gemini-3-pro)"] }));
+    await seedRejections(branch, 3, "MARKER_PREFIXED");
+
+    const config = {
+      ...makeConfig(),
+      roles: {
+        coder: { model: "codex/gpt-5.4" },
+        reviewer: { model: "claude/claude-sonnet-4-6" },
+        solomon: { provider: "agy", model: "gemini-3-pro" },
+      },
+    };
+    const run = await runSolomon({
+      config,
+      replies: {
+        agy: { ok: true, exitCode: 0, provider: "agy", output: "Causes: MARKER_PREF_SOLOMON\nWay forward: x\nDepartures: none" },
+        codex: { ok: true, exitCode: 0, provider: "codex", output: "Point of view: MARKER_PREF_CODER\nWay forward: x\nDepartures: none" },
+        claude: { ok: true, exitCode: 0, provider: "claude", output: "Point of view: MARKER_PREF_REVIEWER\nWay forward: x\nDepartures: none" },
+      },
+    });
+    const byRole = Object.fromEntries(run.calls.map((c) => [c.role, c]));
+    expect([run.threw, byRole.solomon?.provider, byRole.coder?.provider, byRole.reviewer?.provider]).toEqual([false, "agy", "codex", "claude"]);
+    expect([byRole.coder?.prompt, byRole.reviewer?.prompt].every((p) => POV_RE.test(p ?? ""))).toBe(true);
+    expect(["MARKER_PREF_SOLOMON", "MARKER_PREF_CODER", "MARKER_PREF_REVIEWER"].every((m) => run.output.includes(m))).toBe(true);
+    const historyText = readTreeText(join(repo, ".karajan", "reviews"));
+    expect(historyText).toMatch(/coder \(codex\)[\s\S]*MARKER_PREF_CODER/);
+    expect(historyText).toMatch(/reviewer \(claude\)[\s\S]*MARKER_PREF_REVIEWER/);
+  });
+
   it("fails loudly naming the failing agent without opening the gate or silently closing the loop when one party fails", async () => {
     const branch = await seedCard({ id: "HU-7", tier: "standard" });
     writeNotebook("HU-7", buildNotebookMd());

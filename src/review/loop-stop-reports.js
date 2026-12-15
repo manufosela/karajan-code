@@ -4,6 +4,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
+import { resolveRole } from "../config/role-resolver.js";
+import { withRoleModel } from "../brain/role-fallback-chain.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { agentAnswerText } from "./parser.js";
 
@@ -50,13 +52,15 @@ async function askReport({ role, provider, prompt, config, logger, projectDir, c
   return { role, provider, text };
 }
 
-/** Who writes the coder's and the reviewer's report: the panel's providers; none declared is no report, loudly. */
-function panelProviders(config, solomon) {
-  const coder = config?.roles?.coder?.provider ?? config?.coder;
-  const reviewer = config?.roles?.reviewer?.provider ?? config?.reviewer;
-  if (!coder || !reviewer) throw new Error("the loop-stop reports need the coder and the reviewer of the panel: set roles.coder and roles.reviewer in your kj config");
-  return { solomon, coder, reviewer };
+/** The panel's coder or reviewer as kj notebook resolves it (resolveRole), run with that role's model; none resolved is no report, loudly. */
+function panelMember(config, role) {
+  const { provider, model } = resolveRole(config, role);
+  if (!provider) throw new Error(`the loop-stop reports need the ${role} of the panel: set roles.${role}.provider in your kj config`);
+  return { provider, config: withRoleModel(config, role, provider, model) };
 }
+
+/** Who writes each report: Solomon is the arbiter kj picked, run as kj solomon runs it; the coder and the reviewer are the panel's. */
+const reportPanel = (config, solomon) => ({ solomon: { provider: solomon, config }, coder: panelMember(config, "coder"), reviewer: panelMember(config, "reviewer") });
 
 /** Keeps the reports where the review history lives, so they outlast the notebook; returns the file's relative path. */
 async function keepReports({ projectDir, hash, reports }) {
@@ -73,10 +77,10 @@ async function keepReports({ projectDir, hash, reports }) {
  * @returns {Promise<{reports: Array<{role: string, provider: string, text: string}>, file: string}>}
  */
 export async function writeLoopReports({ contract, loop, position, shown, hash, solomon, config, logger, projectDir, createAgentFn = createAgent }) {
-  const providers = panelProviders(config, solomon);
+  const panel = reportPanel(config, solomon);
   const context = { contract, loop, position, shown };
   const reports = await Promise.all(["solomon", "coder", "reviewer"].map((role) => askReport({
-    role, provider: providers[role], prompt: reportPrompt(role, context), config, logger, projectDir, createAgentFn,
+    role, ...panel[role], prompt: reportPrompt(role, context), logger, projectDir, createAgentFn,
   })));
   return { reports, file: await keepReports({ projectDir, hash, reports }) };
 }
