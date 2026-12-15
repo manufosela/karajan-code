@@ -6,7 +6,7 @@ import { CREW, LOOKOUT_PIECES, LOOKOUT_SPOT, POST, ROW_POSTS, SCALE, STAND, STAT
 import { createLookout } from './lookout.js'; // KJC-TSK-1873
 import { robotFor } from './agents-floor.js';
 import { rowAgents } from './row-agents.js';
-import { createRobot } from './cast/robot.js';
+import { makeRobot } from './robot-maker.js';
 import { createPiece } from './cast/piece.js';
 import { createStand } from './cast/stand.js';
 import { createCostumedPiece } from './costumed-piece.js';
@@ -89,7 +89,7 @@ function rowAgentsAt(posts) {
 /** Puts the crew and the stations on the floor; returns both by id, every station at rest. */
 export function populate(scene) {
   const crew = Object.fromEntries(ROBOTS.map(([id, look]) => {
-    const robot = createRobot(look);
+    const robot = makeRobot(look);
     place(robot.root, CREW[id], SCALE.crew);
     return [id, robot];
   }));
