@@ -27,6 +27,7 @@ import { writeTeamMirror } from "../hu/team-board-mirror.js";
 import { boardKey } from "../hu/board-key.js";
 import { startAction } from "./hu-start.js";
 import { traceCard } from "../hu/card-trace.js";
+import { removeCardNotebook } from "../notebook/close-notebook.js";
 import { replicaMcpOf, takeAction } from "../hu/take-card.js";
 
 // KJC-TSK-0661 (Jorge's friction): every HU records WHO created it — the
@@ -169,6 +170,8 @@ async function applyQueuedMoves({ projectDir, key, deps }) {
     else await manager.assertNotHeld(op.id, op.who);
     await manager.write.move(op.id, op.status);
     now.set(op.id, op.status);
+    // HU-5720: a queued close is a close: once applied, its notebook goes as it does online; a conflict never gets here.
+    dropNotebookOnDone(projectDir, op.id, op.status);
   };
   const r = await flushQueue({ projectDir, file: key.cacheFile, apply });
   if (r.applied) console.warn(`✓ ${r.applied} queued move(s) applied to the shared board`);
@@ -176,7 +179,7 @@ async function applyQueuedMoves({ projectDir, key, deps }) {
 }
 
 /** KJC-TSK-1164: kj hu move on the shared board; starting it claims it (the assignee) first. */
-async function moveOnTeamBoard({ args, flags, deps, emit, who, key }) {
+async function moveOnTeamBoard({ projectDir, args, flags, deps, emit, who, key }) {
   const [ref, status] = args;
   if (!ref || !status) throw new Error("usage: kj hu move <id> <status>");
   if (!HU_STATUSES.includes(status)) throw new Error(`invalid status "${status}" — valid: ${HU_STATUSES.join(", ")}`);
@@ -188,6 +191,7 @@ async function moveOnTeamBoard({ args, flags, deps, emit, who, key }) {
   // Starting it, or releasing it, claims it; any other move of a HU someone else runs is refused.
   const warning = status === "running" || flags.release ? await claimToStart(manager, id, who, Boolean(flags.release)) : await manager.assertNotHeld(id, who);
   await manager.write.move(id, status);
+  dropNotebookOnDone(projectDir, id, status);
   const moved = { id, status, claimed_by: status === "running" && !warning ? who : null };
   if (!warning) return emit(moved, `✓ ${id} → ${status}`);
   return emit({ ...moved, warning }, `✓ ${id} → ${status}\n⚠ ${warning}`);
@@ -298,7 +302,7 @@ async function listTeam({ projectDir, key, flags, deps }) {
 
 async function moveTeamOrQueue({ projectDir, args, flags, deps, emit, who, key }) {
   try {
-    return await moveOnTeamBoard({ args, flags, deps, emit, who, key });
+    return await moveOnTeamBoard({ projectDir, args, flags, deps, emit, who, key });
   } catch (err) {
     // Offline: the move waits in the queue; the manager still decides when it is applied.
     // KJC-TSK-1880 (ADR 0073): kj hu take is never queued: offline, it stops.
@@ -319,6 +323,12 @@ function tracedAdd(projectDir, args, added) {
 function tracedMove(projectDir, args, moved) {
   traceCard(projectDir, { action: "move", id: args[0], status: moved.status, queued: moved.queued }, warnHere);
   return moved;
+}
+// HU-5720: a card closed loses its notebook; what kj could not remove is said, never blocking the move.
+function dropNotebookOnDone(projectDir, id, status) {
+  if (status !== "done") return;
+  const left = removeCardNotebook(projectDir, id);
+  if (left) console.warn(`⚠ ${left}`);
 }
 
 // KJC-TSK-1047 (TEAM-A): who works this clone, the one a started card is reserved to.
@@ -646,6 +656,7 @@ async function moveLocal({ projectDir, args, flags, deps, emit }) {
   if (starting || takenOver || unclaimedRunning) Object.assign(hu, { claimed_by: who ?? null, claimed_at: who ? new Date().toISOString() : null });
   if (starting && !who) console.warn(`⚠ ${label} is not reserved: kj cannot tell who works this clone — declare it with kj identity set`);
   await savePlan(projectDir, plan);
+  dropNotebookOnDone(projectDir, label, status);
   // KJC-TSK-1065: the host session starts the card here; it learns which skills apply and where to read them.
   if (starting && !flags.json) await printStartSkills({ projectDir, hu, label, deps });
   return emit({ id: hu.id, status, claimed_by: hu.claimed_by ?? null }, `✓ ${label} → ${status}`);

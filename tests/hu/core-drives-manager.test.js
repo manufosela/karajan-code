@@ -71,6 +71,14 @@ describe("the core drives a manager whose ids are not HU-<n>", () => {
     expect(readCache(dir, boardKey(board).cacheFile).queue).toEqual([]);
   });
 
+  it("replays a queued close whose notebook is held: the move lands and leaves the queue, the notebook stays and kj says why (HU-5720)", async () => {
+    const [notebooks, back] = [path.join(dir, ".karajan", "notebooks"), fakeManager()];
+    fs.mkdirSync(notebooks, { recursive: true });
+    for (const name of ["TRI-123.md", "TRI-123.lock"]) fs.writeFileSync(path.join(notebooks, name), "held\n");
+    await hu("move", ["TRI-123", "done"], fakeManager({ online: false })).then(() => hu("list", [], back));
+    expect([back.calls, readCache(dir, boardKey(board).cacheFile).queue, fs.readdirSync(notebooks).toSorted(), console.warn.mock.calls.flat()]).toEqual([[["move", "TRI-123", "done"]], [], ["TRI-123.lock", "TRI-123.md"], expect.arrayContaining([expect.stringMatching(/TRI-123: its notebook was not removed: another kj notebook run holds the card/)])]);
+  });
+
   it("serves the list from the cache when the manager is offline", async () => {
     await hu("list", [], fakeManager());
     const rows = await hu("list", [], fakeManager({ online: false }));
