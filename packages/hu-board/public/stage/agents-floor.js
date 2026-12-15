@@ -3,7 +3,7 @@
 // head. KJC-TSK-1435: the host too, with its badge and the tool it uses, and its
 // subagents as dwarfs. workers.js says where each one is; this puts its robot there.
 import * as THREE from 'three';
-import { createAgentFigure } from './agent-figure.js';
+import { makeFigure } from './robot-maker.js';
 import { FIGURE } from './agent-figure-shape.js';
 import { SCALE } from './layout.js';
 import { onScreen, tagAt } from './screen.js';
@@ -109,7 +109,7 @@ export function robotFor(worker, avatar, me) {
   // KJC-TSK-1569 (ADR 0056): in the colour its owner gave its role, with its owner's backpack.
   // KJC-TSK-1603: the robot in its agent's colour; its backpack in its owner's, which marks all theirs.
   // KJC-TSK-1814 (the maintainer, 2026-11-27): an agent is never Karajan's robot, but a figure of its own.
-  const robot = createAgentFigure({ color: accentOf(worker.agent), name: worker.agent });
+  const robot = makeFigure({ color: accentOf(worker.agent), name: worker.agent });
   carry(robot, avatar?.emblem ?? null, ownerColor(avatar));
   wear(robot, worker.role); // KJC-TSK-1604: Solomon as a king
   // KJC-TSK-1598: a host stands out: bigger, its owner's emblem on its chest. KJC-TSK-1601: and a
