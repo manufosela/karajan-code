@@ -2,6 +2,7 @@
 // modelled on costume-mesh.js: cloth hangs from its hover, the hat sits on its head, props in its hands.
 import * as THREE from 'three';
 
+import { mergeAdditions } from './merge-static.js';
 import { HELD_PROPS } from './piece-costumes.js';
 
 const cloth = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, side: THREE.DoubleSide });
@@ -135,6 +136,7 @@ const BUILD = {
 /** Dresses `robot` in `costume.parts`; returns the accent material they share. */
 export function dressPiece(robot, costume) {
   const trim = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 0.6, roughness: 0.3, emissive: 0x000000 });
-  for (const part of costume.parts) BUILD[part](robot, trim);
+  const anchors = [robot.hover, robot.head, robot.armL.hand, robot.armR.hand];
+  mergeAdditions(anchors, () => { for (const part of costume.parts) BUILD[part](robot, trim); });
   return trim;
 }

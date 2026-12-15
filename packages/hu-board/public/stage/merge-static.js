@@ -78,3 +78,22 @@ export function mergeByMaterial(root) {
   }
   return saved;
 }
+
+/**
+ * Runs `build` and merges, anchor by anchor, what it added to each: the new children move into one group
+ * on that anchor, merged by material, so they still follow it. What an anchor held before is left alone.
+ * Returns what `build` returns.
+ */
+export function mergeAdditions(anchors, build) {
+  const before = anchors.map((anchor) => new Set(anchor.children));
+  const result = build();
+  anchors.forEach((anchor, i) => {
+    const added = anchor.children.filter((child) => !before[i].has(child));
+    if (added.length === 0) return;
+    const group = new THREE.Group();
+    group.add(...added);
+    anchor.add(group);
+    mergeByMaterial(group);
+  });
+  return result;
+}
