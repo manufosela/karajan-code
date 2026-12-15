@@ -4,6 +4,7 @@
 // never changed (cast/ is a checked copy): the attire hangs from its head and scales its hover.
 import * as THREE from 'three';
 import { buildOf, familyOf } from './models.js';
+import { mergeByMaterial } from './merge-static.js';
 
 const dark = () => new THREE.MeshStandardMaterial({ color: 0x1b1f27, roughness: 0.5 });
 const mesh = (geometry, material, [x, y, z] = [0, 0, 0]) => {
@@ -49,6 +50,7 @@ export function dress(robot, { model, effort } = {}) {
   const group = new THREE.Group();
   if (family) group.add(...ATTIRE[family]());
   robot.head.add(group);
+  mergeByMaterial(group); // KJC-TSK-1949: the accessory never moves inside the head
   const build = buildOf(effort);
   robot.hover.scale.set(build, 1, build);
   robot.attire = { key, group };

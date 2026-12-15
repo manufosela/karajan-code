@@ -3,6 +3,7 @@
 // crown sits on its head, as attire.js does for the models.
 import * as THREE from 'three';
 import { COSTUMES, costumeOf } from './costume.js';
+import { mergeAdditions } from './merge-static.js';
 
 const ROYAL = 0x5b2a86;
 const GOLD = 0xd4af37;
@@ -41,6 +42,8 @@ export function wear(robot, role) {
   const costume = costumeOf(role);
   if (!costume) return;
   const parts = COSTUMES[costume];
-  if (parts.includes('robe')) robot.hover.add(...robe());
-  if (parts.includes('crown')) robot.head.add(...crown());
+  mergeAdditions([robot.hover, robot.head], () => {
+    if (parts.includes('robe')) robot.hover.add(...robe());
+    if (parts.includes('crown')) robot.head.add(...crown());
+  });
 }
