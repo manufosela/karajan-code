@@ -79,12 +79,78 @@ export function mergeByMaterial(root) {
   return saved;
 }
 
+/** True when any property of `material` holds a texture (map, normalMap, roughnessMap, envMap...). */
+const textured = (material) => Object.values(material).some((value) => value?.isTexture === true);
+
+/** A fold writes its own vertex colours, so a material that already reads them (colour or alpha) is never folded. */
+const foldable = (m, keep) => !Array.isArray(m) && !keep.includes(m) && m.type === 'MeshStandardMaterial' && !m.transparent && !m.vertexColors && !textured(m);
+
+/** The serialised fields a fold may change: the material's identity and its colour. */
+const UNLOOKED = new Set(['uuid', 'name', 'color']);
+
+/** The mesh's look: every rendering property its material serialises (render state included) but colour, and its shadow flags. */
+const lookKey = (o) => {
+  const look = Object.entries(o.material.toJSON()).filter(([field]) => !UNLOOKED.has(field));
+  return JSON.stringify([look, o.castShadow, o.receiveShadow]);
+};
+
+/** The foldable meshes under `root`, grouped by look key. */
+function groupByLook(root, keep) {
+  const groups = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || !foldable(o.material, keep)) return;
+    const key = lookKey(o);
+    groups.set(key, [...(groups.get(key) ?? []), o]);
+  });
+  return groups;
+}
+
+/** Folds one look group into a single vertex-coloured mesh under `root`; returns the draw calls saved. */
+function foldGroup(root, meshes, inverse) {
+  if (meshes.length < 2) return 0;
+  const parts = meshes.map((m) => placed(m, inverse.clone().multiply(m.matrixWorld)));
+  let saved = 0;
+  if (sameAttributes(parts)) {
+    const merged = concatenate(parts);
+    const colors = new Float32Array(merged.attributes.position.count * 3);
+    let at = 0;
+    meshes.forEach((m, i) => {
+      for (let v = 0; v < parts[i].attributes.position.count; v++, at += 3) colors.set([m.material.color.r, m.material.color.g, m.material.color.b], at);
+    });
+    merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const material = meshes[0].material.clone();
+    material.color.setHex(0xffffff);
+    material.vertexColors = true;
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = meshes[0].castShadow;
+    mesh.receiveShadow = meshes[0].receiveShadow;
+    root.add(mesh);
+    for (const m of meshes) { m.parent.remove(m); m.geometry.dispose(); }
+    saved = meshes.length - 1;
+  }
+  for (const g of parts) g.dispose();
+  return saved;
+}
+
+/**
+ * Folds the meshes under `root` whose materials differ only in colour into one vertex-coloured mesh per look
+ * (materials in `keep`, textured, transparent or vertex-coloured ones stay), then merges the rest by material.
+ * Returns the draw calls saved.
+ */
+export function mergeByLook(root, keep = []) {
+  root.updateMatrixWorld(true);
+  const inverse = root.matrixWorld.clone().invert();
+  let saved = 0;
+  for (const meshes of groupByLook(root, keep).values()) saved += foldGroup(root, meshes, inverse);
+  return saved + mergeByMaterial(root);
+}
+
 /**
  * Runs `build` and merges, anchor by anchor, what it added to each: the new children move into one group
- * on that anchor, merged by material, so they still follow it. What an anchor held before is left alone.
- * Returns what `build` returns.
+ * on that anchor, merged by material (or folded by look with `fold`), so they still follow it. What an
+ * anchor held before is left alone. Returns what `build` returns.
  */
-export function mergeAdditions(anchors, build) {
+export function mergeAdditions(anchors, build, { fold = false, keep = [] } = {}) {
   const before = anchors.map((anchor) => new Set(anchor.children));
   const result = build();
   anchors.forEach((anchor, i) => {
@@ -93,7 +159,8 @@ export function mergeAdditions(anchors, build) {
     const group = new THREE.Group();
     group.add(...added);
     anchor.add(group);
-    mergeByMaterial(group);
+    if (fold) mergeByLook(group, keep);
+    else mergeByMaterial(group);
   });
   return result;
 }
