@@ -304,8 +304,15 @@ const gateRefusal = (gate) => ({
   reasoning: `${gate.reviewer} rejects the diff deterministically, and no ruling skips it: ${String(gate.issues[0]?.description).split("\n")[0]}`,
 });
 
+/** HU-5722: the loop stopped on a card with a signed notebook: the three reports, shown to the person as they are kept. */
+function printLoopReports(res) {
+  console.log(`⚖ The review loop stops here: Solomon, the coder and the reviewer report (kept in ${res.reportsFile}):`);
+  for (const { role, provider, text } of res.reports) console.log(`\n## ${role} (${provider})\n${text}`);
+}
+
 /** What kj solomon says of a ruling; one recorded on the loop's last rejection opens no gate for the staged diff (HU-5497). */
 function printRuling(res, { finding, stagedHash }) {
+  if (res.reports) return printLoopReports(res);
   const who = res.solomon ? ` (${res.solomon})` : "";
   const onStaged = !res.record || res.record.diffHash === stagedHash;
   if (res.ruling === "approve" && finding && res.remaining?.length > 0) {
