@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-11-02 (accepted 2026-11-02)
+Amended: 2026-12-15, point (2) by ADR 0082 (the stage loads its own full three.js bundle; three.min.js stays the checked copy for the landing).
 
 ## Context
 
