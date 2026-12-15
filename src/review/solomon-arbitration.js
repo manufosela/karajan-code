@@ -31,6 +31,7 @@ import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
 import { backupConfig, solomonBackups } from "./solomon-backups.js";
+import { loopContract, writeLoopReports } from "./loop-stop-reports.js";
 
 /** HU-5497: said in place of the diff when the review under dispute was recorded before kj kept rejected diffs. */
 const NOT_KEPT = "(not kept: this review was recorded before kj kept the diffs it rejects; rule on its findings)";
@@ -275,6 +276,18 @@ async function recordRuling({ projectDir, dispute, parsed, all, disputed, findin
   };
 }
 
+/**
+ * HU-5722: the loop stops on a card with a signed notebook: Solomon, the coder and the reviewer report instead of a ruling.
+ * The reports restart the loop (an arbitration on its last rejection) and keep it rejected: no gate opens.
+ */
+async function stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config, logger, createAgentFn }) {
+  const { verdict, hash, shown } = dispute;
+  const { reports, file } = await writeLoopReports({ contract, loop, position, shown, hash, solomon, config, logger, projectDir, createAgentFn });
+  const reasoning = `The loop stopped: Solomon, the coder and the reviewer wrote their reports (${file}).`;
+  const record = await saveVerdictAt(projectDir, hash, { ...verdict, arbitration: { position, ruling: "reject", reasoning, solomon, reports: file } });
+  return { ruling: "reject", reasoning, solomon, record, reports, reportsFile: file };
+}
+
 export async function runSolomonArbitration({
   diff, position, config, logger, projectDir, findingId = null, card = null,
   hostAgent = detectHostAgent(),
@@ -303,6 +316,8 @@ export async function runSolomonArbitration({
   const earlier = loop.filter((r) => reviewId(r) !== reviewId(verdict));
   const reviewers = [...new Set([verdict.reviewer, ...loop.map((r) => r.reviewer)])];
   const solomon = await pickArbiter({ config, hostAgent, reviewers, detectAgents });
+  const contract = loop.length >= SOLOMON_AFTER_REJECTIONS ? loopContract({ projectDir, card, logger }) : null;
+  if (contract) return stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config, logger, createAgentFn });
   if (!dispute.read) {
     logger?.warn?.("kj solomon: the loop's last rejected review kept no diff (recorded before kj kept them): Solomon rules on its findings, and an approval keeps its rejection");
   }
