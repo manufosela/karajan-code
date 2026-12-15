@@ -92,6 +92,23 @@ function dress(root, accent, bow) {
   return own;
 }
 
+/** Frees what `prop` built for itself (the baton, the contact shadow): its geometry, materials and maps. */
+function freeProp(prop) {
+  prop.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
+}
+
+/**
+ * What a robot leaving the floor frees: its skeletons' bone textures, its own coloured materials and its
+ * props; never the geometry nor the materials it shares with the template and every other robot.
+ */
+function disposerOf(root, own, props) {
+  return () => {
+    root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
+    for (const name of MATERIALS) own[name].dispose();
+    for (const prop of props) freeProp(prop);
+  };
+}
+
 const armOf = (bones, side) => ({
   pivot: bones[`arm${side}`], swing: bones[`arm${side}Swing`], hand: bones[`arm${side}Hand`],
 });
@@ -104,16 +121,21 @@ const armOf = (bones, side) => ({
 export function createRiggedRobot(template, { accent, bow = accent, name }) {
   const root = THREE.SkeletonUtils.clone(template);
   root.name = name;
-  const { glow } = dress(root, accent, bow);
+  const own = dress(root, accent, bow);
+  const { glow } = own;
   const accentColor = new THREE.Color(accent);
   const bones = bonesOf(root);
   const { hover, head, eyes } = bones;
   const armL = armOf(bones, 'L');
   const armR = armOf(bones, 'R');
-  armR.hand.add(buildBaton());
-  root.add(createContactShadow());
+  const baton = buildBaton();
+  const shadow = createContactShadow();
+  armR.hand.add(baton);
+  root.add(shadow);
   return {
     root, hover, head, eyes, armL, armR,
+    /** Frees what this robot owns when it leaves the floor (agents-floor.js dispose). */
+    dispose: disposerOf(root, own, [baton, shadow]),
     /** Glow of eyes and mouth: 0 is off, 1 is the resting glow. */
     setGlow(level) {
       glow.emissiveIntensity = 2.4 * level;
