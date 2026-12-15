@@ -61,6 +61,8 @@ export const BEAM_HEIGHT = 3.2;
 export const BEAM_GEOMETRY =new THREE.CylinderGeometry(0.42, 0.55, BEAM_HEIGHT, 24, 1, true);
 
 export function dispose(robot) {
+  // KJC-TSK-1938: a rigged robot shares geometry with the template, so it frees only what it owns itself.
+  if (typeof robot.dispose === 'function') { robot.dispose(); return; }
   robot.root.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose?.(); });
 }
 

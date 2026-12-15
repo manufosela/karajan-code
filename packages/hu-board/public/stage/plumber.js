@@ -2,7 +2,7 @@
 // belt (conveyor.js). A family robot (cast/robot.js) in gray, with its suspenders as blue overalls,
 // a bib and trousers over them, a yellow hard hat and a pipe wrench in place of the baton.
 import * as THREE from 'three';
-import { createRobot } from './cast/robot.js';
+import { makeRobot } from './robot-maker.js';
 import { PLUMBER } from './plumber-look.js';
 
 const WHITE_SHELL = 0xe6eaf0; // cast/robot.js's white
@@ -54,7 +54,7 @@ function pipeWrench() {
 
 /** The plumber, as createRobot answers a robot; `wrench` swings as it works. */
 export function createPlumber() {
-  const robot = createRobot({ accent: PLUMBER.overalls, name: 'plumber' });
+  const robot = makeRobot({ accent: PLUMBER.overalls, name: 'plumber' });
   // Gray where the family is white.
   robot.root.traverse((o) => { if (o.isMesh && o.material.color?.getHex() === WHITE_SHELL) o.material.color.setHex(PLUMBER.body); });
   robot.hover.add(overalls());
