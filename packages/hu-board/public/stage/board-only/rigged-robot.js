@@ -92,20 +92,30 @@ function dress(root, accent, bow) {
   return own;
 }
 
-/** Frees what `prop` built for itself (the baton, the contact shadow): its geometry, materials and maps. */
-function freeProp(prop) {
-  prop.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
+/** Adds to `owned` what `o` holds that its robot frees: never a skinned mesh's geometry (see disposerOf). */
+function collect(o, owned) {
+  if (o.isSkinnedMesh) {
+    owned.skeletons.add(o.skeleton);
+    owned.materials.add(o.material);
+    return;
+  }
+  if (o.geometry) owned.geometries.add(o.geometry);
+  if (o.material?.map) owned.textures.add(o.material.map);
+  if (o.material) owned.materials.add(o.material);
 }
 
 /**
- * What a robot leaving the floor frees: its skeletons' bone textures, its own coloured materials and its
- * props; never the geometry nor the materials it shares with the template and every other robot.
+ * What a robot leaving the floor frees, found when it leaves: each skinned mesh's skeleton (its bone
+ * texture) and the material dress cloned for it, never its geometry, shared with the template and every
+ * other robot; every other mesh (the baton, the shadow, whatever the stage hung on it later) whole: its
+ * geometry, its material and the material's map. The props it built for itself (`props`) are its own even
+ * once the stage took them off (plumber.js clears the hand for its wrench). Each thing is freed once.
  */
-function disposerOf(root, own, props) {
+function disposerOf(root, props) {
   return () => {
-    root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
-    for (const name of MATERIALS) own[name].dispose();
-    for (const prop of props) freeProp(prop);
+    const owned = { skeletons: new Set(), materials: new Set(), geometries: new Set(), textures: new Set() };
+    for (const tree of [root, ...props]) tree.traverse((o) => collect(o, owned));
+    for (const group of Object.values(owned)) for (const thing of group) thing.dispose();
   };
 }
 
@@ -135,7 +145,7 @@ export function createRiggedRobot(template, { accent, bow = accent, name }) {
   return {
     root, hover, head, eyes, armL, armR,
     /** Frees what this robot owns when it leaves the floor (agents-floor.js dispose). */
-    dispose: disposerOf(root, own, [baton, shadow]),
+    dispose: disposerOf(root, [baton, shadow]),
     /** Glow of eyes and mouth: 0 is off, 1 is the resting glow. */
     setGlow(level) {
       glow.emissiveIntensity = 2.4 * level;

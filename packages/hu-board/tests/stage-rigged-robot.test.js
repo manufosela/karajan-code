@@ -110,6 +110,18 @@ describe('the rigged robot', () => {
     expect(meshes(robot.armR.hand)).toEqual([]);
   });
 
+  it('frees its baton and its shadow whole when it leaves: geometry, material and map', () => {
+    const robot = createRiggedRobot(template, conductor);
+    const props = meshes(robot.root).filter((m) => !m.isSkinnedMesh);
+    const things = props.flatMap((m) => [m.geometry, m.material, m.material.map].filter(Boolean));
+    expect(props.length).toBeGreaterThanOrEqual(3); // stick, tip, shadow
+    expect(things.some((t) => t.isTexture)).toBe(true);
+    const disposed = new Set();
+    for (const t of things) t.addEventListener('dispose', () => disposed.add(t));
+    robot.dispose();
+    expect(disposed.size).toBe(things.length);
+  });
+
   it('draws in about a third of the calls of the cast robot, every mesh casting a shadow but the floor disc', () => {
     const rigged = meshes(createRiggedRobot(template, conductor).root);
     const cast = meshes(createRobot(conductor).root);
