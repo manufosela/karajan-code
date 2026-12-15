@@ -7,7 +7,7 @@ import { RACK } from '../public/stage/warehouse.js';
 import { createRack } from '../public/stage/warehouse-rack.js';
 import { createReleaseTable } from '../public/stage/release-table.js';
 // The same module the stage's bare `three` resolves to (vitest.config.js aliases it).
-import * as THREE from '../public/stage/three.min.js';
+import * as THREE from '../public/stage/three-stage.min.js';
 
 // Node has no canvas: the labels paint on a context that accepts anything.
 const context = () => new Proxy({}, { get: (target, key) => target[key] ?? (() => ({ width: 10 })) });

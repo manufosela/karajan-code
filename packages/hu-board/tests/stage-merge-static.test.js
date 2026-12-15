@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { mergeByMaterial } from '../public/stage/merge-static.js';
 // The same module the stage's bare `three` resolves to (vitest.config.js aliases it).
-import * as THREE from '../public/stage/three.min.js';
+import * as THREE from '../public/stage/three-stage.min.js';
 
 const box = (material, { x = 0, y = 0, z = 0, size = 1, shadow = false } = {}) => {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), material);

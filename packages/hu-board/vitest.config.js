@@ -8,8 +8,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
-    // The stage imports the bare `three`; tests build geometry with the stage's own bundle.
-    alias: { three: fileURLToPath(new URL("./public/stage/three.min.js", import.meta.url)) },
+    // The stage imports the bare `three`; tests build geometry with the stage's own full
+    // bundle, the one stage.html loads (ADR 0082), not the film's trimmed three.min.js.
+    alias: { three: fileURLToPath(new URL("./public/stage/three-stage.min.js", import.meta.url)) },
   },
   test: {
     include: ["tests/**/*.test.js"],

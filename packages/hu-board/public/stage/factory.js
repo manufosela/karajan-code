@@ -76,7 +76,8 @@ export function buildFactory(parent, lanes) {
  */
 export function createFactory(renderer, { floor = true, far = 300 } = {}) {
   renderer.shadowMap.enabled = floor;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // KJC-TSK-1938: the film's shadow type; PCFSoftShadowMap is not in the film copy.
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0f1520);
   scene.add(...createLights());
