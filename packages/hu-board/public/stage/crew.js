@@ -12,6 +12,7 @@ import { createStand } from './cast/stand.js';
 import { createCostumedPiece } from './costumed-piece.js';
 import { createTrafficLightPost } from './traffic-light-post.js';
 import { createSonarLight } from './sonar-light.js';
+import { castLargeShadows } from './shadow-casters.js';
 import { costumeOfPiece } from './piece-costumes.js';
 import { plinthTint } from './drone-tint.js';
 import { tddBody } from './cast/pieces/tdd.js';
@@ -52,7 +53,7 @@ const place = (object, { x, z, yaw = 0 }, scale) => {
   object.position.set(x, 0, z);
   object.rotation.y = yaw;
   object.scale.setScalar(scale);
-  object.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  castLargeShadows(object);
 };
 
 /**
