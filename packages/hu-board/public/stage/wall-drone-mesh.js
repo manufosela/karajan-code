@@ -7,25 +7,29 @@ import { NOTE, noteLines } from './wall-drone.js';
 import { DRONE_SHAPE, PAD } from './wall-drone-shape.js';
 import { mergeByMaterial } from './merge-static.js';
 
-/** The card's note, its id painted on it, as the wall shows it (bench-notes.js puts it on the benches too). */
-export function cardNote(id) {
-  const canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 160 });
-  const ctx = canvas.getContext('2d');
+/** Paints the card's note, its id on a yellow note, in the cell at (`x`, `y`) of `ctx`. */
+export function paintNote(ctx, id, x, y, width, height) {
   ctx.fillStyle = '#f0d58c';
-  ctx.fillRect(0, 0, 256, 160);
+  ctx.fillRect(x, y, width, height);
   ctx.fillStyle = '#10161f';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   // KJC-TSK-1493: the prefix small on top, the number big below, each shrunk to fit.
   const [prefix, number] = noteLines(id);
-  const fit = (text, size, y) => {
+  const fit = (text, size, at) => {
     ctx.font = `700 ${size}px system-ui, sans-serif`;
-    const scale = Math.min(1, 232 / Math.max(1, ctx.measureText(text).width));
+    const scale = Math.min(1, (width - 24) / Math.max(1, ctx.measureText(text).width));
     ctx.font = `700 ${Math.floor(size * scale)}px system-ui, sans-serif`;
-    ctx.fillText(text, 128, y);
+    ctx.fillText(text, x + width / 2, y + at);
   };
   if (prefix) fit(prefix, 36, 42);
   fit(number, 72, prefix ? 106 : 80);
+}
+
+/** The card's note, its id painted on it, as the wall shows it (bench-notes.js puts it on the benches too). */
+export function cardNote(id) {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 160 });
+  paintNote(canvas.getContext('2d'), id, 0, 0, 256, 160);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return new THREE.Mesh(new THREE.PlaneGeometry(NOTE.height * 1.6, NOTE.height), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));

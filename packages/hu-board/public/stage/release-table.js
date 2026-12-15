@@ -3,13 +3,30 @@
 // with how many there are and since which release. release.js says which cards.
 import * as THREE from 'three';
 import { releaseAt } from './layout.js';
-import { cardNote } from './wall-drone-mesh.js';
+import { paintNote } from './wall-drone-mesh.js';
+import { NOTE as NOTE_CARD } from './wall-drone.js';
+import { labelAtlas, toCell } from './label-atlas.js';
 import { releaseSign } from './release.js';
-import { mergeByMaterial } from './merge-static.js';
+import { concatenate, mergeByMaterial } from './merge-static.js';
 
 const TOP = { width: 1.6, depth: 1, height: 0.75 };
 const PILE_MAX = 12; // a taller pile says no more: the sign gives the count
 const NOTE = { size: 0.5, step: 0.025 };
+const CELL = { width: 256, height: 160 };
+
+/** The whole pile as one mesh: every note flat and a little askew on the table, its id in its own atlas cell. */
+function pileMesh(ids) {
+  const atlas = labelAtlas(ids, CELL, paintNote);
+  const notes = ids.map((_, i) => {
+    const plane = new THREE.PlaneGeometry(NOTE_CARD.height * 1.6, NOTE_CARD.height);
+    // Scaled, a little askew, laid flat, then up the pile (the order the old per-note transform composed in).
+    plane.scale(NOTE.size, NOTE.size, NOTE.size).rotateZ(((i * 37) % 9 - 4) * 0.03).rotateX(-Math.PI / 2).translate(0, TOP.height + 0.05 + i * NOTE.step, 0);
+    return toCell(plane, atlas.cellOf(i));
+  });
+  const geometry = concatenate(notes);
+  for (const note of notes) note.dispose();
+  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: atlas.texture, side: THREE.DoubleSide }));
+}
 
 /** The sign over the table, its two lines painted on a canvas. */
 function sign() {
@@ -69,13 +86,8 @@ export function createReleaseTable(parent) {
       paint(releaseSign(cards.length, release));
       for (const note of pile.children.splice(0)) { note.geometry.dispose(); note.material.map.dispose(); note.material.dispose(); }
       // Oldest at the bottom: the newest card lies on top, its number up.
-      cards.slice(0, PILE_MAX).toReversed().forEach((card, i) => {
-        const note = cardNote(card.id);
-        note.scale.setScalar(NOTE.size);
-        note.rotation.set(-Math.PI / 2, 0, ((i * 37) % 9 - 4) * 0.03); // flat, a little askew
-        note.position.set(0, TOP.height + 0.05 + i * NOTE.step, 0);
-        pile.add(note);
-      });
+      const ids = cards.slice(0, PILE_MAX).toReversed().map((card) => card.id);
+      if (ids.length) pile.add(pileMesh(ids));
     },
   };
 }

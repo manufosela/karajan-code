@@ -37,13 +37,15 @@ describe('the warehouse side material', () => {
 });
 
 describe('the release table pile', () => {
-  it('keeps one mesh per card note and the sign plate with its own material', () => {
+  // KJC-TSK-1948: the notes are one mesh on the label atlas, four corners per card note.
+  it('keeps the card notes in one mesh and the sign plate with its own material', () => {
     const parent = new THREE.Group();
     const table = createReleaseTable(parent);
     table.show([{ id: 'KJC-TSK-0001' }, { id: 'KJC-TSK-0002' }, { id: 'KJC-TSK-0003' }], null);
-    const notes = table.group.children.find((o) => o.isGroup && o.children.length === 3);
+    const notes = table.group.children.find((o) => o.isGroup && o.children.length === 1);
     expect(notes).toBeDefined();
     expect(notes.children.every((m) => m.isMesh)).toBe(true);
+    expect(notes.children[0].geometry.attributes.position.count).toBe(3 * 4);
     const plate = table.group.children.find((o) => o.isMesh && o.material.type === 'MeshBasicMaterial' && o.material.map);
     expect(plate).toBeDefined();
     expect(plate.material.color.getHex()).toBe(0xffffff);
