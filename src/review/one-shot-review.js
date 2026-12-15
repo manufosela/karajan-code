@@ -22,7 +22,7 @@ import { diffFacts, formatDiffFacts } from "./diff-facts.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { reportUnparseableVerdict } from "./unparseable-verdict.js";
-import { verdictSchemaProblems } from "./verdict-schema.js";
+import { contractMarkProblems, verdictSchemaProblems } from "./verdict-schema.js";
 import { detectWorkspace } from "./workspace.js";
 import { branchOf } from "./correction-rounds.js";
 import { candidateStatus, pickQuotaFallback, formatCandidateMenu, reviewerFailureMessage } from "./reviewer-fallback.js";
@@ -135,6 +135,8 @@ export async function runOneShotReview({
   generated = [],
   // HU-4524: which agent acted as reviewer, for kj stage.
   recordActive = recordRoleActing,
+  // HU-5708: the task carries the card's signed contract, so each blocking finding must carry its contract mark.
+  contract = false,
 }) {
   if (!diff || !diff.trim()) {
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
@@ -185,7 +187,7 @@ export async function runOneShotReview({
     // back, wrapper and all. Yesterday's fix taught normalizeReviewPayload to unwrap {ok, result},
     // but this path never called it, so the bug survived with a green test on the wrong function.
     // A test can only prove the code it actually exercises.
-    return { link, parsed: await parseVerdictAnswer(result, { config, projectDir, diff, reviewer: activeReviewer }) };
+    return { link, parsed: await parseVerdictAnswer(result, { config, projectDir, diff, reviewer: activeReviewer, contract }) };
   };
 
   // HU-4837: what does not anchor is kept apart; a rejection made only of it is asked again once.
@@ -287,19 +289,25 @@ function mergeBatches(results, coverage, reviewer) {
 const VERDICT_WORD = new Map([[true, "approved"], [false, "rejected"]]);
 const verdictWordOf = (result) => VERDICT_WORD.get(parseReviewVerdict(result?.output)?.approved) ?? null;
 
-async function parseVerdictAnswer(result, { config, projectDir, diff, reviewer }) {
+async function parseVerdictAnswer(result, { config, projectDir, diff, reviewer, contract }) {
   const parsed = parseReviewVerdict(result.output);
   if (!parsed || typeof parsed.approved !== "boolean") {
     // KJC-BUG-0146: keep the answer. Throwing it away is what left eight occurrences undiagnosed.
     throw new Error(await reportUnparseableVerdict({ projectDir, reviewer, output: result.output, hash: diffHash(diff) }));
   }
   // HU-4833: parseable is not valid. A verdict that breaks its schema is a refusal, never a pass.
-  const problems = config?.reviewer_options?.require_schema === false ? [] : verdictSchemaProblems(parsed);
+  const problems = verdictProblems(parsed, { config, contract });
   if (problems.length > 0) {
     const saved = await reportUnparseableVerdict({ projectDir, reviewer, output: result.output, hash: diffHash(diff) });
     throw new Error(`reviewer ${reviewer} answered a verdict that breaks its schema:\n- ${problems.join("\n- ")}\n${saved}`);
   }
   return parsed;
+}
+
+/** require_schema: false keeps the old, unchecked path (HU-4833), except a signed contract's marks: those are checked either way (HU-5708). */
+function verdictProblems(parsed, { config, contract }) {
+  if (config?.reviewer_options?.require_schema !== false) return verdictSchemaProblems(parsed, { contract });
+  return contract ? contractMarkProblems(parsed) : [];
 }
 
 async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, rag, ui }) {

@@ -21,7 +21,8 @@ function signedContract(text) {
   const start = lines.indexOf("## Contract");
   const end = lines.lastIndexOf("## Signatures");
   if (start === -1 || end < start) return null;
-  const signed = lines.slice(end + 1).filter((l) => l.startsWith("- ")).map((l) => /^- (\w+):/.exec(l)?.[1]);
+  const next = lines.findIndex((l, i) => i > end && l.startsWith("## ")); // HU-5708: items kj review proposes come after, under their own heading
+  const signed = lines.slice(end + 1, next === -1 ? undefined : next).filter((l) => l.startsWith("- ")).map((l) => /^- (\w+):/.exec(l)?.[1]);
   const complete = signed.length === ROLES.length && ROLES.every((role) => signed.includes(role));
   return complete ? lines.slice(start + 1, end).join("\n").trim() : null;
 }
