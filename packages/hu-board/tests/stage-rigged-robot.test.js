@@ -86,21 +86,18 @@ describe('the rigged robot', () => {
     const robot = createRiggedRobot(template, conductor);
     robot.setBlink(1);
     expect(robot.eyes.scale.y).toBeCloseTo(0.1);
-    const glow = meshes(robot.root).find((m) => m.material.name === 'glow').material;
     robot.setGlow(0.5);
-    expect(glow.emissiveIntensity).toBeCloseTo(1.2);
+    expect(robot.look('glow').emissiveIntensity).toBeCloseTo(1.2);
   });
 
   it("wears its own colours, never another robot's nor the template's", () => {
     const a = createRiggedRobot(template, conductor);
     const b = createRiggedRobot(template, rag);
-    const accentOf = (robot) => meshes(robot.root).find((m) => m.material.name === 'accent').material;
-    expect(accentOf(a)).not.toBe(accentOf(b));
-    expect(accentOf(a).color.getHex()).toBe(conductor.accent);
-    expect(accentOf(b).color.getHex()).toBe(rag.accent);
-    const bowOf = (robot) => meshes(robot.root).find((m) => m.material.name === 'bow').material;
-    expect(bowOf(a).color.getHex()).toBe(conductor.bow);
-    expect(bowOf(b).color.getHex()).toBe(rag.accent); // bow defaults to the accent, as in the cast
+    expect(a.look('accent')).not.toBe(b.look('accent'));
+    expect(a.look('accent').color.getHex()).toBe(conductor.accent);
+    expect(b.look('accent').color.getHex()).toBe(rag.accent);
+    expect(a.look('bow').color.getHex()).toBe(conductor.bow);
+    expect(b.look('bow').color.getHex()).toBe(rag.accent); // bow defaults to the accent, as in the cast
   });
 
   it('holds the baton in its right hand, which the stage may take away', () => {
@@ -114,7 +111,7 @@ describe('the rigged robot', () => {
     const robot = createRiggedRobot(template, conductor);
     const props = meshes(robot.root).filter((m) => !m.isSkinnedMesh);
     const things = props.flatMap((m) => [m.geometry, m.material, m.material.map].filter(Boolean));
-    expect(props.length).toBeGreaterThanOrEqual(3); // stick, tip, shadow
+    expect(props.length).toBeGreaterThanOrEqual(2); // baton, shadow
     expect(things.some((t) => t.isTexture)).toBe(true);
     const disposed = new Set();
     for (const t of things) t.addEventListener('dispose', () => disposed.add(t));
