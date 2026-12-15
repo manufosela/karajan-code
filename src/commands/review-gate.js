@@ -50,6 +50,7 @@ import { findBoardHu } from "../hu/board-lookup.js";
 import { tierOfHu } from "../hu/hu-tier.js";
 import { reviewerModelForTier } from "../utils/model-selector.js";
 import { resolveRole } from "../config/role-resolver.js";
+import { contractMark, proposeOutsideFindings, reviewContractNote } from "../review/notebook-review.js";
 
 /** The branch's card as card-first resolves it, read only (HU-5497: kj solomon reads its acceptance criteria). */
 async function branchCard({ config, projectDir }) {
@@ -182,7 +183,7 @@ const issueWhere = (issue) => (issue.file ? ` [${issue.file}${issue.line ? `:${i
 
 const blockingLines = (issue) => {
   const marked = issue.unanchored ? ` (not anchored: ${issue.unanchored})` : "";
-  const lines = [`  - (${issue.severity || "high"})${issueWhere(issue)} ${issue.description || issue.id}${marked}`];
+  const lines = [`  - (${issue.severity || "high"})${issueWhere(issue)} ${issue.description || issue.id}${contractMark(issue)}${marked}`]; // HU-5708: inside or outside a signed contract
   if (issue.suggested_fix) lines.push(`    fix: ${issue.suggested_fix}`);
   return lines;
 };
@@ -869,6 +870,15 @@ export function describeCheckFailure(err) {
   return `kj: review --check could not finish: ${detail}${hint}`;
 }
 
+// HU-5708: what the notebook reader says reaches the person even when no logger was handed in.
+const CONSOLE_SAY = { info: (message) => console.log(`ℹ ${message}`), warn: (message) => console.log(`⚠ ${message}`) };
+
+/** HU-5708: the findings outside the signed contract go to the card's notebook; what became of them is said, the verdict stands either way. */
+function proposeToNotebook({ projectDir, card, record }) {
+  const said = proposeOutsideFindings({ projectDir, card, issues: record.issues });
+  if (said) console.log(said);
+}
+
 /** --check exits 1 when a gate refuses the diff (each one says why) and 2 when it could not finish (the cause on stderr). */
 export async function reviewGateCommand(args) {
   if (!args.flags?.check) return runReviewGate(args);
@@ -967,8 +977,10 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
 
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
   const reviewConfig = await reviewerModelFromCard({ config, projectDir, card });
-  const record = await runOneShotReview({ diff, rendered, task, config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized });
+  const contract = reviewContractNote({ projectDir, card, logger: logger ?? CONSOLE_SAY });
+  const record = await runOneShotReview({ diff, rendered, task: withNote(task, contract), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
+  if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;
   return record;
 }

@@ -122,6 +122,19 @@ describe("checkCardFirst — external / planning-game (presence check, warns by 
     expect((await hu("feat/BB-002-cosa")).tier).toBeNull();
   });
 
+  // HU-5708: the gate hands on the HU's own id (short_id, else id), the one kj notebook names its
+  // notebook by, whichever alias the branch names it by; a tracker card no HU links has none.
+  it("hands on the HU's own id whatever alias the branch names it by", async () => {
+    await savePlan(dir, {
+      version: 2, planId: generatePlanId(), name: "aliased", task: "t", status: "ready", createdAt: new Date().toISOString(),
+      hus: [{ id: "hu_a_001", short_id: "HU-0050", title: "Alias", status: "running", external_ref: "LIN-50" }, { id: "hu_legacy_9", title: "Sin short id", status: "running" }],
+    });
+    for (const [branch, cfg, huId] of [["feat/LIN-50-x", {}, "HU-0050"], ["feat/hu_a_001-x", {}, "HU-0050"], ["feat/LIN-50-x", ext, "HU-0050"], ["feat/hu_legacy_9-x", {}, "hu_legacy_9"]]) {
+      expect(await hu(branch, cfg)).toMatchObject({ ok: true, mode: "pass", huId });
+    }
+    expect((await checkCardFirst({ config: ext, projectDir: dir, branch: "jorge/lin-123-fix", env: {} })).huId).toBeUndefined();
+  });
+
   it("a tracker reference no HU links still passes, naming the HU Board remedy", async () => {
     const r = await checkCardFirst({ config: ext, projectDir: dir, branch: "jorge/lin-123-fix", env: {} });
     expect(r).toMatchObject({ ok: true, ref: "lin-123" });

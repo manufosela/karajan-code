@@ -1,7 +1,6 @@
 // HU-5699: kj notebook --card: the coder, the reviewer and Solomon agree the card's contract before the tests.
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { createAgent } from "../agents/index.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
@@ -11,7 +10,8 @@ import { isQuotaExhausted } from "../review/reviewer-fallback.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
 import { excludeLocalArtifacts } from "../review/gate-gitignore.js";
-import { inPlainDir } from "../utils/plain-dir.js";
+import { errorAfterFreeing, freeCard, holdCard, inPlainDir } from "../utils/plain-dir.js";
+import { previousProposals, proposedSection } from "../notebook/proposed-items.js";
 
 const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent };
 const NOTEBOOK_DIR = [".karajan", "notebooks"];
@@ -46,11 +46,11 @@ export async function notebookCommand({ config, logger, flags = {}, deps = {} })
   if (notebook.error) return refuse(logger, `${card.huId}: kj cannot open its notebook: ${notebook.error}`);
   let result = null;
   try {
-    append(notebook, header(card, panel));
+    append(notebook, [header(card, panel), ...proposedSection(notebook.proposed)].join("\n")); // HU-5708: kj review's proposals open the debate
     result = await debate({ config, logger, deps: d, card, panel, notebook });
   } finally {
     fs.closeSync(notebook.fd);
-    const freeError = freeCard(projectDir, notebook); // only once its notebook is closed is the card free for the next run
+    const freeError = freeCard(projectDir, NOTEBOOK_DIR, notebook.lock); // only once its notebook is closed is the card free for the next run
     if (freeError) result = refuse(logger, `${card.huId}: kj cannot free its lock: ${freeError}`, { agreed: result?.agreed, card: card.huId, path: notebook.path }); // said even when the debate threw; the run's result is kept
   }
   return result;
@@ -61,108 +61,16 @@ async function openNotebook(projectDir, card) {
   await excludeLocalArtifacts(projectDir); // the notebook is the lane's: never in a commit
   return inPlainDir(projectDir, NOTEBOOK_DIR, () => {
     const [name, lockName] = [`${card.huId}.md`, `${card.huId}.lock`];
-    const lock = holdCard(lockName, join(projectDir, ...NOTEBOOK_DIR, lockName)); // before the notebook is touched: one run per card
+    const lock = holdCard(lockName, join(projectDir, ...NOTEBOOK_DIR, lockName)); // before the notebook is touched: one run per card, kj review's proposals included
     try {
+      const proposed = previousProposals(name); // HU-5708: what kj review found outside the last contract, carried to this debate
       fs.rmSync(name, { force: true }); // a previous run's notebook, or a planted link: unlinked, never followed
-      return { path: join(projectDir, ...NOTEBOOK_DIR, name), lock, fd: fs.openSync(name, "ax+"), contract: Object.fromEntries(KINDS.map(([k]) => [k, []])) };
+      return { path: join(projectDir, ...NOTEBOOK_DIR, name), lock, proposed, fd: fs.openSync(name, "ax+"), contract: Object.fromEntries(KINDS.map(([k]) => [k, []])) };
     } catch (err) {
       throw errorAfterFreeing(lock, err); // no notebook opened: the card is free again
     }
   });
 }
-
-/** Frees the card from inside the re-entered checked directories: null once this run's own lock is removed, else why nothing was. */
-function freeCard(projectDir, { lock }) {
-  try {
-    return inPlainDir(projectDir, NOTEBOOK_DIR, () => dropOwnLock(lock), { create: false }) ? null : lockGone(lock);
-  } catch (err) {
-    return err.message;
-  } finally {
-    fs.closeSync(lock.fd); // only now: while it is open, no new file can be given the identity the lock is checked by
-  }
-}
-
-/** The card's lock, created exclusively like the notebook (one already there, or a link, stops this run); its descriptor stays open until the card is freed and gives the identity that later proves the lock is this run's. */
-function holdCard(name, shown) {
-  let fd;
-  try {
-    fd = fs.openSync(name, "wx");
-  } catch (err) {
-    if (err.code !== "EEXIST") throw err;
-    throw new Error(`another kj notebook run holds the card (lock ${shown}): wait for it to end, or delete the lock if none is running`, { cause: err });
-  }
-  const lock = { name, shown, fd, dev: null, ino: null, dirDev: null, dirIno: null };
-  try {
-    const { dev, ino } = fs.fstatSync(fd, { bigint: true }); // the file this descriptor created: never a later lookup of its name
-    const { dev: dirDev, ino: dirIno } = fs.statSync(".", { bigint: true }); // the directory kj is in, where that file was created by bare name
-    Object.assign(lock, { dev, ino, dirDev, dirIno });
-    fs.writeSync(fd, `${process.pid}\n`);
-    return lock;
-  } catch (err) {
-    throw errorAfterFreeing(lock, err);
-  }
-}
-
-/** err, once this run's lock is dropped from the directory kj is in and its descriptor closed; with why the lock was left, when it was. */
-function errorAfterFreeing(lock, err) {
-  try {
-    dropOwnLock(lock);
-    return err;
-  } catch (dropErr) {
-    return new Error(`${err.message}; ${dropErr.message}`, { cause: err });
-  } finally {
-    fs.closeSync(lock.fd);
-  }
-}
-
-/**
- * Removes this run's lock by bare name from the directory kj is in. Nothing is renamed unless that directory is the one the lock was
- * created in and the name still holds the file this run created; then renamed to a name only this run uses, it is removed there when
- * it is still that file, else put back (a swap in the instant between the check and the rename). Throws why it was left.
- */
-function dropOwnLock(lock) {
-  const { name, shown } = lock;
-  assertLockIsOwn(lock);
-  const suffix = `.${process.pid}.${randomUUID()}.free`;
-  const held = `${name}${suffix}`;
-  try {
-    fs.renameSync(name, held);
-  } catch (err) {
-    throw err.code === "ENOENT" ? new Error(lockGone({ shown }), { cause: err }) : err;
-  }
-  if (sameFile(fs.lstatSync(held, { bigint: true }), lock)) {
-    fs.unlinkSync(held);
-    return true;
-  }
-  putBack(name, suffix, shown);
-  throw lockReplaced(shown);
-}
-
-/** Before anything is renamed: kj is in the directory the lock was created in and the name still holds this run's lock. Throws, touching no file, when either was replaced. */
-function assertLockIsOwn({ name, shown, dev, ino, dirDev, dirIno }) {
-  if (dev === null) throw new Error(`kj could not read which file ${shown} is or which directory holds it: it left the lock untouched`);
-  if (!sameFile(fs.statSync(".", { bigint: true }), { dev: dirDev, ino: dirIno })) {
-    throw new Error(`${dirname(shown)} is not the directory this run's lock was created in (it was replaced while kj worked): kj left ${shown} untouched`);
-  }
-  const now = fs.lstatSync(name, { bigint: true, throwIfNoEntry: false });
-  if (!now) throw new Error(lockGone({ shown }));
-  if (!sameFile(now, { dev, ino })) throw lockReplaced(shown);
-}
-
-const sameFile = (stat, { dev, ino }) => stat.dev === dev && stat.ino === ino;
-const lockReplaced = (shown) => new Error(`${shown} is not the lock this run created (it was replaced while kj worked): kj left it untouched`);
-
-/** Another run's lock, back under its name by a new link, which fails rather than replace a lock created meanwhile; only then is the held name removed. */
-function putBack(name, suffix, shown) {
-  try {
-    fs.linkSync(`${name}${suffix}`, name);
-  } catch (err) {
-    throw new Error(`${shown} was replaced while kj worked and kj could not put the replacement back: it is left as ${shown}${suffix}`, { cause: err });
-  }
-  fs.unlinkSync(`${name}${suffix}`);
-}
-
-const lockGone = ({ shown }) => `${shown} is gone (moved or removed while kj worked): kj removed nothing`;
 
 function header(card, panel) {
   const titled = card.title ? `${card.huId}: ${cleanItem(card.title)}` : card.huId;
