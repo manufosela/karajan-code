@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.54.0] - 2026-12-15
+
+The coder, the reviewer and Solomon agree a contract for each card before the tests, and every role can fail over to a backup when its account runs out of quota.
+
+### Added
+- **Pair notebook** (ADR 0076): `kj notebook --card <id>` has the coder, the reviewer and Solomon agree a contract for the card in a shared notebook before any test is written (#5704). `kj test` and `kj code` work from the signed contract (#5707), `kj review` reviews each diff against it and proposes what falls outside it (#5717), the notebook is removed when the card closes (#5721), and when the review loop stops, Solomon, the coder and the reviewer each write a brief report instead of a ruling, so the person decides with the three in front (#5724).
+- **Backups when a role runs out of quota**: `kj test`, `kj review` and `kj solomon` switch to `roles.<role>.fallback` when the agent's accounts are exhausted (#5686, #5687, #5690); `kj init` offers a backup for the tester and Solomon and lists each role's backup (#5691).
+- **Rescue API keys**: `kj doctor` shows them, warns when their spend has no cap, and a key written in a yml is refused (#5692).
+- **SonarCloud**: kj analyses the current branch on SonarCloud and reads its issues and gate, with its own token that never comes from a yml (#5661, #5676).
+- **The PR size gate weighs each language at its own rate** (ADR 0080, proposed): verbose languages such as Swift or Kotlin spend fewer lines of the budget per line; JS/TS numbers are unchanged (#5659).
+- **kj test --retry verifies red for PHPUnit** in the copy of the base (#5647).
+- **kj stage**: a frame budget with `npm run bench:stage`, one mesh per material for the still parts, its own full three.js bundle, and the robots built from a rigged Blender model by default (`?rig=0` for the primitive ones) (#5697, #5700, #5702, #5706, #5713, #5716, #5718, #5723, #5726).
+
+### Fixed
+- Notebook files are opened, created and removed only from inside checked directories (#5714).
+- The Sentinel's stop gate asks for no test after a whitespace-only source edit (#5698), and a Linear replica is cleared from the issue key its MCP returns (#5694).
+- A human act no longer mistakes kj's own command line for an agent (#5663).
+- `kj rag` run from a subfolder works on the repo root (#5652); `kj init` and the getting-started guides stop naming the retired `kj run` (#5693).
+- The bootstrap fails fast on the cheap checks before starting SonarQube (#5654).
+
 ## [5.53.0] - 2026-12-09
 
 Linear can be the kj board with a per-person browser sign-in, and kj test verifies red tests in many more stacks.

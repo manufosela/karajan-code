@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.53.0: Linear puede ser el tablero de kj con un inicio de sesión por persona, y kj test verifica tests en rojo en muchos más stacks (actual)
+### v5.54.0: el coder, el revisor y Solomon acuerdan el contrato de cada card, y cada rol tiene un suplente (actual)
+
+`kj notebook --card <id>` hace que el coder, el revisor y Solomon acuerden un contrato para la card (casos de uso, casos límite, seguridad, reglas) antes de escribir ningún test. `kj test` y `kj code` trabajan desde el contrato firmado, `kj review` revisa cada diff contra él y, cuando se para el bucle de revisión, los tres escriben un informe breve para que decidas con ellos delante. El cuaderno se borra al cerrar la card. `kj test`, `kj review` y `kj solomon` pasan al suplente del rol cuando sus cuentas agotan la cuota, kj puede analizar la rama en SonarCloud y el límite de tamaño pesa cada lenguaje a su ritmo.
+
+### v5.53.0: Linear puede ser el tablero de kj con un inicio de sesión por persona, y kj test verifica tests en rojo en muchos más stacks
 
 Linear puede ser ya el tablero de kj. Cada persona inicia sesión desde el navegador con `kj login linear`, kj guarda el token en el home de Karajan, lo renueva por su cuenta y cierra la sesión con `kj logout linear`. kj no incluye ningún client id: cada equipo registra su propia aplicación en Linear. `kj init` pregunta qué tablero guarda las historias, y `kj test` verifica tests en rojo en jest, pytest, PHPUnit, Gradle, Maven, Android, Flutter, Swift, Go, mocha, rspec y .NET. `kj harden` activa rerere de git en el repo, de modo que un conflicto resuelto en un carril se reaplica en los demás.
 
