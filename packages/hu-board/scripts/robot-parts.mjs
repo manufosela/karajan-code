@@ -26,10 +26,10 @@ function primeContactShadow() {
 }
 primeContactShadow();
 
-/** Bone objects by name, each with its parent bone's name, in rig order. */
+/** Bone objects by name, each with its parent bone's name, in rig order. No dots: GLTFLoader strips them. */
 function boneObjects(robot) {
   const arm = (side, a) => [
-    [`arm${side}`, a.pivot, 'hover'], [`arm${side}.swing`, a.swing, `arm${side}`], [`arm${side}.hand`, a.hand, `arm${side}.swing`],
+    [`arm${side}`, a.pivot, 'hover'], [`arm${side}Swing`, a.swing, `arm${side}`], [`arm${side}Hand`, a.hand, `arm${side}Swing`],
   ];
   return [
     ['hover', robot.hover, null], ['head', robot.head, 'hover'], ['eyes', robot.eyes, 'head'],
