@@ -29,7 +29,7 @@ import { mountMailPanel } from './mail-panel.js';
 import { panelCells } from './governance-card.js';
 import { factoryHref, noticeTitle, panelEvery, rememberView, viewHref, viewOf, viewSwitch } from './view-mode.js';
 import { benchFrames, createProbe } from './bench.js';
-import { useRobotMaker } from './robot-maker.js';
+import { rigWanted, useRobotMaker } from './robot-maker.js';
 import { EVENT_BUSY_MS, INPUT_BUSY_MS, MAX_PIXEL_RATIO, createPacer, shadowDue } from './frame-pace.js';
 
 // KJC-TSK-1892: the list view starts no 3D; switching reloads the page so nothing of it stays running.
@@ -485,11 +485,12 @@ function switchTo(next) {
 }
 
 /**
- * KJC-TSK-1938 (ADR 0081 phase 2, ADR 0082): with ?rig=1 the board builds its robots from the rigged glb.
- * Without it the module is never loaded; if it fails to load, the cast's robot stays.
+ * KJC-TSK-1938 (ADR 0081 phase 2, ADR 0082), KJC-TSK-1943: the board builds its robots from the rigged glb
+ * by default; ?rig=0 keeps the cast's primitive robot and never loads the module. If the glb fails to load,
+ * the cast's robot stays.
  */
 async function rigIfAsked() {
-  if (new URLSearchParams(location.search).get('rig') !== '1') return;
+  if (!rigWanted(location.search)) return;
   try {
     const { loadRiggedRobot, createRiggedRobot } = await import('./board-only/rigged-robot.js');
     const template = await loadRiggedRobot();
