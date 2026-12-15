@@ -137,6 +137,6 @@ const BUILD = {
 export function dressPiece(robot, costume) {
   const trim = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 0.6, roughness: 0.3, emissive: 0x000000 });
   const anchors = [robot.hover, robot.head, robot.armL.hand, robot.armR.hand];
-  mergeAdditions(anchors, () => { for (const part of costume.parts) BUILD[part](robot, trim); });
+  mergeAdditions(anchors, () => { for (const part of costume.parts) BUILD[part](robot, trim); }, { fold: true, keep: [trim] });
   return trim;
 }
