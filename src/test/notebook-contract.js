@@ -1,18 +1,18 @@
 // HU-5705: the Contract section of a card's signed pair notebook, for the tester's and the coder's prompts.
 import fs from "node:fs";
 import { dirname, join } from "node:path";
-import { plainDir } from "../utils/plain-dir.js";
+import { inPlainDir } from "../utils/plain-dir.js";
 
 const [OPEN, CLOSE, MARKER] = ["<<<UNTRUSTED_NOTEBOOK_CONTRACT>>>", "<<<END_UNTRUSTED_NOTEBOOK_CONTRACT>>>", /UNTRUSTED_NOTEBOOK_CONTRACT/gi];
 const ROLES = ["coder", "reviewer", "solomon"];
 const HINTED_TIERS = ["standard", "deep"];
 
-/** The notebook's text, or null when there is none or it is not a plain file (a link is never followed, nor a linked .karajan or .karajan/notebooks: plainDir throws). */
+/** The notebook's text, or null when there is none or it is not a plain file (a link is never followed, nor a linked .karajan or .karajan/notebooks: inPlainDir throws). */
 function readNotebook(projectDir, cardId) {
-  const dir = plainDir(projectDir, [".karajan", "notebooks"], { create: false });
-  const file = dir && join(dir, `${cardId}.md`);
-  const stat = file && fs.lstatSync(file, { throwIfNoEntry: false });
-  return stat?.isFile() ? fs.readFileSync(file, "utf8") : null;
+  return inPlainDir(projectDir, [".karajan", "notebooks"], () => {
+    const name = `${cardId}.md`;
+    return fs.lstatSync(name, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(name, "utf8") : null;
+  }, { create: false });
 }
 
 /** The contract text when the three panel roles signed it (each once, after it), else null. */
