@@ -1,6 +1,6 @@
 // HU-5699: kj notebook --card has coder, reviewer and Solomon agree a card contract before the tests.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -249,5 +249,17 @@ describe("kj notebook --card (HU-5699)", () => {
     expect(process.exitCode).toBe(1);
     expect(createAgent).not.toHaveBeenCalled();
     expect(existsSync(join(repo, ".karajan", "escape.md"))).toBe(false);
+  });
+
+  it("says the lock is gone when it was removed during the debate, renaming nothing to find out, and keeps the run's result", async () => {
+    const lock = join(repo, ".karajan", "notebooks", "HU-7.lock");
+    const renames = vi.spyOn(fs, "renameSync");
+    const { createAgent } = makeAgents({ claude: [() => { rmSync(lock); return agreeReply("claude"); }] });
+    const result = await notebookCommand({ config: makeConfig(), logger, flags: { card: "HU-7" }, deps: makeDeps(createAgent) });
+    const lockRenames = renames.mock.calls.filter(([from]) => String(from).includes("HU-7.lock"));
+    renames.mockRestore();
+    expect(result).toMatchObject({ ok: false, agreed: true, error: `HU-7: kj cannot free its lock: ${lock} is gone (moved or removed while kj worked): kj removed nothing` });
+    expect(process.exitCode).toBe(1);
+    expect(lockRenames).toEqual([]);
   });
 });
