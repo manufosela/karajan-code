@@ -18,7 +18,7 @@ function placed(mesh, relative) {
 const sameAttributes = (geometries) => geometries.every((g) => NAMES.every((n) => Boolean(g.attributes[n]) === Boolean(geometries[0].attributes[n])));
 
 /** One geometry out of several: attributes appended, indices offset. */
-function concatenate(geometries) {
+export function concatenate(geometries) {
   const merged = new THREE.BufferGeometry();
   for (const name of NAMES) {
     const first = geometries[0].attributes[name];
