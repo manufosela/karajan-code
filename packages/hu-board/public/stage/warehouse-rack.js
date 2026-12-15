@@ -1,10 +1,10 @@
 // KJC-TSK-1704: the warehouse beside the hall: shelves where each stored workshop waits as a slab
 // with its short name on its front and top. warehouse.js says where each slab stands.
 import * as THREE from 'three';
-import { labelTexture } from './cast/props.js';
+import { labelAtlas, toCell } from './label-atlas.js';
 import { plateName } from './lane-status.js';
 import { RACK, levelY, rackDepth, rackSpot, rackWidth, rackX } from './warehouse.js';
-import { mergeByMaterial } from './merge-static.js';
+import { concatenate, mergeByMaterial } from './merge-static.js';
 
 /** A stored workshop's short name: its HU, else the start of its lane's name. */
 export const slabLabel = (lane) => /^HU-\d+/.exec(lane)?.[0] ?? plateName(lane).slice(0, 12);
@@ -27,13 +27,38 @@ function boxFaces(faces) {
   return geometry;
 }
 
-/** A slab: its sides in the shared material, and its top and front with the workshop's name. */
-function slab(label, at) {
+const CELL = { width: 512, height: 150 };
+
+/** A slab's sides, in the shared material. */
+function slabSides(at) {
   const sides = new THREE.Mesh(boxFaces(SIDE_FACES), SIDE_MATERIAL);
-  const face = new THREE.MeshStandardMaterial({ map: labelTexture(['', label], { height: 150 }), roughness: 0.8 });
-  const named = new THREE.Mesh(boxFaces(TOP_AND_FRONT_FACES), face);
-  for (const mesh of [sides, named]) mesh.position.set(at.x, at.y, at.z);
-  return [sides, named];
+  sides.position.set(at.x, at.y, at.z);
+  return sides;
+}
+
+/** What labelTexture(['', label], { height: 150 }) draws, in the cell (x, y, width, height). */
+function paintName(g, label, x, y, width, height) {
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#e8b04b';
+  g.font = '500 44px "JetBrains Mono", monospace';
+  g.fillText('', x + width / 2, y + height * 0.3);
+  g.fillStyle = '#e2e8f0';
+  g.font = '600 74px "Inter", sans-serif';
+  g.fillText(label, x + width / 2, y + height * 0.64, width * 0.92);
+}
+
+/** Every slab's top and front as one mesh: each at its spot, its uv in its own cell of one atlas of names. */
+function namesMesh(labels, spots) {
+  const atlas = labelAtlas(labels, CELL, paintName);
+  atlas.texture.anisotropy = 8;
+  const faces = labels.map((_, i) => {
+    const at = spots[i];
+    return toCell(boxFaces(TOP_AND_FRONT_FACES).translate(at.x, at.y, at.z), atlas.cellOf(i));
+  });
+  const geometry = concatenate(faces);
+  for (const face of faces) face.dispose();
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: atlas.texture, roughness: 0.8 }));
 }
 
 const steel = new THREE.MeshStandardMaterial({ color: 0x4a5566, roughness: 0.6, metalness: 0.4 });
@@ -79,12 +104,12 @@ export function createRack(scene) {
       group.clear();
       if (!lanes.some(Boolean)) return;
       group.add(shelves());
-      lanes.forEach((lane, i) => {
-        if (!lane) return;
-        group.add(...slab(slabLabel(lane), rackSpot(i)));
-      });
-      // KJC-TSK-1935: the steel boxes become one mesh, the slab sides one more; each name stays its own.
+      const stored = lanes.map((lane, i) => (lane ? { label: slabLabel(lane), at: rackSpot(i) } : null)).filter(Boolean);
+      for (const { at } of stored) group.add(slabSides(at));
+      // KJC-TSK-1935: the steel boxes become one mesh, the slab sides one more.
       mergeByMaterial(group);
+      // KJC-TSK-1948: the names of every slab, one mesh with one atlas texture.
+      group.add(namesMesh(stored.map((s) => s.label), stored.map((s) => s.at)));
     },
   };
 }
