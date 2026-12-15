@@ -59,7 +59,8 @@ describe('the release table', () => {
     expect(bounds.max.y).toBeCloseTo(0.79);
     expect(bounds.max.x - bounds.min.x).toBeCloseTo(1.6);
     table.show([{ id: 'KJC-TSK-0001' }, { id: 'KJC-TSK-0002' }], null);
-    expect(drawCalls(table.group)).toBe(1 + 1 + 2);
+    // KJC-TSK-1948: the whole pile of notes is one mesh on the label atlas.
+    expect(drawCalls(table.group)).toBe(1 + 1 + 1);
   });
 });
 
