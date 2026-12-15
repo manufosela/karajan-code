@@ -11,7 +11,8 @@ import { robotParts } from '../scripts/robot-parts.mjs';
 import * as THREE from '../public/stage/three-stage.min.js';
 
 const look = { accent: 0x34e07f, bow: 0xeef1f6, name: 'Karajan Code' };
-const BONES = ['hover', 'head', 'eyes', 'armL', 'armL.swing', 'armL.hand', 'armR', 'armR.swing', 'armR.hand'];
+// No dots in bone names: three's GLTFLoader strips them (PropertyBinding.sanitizeNodeName).
+const BONES = ['hover', 'head', 'eyes', 'armL', 'armLSwing', 'armLHand', 'armR', 'armRSwing', 'armRHand'];
 
 const trianglesOf = (mesh) => (mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.attributes.position.count) / 3;
 
@@ -25,8 +26,8 @@ describe('robotParts', () => {
     expect(byName.eyes.parent).toBe('head');
     expect(byName.eyes.position[2]).toBeCloseTo(0.935);
     expect(byName.armL).toMatchObject({ parent: 'hover', position: [-0.8, 1.12, 0] });
-    expect(byName['armL.swing']).toMatchObject({ parent: 'armL', position: [0, 0, 0] });
-    expect(byName['armR.hand']).toMatchObject({ parent: 'armR.swing', position: [0, -0.9, 0] });
+    expect(byName.armLSwing).toMatchObject({ parent: 'armL', position: [0, 0, 0] });
+    expect(byName.armRHand).toMatchObject({ parent: 'armRSwing', position: [0, -0.9, 0] });
   });
 
   it('keeps every triangle of the robot but the baton and the contact shadow', () => {
@@ -46,7 +47,7 @@ describe('robotParts', () => {
     expect(bonesOf('accent')).toEqual(new Set(['hover'])); // straps and buttons
     expect(bonesOf('frame')).toEqual(new Set(['head']));
     // torso, helmet and ears, upper arms, hands
-    expect(bonesOf('white')).toEqual(new Set(['hover', 'head', 'armL.swing', 'armR.swing', 'armL.hand', 'armR.hand']));
+    expect(bonesOf('white')).toEqual(new Set(['hover', 'head', 'armLSwing', 'armRSwing', 'armLHand', 'armRHand']));
   });
 
   it("places every vertex in the robot's frame, where the cast draws it", () => {
