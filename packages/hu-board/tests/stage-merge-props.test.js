@@ -66,10 +66,11 @@ describe('the release table', () => {
 describe('the warehouse', () => {
   const lanes = (filled) => Array.from({ length: RACK.high * RACK.deep }, (_, i) => (i < filled ? `HU-${100 + i}` : null));
 
-  it('draws its shelves once, every slab side once, and one labelled face per slab', () => {
+  // KJC-TSK-1948: every slab's name in one atlas, so all the labelled faces are one more draw call.
+  it('draws its shelves once, every slab side once, and every labelled face once', () => {
     const scene = new THREE.Scene();
     createRack(scene).show(lanes(24));
-    expect(drawCalls(scene)).toBe(1 + 1 + 24);
+    expect(drawCalls(scene)).toBe(1 + 1 + 1);
     expect(triangles(scene)).toBe((RACK.high + 2) * 12 + 24 * 12);
   });
 
@@ -77,11 +78,31 @@ describe('the warehouse', () => {
     const scene = new THREE.Scene();
     createRack(scene).show(lanes(3));
     const named = meshes(scene).filter((m) => m.material.map);
-    expect(named).toHaveLength(3);
-    named.forEach((mesh, i) => {
-      expect(mesh.position.toArray()).toEqual(Object.values(rackSpot(i)).slice(0, 3));
-      expect(usedNormals(mesh)).toEqual(new Set(['0,1,0', '0,0,1']));
+    expect(named).toHaveLength(1);
+    const [mesh] = named;
+    expect(usedNormals(mesh)).toEqual(new Set(['0,1,0', '0,0,1']));
+    // The faces of slab i sit inside the box of the slab at rackSpot(i), and reach its top and front.
+    const position = mesh.geometry.attributes.position;
+    const used = [...new Set(mesh.geometry.index.array)];
+    [0, 1, 2].forEach((i) => {
+      const at = rackSpot(i);
+      const slab = new THREE.Box3(
+        new THREE.Vector3(at.x - RACK.w / 2, at.y - RACK.h / 2, at.z - RACK.d / 2),
+        new THREE.Vector3(at.x + RACK.w / 2, at.y + RACK.h / 2, at.z + RACK.d / 2),
+      );
+      const faces = new THREE.Box3();
+      for (const k of used) {
+        const p = new THREE.Vector3(position.getX(k), position.getY(k), position.getZ(k)).applyMatrix4(mesh.matrixWorld);
+        if (slab.containsPoint(p)) faces.expandByPoint(p);
+      }
+      expect(faces.max.y, `slab ${i} top`).toBeCloseTo(slab.max.y, 5);
+      expect(faces.max.z, `slab ${i} front`).toBeCloseTo(slab.max.z, 5);
     });
+    const placed = used.filter((k) => [0, 1, 2].some((i) => {
+      const at = rackSpot(i);
+      return Math.abs(position.getX(k) - at.x) <= RACK.w / 2 + 1e-6 && Math.abs(position.getY(k) - at.y) <= RACK.h / 2 + 1e-6 && Math.abs(position.getZ(k) - at.z) <= RACK.d / 2 + 1e-6;
+    }));
+    expect(placed).toHaveLength(used.length);
     const sides = meshes(scene).find((m) => m.material.color?.getHex() === 0x243244);
     expect(usedNormals(sides)).toEqual(new Set(['1,0,0', '-1,0,0', '0,-1,0', '0,0,-1']));
   });
