@@ -133,10 +133,15 @@ const BUILD = {
   },
 };
 
-/** Dresses `robot` in `costume.parts`; returns the accent material they share. */
+/**
+ * Dresses `robot` in `costume.parts`; returns the accent they share: its material, or its live look (color,
+ * emissive) on a robot that draws the clothes inside its body (`absorb`).
+ */
 export function dressPiece(robot, costume) {
   const trim = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 0.6, roughness: 0.3, emissive: 0x000000 });
+  const build = () => { for (const part of costume.parts) BUILD[part](robot, trim); };
+  if (robot.absorb) return robot.absorb(build, { keep: [trim] }).get(trim);
   const anchors = [robot.hover, robot.head, robot.armL.hand, robot.armR.hand];
-  mergeAdditions(anchors, () => { for (const part of costume.parts) BUILD[part](robot, trim); }, { fold: true, keep: [trim] });
+  mergeAdditions(anchors, build, { fold: true, keep: [trim] });
   return trim;
 }

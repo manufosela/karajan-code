@@ -3,6 +3,7 @@
 // as it poses the cast's robot. Board only, loaded by a dynamic import behind ?rig=1 (main.js).
 import * as THREE from 'three';
 import { createContactShadow } from '../cast/props.js';
+import { foldable, mergeAdditions } from '../merge-static.js';
 
 const ROBOT_URL = '/stage/board-only/robot.glb';
 const FIGURE_URL = '/stage/board-only/agent-figure.glb';
@@ -289,11 +290,124 @@ function roleMaterial(looks, kind) {
   return material;
 }
 
-/** Adds to `owned` what `o` holds that its robot frees: never a skinned mesh's geometry (see disposerOf). */
+/** True when `o` and every ancestor of it are visible. */
+const shown = (o) => !o || (o.visible && shown(o.parent));
+
+const boneAbove = (o) => (o.isBone ? o : boneAbove(o.parent));
+
+/** The meshes `build` hangs under `bones` that the body can draw: visible, opaque, plain MeshStandardMaterial. */
+function hung(bones, build) {
+  const before = bones.map((bone) => new Set(bone.children));
+  build();
+  const found = [];
+  bones.forEach((bone, i) => {
+    for (const child of bone.children) {
+      if (before[i].has(child)) continue;
+      child.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && foldable(o.material, []) && shown(o)) found.push(o); });
+    }
+  });
+  return found;
+}
+
+/** The back faces of `geometry`, for a two-sided material: the winding reversed, the normals negated. */
+function backOf(geometry) {
+  const back = geometry.clone();
+  back.setIndex(Array.from(geometry.index.array).reverse());
+  const { array } = back.attributes.normal;
+  for (let i = 0; i < array.length; i++) array[i] = -array[i];
+  return back;
+}
+
+/**
+ * `mesh` as parts of `body`, in its bind space and weighted to the bone it hangs from (added to `bones` and
+ * `inverses` when the body had none of it), so the skinned body draws it where it is now.
+ */
+function skinnedParts({ mesh, bone }, { body, bones, inverses, roles }) {
+  if (!bones.includes(bone)) {
+    bones.push(bone);
+    inverses.push(bone.matrixWorld.clone().invert());
+  }
+  const toBind = body.bindMatrix.clone().invert()
+    .multiply(inverses[bones.indexOf(bone)].clone().invert())
+    .multiply(bone.matrixWorld.clone().invert())
+    .multiply(mesh.matrixWorld);
+  const geometry = mesh.geometry.clone().applyMatrix4(toBind);
+  const { count } = geometry.attributes.position;
+  if (!geometry.index) geometry.setIndex(Array.from({ length: count }, (_, i) => i));
+  geometry.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(count * 4), 4));
+  geometry.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : 1)), 4));
+  const part = partGeometry({ geometry, skeleton: { bones: [bone] } }, bones, mesh.material.uuid, roles);
+  if (geometry.attributes.color) part.setAttribute('color', geometry.attributes.color);
+  return mesh.material.side === THREE.DoubleSide ? [part, backOf(part)] : [part];
+}
+
+/** `geometry`'s attributes as plain float ones (the glb's may be packed), white where it has no vertex colour. */
+function plain(geometry, colored) {
+  const out = new THREE.BufferGeometry();
+  const { count } = geometry.attributes.position;
+  for (const [name, source] of Object.entries(geometry.attributes)) {
+    const size = source.itemSize;
+    const values = Float32Array.from({ length: count * size }, (_, i) => source.getComponent(Math.floor(i / size), i % size));
+    out.setAttribute(name, new THREE.BufferAttribute(values, size));
+  }
+  if (colored && !out.attributes.color) out.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  out.setIndex(Array.from(geometry.index.array));
+  return out;
+}
+
+/** Puts the `clothes` ({ mesh, bone }) into the geometry and skeleton of `body`, which become its robot's own. */
+function takeIn(body, clothes, roles) {
+  const { skeleton } = body;
+  const into = { body, roles, bones: [...skeleton.bones], inverses: [...skeleton.boneInverses] };
+  const parts = [body.geometry, ...clothes.flatMap((piece) => skinnedParts(piece, into))];
+  const colored = parts.some((part) => part.attributes.color);
+  const merged = THREE.BufferGeometryUtils.mergeGeometries(parts.map((part) => plain(part, colored)));
+  if (!merged) throw new Error('kj stage: the clothes could not be merged into the rigged robot body');
+  if (body.userData.ownGeometry) body.geometry.dispose();
+  body.geometry = merged;
+  body.userData.ownGeometry = true;
+  skeleton.dispose();
+  body.bind(new THREE.Skeleton(into.bones, into.inverses), body.bindMatrix);
+  return colored;
+}
+
+/**
+ * KJC-TSK-1962: the robot's `absorb`. What `build` hangs on the bones that can be is drawn by the body, each
+ * material a new role with a live look (returned by material; `keep` get one even unused); so is the robot's
+ * own `baton` when in sight. The rest stays where it is, merged by material.
+ */
+function absorberOf({ root, body, bones, looks, baton }) {
+  let roles = KINDS.robot.roles;
+  return (build, { keep = [] } = {}) => {
+    const anchors = Object.values(bones);
+    let clothes = [];
+    mergeAdditions(anchors, () => {
+      const found = hung(anchors, build);
+      if (baton.parent && shown(baton)) found.push(baton);
+      root.updateMatrixWorld(true);
+      clothes = found.map((mesh) => ({ mesh, bone: boneAbove(mesh.parent) }));
+      // Out of the scene, their world matrices stay as they were: what takeIn places them by.
+      for (const mesh of found) mesh.removeFromParent();
+    });
+    const meshes = clothes.map(({ mesh }) => mesh);
+    // The baton's role (white, its colours per vertex) is there even while a held prop hides it.
+    const materials = [...new Set([...meshes.map((mesh) => mesh.material), ...keep, baton.material])];
+    for (const material of materials) looks[material.uuid] = liveLook(authoredLook(material));
+    roles = [...new Set([...roles, ...materials.map((material) => material.uuid)])];
+    const colored = takeIn(body, clothes, roles);
+    for (const thing of [...meshes.flatMap((mesh) => [mesh.geometry, mesh.material]), body.material]) thing.dispose();
+    body.material = roleMaterial(looks, { ...KINDS.robot, roles, program: `${KINDS.robot.program}-${roles.length}` });
+    body.material.vertexColors = colored;
+    return new Map(materials.map((material) => [material, looks[material.uuid]]));
+  };
+}
+
+/** Adds to `owned` what `o` holds that its robot frees: never a shared skinned geometry (see disposerOf). */
 function collect(o, owned) {
   if (o.isSkinnedMesh) {
     owned.skeletons.add(o.skeleton);
     owned.materials.add(o.material);
+    if (o.userData.ownGeometry) owned.geometries.add(o.geometry);
     return;
   }
   if (o.geometry) owned.geometries.add(o.geometry);
@@ -303,8 +417,8 @@ function collect(o, owned) {
 
 /**
  * What a robot leaving the floor frees, found when it leaves: each skinned mesh's skeleton (its bone
- * texture) and the material built for it (roleMaterial), never its geometry, shared with the template and every
- * other robot; every other mesh (the baton, the shadow, whatever the stage hung on it later) whole: its
+ * texture) and the material built for it (roleMaterial), never its geometry while shared with the template and
+ * every other robot (only the one it made of its own, absorbing clothes); every other mesh (the baton, the shadow, whatever the stage hung on it later) whole: its
  * geometry, its material and the material's map. The props it built for itself (`props`) are its own even
  * once the stage took them off (plumber.js clears the hand for its wrench). Each thing is freed once.
  */
@@ -345,6 +459,8 @@ export function createRiggedRobot(template, { accent, bow = accent, name }) {
   root.add(shadow);
   return {
     root, hover, head, eyes, armL, armR,
+    /** Draws what `build` hangs on the bones inside the body (absorberOf). */
+    absorb: absorberOf({ root, body, bones, looks, baton }),
     /** Frees what this robot owns when it leaves the floor (agents-floor.js dispose). */
     dispose: disposerOf(root, [baton, shadow]),
     /**
