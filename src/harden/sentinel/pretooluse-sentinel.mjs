@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { doc, CODE, TESTS, ROOT, BASE_BRANCHES, CARD, STATE, branchOf, cardOf, enterLane, holdLane, laneFor, laneRefusal, lanesHeldByOthers, laneTop, load, save, session, shellDir, boardGate, pendingMoves, pendingText, stagedVerdict } from "./sentinel-lib.mjs";
+import { doc, CODE, TESTS, ROOT, BASE_BRANCHES, CARD, STATE, branchOf, cardOf, enterLane, holdLane, laneFor, laneRefusal, lanesHeldByOthers, laneTop, load, save, session, shellDir, boardGate, pendingMoves, pendingText, stagedVerdict, runKj } from "./sentinel-lib.mjs";
 // KJC-TSK-0915 (ADR 0014): the shell reader is a real, unit-tested module copied here as is.
 import { commitStaging, isGhIssueCreate, isPublishCommand, isReadOnlyCommand, onlyReads, optionValues, pathTokens, shellSegments, stripInertQuotes, stripTextOptionValues, stripTextOnlyCommandValues } from "./sentinel-shell.mjs";
 import { DISCARD_VERBS, discardOf, foreignLost, removedFiles } from "./sentinel-discard.mjs";
@@ -538,7 +538,7 @@ process.stdin.on("end", () => {
       // PL-C: el rol que ACTÚA (KJ_POLICY_ROLE, sembrado por los runners de
       // kj run en los subprocesos) — el anfitrión-brain evalúa como coder.
       const actorRole = process.env.KJ_POLICY_ROLE || "coder";
-      const pres = spawnSync("kj", ["policy", "eval", "--strict", "--role", actorRole, "--tool", tool, "--input", JSON.stringify(input)], { cwd: ROOT, encoding: "utf8" });
+      const pres = runKj(["policy", "eval", "--strict", "--role", actorRole, "--tool", tool, "--input", JSON.stringify(input)], { cwd: ROOT, encoding: "utf8" });
       if (pres.error || pres.status === null) {
         console.error(t("policy_no_kj", lang) + doc("policy"));
         process.exit(2);
@@ -629,7 +629,7 @@ process.stdin.on("end", () => {
           const ds = load();
           const dl = (session(ds, sid).delegate ||= {});
           if (!dl[card]) {
-            const asked = spawnSync("kj", ["hu", "tier", card, "--json"], { cwd: top, encoding: "utf8" });
+            const asked = runKj(["hu", "tier", card, "--json"], { cwd: top, encoding: "utf8" });
             const line = String(asked.stdout || "").trim().split(String.fromCharCode(10)).reverse().find((l) => l.startsWith("{"));
             let tier = null;
             try { tier = asked.status === 0 && line ? JSON.parse(line).tier ?? null : null; } catch { /* no answer: no tier */ }
@@ -679,7 +679,7 @@ process.stdin.on("end", () => {
             // esa: un indice vacio o por detras si tiene arreglo (kj rag index)
             // y sigue bloqueando, porque si no el gate desapareceria en
             // cualquier proyecto sin indexar. Nada legible = se bloquea.
-            const cov = spawnSync("kj", ["rag", "covers", rel, "--json"], { cwd: top, encoding: "utf8" });
+            const cov = runKj(["rag", "covers", rel, "--json"], { cwd: top, encoding: "utf8" });
             let blind = null;
             let absent = null;
             try {
@@ -694,9 +694,9 @@ process.stdin.on("end", () => {
             } else if (absent) {
               // KJC-BUG-0602: this hook runs outside the host sandbox, where the agent's Bash cannot
               // reach the embedder, so the gate indexes the file itself. The query is still asked for.
-              const idx = spawnSync("kj", ["rag", "index", "--file", rel], { cwd: top, encoding: "utf8", timeout: 45000 });
+              const idx = runKj(["rag", "index", "--file", rel], { cwd: top, encoding: "utf8", timeout: 45000 });
               // An index run can end 0 with every embedding failed: only the index itself says it holds the file.
-              const held = idx.status === 0 && spawnSync("kj", ["rag", "covers", rel, "--json"], { cwd: top, encoding: "utf8" }).status === 0;
+              const held = idx.status === 0 && runKj(["rag", "covers", rel, "--json"], { cwd: top, encoding: "utf8" }).status === 0;
               if (held) {
                 console.error(t("rag_indexed", lang, { file: rel }) + doc("rag-first"));
               } else {
@@ -723,7 +723,7 @@ process.stdin.on("end", () => {
           const ts = load();
           const taken = (session(ts, sid).taken ||= {});
           if (!taken[card]) {
-            const took = spawnSync("kj", ["hu", "take", card, "--json"], { cwd: top, encoding: "utf8" });
+            const took = runKj(["hu", "take", card, "--json"], { cwd: top, encoding: "utf8" });
             const lines = (s) => String(s || "").trim().split(String.fromCharCode(10));
             // KJC-BUG-0207: a kj broken by the very file being edited lets that repair through,
             // card not recorded: the next edit, with kj repaired, takes it.
@@ -874,7 +874,7 @@ process.stdin.on("end", () => {
       // reads `gh pr \<newline>merge` or `g\h` as the shell runs them, so it decides on any "merge".
       if (/merge/.test(cmd)) {
         // Fails closed: a merge kj could not check is a merge nobody checked.
-        const g = spawnSync("kj", ["merge-gate", "--for-command", cmd], { cwd: ROOT, encoding: "utf8" });
+        const g = runKj(["merge-gate", "--for-command", cmd], { cwd: ROOT, encoding: "utf8" });
         if (g.error || g.status !== 0) {
           const why = g.error ? "kj merge-gate no pudo ejecutarse (" + g.error.message + ")" : (g.stderr || "").trim().replace(/^merge-gate: /, "") || "kj merge-gate salió con " + g.status;
           console.error(t("merge_blocked", lang, { why }) + doc("merge"));
@@ -890,7 +890,7 @@ process.stdin.on("end", () => {
       // KJC-BUG-0245: the path is read by the shell reader, so "pr.md;" is "pr.md".
       const body = /\bgh\s+pr\s+(?:create|edit)\b/.test(cmd) ? optionValues(cmd, ["--body-file"])[0] : undefined;
       if (body && transcript) {
-        const g = spawnSync("kj", ["claims", "gate", "--transcript", transcript, "--file", body], { cwd: ROOT, encoding: "utf8" });
+        const g = runKj(["claims", "gate", "--transcript", transcript, "--file", body], { cwd: ROOT, encoding: "utf8" });
         if (!g.error && g.status === 2) {
           console.error(t("claims_refuted", lang, { detail: (g.stderr || "").trim(), transcript, body }) + doc("claims"));
           process.exit(2);
@@ -902,7 +902,7 @@ process.stdin.on("end", () => {
         // KJC-BUG-0204: el check se evalua PARA este comando. Un item que
         // declara remedied_by no bloquea el comando que lo repara (desplegar
         // la landing era justo lo que el check pedia); publicar no se exime.
-        const res = spawnSync("kj", ["release", "check", "--json", "--for-command", cmd], { cwd: ROOT, encoding: "utf8" });
+        const res = runKj(["release", "check", "--json", "--for-command", cmd], { cwd: ROOT, encoding: "utf8" });
         // KJC-BUG-0501: fails closed like the merge gate; a publish kj could not check is unchecked.
         if (res.error || res.status === null) {
           console.error(t("release_no_answer", lang, { why: res.error?.message || t("release_signal", lang, { signal: res.signal }) }) + doc("release"));

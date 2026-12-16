@@ -7,7 +7,7 @@ import process from "node:process";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
-import { CODE, TESTS, ROOT, boardCardOf, branchOf, enterLane, insideRepo, laneFor, laneTop, load, recordFor, save, session } from "./sentinel-lib.mjs";
+import { CODE, TESTS, ROOT, boardCardOf, branchOf, enterLane, insideRepo, laneFor, laneTop, load, recordFor, runKj, save, session } from "./sentinel-lib.mjs";
 import { remindersFor } from "./sentinel-reminders.mjs";
 import { traceHost } from "./sentinel-activity.mjs";
 // HU-5590: the branch size as kj pr-size reports it, code and tests apart, each against its own
@@ -316,7 +316,7 @@ process.stdin.on("end", () => {
     // (kj pr-size), said once per threshold crossed. Context, never a block.
     let sizeNote = null;
     if (bucket) {
-      const ps = spawnSync("kj", ["pr-size", "--json"], { cwd: ROOT, encoding: "utf8", timeout: 5000 });
+      const ps = runKj(["pr-size", "--json"], { cwd: ROOT, encoding: "utf8", timeout: 5000 });
       let size = null;
       try { size = JSON.parse(String(ps.stdout || "").trim().split(String.fromCharCode(10)).pop()); } catch { size = null; }
       if (size) sizeNote = branchSizeNote(size, s);

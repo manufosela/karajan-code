@@ -6,11 +6,10 @@
 // the fail-open is recorded in the state. `--status` prints, never blocks.
 import console from "node:console";
 import process from "node:process";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { doc, load, save, enterLane, laneTop, laneViolations, ownViolations, ROOT } from "./sentinel-lib.mjs";
+import { doc, load, save, enterLane, laneTop, laneViolations, ownViolations, ROOT, runKj } from "./sentinel-lib.mjs";
 import { takeReminder } from "./sentinel-handoffs.mjs";
 import { takeMailReminder } from "./sentinel-mail.mjs";
 import { traceHost } from "./sentinel-activity.mjs";
@@ -49,7 +48,7 @@ process.stdin.on("end", () => {
     // no edit-tool record, but it cannot survive `kj sentinel verify`, whose
     // root of trust is the INSTALLED kj package (outside this project tree) —
     // nothing under .karajan can vouch for itself. No kj on PATH → fail open.
-    const ver = spawnSync("kj", ["sentinel", "verify", "--json"], { cwd: ROOT, encoding: "utf8" });
+    const ver = runKj(["sentinel", "verify", "--json"], { cwd: ROOT, encoding: "utf8" });
     let tampered = [];
     if (!ver.error && ver.status !== null && ver.status !== 0) {
       try { tampered = JSON.parse(ver.stdout).mismatched || ["unknown"]; } catch { tampered = ["unknown"]; }
@@ -83,7 +82,7 @@ process.stdin.on("end", () => {
     let claimsNote = "";
     let claimsBlock = null;
     if (transcript) {
-      const c = spawnSync("kj", ["claims", "gate", "--transcript", transcript], { cwd: ROOT, encoding: "utf8" });
+      const c = runKj(["claims", "gate", "--transcript", transcript], { cwd: ROOT, encoding: "utf8" });
       if (!c.error && c.status === 2) claimsBlock = "claims: un dato del mensaje final esta DESMENTIDO por las salidas de este turno — verificalo o marcalo como no comprobado. Detalle: kj claims check --transcript " + transcript;
       else if (!c.error && c.status === 0 && (c.stderr || "").trim()) claimsNote = "kj claims: " + c.stderr.trim().split(String.fromCharCode(10))[0] + " — datos sin respaldo en este turno (informa, no bloquea).";
     }
@@ -92,7 +91,7 @@ process.stdin.on("end", () => {
     // the hook counts the holds per session and steps aside after 3 in a row, noting it.
     const holdForContinuation = () => {
       if (!transcript) return;
-      const g = spawnSync("kj", ["continuation", "gate", "--transcript", transcript], { cwd: ROOT, encoding: "utf8" });
+      const g = runKj(["continuation", "gate", "--transcript", transcript], { cwd: ROOT, encoding: "utf8" });
       const holds = (state.continuation_holds ||= {});
       if (g.error || g.status !== 2) { if (holds[sid]) { holds[sid] = 0; save(state); } return; }
       holds[sid] = (holds[sid] || 0) + 1;
@@ -119,7 +118,7 @@ process.stdin.on("end", () => {
     // escribe y merece enterarse por el decision log, no por casualidad. Una
     // vez por sesion, y si kj no responde se reintenta en el turno siguiente.
     if (!s.panel_sealed && (s.edited_sources || []).length > 0) {
-      const p = spawnSync("kj", ["sentinel", "panel-check", "--session", sid], { cwd: ROOT, encoding: "utf8" });
+      const p = runKj(["sentinel", "panel-check", "--session", sid], { cwd: ROOT, encoding: "utf8" });
       if (!p.error && p.status === 0) {
         s.panel_sealed = true;
         save(state);

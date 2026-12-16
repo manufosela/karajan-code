@@ -4,7 +4,7 @@
 import process from "node:process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execSync, spawnSync } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import { basename, dirname, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,7 +42,21 @@ export const boardCardOf = (branch) => {
   if (!m || (!ref.includes("/") && m[1] !== m[1].toUpperCase())) return null;
   return m[1].toUpperCase() + (/^-[A-Z](?![A-Za-z0-9])/.exec(ref.slice(m[0].length))?.[0] ?? "");
 };
-export const BASE_BRANCHES = new Set(["main", "master"]);
+// HU-5795: on Windows kj is kj.cmd, which Node only runs through cmd.exe. Quoted as
+// cross-spawn does for npm shims: metacharacters escaped twice (cmd.exe, then the shim).
+const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
+export const quoteKjArg = (arg) => {
+  // cmd.exe ends the command at a newline: what followed would be dropped silently.
+  const line = String(arg).replace(/\r?\n/g, " ; ");
+  const quoted = `"${line.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
+  return quoted.replace(CMD_META, "^$1").replace(CMD_META, "^$1");
+};
+export const runKj = (args, opts, { platform = process.platform, run = spawnSync } = {}) =>
+  platform === "win32"
+    ? run(["kj", ...args.map(quoteKjArg)].join(" "), { ...opts, shell: true })
+    : run("kj", args, opts);
+export const startKj = (args, opts, { platform, run = spawn } = {}) => runKj(args, opts, { platform, run });
+export const BASE_BRANCHES =new Set(["main", "master"]);
 // KJC-BUG-0501: valid JSON of another type (null, 7, []) is as unusable as corrupt JSON.
 export const load = () => {
   let state;
@@ -271,7 +285,7 @@ export const stagedVerdict = (dir) => {
 // answer, every pending move blocks.
 export const boardGate = (sid, pend) => {
   if (!pend.length) return { blocking: [], carried: [] };
-  const bg = spawnSync("kj", ["sentinel", "board-gate", "--session", sid, "--json"], { cwd: ROOT, encoding: "utf8" });
+  const bg = runKj(["sentinel", "board-gate", "--session", sid, "--json"], { cwd: ROOT, encoding: "utf8" });
   if (!bg.error && (bg.status === 0 || bg.status === 2)) {
     try { const d = JSON.parse(bg.stdout); return { blocking: d.blocking || [], carried: d.carried || [], reason: d.reason || "" }; } catch { /* unreadable: as always */ }
   }

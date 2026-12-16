@@ -6,8 +6,7 @@
 // Copied byte for byte into .karajan/harness.
 import console from "node:console";
 import process from "node:process";
-import { spawnSync } from "node:child_process";
-import { ROOT, doc } from "./sentinel-lib.mjs";
+import { ROOT, doc, runKj } from "./sentinel-lib.mjs";
 import { rulesGate } from "./sentinel-rules.mjs";
 import { traceHost } from "./sentinel-activity.mjs";
 
@@ -20,7 +19,7 @@ process.stdin.on("end", () => {
   if (process.env.KJ_SENTINEL_OFF === "1") process.exit(0);
   // KJC-TSK-1434 (ADR 0048): every tool call passes here, so the host's trace is noted here.
   traceHost(ROOT, call, "pre");
-  const verdict = rulesGate({ root: ROOT, tool: call?.tool_name, input: call?.tool_input, run: spawnSync });
+  const verdict = rulesGate({ root: ROOT, tool: call?.tool_name, input: call?.tool_input, run: (_kj, args, opts) => runKj(args, opts) });
   if (!verdict.deny) process.exit(0);
   console.error("karajan sentinel: " + verdict.message + doc("rules"));
   console.error("karajan: Karajan gobierna y se le obedece. No rodees el gate ni cambies la regla para pasarlo; si te parece injusta, díselo a tu usuario o usa kj report-issue.");
