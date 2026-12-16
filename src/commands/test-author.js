@@ -98,7 +98,7 @@ async function redInHeadCopy({ projectDir, base, paths, logger, deps }) { // HU-
     const added = git(["worktree", "add", "--detach", wt, base]);
     if (added.status !== 0) return { error: `could not make the temporary copy of ${base}: ${added.stderr}` };
     for (const p of paths) { fs.mkdirSync(dirname(join(wt, p)), { recursive: true }); fs.copyFileSync(join(projectDir, p), join(wt, p)); }
-    const why = linkModules({ projectDir, wt });
+    const why = linkModules({ projectDir, wt, homes: Object.keys(byTestHome(projectDir, paths)) });
     if (why) return unverified(logger, why);
     const vendor = paths.some((p) => p.endsWith(".php")) ? mirrorVendor({ projectDir, wt, dumpAutoload: deps.dumpAutoload }) : null; // HU-5614: Composer's vendor/, its autoloader resolving the copy's classes; only a retry with PHP tests needs it
     if (vendor) return unverified(logger, vendor);
@@ -170,9 +170,9 @@ const manifestOf = (dir) => readReport(join(dir, "package.json")) ?? {}; // like
 const declaredBy = (pkg) => new Set(["dependencies", "optionalDependencies", "peerDependencies"].flatMap((field) => Object.keys(pkg[field] ?? {}))); // the packages a dependency may import
 const isWorkspaceEntry = (root, entry) => isWorkspacePackage(relative(root, fs.realpathSync(entry))); // an installed entry whose real path is a workspace package
 const exposesExecutables = (pkg) => pkg.bin !== undefined || pkg.directories?.bin !== undefined; // a package's executables reach a .bin, as a link or as a regular-file shim (pnpm), only if its manifest declares them
-function linkModules({ projectDir, wt }) { // HU-5481: why the red check is unverified, linking nothing, when a package installed in the project that is not a workspace one declares a workspace package (by its name or an installed link's), or a workspace package other than the root exposes executables: run from the original, it would use the working tree. Else null, and the copy's node_modules, the root's and each workspace package's, are real directories mirroring the working tree's: none links back whole
+function linkModules({ projectDir, wt, homes }) { // HU-5481: why the red check is unverified, linking nothing, when a package installed in the project that is not a workspace one declares a workspace package (by its name or an installed link's), or a workspace package other than the root exposes executables: run from the original, it would use the working tree. Else null, and the copy's node_modules, the root's and each workspace package's, are real directories mirroring the working tree's: none links back whole
   const root = fs.realpathSync(projectDir);
-  const found = new Set([root]); // every package directory installed under the project, by real path
+  const found = new Set([root, ...homes.map((home) => fs.realpathSync(join(root, home)))]); // every package directory installed under the project, by real path; HU-5689: and the ones the tests run from, which the root may not link
   for (const dir of found) modulesDirsOf(dir).flatMap(modulesIn).forEach((entry) => found.add(fs.realpathSync(entry))); // the walk: a Set takes each path once and also visits those added while it is walked, so it reaches the whole installed graph, nested and transitive dependencies too, and a cycle of links ends
   const { workspace, kept = [] } = Object.groupBy(found, (dir) => (isWorkspacePackage(relative(root, dir)) ? "workspace" : "kept"));
   const aliases = [...found].flatMap(modulesDirsOf).flatMap(modulesIn).filter((entry) => isWorkspaceEntry(root, entry)).map((entry) => entry.split(`${sep}node_modules${sep}`).pop()); // a link to a workspace package names it too: the name it is imported by
@@ -191,9 +191,10 @@ function linkEntry(root, wt, entry, link) { // a workspace package links to the 
   fs.mkdirSync(dirname(link), { recursive: true });
   fs.symlinkSync(target, link, "dir");
 }
+const byTestHome = (projectDir, paths) => Object.groupBy(paths, (path) => testHome(path, { pkgAt: (dir) => readReport(join(projectDir, dir, "package.json")), has: (p) => fs.existsSync(join(projectDir, p)) })); // HU-5620: the test files by the directory whose runner runs them
 async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) { // HU-5332: the new tests must fail before the code exists; tests that already pass pin nothing new.
   if ((await deps.pinnedCommands(projectDir)).test) return unverified(logger, "the pinned test command's output cannot be read reliably");
-  const homes = Object.groupBy(paths, (path) => testHome(path, { pkgAt: (dir) => readReport(join(projectDir, dir, "package.json")), has: (p) => fs.existsSync(join(projectDir, p)) }));
+  const homes = byTestHome(projectDir, paths);
   const statuses = [];
   for (const [home, files] of Object.entries(homes)) { // HU-5620: a workspace package's files run with its own vitest, from its directory, with paths relative to it
     const red = await checkRedIn({ projectDir: join(projectDir, home), cwd: join(cwd, home), boundary: cwd, paths: files.map((f) => f.slice(home ? home.length + 1 : 0)), ownVitest: Boolean(home), logger, deps });

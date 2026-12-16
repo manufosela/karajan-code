@@ -1,7 +1,7 @@
 // HU-5481: in the HEAD copy a workspace package's own (untracked) node_modules is mirrored: its dependencies resolve, a workspace one to the copy; any package installed in the project and kept as the original, a nested or transitive one too, that declares a workspace package, which it would import from the working tree, leaves the red check unverified; so does a workspace package other than the root that declares executables, which the original's .bin would run from the working tree.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,15 +16,16 @@ let repo, extraDir, exitBefore;
 const put = (path, text) => { mkdirSync(join(repo, path, ".."), { recursive: true }); writeFileSync(join(repo, path), text); };
 const link = (target, path) => { mkdirSync(join(repo, path, ".."), { recursive: true }); symlinkSync(target, join(repo, path)); };
 const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8" });
-const retry = async (see) => { // kj test --retry whose red run calls see(copy): [the result, what see returned, the warnings]
+const contract = (path) => put(CONTRACT, JSON.stringify({ card: CARD_ID, files: [{ path, sha256: createHash("sha256").update(OLD_TEST).digest("hex") }], red: "verified" }));
+const retry = async (see, { test = TEST, reported = test } = {}) => { // kj test --retry whose red run calls see(its cwd): [the result, what see returned, the warnings]; `reported` is the test as a runner in a subfolder names it
   let seen = null;
-  const report = (cwd) => JSON.stringify({ testResults: [{ name: join(cwd, TEST), status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["AssertionError: red against HEAD"] }] }] });
+  const report = (cwd) => JSON.stringify({ testResults: [{ name: join(cwd, reported), status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["AssertionError: red against HEAD"] }] }] });
   const runTestFiles = ({ args, cwd }) => {
     seen = see(cwd);
     writeFileSync(args.find((a) => a.startsWith("--outputFile=")).slice(13), report(cwd));
     return { exitCode: 1, output: "" };
   };
-  const runTask = async () => { put(TEST, "// NEW\n"); return { ok: true, output: "done", exitCode: 0, provider: "agy" }; };
+  const runTask = async () => { put(test, "// NEW\n"); return { ok: true, output: "done", exitCode: 0, provider: "agy" }; };
   const deps = { resolveCardContext: async () => card, assertAgentsAvailable: vi.fn(), resolveRagContext: async () => null, pinnedCommands: async () => ({}), runTestFiles, takeCard: vi.fn(), createAgent: () => ({ runTask }) };
   const config = { projectDir: repo, coder: "claude", roles: { coder: { provider: "claude" }, solomon: { provider: "agy", model: "gemini-3-pro" } } };
   const logger = createNoopLoggerWithContext();
@@ -44,7 +45,7 @@ beforeEach(() => {
   put("node_modules/unreadable/package.json", "{"); // a dependency whose package.json cannot be read declares nothing
   link("../../packages/app", "node_modules/@acme/app");
   put(TEST, OLD_TEST);
-  put(CONTRACT, JSON.stringify({ card: CARD_ID, files: [{ path: TEST, sha256: createHash("sha256").update(OLD_TEST).digest("hex") }], red: "verified" }));
+  contract(TEST);
   writeFileSync(join(extraDir, "findings.md"), "finding\n");
 });
 afterEach(() => { process.exitCode = exitBefore; rmSync(repo, { recursive: true, force: true }); rmSync(extraDir, { recursive: true, force: true }); });
@@ -64,7 +65,19 @@ describe("kj test --retry package node_modules in the HEAD copy (HU-5481)", () =
     const core = (cwd) => createRequire(join(cwd, "packages/app/index.js"))("@acme/core");
     expect(await retry(core)).toEqual([RED, "HEAD_CORE", []]);
   });
-  const UNVERIFIED = (why) => [expect.objectContaining({ ok: true, red: "unverified" }), null, [[`The tests stay unverified: ${why} (HU-5481).`]]];
+  it("mirrors the node_modules of a subfolder package the tests run from, though it is no workspace of the root (HU-5689)", async () => {
+    const test = "app/tests/app.test.js";
+    put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } }));
+    put("app/package.json", JSON.stringify({ name: "standalone-app", devDependencies: { vitest: "^4" } }));
+    put(test, OLD_TEST);
+    git("add", "package.json", "app");
+    git("commit", "-qm", "app");
+    put("app/node_modules/app-dep/index.js", "//\n");
+    contract(test);
+    const installed = (cwd) => realpathSync(join(cwd, "node_modules/app-dep"));
+    expect(await retry(installed, { test, reported: "tests/app.test.js" })).toEqual([RED, realpathSync(join(repo, "app/node_modules/app-dep")), []]);
+  });
+  const UNVERIFIED =(why) => [expect.objectContaining({ ok: true, red: "unverified" }), null, [[`The tests stay unverified: ${why} (HU-5481).`]]];
   const EXPOSING = [{ field: "bin", declares: { bin: { app: "cli.js" } } }, { field: "directories.bin", declares: { directories: { bin: "bin" } } }]; // a workspace package's executables reach a .bin, linked or as a shim, only if its manifest declares them
   it.each(EXPOSING)("leaves the retry unverified, running no test, when a workspace package declares $field", async ({ declares }) => {
     put("packages/app/package.json", JSON.stringify({ name: "@acme/app", ...declares }));
