@@ -84,7 +84,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.54.0: el coder, el revisor y Solomon acuerdan el contrato de cada card, y cada rol tiene un suplente (actual)
+### v5.55.0: kj vuelve a funcionar en Windows, y kj stage pinta muchas menos mallas (actual)
+
+`kj review` y `kj doctor` vuelven a encontrar el checkout principal en Windows: desde la 5.53.0 fallaban en todos los repos porque git y el sistema de ficheros escribían la ruta con separadores distintos. kj stage pinta su escena con una malla por material, los rótulos en un atlas de texturas y la figura del agente como un modelo de Blender con esqueleto.
+
+### v5.54.0: el coder, el revisor y Solomon acuerdan el contrato de cada card, y cada rol tiene un suplente
 
 `kj notebook --card <id>` hace que el coder, el revisor y Solomon acuerden un contrato para la card (casos de uso, casos límite, seguridad, reglas) antes de escribir ningún test. `kj test` y `kj code` trabajan desde el contrato firmado, `kj review` revisa cada diff contra él y, cuando se para el bucle de revisión, los tres escriben un informe breve para que decidas con ellos delante. El cuaderno se borra al cerrar la card. `kj test`, `kj review` y `kj solomon` pasan al suplente del rol cuando sus cuentas agotan la cuota, kj puede analizar la rama en SonarCloud y el límite de tamaño pesa cada lenguaje a su ritmo.
 

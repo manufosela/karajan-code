@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.55.0] - 2026-12-16
+
+kj works on Windows again, and kj stage draws its scene with far fewer meshes.
+
+### Added
+- **kj stage**: the hosts' agent figure is a rigged Blender model drawn as one skinned mesh (#5734, #5735).
+
+### Fixed
+- **Windows**: `kj review` and `kj doctor` find the main checkout again on every repo; since 5.53.0 they failed with "cannot find the main checkout" because git and the file system wrote the path with different separators (#5761).
+
+### Performance
+- **kj stage** draws fewer meshes: fixed parts, costumes, workshop lights and accessories as one mesh per material, labels and the release pile on one texture atlas, small meshes without shadows, and costume parts that differ only in colour as one vertex-coloured mesh (#5737, #5738, #5740, #5741, #5742, #5744, #5745, #5747, #5758).
+
 ## [5.54.0] - 2026-12-15
 
 The coder, the reviewer and Solomon agree a contract for each card before the tests, and every role can fail over to a backup when its account runs out of quota.
