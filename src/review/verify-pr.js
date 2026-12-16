@@ -185,8 +185,12 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
   const sealCommits = [];
   const rosterCommits = [];
   let seal = sealed;
+  let cleanMerges = 0;
   for (const c of commits) {
-    if (await isCleanMerge(projectDir, c.oid, run)) continue;
+    if (await isCleanMerge(projectDir, c.oid, run)) {
+      cleanMerges += 1;
+      continue;
+    }
     const entry = listed.get(c.oid.slice(0, 7));
     if (entry && (await hashesOf(projectDir, c.oid, run)).has(entry.hash)) {
       if (!entry.proved && (await touchesCode(projectDir, c.oid, run, config, layout, prBaseRef(info)))) problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): ${NO_SONAR}`);
@@ -197,11 +201,11 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
     else if (await isRosterCommit(projectDir, c.oid, run)) rosterCommits.push(c.oid.slice(0, 7));
     else problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): no approved verdict for the diff it brings`);
   }
-  // A PR that only brings the seal needs no review; anything else without one (a clean merge
-  // included, KJC-BUG-0438) is told to publish it.
+  // A PR that only brings the seal, clean merges aside (HU-5500), needs no review; anything else
+  // without one (clean merges alone included, KJC-BUG-0438) is told to publish it.
   // HU-4700: roster commits the roster verifies count with the seals.
   const exempt = sealCommits.length + rosterCommits.length;
-  const onlySeals = exempt > 0 && exempt === commits.length;
+  const onlySeals = exempt > 0 && exempt === commits.length - cleanMerges;
   // HU-4774: covered by the automatic review, no kj review exists, so no per-commit verdict applies.
   const missing = kjReviews.length === 0 && !onlySeals;
   if (missing) problems.splice(0, problems.length, ...(await noKjReviewProblems({ projectDir, pr, run, info, automaticReview, rejected: judged.rejected, wait })));

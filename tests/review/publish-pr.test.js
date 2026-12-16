@@ -1,7 +1,7 @@
 // KJC-TSK-0913: the cross-AI verdict kj already holds for each commit of a PR is
 // published as ONE GitHub review (it counts in reviews.totalCount), never as a
 // loose comment, never duplicated, and never when a commit has no verdict.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +10,12 @@ import { publishPrReview } from "../../src/review/publish-pr.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
 import { runCommand } from "../../src/utils/process.js";
 import { typeChangeCommit } from "./_type-change.js";
+import { verifiedSupervisorFiles } from "../../src/policy/supervisor-verify.js";
+
+vi.mock("../../src/policy/supervisor-verify.js", async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, verifiedSupervisorFiles: vi.fn(real.verifiedSupervisorFiles) };
+});
 
 let dir;
 // A real repo, so git check-attr (linguist-generated) answers instead of failing.
@@ -146,6 +152,21 @@ describe("publishPrReview", () => {
     const r = await publishPrReview({ projectDir: dir, pr: 42, run: fakeRun({ posted, reviews: [{ body: PUBLISHED, author_association: "OWNER" }] }) });
     expect(r).toMatchObject({ published: false, reason: expect.stringMatching(/already/) });
     expect(posted).toHaveLength(0);
+  });
+
+  // HU-5500 (#5500): run from any checkout, the seal is judged at the PR's head, never at HEAD.
+  it("the seal commit is judged at the PR head, not at the local checkout's HEAD", async () => {
+    const pr = { headRefOid: "mmm3333", commits: [{ oid: "sss4444", messageHeadline: "chore(harden): sealed" }] };
+    const revs = [];
+    const gh = fakeRun({ pr });
+    const run = (cmd, args, opts) => {
+      if (args.includes("--verify")) revs.push(args.at(-1).split(":")[0]);
+      return gh(cmd, args, opts);
+    };
+    vi.mocked(verifiedSupervisorFiles).mockReturnValueOnce({ signed: true, complete: true, files: new Set([NAMES.sss4444.split("\n")[0]]) });
+    await publishPrReview({ projectDir: dir, pr: 42, run });
+    expect(verifiedSupervisorFiles).toHaveBeenLastCalledWith({ projectDir: dir, trackedOnly: true, ref: "mmm3333" });
+    expect(new Set(revs)).toEqual(new Set(["sss4444", "mmm3333"]));
   });
 
   // HU-5247: a request to Codex that failed is retried by publishing again, and it is made once.

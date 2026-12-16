@@ -196,6 +196,17 @@ describe("verifyPrReview", () => {
       expect(merged).toMatchObject({ ok: false, problems: [expect.stringMatching(/no kj review published/)] });
     });
 
+    // HU-5500 (#5500): the seal PR is the seal commit plus the merge of main on top.
+    it("the seal plus a clean merge of main needs no published review; with an unreviewed commit it still does", async () => {
+      const merges = { mmm3333: { parents: ["aaa1111", "main000"], tree: "t1", merged: { exitCode: 0, stdout: "t1\n" } } };
+      const seal = { oid: "aaa1111", messageHeadline: "chore(harden): sealed" };
+      const merge = { oid: "mmm3333", messageHeadline: "Merge main" };
+      const check = (commits) => verifyPrReview({ projectDir: dir, pr: 7, sealed: signedSeal, run: fakeRun({ pr: { headRefOid: "mmm3333", commits }, merges, names: { aaa1111: [HOOK, PROV] } }) });
+      expect(await check([seal, merge])).toEqual({ ok: true, commits: 2, problems: [], sealCommits: ["aaa1111"] });
+      const code = await check([seal, merge, { oid: "bbb2222", messageHeadline: "fix: b" }]);
+      expect(code).toMatchObject({ ok: false, problems: [expect.stringMatching(/no kj review published/)] });
+    });
+
     it("still needs one when the seal is unsigned, incomplete, or the commit touches anything else", async () => {
       for (const [names, sealed] of [
         // HU-4654: no roster (unsigned) and a hook the seal's verification did not re-render.

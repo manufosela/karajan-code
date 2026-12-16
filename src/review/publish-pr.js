@@ -84,8 +84,9 @@ export async function publishPrReview({ projectDir, pr, run = runCommand, sealed
       continue;
     }
     // KJC-BUG-0470: the owner's kj harden --commit is a signed act, as verify-pr already accepts.
-    seal ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true });
-    if (await isSealCommit(projectDir, c.oid, run, seal)) seals.push(c);
+    // HU-5500: judged at the PR's head, whatever the local checkout has out.
+    seal ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true, ref: info.headRefOid });
+    if (await isSealCommit(projectDir, c.oid, run, seal, info.headRefOid)) seals.push(c);
     else uncovered.push(`${c.oid.slice(0, 7)} (${c.messageHeadline})`);
   }
   if (uncovered.length > 0) throw new Error(`PR #${pr}: ${uncovered.length} commit(s) without an approved verdict of their exact diff, nothing published: ${uncovered.join(", ")}`);
