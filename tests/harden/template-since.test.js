@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hardenCommand } from "../../src/commands/harden.js";
 import { installHooks, renderCanonicalHook } from "../../src/harden/harden-engine.js";
 import { handEditDetector } from "../../src/harden/hand-edit.js";
-import { SHEBANG, TEMPLATE_SINCE } from "../../src/harden/hook-templates.js";
+import { hookBody, SHEBANG, TEMPLATE_SINCE } from "../../src/harden/hook-templates.js";
 import { PROVENANCE_FILE } from "../../src/harden/supervisor-commit.js";
 import { verifiedSupervisorFiles } from "../../src/policy/supervisor-verify.js";
 
@@ -26,9 +26,9 @@ let repo;
 const hookPath = () => join(repo, ".karajan", "hooks", "pre-push");
 const read = () => readFileSync(hookPath(), "utf8");
 const prePush = (res) => res.hooks.find((h) => h.hook === "pre-push");
-const managedBody = (content) => {
+const managedBody = (content, hook = "pre-push") => {
   const lines = content.split("\n");
-  const at = (mark) => lines.findIndex((l) => l.includes(`${mark} kj:managed:hook:pre-push`));
+  const at = (mark) => lines.findIndex((l) => l.includes(`${mark} kj:managed:hook:${hook}`));
   return lines.slice(at(">>>") + 1, at("<<<")).join("\n");
 };
 
@@ -42,7 +42,7 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 // the hash pinned here: a judge older than that release cannot render the new template.
 describe("TEMPLATE_SINCE", () => {
   it.each([["pre-push", "5.41.0", "d1a79ab508d60d38098fe2f01c8efce51d1586ed63f5d3fea97fbfa08d51fd12"],
-    ["pre-commit", "5.55.0","b97a8443010898bf12a3142b21c7ea1ae67de9a7995bb15597521c7b1ca8fe55"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
+    ["pre-commit", "5.56.0","b97a8443010898bf12a3142b21c7ea1ae67de9a7995bb15597521c7b1ca8fe55"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
     expect(sha256(renderCanonicalHook(hook, {}))).toBe(hash);
   });
@@ -51,6 +51,18 @@ describe("TEMPLATE_SINCE", () => {
   it.each([[{}], [NEW]])("with previousTemplate, renders the pre-push of kj 5.40.0 for cmds %j", (cmds) => {
     expect(sha256(renderCanonicalHook("pre-push", { cmds, previousTemplate: { "pre-push": true } }))).toBe(V540[JSON.stringify(cmds)]);
   });
+
+  // HU-5296: the generation names the release the written template predates; a legacy `true`, what it meant then.
+  it.each([
+    ["pre-commit", "5.56.0", true],
+    ["pre-commit", true, false],
+    ["pre-push", true, true],
+    ["pre-commit", "5.54.0", false],
+    ["pre-push", "5.40.0", false],
+  ])("a %s recorded as %j renders the previous template: %s", (hook, recorded, previous) => {
+    const rendered = renderCanonicalHook(hook, { previousTemplate: { [hook]: recorded } });
+    expect(managedBody(rendered, hook)).toBe(hookBody(hook, {}, { previousTemplate: previous }));
+  });
 });
 
 describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
@@ -58,7 +70,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     await installHooks({ projectDir: repo, cmds: OLD });
     const res = await installHooks({ projectDir: repo, cmds: NEW, judgeVersion: OLDER_JUDGE });
     expect(prePush(res).action).toBe("deferred");
-    expect(res.generation.previousTemplate).toEqual({ "pre-commit": true, "pre-push": true });
+    expect(res.generation.previousTemplate).toEqual({ "pre-commit": "5.56.0", "pre-push": "5.41.0" });
     expect(sha256(read())).toBe(V540[JSON.stringify(NEW)]);
     expect(res.generation.bodySha256["pre-push"]).toBe(sha256(managedBody(read())));
     const files = [{ file: ".karajan/hooks/pre-push", sha256: sha256(read()) }];
@@ -67,7 +79,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
   });
 
   it.each([
-    ["the judges run the kj that ships it", [5, 55, 0]],
+    ["the judges run the kj that ships it", [5, 56, 0]],
     ["the base has no judge workflows", null],
   ])("writes the new template when %s", async (_, judgeVersion) => {
     await installHooks({ projectDir: repo, cmds: OLD });
@@ -75,6 +87,15 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     expect(prePush(res).action).toBe("updated");
     expect(read()).toBe(renderCanonicalHook("pre-push", {}));
     expect(res.generation).not.toHaveProperty("previousTemplate");
+  });
+
+  // HU-5296: a 5.54 judge takes `true` for its own previous pre-commit (5.53's); a release it renders as its current.
+  it("with the judges on kj 5.54.0, records the release the deferred pre-commit predates, not true", async () => {
+    const res = await installHooks({ projectDir: repo, judgeVersion: [5, 54, 0] });
+    expect(res.generation.previousTemplate).toEqual({ "pre-commit": "5.56.0" });
+    const written = readFileSync(join(repo, ".karajan", "hooks", "pre-commit"), "utf8");
+    expect(managedBody(written, "pre-commit")).toBe(hookBody("pre-commit", {}, { previousTemplate: true }));
+    expect(written).toBe(renderCanonicalHook("pre-commit", res.generation));
   });
 
   it("writes a hook that does not exist yet with the previous template, deferred", async () => {

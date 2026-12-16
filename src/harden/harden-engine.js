@@ -26,6 +26,16 @@ export function isGitRepo(projectDir) {
   return existsSync(join(projectDir, ".git"));
 }
 
+// HU-5296 (ADR 0069): a legacy `true` stands for the TEMPLATE_SINCE of the kj that wrote it.
+const LEGACY_PREVIOUS_TEMPLATE = { "pre-push": "5.41.0", "pre-commit": "5.54.0" };
+
+/** Whether `generation` wrote `hook` with its previous template: the release it records is TEMPLATE_SINCE[hook]. */
+function writtenWithPreviousTemplate(generation, hook) {
+  const recorded = generation.previousTemplate?.[hook];
+  const predated = recorded === true ? LEGACY_PREVIOUS_TEMPLATE[hook] : recorded;
+  return typeof predated === "string" && predated === TEMPLATE_SINCE[hook];
+}
+
 /**
  * KJC-BUG-0161 / ADR 0009: el contenido CANÓNICO de un hook para una
  * generación dada — exactamente lo que installHooks escribiría partiendo
@@ -36,7 +46,7 @@ export function renderCanonicalHook(hook, generation = {}) {
   // KJC-BUG-0538: a provenance sealed before commitConvention existed renders it as conventional, as it was.
   const { cmds = {}, baseBranch = null, commitConvention = "conventional" } = generation;
   // HU-5032: a hook written with its previous template, for the base's older judges, renders as it was written.
-  const previousTemplate = generation.previousTemplate?.[hook] === true;
+  const previousTemplate = writtenWithPreviousTemplate(generation, hook);
   const { content } = upsertManagedBlock({
     source: HOOK_PREAMBLE,
     blockId: `hook:${hook}`,
@@ -118,5 +128,6 @@ export async function installHooks({
   // KJC-BUG-0161: los parámetros con los que SE GENERÓ — lo que la
   // provenance necesita registrar para que CI pueda recomputar y comparar.
   // HU-4997: and the digest of each managed body, for a kj that cannot re-render this template.
-  return { profile, hooksPath: HOOKS_DIR, dryRun, hooks: results, teamHooks, generation: { profile, cmds, baseBranch, commitConvention, bodySha256, ...(previousTemplate.length ? { previousTemplate: Object.fromEntries(previousTemplate.map((h) => [h, true])) } : {}) } };
+  // HU-5296 (ADR 0069): a deferred hook names the release its template predates; a judge reading only `true` renders its current one.
+  return { profile, hooksPath: HOOKS_DIR, dryRun, hooks: results, teamHooks, generation: { profile, cmds, baseBranch, commitConvention, bodySha256, ...(previousTemplate.length ? { previousTemplate: Object.fromEntries(previousTemplate.map((h) => [h, TEMPLATE_SINCE[h]])) } : {}) } };
 }

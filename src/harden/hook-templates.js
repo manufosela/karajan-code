@@ -42,7 +42,7 @@ export const PROFILE_HOOKS = {
  * previous template (hookBody's previousTemplate) and the current settings.
  * Changing a hook template means bumping its entry here (and the hashes tests/harden/template-since pins).
  */
-export const TEMPLATE_SINCE = { "pre-push": "5.41.0", "pre-commit": "5.55.0" };
+export const TEMPLATE_SINCE = { "pre-push": "5.41.0", "pre-commit": "5.56.0" };
 
 /** Build the managed body for a single hook. */
 // KJC-TSK-0645: `core.hooksPath .karajan/hooks` eclipses the user's global
