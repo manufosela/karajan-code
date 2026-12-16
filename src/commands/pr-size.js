@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { baseBranchFrom } from "../config/base-branch.js";
+import { commitSizeLimit } from "../review/commit-budget.js";
 import { budgetNote } from "../review/language-budget.js";
 import { linguistGenerated } from "../review/linguist-generated.js";
 import { budgetedAdded, weighedNet, countLines, movedLines, parseNumstat } from "../review/loc-budget.js";
@@ -58,39 +59,59 @@ function limitOf(raw, flag) {
   return Number(raw);
 }
 
-// HU-5525: either limit turns the judging on; the one not given is the configured one.
+// HU-5750 (ADR 0083): with no flag the PR ceiling judges, and blocks only with method_gates.pr_size: block.
+function ceilingLimits(config) {
+  return { ...prSizeLimit({ config }), mode: "ceiling", block: config?.method_gates?.pr_size === "block" };
+}
+
+// HU-5525 + HU-5750: a flag is the CI gate's per-PR budget, as before the ceiling: the limit not given is
+// the commit budget's (commit-budget.js), so a CI passing --limit alone keeps its 400 test budget; over fails.
 function limitsOf(flags, { projectDir, config }) {
   const limit = limitOf(flags.limit, "--limit");
   const testLimit = limitOf(flags.testLimit, "--test-limit");
-  if (limit === null && testLimit === null) return null;
-  const configured = prSizeLimit({ projectDir, config });
-  return { limit: limit ?? configured.limit, testLimit: testLimit ?? configured.testLimit };
+  if (limit === null && testLimit === null) return ceilingLimits(config);
+  const budget = commitSizeLimit({ projectDir, config });
+  return {
+    limit: limit ?? budget.limit,
+    testLimit: testLimit ?? budget.testLimit,
+    source: limit === null ? budget.source : "--limit",
+    testSource: testLimit === null ? "method_gates" : "--test-limit",
+    mode: "budget",
+    block: true,
+  };
 }
 
 // HU-5525: code and tests are judged apart, each against its own limit.
 // HU-5655: what the limits judge are the lines weighed by language.
-function judge(size, { limit, testLimit }) {
-  const overCode = size.codeBudget > limit;
-  const overTests = size.testBudget > testLimit;
-  return { ...size, limit, testLimit, overCode, overTests, over: overCode || overTests };
+function judge(size, limits) {
+  const overCode = size.codeBudget > limits.limit;
+  const overTests = size.testBudget > limits.testLimit;
+  return { ...size, ...limits, overCode, overTests, over: overCode || overTests };
+}
+
+// The budget keeps its wording (the CI gate reads it); the PR ceiling names itself and its source.
+function overText(r, kind, value, source) {
+  return r.mode === "ceiling"
+    ? `over the PR ${kind}ceiling of ${value} (${source}): a PR is one purpose, one card: partition it`
+    : `over the ${kind}limit of ${value}: partition it`;
 }
 
 function report(r, logger) {
-  const { codeNet, testNet, base, limit, testLimit, added, exempt } = r;
+  const { codeNet, testNet, base, limit, testLimit, exempt } = r;
   const code = `${codeNet} net line(s) of code${budgetNote(codeNet, r.codeBudget)}`;
   const tests = `${testNet}${budgetNote(testNet, r.testBudget)}`;
-  if (r.overCode) logger.error(`pr-size: the branch adds ${code} against ${base}, over the limit of ${limit}: partition it`);
-  if (r.overTests) logger.error(`pr-size: the branch adds ${tests} net line(s) of tests against ${base}, over the test limit of ${testLimit}: partition it`);
+  const say = (line) => (r.block ? logger.error(line) : logger.warn(line));
+  if (r.overCode) say(`pr-size: the branch adds ${code} against ${base}, ${overText(r, "", limit, r.source)}`);
+  if (r.overTests) say(`pr-size: the branch adds ${tests} net line(s) of tests against ${base}, ${overText(r, "test ", testLimit, r.testSource)}`);
   if (r.over) return;
-  if (limit === undefined) logger.info(`pr-size: ${code} and ${tests} of tests against ${base}, as the CI gate counts them (${added} added, ${exempt} exempt)`);
-  else logger.info(`pr-size: ${code} (limit ${limit}) and ${tests} of tests (limit ${testLimit}) against ${base}, as the CI gate counts them (${exempt} exempt)`);
+  logger.info(`pr-size: ${code} (limit ${limit}) and ${tests} of tests (limit ${testLimit}) against ${base}, as the CI gate counts them (${exempt} exempt)`);
 }
 
 export async function prSizeCommand({ config, logger = console, flags = {} }) {
   const projectDir = config?.projectDir || process.cwd();
   const limits = limitsOf(flags, { projectDir, config });
   const s = await branchSize({ projectDir, base: flags.base || baseBranchFrom({ config, projectDir }) });
-  const result = limits ? judge(s, limits) : s;
+  const result = judge(s, limits);
   if (flags.json) process.stdout.write(`${JSON.stringify(result)}\n`);
   else report(result, logger);
   return result;
