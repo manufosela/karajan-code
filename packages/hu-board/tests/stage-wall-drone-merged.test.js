@@ -7,12 +7,18 @@ import * as THREE from '../public/stage/three-stage.min.js';
 
 const DRONE = '../public/stage/wall-drone-mesh.js';
 const MERGE = '../public/stage/merge-static.js';
+const ROLES = '../public/stage/role-merge.js';
 
-/** The drone as built, merged or with merge-static.js turned into a no-op (the drone before the merge). */
+/** The drone as built, merged or with both merges turned into no-ops (the drone before any merge, KJC-TSK-1975). */
 const build = async (merged) => {
   vi.resetModules();
-  if (merged) vi.doUnmock(MERGE);
-  else vi.doMock(MERGE, () => ({ mergeByMaterial: () => 0 }));
+  if (merged) {
+    vi.doUnmock(MERGE);
+    vi.doUnmock(ROLES);
+  } else {
+    vi.doMock(MERGE, async (original) => ({ ...(await original()), mergeByMaterial: () => 0 }));
+    vi.doMock(ROLES, () => ({ mergeByRole: () => 0 }));
+  }
   const { createWallDrone } = await import(DRONE);
   const drone = createWallDrone(new THREE.Group(), { pad: false });
   drone.group.updateMatrixWorld(true);
@@ -26,7 +32,10 @@ const meshesOf = (root) => {
 const triangles = (mesh) => (mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.attributes.position.count) / 3;
 const total = (root) => meshesOf(root).reduce((n, m) => n + triangles(m), 0);
 
-afterEach(() => vi.doUnmock(MERGE));
+afterEach(() => {
+  vi.doUnmock(MERGE);
+  vi.doUnmock(ROLES);
+});
 
 describe('the merged wall drone', () => {
   it('draws one mesh per material plus its four blades, far fewer than before', async () => {

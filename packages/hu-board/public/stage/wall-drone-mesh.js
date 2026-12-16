@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { buildHead } from './cast/robot-head.js';
 import { NOTE, noteLines } from './wall-drone.js';
 import { DRONE_SHAPE, PAD } from './wall-drone-shape.js';
-import { mergeByMaterial } from './merge-static.js';
+import { mergeByRole } from './role-merge.js';
 
 /** Paints the card's note, its id on a yellow note, in the cell at (`x`, `y`) of `ctx`. */
 export function paintNote(ctx, id, x, y, width, height) {
@@ -108,12 +108,12 @@ export function placePad(pad, dock) {
 export function createWallDrone(parent, { pad: withPad = true, colours = DRONE_SHAPE.colours } = {}) {
   const drone = new THREE.Group();
   const mats = droneMaterials(colours);
-  // KJC-TSK-1947: the parts that never move go in one group, merged per material; only the blades spin.
+  // KJC-TSK-1947, KJC-TSK-1975: the parts that never move go in one group, drawn as one mesh coloured by role; only the blades spin.
   const fixed = new THREE.Group();
   fixed.add(...buildBody(mats), ...buildGripper(mats));
   const rotors = buildRotors(drone, fixed, mats);
   drone.add(fixed);
-  mergeByMaterial(fixed);
+  mergeByRole(drone, [fixed]);
   const pad = withPad ? buildPad(colours) : null;
   if (pad) parent.add(pad);
   let note = null;
