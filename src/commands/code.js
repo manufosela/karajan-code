@@ -79,6 +79,8 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // HU-3533: --brief is for the agent that orchestrates: no live stream, only the end of the answer.
     const progress = createCliProgressReporter({ role: "coder", quiet: Boolean(flags.brief) });
     let result;
+    // HU-5768: what the tree had already lost before the coder ran is not the coder's.
+    const baseline = weakenedBaseline(projectDir, contract);
     try {
       result = await withBrainRecovery({
         agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: routed.route?.model ?? coderRole.model },
@@ -104,7 +106,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
       try { sealPanel({ projectDir, coder: coderRole.provider, host: ranBy, honoured: ranBy === coderRole.provider }); }
       catch (err) { logger.warn(`panel: no se pudo sellar quién escribió (${err.message}) — el trabajo del coder no se toca`); }
     }
-    const weakened = weakenedAssertions(projectDir, logger, contract);
+    const weakened = weakenedByCoder({ projectDir, logger, contract, baseline });
     if (weakened.length > 0) {
       const listed = weakened.map((f) => `  ${f.file}:${f.line} ${f.text}`).join("\n");
       const cardFlag = card ? ` --card ${card.huId}` : "";
@@ -186,16 +188,37 @@ function coderLinesMeasure(projectDir, logger) {
   }
 }
 
-/** HU-4872: assertions the coder removed from existing tests, read off the tree against HEAD. */
-function weakenedAssertions(projectDir, logger, contract) {
+/** HU-4872: assertions existing tests lost, read off the tree against HEAD; throws when git cannot diff. */
+function weakenedAssertions(projectDir, contract) {
   // HU-5422: the tester's contract files may drop assertions on purpose; contractDrift guards them.
   const contractFiles = new Set((contract?.files ?? []).map((f) => f.path));
-  try {
-    return diffFacts(treeDiff(projectDir)).filter((f) => f.kind === "test-weakened" && !contractFiles.has(f.file));
-  } catch (err) {
+  return diffFacts(treeDiff(projectDir)).filter((f) => f.kind === "test-weakened" && !contractFiles.has(f.file));
+}
+
+/** HU-5768: what the tests had already lost before the coder ran, or why git could not read it. */
+function weakenedBaseline(projectDir, contract) {
+  try { return { facts: weakenedAssertions(projectDir, contract) }; }
+  catch (err) { return { error: err }; }
+}
+
+/** HU-4872: the assertions the coder removed; with no baseline (HU-5768), every one missing now, and it says so. */
+function weakenedByCoder({ projectDir, logger, contract, baseline }) {
+  let after;
+  try { after = weakenedAssertions(projectDir, contract); }
+  catch (err) {
     logger.warn(`test-weakened: the coder's change could not be checked, git cannot diff here (${err.message.split("\n")[0]})`);
     return [];
   }
+  if (baseline.facts) return newSince(baseline.facts, after);
+  if (after.length) logger.warn(`test-weakened: git could not read the tests before the coder ran (${baseline.error.message.split("\n")[0]}): every assertion missing now counts as the coder's, some may predate it`);
+  return after;
+}
+
+/** HU-5768: facts not already there before, matched by file and assertion (lines shift), one for one. */
+function newSince(before, after) {
+  const key = (f) => `${f.file}\n${f.text}`;
+  const known = Map.groupBy(before, key);
+  return after.filter((f) => !known.get(key(f))?.pop());
 }
 
 /** A written task wins; with --card and none, the card's title says what to do. */

@@ -14,8 +14,14 @@ vi.mock("../../src/prompts/coder.js", () => ({ buildCoderPrompt: vi.fn(async () 
 vi.mock("../../src/commands/rag.js", () => ({ ragQueryCommand: vi.fn(async () => []) }));
 vi.mock("../../src/prompts/card-context.js", () => ({ resolveCardContext: vi.fn(async () => null) }));
 vi.mock("../../src/hu/take-card.js", () => ({ takeCard: vi.fn() }));
+// HU-5768: the real diff, unless a test makes git fail once.
+vi.mock("../../src/usage/tree-lines.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, treeDiff: vi.fn(actual.treeDiff) };
+});
 
 const { createAgent } = await import("../../src/agents/index.js");
+const { treeDiff } = await import("../../src/usage/tree-lines.js");
 const { resolveCardContext } = await import("../../src/prompts/card-context.js");
 const { codeCommand } = await import("../../src/commands/code.js");
 
@@ -177,6 +183,69 @@ describe("kj code and a weakened test (HU-4872)", () => {
     const result = await codeCommand({ task: "t", config: config(), logger });
     expect(result.ok).toBe(true);
     expect(process.exitCode).toBe(exitBefore);
+  });
+
+  describe("when an assertion was already removed before the coder ran (HU-5768)", () => {
+    const ADDS_DROPPED = "it(\"adds\", () => {\n  done();\n});\n";
+    const MORE = "it(\"more\", () => {\n  expect(more()).toBe(1);\n  done();\n});\n";
+    const coderEdits = (path, body) => createAgent.mockReturnValue({
+      runTask: vi.fn(async () => { writeFileSync(join(repo, path), body); return { ok: true, output: "done", exitCode: 0 }; }),
+    });
+    const warnedWeakened = () => logger.warn.mock.calls.map(([message]) => message).filter((m) => m.startsWith("test-weakened:"));
+
+    beforeEach(() => {
+      logger.error.mockClear();
+      logger.warn.mockClear();
+      writeFileSync(join(repo, "tests/more.test.js"), MORE);
+      git("add", "tests/more.test.js");
+      git("commit", "-q", "-m", "add more test");
+      writeFileSync(join(repo, "tests/sum.test.js"), ADDS_DROPPED);
+    });
+
+    it("does not blame a coder that only changes source", async () => {
+      coderEdits("src.js", "export const sum = (a, b) => a + b;\n");
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(true);
+      expect(result.weakened).toBeUndefined();
+      expect(process.exitCode).toBe(exitBefore);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("reports only the assertion the coder removes", async () => {
+      coderEdits("tests/more.test.js", "it(\"more\", () => {\n  done();\n});\n");
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(false);
+      expect(process.exitCode).toBe(1);
+      expect(result.weakened).toEqual([expect.objectContaining({ file: "tests/more.test.js" })]);
+      expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining("tests/sum.test.js"));
+    });
+
+    it("still reports what the coder removes when git could not read the tests before it ran, and says why", async () => {
+      treeDiff.mockImplementationOnce(() => { throw new Error("fatal: index busy\nmore"); });
+      coderEdits("tests/more.test.js", "it(\"more\", () => {\n  done();\n});\n");
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(false);
+      expect(process.exitCode).toBe(1);
+      expect(result.weakened.map((f) => f.file)).toEqual(["tests/more.test.js", "tests/sum.test.js"]);
+      expect(warnedWeakened()).toEqual(["test-weakened: git could not read the tests before the coder ran (fatal: index busy): every assertion missing now counts as the coder's, some may predate it"]);
+    });
+
+    it("says nothing of the unread baseline when no assertion is missing after the coder", async () => {
+      treeDiff.mockImplementationOnce(() => { throw new Error("fatal: index busy"); });
+      coderEdits("tests/sum.test.js", "it(\"adds\", () => {\n  expect(sum(1, 2)).toBe(3);\n  done();\n});\n");
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(true);
+      expect(warnedWeakened()).toEqual([]);
+    });
+
+    it("warns once, as before, when git cannot diff before nor after the coder", async () => {
+      const noHead = () => { throw new Error("fatal: bad revision 'HEAD'"); };
+      treeDiff.mockImplementationOnce(noHead).mockImplementationOnce(noHead);
+      coderEdits("src.js", "export const sum = (a, b) => a + b;\n");
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(true);
+      expect(warnedWeakened()).toEqual(["test-weakened: the coder's change could not be checked, git cannot diff here (fatal: bad revision 'HEAD')"]);
+    });
   });
 
   describe("when the coder only changes an assertion's input (HU-5498)", () => {
