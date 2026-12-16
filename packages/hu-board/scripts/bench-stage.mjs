@@ -1,18 +1,19 @@
 // KJC-TSK-1934 (the maintainer, 2026-12-14, ADR 0081 phase 0): `npm run bench:stage -- <stage-url> [frames]`
 // opens the stage with ?bench=N in the system's headless Chrome, waits for window.__stageBench and
 // judges it against the budget. No dependency: Chrome DevTools Protocol over Node's own WebSocket.
-/* global process, console, fetch, WebSocket, URL, setTimeout, clearTimeout */
+// KJC-TSK-1967: with --scene <file> the stage measures that fixed factory instead of the board's.
+/* global process, console, fetch, WebSocket, URL, Buffer, setTimeout, clearTimeout */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { BUDGET } from '../public/stage/bench.js';
 
-const USAGE = 'usage: npm run bench:stage -- <stage-url> [frames]';
+const USAGE = 'usage: npm run bench:stage -- [--scene <file>] <stage-url> [frames]';
 const DEFAULT_FRAMES = 120;
 const CHROME_PATHS = [
   '/usr/bin/google-chrome',
@@ -23,14 +24,36 @@ const CHROME_PATHS = [
 ];
 const MEASURES = ['calls', 'triangles', 'cpuMs'];
 
+/** Takes `--scene <file>` out of argv, wherever it is. */
+function takeScene(argv) {
+  const at = argv.indexOf('--scene');
+  if (at === -1) return { rest: argv, scene: undefined };
+  const scene = argv[at + 1];
+  if (!scene || scene.startsWith('--')) throw new Error(`${USAGE}\n--scene needs a file`);
+  return { rest: argv.toSpliced(at, 2), scene };
+}
+
 export function parseArgs(argv) {
-  const [address, rawFrames] = argv;
+  const { rest, scene } = takeScene(argv);
+  const [address, rawFrames] = rest;
   if (!address) throw new Error(USAGE);
   const url = new URL(address);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`${USAGE}\nthe stage url must be http or https`);
   const frames = rawFrames === undefined ? DEFAULT_FRAMES : Number(rawFrames);
   if (!Number.isInteger(frames) || frames < 1) throw new Error(`${USAGE}\nframes must be a positive whole number, got "${rawFrames}"`);
-  return { url: address, frames };
+  return { url: address, frames, ...(scene === undefined ? {} : { scene }) };
+}
+
+/** The scene file's text, when it is a factory state as /api/stage/state answers it. */
+export function readScene(text) {
+  let state;
+  try {
+    state = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`the scene is not JSON: ${error.message}`, { cause: error });
+  }
+  if (!Array.isArray(state?.lanes)) throw new Error('the scene has no "lanes" array');
+  return text;
 }
 
 export function benchUrl(url, frames) {
@@ -61,10 +84,10 @@ export function report(summary) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function launchChrome(binary, userDataDir, page) {
+function launchChrome(binary, userDataDir) {
   return spawn(binary, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
-    '--window-size=1600,900', '--no-first-run', '--no-default-browser-check', page,
+    '--window-size=1600,900', '--no-first-run', '--no-default-browser-check', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
 }
 
@@ -93,9 +116,11 @@ async function pageSocket(port) {
   return socket;
 }
 
+const channels = new WeakMap();
+
 // codex on HU-5695: a request fails instead of waiting forever when the page does not answer in
 // time, or when the DevTools socket closes or errors (and so does any request made after that).
-export function evaluator(socket) {
+function openChannel(socket) {
   let nextId = 0;
   let lost = null;
   const pending = new Map();
@@ -108,7 +133,7 @@ export function evaluator(socket) {
     for (const request of pending.values()) request.reject(lost);
   };
   for (const type of ['close', 'error']) socket.addEventListener(type, fail);
-  return (expression, timeoutMs) => {
+  return (method, params, timeoutMs) => {
     if (lost) return Promise.reject(lost);
     nextId += 1;
     const id = nextId;
@@ -116,9 +141,58 @@ export function evaluator(socket) {
     return new Promise((resolve, reject) => {
       timer = setTimeout(() => reject(new Error('the page did not answer in time')), timeoutMs);
       pending.set(id, { resolve, reject });
-      socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression } }));
+      socket.send(JSON.stringify({ id, method, params }));
     }).finally(() => { clearTimeout(timer); pending.delete(id); });
   };
+}
+
+/** One channel per socket, so every command takes its id from the same count. */
+function sender(socket) {
+  if (!channels.has(socket)) channels.set(socket, openChannel(socket));
+  return channels.get(socket);
+}
+
+export function evaluator(socket) {
+  const send = sender(socket);
+  return (expression, timeoutMs) => send('Runtime.evaluate', { expression }, timeoutMs);
+}
+
+const COMMAND_MS = 30_000;
+
+/** A command the bench cannot go on without: an error answer fails it. */
+async function command(send, method, params) {
+  const { error, result } = await send(method, params, COMMAND_MS);
+  const failure = error?.message ?? result?.errorText;
+  if (failure) throw new Error(`${method} failed: ${failure}`);
+}
+
+/** What the bench does with a paused request: the scene for the state, no live events. */
+function answerFor({ requestId, request }, scene) {
+  const { pathname } = new URL(request.url);
+  if (pathname === '/api/events') return ['Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }];
+  if (pathname !== '/api/stage/state') return ['Fetch.continueRequest', { requestId }];
+  const responseHeaders = [{ name: 'Content-Type', value: 'application/json' }];
+  const body = Buffer.from(scene, 'utf8').toString('base64');
+  return ['Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders, body }];
+}
+
+function serveScene(socket, send, scene) {
+  socket.addEventListener('message', ({ data }) => {
+    const { method, params } = JSON.parse(data);
+    if (method !== 'Fetch.requestPaused') return;
+    // The page may drop a request before its answer arrives: said, not fatal.
+    command(send, ...answerFor(params, scene)).catch((error) => console.error(error.message));
+  });
+}
+
+/** Opens the stage with ?bench=N, over the scene when one is given. */
+export async function openStage(socket, { url, frames, scene }) {
+  const send = sender(socket);
+  if (scene !== null) {
+    serveScene(socket, send, scene);
+    await command(send, 'Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+  }
+  await command(send, 'Page.navigate', { url: benchUrl(url, frames) });
 }
 
 async function waitForSummary(evaluate, timeoutMs) {
@@ -141,11 +215,13 @@ async function stopChrome(chrome) {
   await exited;
 }
 
-async function measure({ url, frames }) {
+async function measure({ url, frames, scene: file }) {
+  const scene = file === undefined ? null : readScene(await readFile(file, 'utf8'));
   const userDataDir = await mkdtemp(join(tmpdir(), 'bench-stage-'));
-  const chrome = launchChrome(chromeBinary(process.env, existsSync), userDataDir, benchUrl(url, frames));
+  const chrome = launchChrome(chromeBinary(process.env, existsSync), userDataDir);
   try {
     const socket = await pageSocket(await debuggingPort(chrome, 30_000));
+    await openStage(socket, { url, frames, scene });
     // The stage draws about 6 frames a second at rest.
     return await waitForSummary(evaluator(socket), (frames / 6 + 60) * 1000);
   } finally {

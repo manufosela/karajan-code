@@ -1,0 +1,80 @@
+{
+  "lanes": [
+    {
+      "lane": "main",
+      "cards": [],
+      "working": [
+        { "agent": "claude", "role": "host", "lane": "main", "at": "2026-12-01T10:00:00.000Z", "skills": [], "id": "host-main", "tool": null, "kind": null, "model": "claude-opus-5-5", "name": "main session", "account": "claude", "waiting": "done" }
+      ],
+      "checks": {},
+      "pipeline": null,
+      "status": { "state": "idle", "why": "its host is done" },
+      "handoffs": [],
+      "mail": 0
+    },
+    {
+      "lane": "stage",
+      "cards": [
+        { "id": "HU-1", "title": "Draw the factory floor", "status": "running", "lane": "stage", "at": "2026-12-01T10:01:00.000Z" }
+      ],
+      "working": [
+        { "agent": "claude", "role": "host", "lane": "stage", "at": "2026-12-01T10:01:00.000Z", "skills": [], "id": "host-stage", "tool": null, "kind": null, "model": "claude-opus-5-5", "name": "stage session", "account": "claude", "waiting": "person" }
+      ],
+      "checks": {
+        "sonar": { "outcome": "pass", "at": "2026-12-01T10:01:00.000Z" },
+        "tdd": { "outcome": "pass", "at": "2026-12-01T10:01:00.000Z" }
+      },
+      "pipeline": null,
+      "status": { "state": "waiting-person", "why": "its host waits for you" },
+      "handoffs": [],
+      "mail": 0
+    },
+    {
+      "lane": "bugs",
+      "cards": [
+        { "id": "HU-2", "title": "Fix the list order", "status": "running", "lane": "bugs", "at": "2026-12-01T10:02:00.000Z" }
+      ],
+      "working": [
+        { "agent": "claude", "role": "host", "lane": "bugs", "at": "2026-12-01T10:02:00.000Z", "skills": [], "id": "host-bugs", "tool": null, "kind": null, "model": "claude-opus-5-5", "name": "bugs session", "account": "claude", "waiting": "process" }
+      ],
+      "checks": {},
+      "pipeline": null,
+      "status": { "state": "working", "why": null },
+      "handoffs": [],
+      "mail": 0
+    },
+    {
+      "lane": "docs",
+      "cards": [
+        { "id": "HU-3", "title": "Write the usage guide", "status": "running", "lane": "docs", "at": "2026-12-01T10:03:00.000Z" }
+      ],
+      "working": [
+        { "agent": "claude", "role": "host", "lane": "docs", "at": "2026-12-01T10:03:00.000Z", "skills": [], "id": "host-docs", "tool": "Bash", "kind": null, "model": "claude-opus-5-5", "name": "docs session", "account": "claude" },
+        { "agent": "claude", "role": "subagent", "lane": "docs", "at": "2026-12-01T10:03:00.000Z", "skills": [], "id": "sub-docs-1", "tool": "Read", "kind": "Explore" },
+        { "agent": "claude", "role": "subagent", "lane": "docs", "at": "2026-12-01T10:03:00.000Z", "skills": [], "id": "sub-docs-2", "tool": "Grep", "kind": "Explore" }
+      ],
+      "checks": {
+        "sonar": { "outcome": "pass", "at": "2026-12-01T10:03:00.000Z" },
+        "tdd": { "outcome": "pass", "at": "2026-12-01T10:03:00.000Z" }
+      },
+      "pipeline": null,
+      "status": { "state": "working", "why": null },
+      "handoffs": [],
+      "mail": 0
+    },
+    {
+      "lane": "release",
+      "cards": [
+        { "id": "HU-4", "title": "Prepare the next version", "status": "running", "lane": "release", "at": "2026-12-01T10:04:00.000Z" }
+      ],
+      "working": [
+        { "agent": "claude", "role": "host", "lane": "release", "at": "2026-12-01T10:04:00.000Z", "skills": [], "id": "host-release", "tool": "Edit", "kind": null, "model": "claude-opus-5-5", "name": "release session", "account": "claude" }
+      ],
+      "checks": {},
+      "pipeline": null,
+      "status": { "state": "working", "why": null },
+      "handoffs": [],
+      "mail": 0
+    }
+  ]
+}
