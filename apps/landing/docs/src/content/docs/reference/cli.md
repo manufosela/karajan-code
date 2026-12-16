@@ -76,7 +76,7 @@ kj run "<task>" [options]
 
 The `<task>` argument accepts:
 - A plain text description: `"Fix the login bug"`
-- A Planning Game card ID: `"KJC-TSK-0042"` (when `--pg-project` is set or config has `planning_game.project_id`)
+- A card ID, only with the optional Planning Game integration: `"<card-id>"` (when `--pg-project` is set or config has `planning_game.project_id`)
 
 ### Agent options
 
@@ -145,8 +145,8 @@ The `<task>` argument accepts:
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `--no-sonar` | boolean | `false` | Skip SonarQube analysis |
-| `--pg-task <cardId>` | string | — | Planning Game card ID |
-| `--pg-project <projectId>` | string | — | Planning Game project ID |
+| `--pg-task <cardId>` | string | — | Card ID (only with the optional Planning Game integration) |
+| `--pg-project <projectId>` | string | — | Project ID (only with the optional Planning Game integration) |
 | `--smart-models` | boolean | from config | Enable smart model selection based on triage complexity |
 | `--no-smart-models` | boolean | — | Disable smart model selection |
 
@@ -172,8 +172,8 @@ kj run "Implement user authentication" \
   --enable-planner --enable-tester --enable-security \
   --coder claude --reviewer codex --max-iterations 3
 
-# Planning Game integration
-kj run "KJC-TSK-0042" --pg-project "Karajan Code"
+# Only with the optional Planning Game integration
+kj run "<card-id>" --pg-project "My Project"
 
 # Dry run to preview pipeline
 kj run "Refactor database layer" --dry-run
@@ -625,7 +625,7 @@ kj sonar stop       # Stop when done
 | `KJ_SONAR_ADMIN_PASSWORD` | SonarQube admin password | from config |
 | `SONAR_TOKEN` | Alternative SonarQube token | fallback |
 | `HU_BOARD_TOKEN` | Bearer token for HU Board authentication | — |
-| `PG_API_URL` | Planning Game API URL; overrides `planning_game.api_url` in the config (default `http://localhost:3000/api`) | `https://pg.example.com/api` |
+| `PG_API_URL` | API URL, only with the optional Planning Game integration; overrides `planning_game.api_url` in the config (default `http://localhost:3000/api`) | `https://pg.example.com/api` |
 | `VISUAL` | Text editor for `kj config --edit` | fallback to `EDITOR` |
 | `EDITOR` | Text editor fallback | `vi` |
 

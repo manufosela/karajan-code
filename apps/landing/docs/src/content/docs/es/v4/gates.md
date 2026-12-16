@@ -55,7 +55,7 @@ Con `.karajan/review-gate` commiteado (lo escribe `kj review --install-gate`; el
 ## Los otros gates
 
 - **Rama primero**: el hook pre-commit rechaza los commits directos en la rama base, sin escape (ADR 0015); la rama base solo avanza por PR.
-- **Garantía de board**, `kj env install` verifica que existe vía de acceso operativa al board declarado del proyecto (el HU Board de kj, el MCP del Planning Game, o un board externo vía MCP/token de API) y bloquea con los pasos exactos cuando no la hay. No existe `none`: Karajan no funciona sin board.
+- **Garantía de board**, `kj env install` verifica que existe vía de acceso operativa al board declarado del proyecto (Linear, el recomendado; el HU Board de kj cuando no hay Linear; u otro board vía MCP/token de API) y bloquea con los pasos exactos cuando no la hay. No existe `none`: Karajan no funciona sin board.
 - **Política de commits**: cabecera de 100 caracteres como máximo y sin atribución a IA, siempre; también la cabecera Conventional Commits, salvo que la convención del proyecto sea `free` o su propio commitlint (`kj gates value commit-convention`).
 - **Guards personales encadenados**, si tu máquina tenía hooks globales de git antes de Karajan, los hooks generados también los llaman. Activar Karajan añade protecciones; jamás quita las tuyas en silencio.
 ## Opt-outs honestos

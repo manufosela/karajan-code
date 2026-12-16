@@ -174,23 +174,6 @@ budget:
   currency: usd
 ```
 
-### Integración con Planning Game
-
-Conecta con [Planning Game](https://github.com/manufosela/planning-game-xp), un sistema de gestión de proyectos ágil (metodología XP) con integración MCP:
-
-```yaml
-planning_game:
-  enabled: true
-  project_id: "Mi Proyecto"
-  codeveloper: dev_001
-```
-
-O vía CLI:
-
-```bash
-kj run "implementar KJC-TSK-0042" --pg-task KJC-TSK-0042 --pg-project "Mi Proyecto"
-```
-
 ### Resolucion de Modelo/Provider (v1.57.2+)
 
 Cuando el campo `model` usa un formato con prefijo como `gemini/pro`, Karajan infiere automaticamente el provider del prefijo y lo elimina del nombre del modelo. Por ejemplo, `model: "gemini/pro"` se resuelve como `provider: gemini, model: pro`. Si se establece un provider explicitamente y el prefijo del modelo entra en conflicto (ej. `provider: claude` con `model: gemini/pro`), el modelo incompatible se descarta y se usa el modelo por defecto del provider. Esto hace la configuracion mas tolerante y reduce errores de misconfiguracion.

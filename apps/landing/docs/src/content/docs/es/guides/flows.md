@@ -213,49 +213,19 @@ kj doctor
 
 ---
 
-## 6. Planning Game — Gestión Completa de Proyecto
-
-Se integra con [**Planning Game**](https://github.com/manufosela/planning-game-xp), un sistema de gestión de proyectos ágil (metodología XP) disponible como [servidor MCP](https://www.npmjs.com/package/planning-game-mcp). Las tareas se obtienen automáticamente, los estados se actualizan en tiempo real, y los commits se registran en las cards.
-
-<pre class="mermaid">
-graph TD
-    PG[Planning Game] -->|tarea prioritaria| A[Developer]
-    A -->|kj run --pg-task ID| B[Pipeline Flujo 4 o 5]
-    B -->|auto estado: In Progress| PG
-    B --> C[Código + Review + Test]
-    C -->|commits registrados| PG
-    C -->|auto estado: To Validate| PG
-    C --> D[Listo]
-    style PG fill:#f97316,color:#fff
-    style A fill:#4a9eff,color:#fff
-    style B fill:#10b981,color:#fff
-    style C fill:#6366f1,color:#fff
-    style D fill:#8b5cf6,color:#fff
-</pre>
-
-**Cuándo usarlo:** Equipos que usan metodología ágil/XP con trazabilidad completa.
-
-```bash
-kj run "implementar KJC-TSK-0042" --pg-task KJC-TSK-0042 --pg-project "Mi Proyecto"
-```
-
----
-
 ## Tabla Comparativa
 
-| Característica | Mínimo | Código+Review | Estándar | Inteligente | BecarIA | Planning Game |
-|----------------|:------:|:-------------:|:--------:|:-----------:|:-------:|:-------------:|
-| Coder | x | x | x | x | x | x |
-| Reviewer | | x | x | x | x | x |
-| SonarQube | | | x | x | x | x |
-| Tester | | | x | x | x | x |
-| Security | | | x | x | x | x |
-| Triage | | | | x | x | x |
-| Planner | | | | x | x | x |
-| Solomon | | | | x | x | x |
-| Comentarios en PR | | | | | x | x |
-| Reviews formales | | | | | x | x |
-| Bot GitHub App | | | | | x | x |
-| Auto-estado | | | | | | x |
-| Tracking de commits | | | | | | x |
-| **Comando CLI** | `kj code` | `kj run` | `kj run` | `kj run` | `kj run --enable-becaria` | `kj run --pg-task` |
+| Característica | Mínimo | Código+Review | Estándar | Inteligente | BecarIA |
+|----------------|:------:|:-------------:|:--------:|:-----------:|:-------:|
+| Coder | x | x | x | x | x |
+| Reviewer | | x | x | x | x |
+| SonarQube | | | x | x | x |
+| Tester | | | x | x | x |
+| Security | | | x | x | x |
+| Triage | | | | x | x |
+| Planner | | | | x | x |
+| Solomon | | | | x | x |
+| Comentarios en PR | | | | | x |
+| Reviews formales | | | | | x |
+| Bot GitHub App | | | | | x |
+| **Comando CLI** | `kj code` | `kj run` | `kj run` | `kj run` | `kj run --enable-becaria` |

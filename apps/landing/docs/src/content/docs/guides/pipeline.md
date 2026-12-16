@@ -195,7 +195,7 @@ If no interactive input is available (non-interactive CLI), the architect contin
 
 ### Auto ADR generation
 
-When a Planning Game card is linked (`pgTaskId` + `pgProject`), each architectural tradeoff is automatically persisted as an Architecture Decision Record (ADR) via the Planning Game MCP.
+With the optional Planning Game integration, each architectural tradeoff of a linked card is also persisted as an Architecture Decision Record (ADR).
 
 ## Policy-Driven Pipeline (v1.14.0+)
 
@@ -318,7 +318,7 @@ When triage classifies a task as medium or complex, the **hu-reviewer** role aut
 2. **Auto-activation**: for medium/complex tasks, hu-reviewer activates automatically (no `--enable-hu-reviewer` needed)
 3. **AI-driven decomposition**: hu-reviewer decomposes the task into 2-5 formal HUs with acceptance criteria and dependency graphs
 4. **Sub-pipeline execution**: each HU runs its own coder → sonar → reviewer cycle with state tracking
-5. **PG adapter**: when a Planning Game card is linked, card data is fed to hu-reviewer for richer context
+5. **Optional Planning Game integration**: a linked card's data is fed to hu-reviewer for richer context
 6. **History records**: pipeline history records are generated for all task runs, providing full traceability
 
 ### Parallel HU execution (v1.46.0+)

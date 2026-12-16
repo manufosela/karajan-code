@@ -7,11 +7,11 @@ tags:
   - orthodontics
   - treatments
 version: 1.0.0
-author: geniova
+author: example
 visibility: private
 sources:
   - type: manual
-    note: Created by Geniova dental team based on clinical protocols
+    note: Created from clinical protocols
 ---
 
 # Dental Clinical Domain

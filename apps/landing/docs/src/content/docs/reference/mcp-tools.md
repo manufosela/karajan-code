@@ -45,8 +45,8 @@ Run the full coder &rarr; sonar &rarr; reviewer pipeline with real-time progress
 | `autoPr` | boolean | No | `false` | Create PR after push |
 | `autoRebase` | boolean | No | `true` | Rebase on base branch before push |
 | `noSonar` | boolean | No | `false` | Skip SonarQube analysis |
-| `pgTask` | string | No | `null` | Planning Game card ID (e.g., `PRJ-TSK-0042`) |
-| `pgProject` | string | No | `null` | Planning Game project ID |
+| `pgTask` | string | No | `null` | Card ID, e.g. `<card-id>` (only with the optional Planning Game integration) |
+| `pgProject` | string | No | `null` | Project ID (only with the optional Planning Game integration) |
 | `kjHome` | string | No | `~/.karajan` | Override KJ_HOME directory |
 | `sonarToken` | string | No | From config | Override SonarQube token |
 | `enableImpeccable` | boolean | No | `false` | Enable Impeccable design audit (automated UI/UX quality gate) |

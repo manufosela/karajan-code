@@ -23,7 +23,7 @@ motor** — watch orquesta, nunca reimplementa mecánica de RAG.
 | Sensitivity policy (adapters permitidos por nivel) | F2/F3: el juicio LLM solo corre por adapters que la policy permita para el nivel efectivo del corpus | pipeline de impacto (F2) |
 | Stores `lancedb \| pgvector \| in-memory`, embedders `hash \| transformers` | Valores válidos del esquema de configuración | `src/config.js` |
 
-## Gaps upstream (propuestos en el Planning Game de Karajan RAG)
+## Gaps upstream (propuestos en el backlog de Karajan RAG)
 
 1. **Serve multi-corpus en un solo proceso** (KJR-PRP-0001). `serve` ata
    un proceso a un `rootDir` + store; `--http` y `--mcp` son excluyentes.

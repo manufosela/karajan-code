@@ -45,7 +45,7 @@ kj run --task-file ./specs/login-redirect.md                 # fichero markdown
 kj run --plan PLN-001                                        # ejecutar todas las HUs de un plan
 ```
 
-Para integración Planning Game, pasa el card ID con `--pg-task KJC-TSK-0042` (sigues necesitando la descripción de la task — normalmente del cuerpo de la card).
+Solo con la integración opcional de Planning Game, `--pg-task <card-id>` enlaza el run a una card (la descripción de la task sigue siendo obligatoria).
 
 ## Opciones
 
@@ -125,13 +125,6 @@ Cuánto insiste Karajan cuando el reviewer rechaza.
 | `--base-branch <name>` | `main` | Sobrescribe el target del PR. |
 | `--base-ref <ref>` | (calculado) | Ref desde el que parte el branch nuevo. Default `origin/<base-branch>`. |
 | `--branch-prefix <prefix>` | `feat/KJC-` | Naming de branches. |
-
-### Integración Planning Game
-
-| Flag | Efecto |
-| --- | --- |
-| `--pg-task <cardId>` | Enlaza el run a una card; actualiza progreso automático. Requiere `--pg-project` o config. |
-| `--pg-project <projectId>` | Proyecto target para `--pg-task`. |
 
 ### Overrides de rol
 

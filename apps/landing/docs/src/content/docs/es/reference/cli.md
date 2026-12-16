@@ -76,7 +76,7 @@ kj run "<task>" [options]
 
 El argumento `<task>` acepta:
 - Una descripción en texto: `"Corregir el bug de login"`
-- Un ID de card del Planning Game: `"KJC-TSK-0042"` (cuando `--pg-project` está configurado o el config tiene `planning_game.project_id`)
+- Un ID de card, solo con la integración opcional de Planning Game: `"<card-id>"` (cuando `--pg-project` está configurado o el config tiene `planning_game.project_id`)
 
 ### Opciones de agente
 
@@ -145,8 +145,8 @@ El argumento `<task>` acepta:
 | Flag | Tipo | Default | Descripción |
 |------|------|---------|-------------|
 | `--no-sonar` | boolean | `false` | Saltar análisis SonarQube |
-| `--pg-task <cardId>` | string | — | ID de card del Planning Game |
-| `--pg-project <projectId>` | string | — | ID de proyecto del Planning Game |
+| `--pg-task <cardId>` | string | — | ID de card (solo con la integración opcional de Planning Game) |
+| `--pg-project <projectId>` | string | — | ID de proyecto (solo con la integración opcional de Planning Game) |
 | `--smart-models` | boolean | de config | Activar selección inteligente de modelos según complejidad del triage |
 | `--no-smart-models` | boolean | — | Desactivar selección inteligente de modelos |
 
@@ -172,8 +172,8 @@ kj run "Implementar autenticación de usuario" \
   --enable-planner --enable-tester --enable-security \
   --coder claude --reviewer codex --max-iterations 3
 
-# Integración Planning Game
-kj run "KJC-TSK-0042" --pg-project "Karajan Code"
+# Solo con la integración opcional de Planning Game
+kj run "<card-id>" --pg-project "Mi Proyecto"
 
 # Dry run para previsualizar pipeline
 kj run "Refactorizar capa de base de datos" --dry-run
@@ -625,7 +625,7 @@ kj sonar stop       # Parar cuando termines
 | `KJ_SONAR_ADMIN_PASSWORD` | Contraseña admin SonarQube | de config |
 | `SONAR_TOKEN` | Token SonarQube alternativo | fallback |
 | `HU_BOARD_TOKEN` | Token Bearer para autenticacion del HU Board | — |
-| `PG_API_URL` | URL del API del Planning Game; tiene prioridad sobre `planning_game.api_url` de la config (por defecto `http://localhost:3000/api`) | `https://pg.example.com/api` |
+| `PG_API_URL` | URL del API, solo con la integración opcional de Planning Game; tiene prioridad sobre `planning_game.api_url` de la config (por defecto `http://localhost:3000/api`) | `https://pg.example.com/api` |
 | `VISUAL` | Editor de texto para `kj config --edit` | fallback a `EDITOR` |
 | `EDITOR` | Editor de texto fallback | `vi` |
 

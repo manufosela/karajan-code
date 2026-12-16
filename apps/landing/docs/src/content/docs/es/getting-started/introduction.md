@@ -108,7 +108,7 @@ Karajan Code resuelve ambos problemas encadenando **roles** con **quality gates*
     </div>
     <div class="carousel-slide">
       <h3>Gestor Integrado de HUs</h3>
-      <p>Auto-descompone tareas complejas en historias de usuario (HUs) formales. El triage activa hu-reviewer para tareas medias/complejas, generando 2-5 HUs con dependencias. Cada HU ejecuta su propio sub-pipeline (coder→sonar→reviewer) con tracking de estado. Integración completa con PG y visualización en el board.</p>
+      <p>Auto-descompone tareas complejas en historias de usuario (HUs) formales. El triage activa hu-reviewer para tareas medias/complejas, generando 2-5 HUs con dependencias. Cada HU ejecuta su propio sub-pipeline (coder→sonar→reviewer) con tracking de estado. Visualización en el board incluida.</p>
     </div>
     <div class="carousel-slide">
       <h3>SonarQube + SonarCloud</h3>
@@ -140,7 +140,7 @@ Karajan Code resuelve ambos problemas encadenando **roles** con **quality gates*
     </div>
     <div class="carousel-slide">
       <h3>Descomposición de Tareas</h3>
-      <p>Triage detecta cuándo dividir tareas y crea subtareas vinculadas en <a href="https://github.com/manufosela/planning-game-xp">Planning Game</a>.</p>
+      <p>Triage detecta cuándo dividir tareas y crea subtareas vinculadas.</p>
     </div>
   </div>
   <div class="carousel-controls">
