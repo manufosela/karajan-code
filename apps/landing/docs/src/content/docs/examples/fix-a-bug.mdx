@@ -387,44 +387,6 @@ SonarQube: PASSED (0 bugs, 0 smells)
 
 ---
 
-## Planning Game integration
-
-Execute tasks from your [Planning Game](https://github.com/manufosela/planning-game-xp) project management board:
-
-<Tabs>
-<TabItem label="CLI">
-
-```bash
-kj run "KJC-TSK-0042" \
-  --pg-project "My Project" \
-  --pg-task KJC-TSK-0042 \
-  --auto-commit \
-  --auto-push
-```
-
-</TabItem>
-<TabItem label="MCP">
-
-```json
-{
-  "tool": "kj_run",
-  "params": {
-    "task": "KJC-TSK-0042",
-    "pgTask": "KJC-TSK-0042",
-    "pgProject": "My Project",
-    "autoCommit": true,
-    "autoPush": true
-  }
-}
-```
-
-</TabItem>
-</Tabs>
-
-Karajan fetches the full task context (description, acceptance criteria) from [Planning Game](https://github.com/manufosela/planning-game-xp) and updates the card status on completion.
-
----
-
 ## Generate an implementation plan
 
 Plan before coding — useful for complex tasks:

@@ -44,7 +44,7 @@ Cada sección usa una estructura compacta: qué hace, cuándo recurrir a él, la
 
 ## kj report
 
-**Qué hace:** Imprime el reporte de la última sesión (o `--session-id`): stages, tiempos, uso de tokens, coste, decisiones. `--trace` da el desglose cronológico stage-a-stage; `--list` enumera ids de sesión; `--pg-task` filtra por card de Planning Game.
+**Qué hace:** Imprime el reporte de la última sesión (o `--session-id`): stages, tiempos, uso de tokens, coste, decisiones. `--trace` da el desglose cronológico stage-a-stage; `--list` enumera ids de sesión; `--pg-task` filtra por card (integración opcional de Planning Game).
 
 **Cuándo usarlo:** Post-mortem de un run terminado — "¿dónde se fueron el tiempo/tokens?"; comparar el coste de dos runs; auditar qué decidió Solomon y por qué.
 
@@ -57,7 +57,7 @@ Cada sección usa una estructura compacta: qué hace, cuándo recurrir a él, la
 | `--format <text\|json>` | `text` | `json` para tooling. |
 | `--trace` | off | Trace cronológico stage-a-stage con tiempo/tokens por stage. |
 | `--currency <usd\|eur>` | `usd` | Mostrar coste en la otra divisa. |
-| `--pg-task <cardId>` | none | Filtrar reportes a un card de Planning Game. |
+| `--pg-task <cardId>` | none | Filtrar reportes a una card (integración opcional de Planning Game). |
 
 **Razonamiento:** `--trace` existe porque un agregado ("12 min, 400k tokens") no te dice *qué* stage fue caro; el desglose cronológico es lo que convierte un reporte de un número en un diagnóstico.
 

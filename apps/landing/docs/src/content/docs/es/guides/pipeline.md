@@ -199,7 +199,7 @@ Si no hay input interactivo disponible (CLI no interactivo), el architect contin
 
 ### Generación automática de ADRs
 
-Cuando hay una card de Planning Game vinculada (`pgTaskId` + `pgProject`), cada tradeoff arquitectónico se persiste automáticamente como Architecture Decision Record (ADR) via el MCP de Planning Game.
+Con la integración opcional de Planning Game, cada tradeoff arquitectónico de una card vinculada se guarda además como Architecture Decision Record (ADR).
 
 ## Pipeline Dirigido por Politicas (v1.14.0+)
 
@@ -322,7 +322,7 @@ Cuando el triage clasifica una tarea como media o compleja, el rol **hu-reviewer
 2. **Auto-activación**: para tareas medias/complejas, hu-reviewer se activa automáticamente (no necesita `--enable-hu-reviewer`)
 3. **Descomposición por IA**: hu-reviewer descompone la tarea en 2-5 HUs formales con criterios de aceptación y grafos de dependencias
 4. **Ejecución de sub-pipeline**: cada HU ejecuta su propio ciclo coder → sonar → reviewer con tracking de estado
-5. **Adaptador PG**: cuando hay una card de Planning Game vinculada, los datos de la card se envían a hu-reviewer para enriquecer el contexto
+5. **Integración opcional de Planning Game**: los datos de una card vinculada se envían a hu-reviewer para enriquecer el contexto
 6. **Registros de historial**: se generan registros de historial del pipeline para todas las ejecuciones, proporcionando trazabilidad completa
 
 ### Ejecucion paralela de HUs (v1.46.0+)

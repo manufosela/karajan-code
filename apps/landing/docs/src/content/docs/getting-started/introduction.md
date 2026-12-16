@@ -108,7 +108,7 @@ Karajan Code solves both problems by chaining **roles** with **quality gates** a
     </div>
     <div class="carousel-slide">
       <h3>Integrated HU Manager</h3>
-      <p>Auto-decomposes complex tasks into formal user stories (HUs). Triage activates hu-reviewer for medium/complex tasks, generating 2-5 HUs with dependencies. Each HU runs its own sub-pipeline (coder→sonar→reviewer) with state tracking. Full PG integration and board visualization.</p>
+      <p>Auto-decomposes complex tasks into formal user stories (HUs). Triage activates hu-reviewer for medium/complex tasks, generating 2-5 HUs with dependencies. Each HU runs its own sub-pipeline (coder→sonar→reviewer) with state tracking. Board visualization included.</p>
     </div>
     <div class="carousel-slide">
       <h3>SonarQube + SonarCloud</h3>
@@ -140,7 +140,7 @@ Karajan Code solves both problems by chaining **roles** with **quality gates** a
     </div>
     <div class="carousel-slide">
       <h3>Task Decomposition</h3>
-      <p>Triage detects when tasks should be split and creates linked subtasks in <a href="https://github.com/manufosela/planning-game-xp">Planning Game</a>.</p>
+      <p>Triage detects when tasks should be split and creates linked subtasks.</p>
     </div>
   </div>
   <div class="carousel-controls">

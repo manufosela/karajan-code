@@ -44,7 +44,7 @@ Each section uses a compact shape: what it does, when to reach for it, the optio
 
 ## kj report
 
-**What it does:** Prints the report for the latest session (or `--session-id`): stages, timings, token usage, cost, decisions. `--trace` gives the chronological stage-by-stage breakdown; `--list` enumerates session ids; `--pg-task` filters by Planning Game card.
+**What it does:** Prints the report for the latest session (or `--session-id`): stages, timings, token usage, cost, decisions. `--trace` gives the chronological stage-by-stage breakdown; `--list` enumerates session ids; `--pg-task` filters by card (optional Planning Game integration).
 
 **When to use:** Post-mortem of a finished run — "where did the time/tokens go?"; comparing two runs' cost; auditing what Solomon decided and why.
 
@@ -57,7 +57,7 @@ Each section uses a compact shape: what it does, when to reach for it, the optio
 | `--format <text\|json>` | `text` | `json` for tooling. |
 | `--trace` | off | Chronological stage-by-stage trace with per-stage timing/tokens. |
 | `--currency <usd\|eur>` | `usd` | Display cost in the other currency. |
-| `--pg-task <cardId>` | none | Filter reports to one Planning Game card. |
+| `--pg-task <cardId>` | none | Filter reports to one card (optional Planning Game integration). |
 
 **Reasoning:** `--trace` exists because an aggregate ("12 min, 400k tokens") doesn't tell you *which* stage was expensive; the chronological breakdown is what turns a report from a number into a diagnosis.
 

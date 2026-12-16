@@ -373,7 +373,7 @@ Pon esto en `.github/PULL_REQUEST_TEMPLATE.md` en la raíz de cada repo:
 
 - [ ] PR atómica (una sola feature, fix o refactor)
 - [ ] Bajo ~200 LOC netas (o label `large-pr-justified` con justificación)
-- [ ] Ticket enlazado: <!-- ej. PRJ-TSK-0042 -->
+- [ ] Ticket enlazado: <!-- ej. <card-id> -->
 ```
 
 Si tu equipo usa el plugin `code-review` de Karajan Code, esta checklist es lo que evalúa — mantenlas alineadas.

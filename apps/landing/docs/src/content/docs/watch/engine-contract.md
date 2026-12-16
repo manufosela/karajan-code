@@ -23,7 +23,7 @@ been proposed upstream. Family rule: **generic RAG lives in the engine**
 | Sensitivity policy (allowed adapters per level) | F2/F3: the LLM judgment only runs through adapters the policy allows for the corpus's effective level | impact pipeline (F2) |
 | Stores `lancedb \| pgvector \| in-memory`, embedders `hash \| transformers` | Valid values of the configuration schema | `src/config.js` |
 
-## Upstream gaps (proposed in the Karajan RAG Planning Game)
+## Upstream gaps (proposed in the Karajan RAG backlog)
 
 1. **Multi-corpus serve in one process** (KJR-PRP-0001). `serve` ties a
    process to one `rootDir` + store; `--http` and `--mcp` are mutually

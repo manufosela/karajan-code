@@ -134,18 +134,18 @@ Karajan Code funciona bien junto a otros servidores MCP:
 
 | MCP | Cómo complementa a Karajan |
 |-----|---------------------------|
-| [**Planning Game**](https://github.com/manufosela/planning-game-xp) | Gestión de tareas, obtener tareas, actualizar estados, seguir sprints ([servidor MCP](https://www.npmjs.com/package/planning-game-mcp)) |
+| [**Linear**](https://linear.app/docs/mcp) | Board recomendado: obtener issues y actualizar su estado (servidor MCP de Linear) |
 | **GitHub** | Creación de PRs, gestión de issues, checks de CI/CD |
 | **Chrome DevTools** | Verificación visual de cambios de UI tras la codificación |
 | **SonarQube** | Acceso directo a informes de calidad (Karajan tiene SonarQube integrado, pero el MCP añade consulta directa) |
 
-### Ejemplo de workflow con Planning Game
+### Ejemplo de workflow con Linear
 
-1. El agente obtiene la tarea de mayor prioridad desde Planning Game MCP y la pone en el board (`kj_hu`)
+1. El agente obtiene la issue desde el MCP de Linear y la pone en el board de kj (`kj_hu`, con su id de Linear como `ref`)
 2. El agente consulta la memoria del proyecto (`kj_rag_query`) antes de tocar el código
 3. El agente escribe el cambio con el test primero (o se lo pasa al coder del panel con `kj_code`) y pasa `kj review --staged` antes de cada commit
 4. El agente crea una PR vía GitHub MCP
-5. El agente actualiza el estado de la card a "To Validate" en Planning Game
+5. El agente mueve la issue de Linear a su estado de revisión
 
 Todo dentro de una única conversación, bajo los mismos gates.
 

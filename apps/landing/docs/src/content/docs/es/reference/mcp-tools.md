@@ -45,8 +45,8 @@ Ejecutar el pipeline completo coder &rarr; sonar &rarr; reviewer con notificacio
 | `autoPr` | boolean | No | `false` | Crear PR tras push |
 | `autoRebase` | boolean | No | `true` | Rebase sobre rama base antes de push |
 | `noSonar` | boolean | No | `false` | Saltar análisis SonarQube |
-| `pgTask` | string | No | `null` | ID de card en Planning Game (ej: `PRJ-TSK-0042`) |
-| `pgProject` | string | No | `null` | ID de proyecto en Planning Game |
+| `pgTask` | string | No | `null` | ID de card, ej: `<card-id>` (solo con la integración opcional de Planning Game) |
+| `pgProject` | string | No | `null` | ID de proyecto (solo con la integración opcional de Planning Game) |
 | `kjHome` | string | No | `~/.karajan` | Override del directorio KJ_HOME |
 | `sonarToken` | string | No | Desde config | Override del token SonarQube |
 | `enableImpeccable` | boolean | No | `false` | Activar auditoría de diseño Impeccable (quality gate automatizado de UI/UX) |

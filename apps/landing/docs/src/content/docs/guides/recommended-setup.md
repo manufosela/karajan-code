@@ -373,7 +373,7 @@ Drop this at `.github/PULL_REQUEST_TEMPLATE.md` in the root of each repo:
 
 - [ ] PR is atomic (single feature, fix, or refactor)
 - [ ] Under ~200 LOC net (or `large-pr-justified` label with rationale)
-- [ ] Linked ticket: <!-- e.g. PRJ-TSK-0042 -->
+- [ ] Linked ticket: <!-- e.g. <card-id> -->
 ```
 
 If your team uses Karajan Code's `code-review` plugin, the checklist above is what it grades against — keep them aligned.

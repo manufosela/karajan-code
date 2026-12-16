@@ -55,7 +55,7 @@ Rejected but the agent disagrees? `kj solomon` brings a third AI to arbitrate; a
 ## The other gates
 
 - **Branch-first**: the pre-commit hook rejects direct commits on the base branch, with no escape (ADR 0015); the base branch only moves through a PR.
-- **Board guarantee** — `kj env install` verifies an operational access path to the project's declared board (kj's HU Board, the Planning Game MCP, or an external board via MCP/API token) and blocks with the exact steps when there is none. There is no `none`: Karajan does not run without a board.
+- **Board guarantee** — `kj env install` verifies an operational access path to the project's declared board (Linear, recommended; kj's HU Board when there is no Linear; or another board via MCP/API token) and blocks with the exact steps when there is none. There is no `none`: Karajan does not run without a board.
 - **Commit policy**: a 100-character header cap and no AI attribution, always; the Conventional Commits header too, unless the project's convention is `free` or its own commitlint (`kj gates value commit-convention`).
 - **Chained personal guards** — if your machine had global git hooks before Karajan, the generated hooks call them too. Activating Karajan adds protections; it never silently removes yours.
 

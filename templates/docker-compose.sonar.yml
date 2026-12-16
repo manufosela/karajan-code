@@ -1,5 +1,5 @@
 # SonarQube Community Edition + PostgreSQL
-# Karajan Code - Geniova Technologies
+# Karajan Code
 #
 # Prerequisite (Linux):
 #   sudo sysctl -w vm.max_map_count=262144
