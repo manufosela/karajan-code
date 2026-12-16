@@ -20,18 +20,25 @@ export const gitOrNull = (args, cwd) => {
   }
 };
 
+// git prints forward slashes on Windows and realpath backslashes (#5670).
+export const samePath = (a, b, platform = process.platform) => {
+  if (platform !== "win32") return path.posix.resolve(a) === path.posix.resolve(b);
+  return path.win32.resolve(a).toLowerCase() === path.win32.resolve(b).toLowerCase();
+};
+
 const mains = new Map(); // two git spawns per lookup, and plan list/load loops ask once per plan
 export const mainCheckout = (dir) => mains.get(dir) ?? mains.set(dir, resolveMain(dir)).get(dir);
 
 function resolveMain(dir) {
   const out = gitOrNull(["rev-parse", "--path-format=absolute", "--git-common-dir", "--is-bare-repository"], dir);
   if (out === null) return dir;
-  const [common, bare] = out.split("\n");
+  const [gitCommon, bare] = out.split("\n");
   if (bare === "true") throw new Error(`${dir} belongs to a bare repository: kj lanes need a main checkout`);
   // The main checkout is the dir whose `.git` IS the common dir or a file pointing at it. Git
   // records no path back to it, so the candidates are the ancestors of the toplevel (lanes live
   // under it; --separate-git-dir, submodules) and the common dir's parent (a lane beside it).
-  const top = gitOrNull(["rev-parse", "--show-toplevel"], dir);
+  const common = path.resolve(gitCommon);
+  const top = path.resolve(gitOrNull(["rev-parse", "--show-toplevel"], dir));
   const candidates = [];
   for (let up = top; path.dirname(up) !== up; up = path.dirname(up)) candidates.push(up);
   const found = [...candidates, path.dirname(common)].find((c) => dotGitIs(path.join(c, ".git"), common));
@@ -44,9 +51,11 @@ function resolveMain(dir) {
 const GITDIR_PREFIX = "gitdir:";
 const dotGitIs = (dotGit, common) => {
   try {
-    if (fs.statSync(dotGit).isDirectory()) return fs.realpathSync(dotGit) === common;
+    if (fs.statSync(dotGit).isDirectory()) return samePath(fs.realpathSync(dotGit), common);
     const line = fs.readFileSync(dotGit, "utf8").split("\n").find((l) => l.startsWith(GITDIR_PREFIX));
-    return line !== undefined && fs.realpathSync(path.resolve(path.dirname(dotGit), line.slice(GITDIR_PREFIX.length).trim())) === common;
+    if (line === undefined) return false;
+    const target = path.resolve(path.dirname(dotGit), line.slice(GITDIR_PREFIX.length).trim());
+    return samePath(fs.realpathSync(target), common);
   } catch {
     return false; // no ".git" here: keep climbing
   }
