@@ -91,6 +91,9 @@ const DEFAULTS = {
     pr_size_max: 200,
     // HU-5525: tests have their own, larger budget (a huge test diff can still hide a weakened test).
     pr_test_size_max: 400,
+    // HU-5750 (ADR 0083): the PR's own ceiling (kj pr-size, third-party PR checks), weighed by language.
+    pr_size_ceiling: 2000,
+    pr_test_size_ceiling: 4000,
     // CLM-B (claims-with-evidence ADR): the Stop gate crosses the hard data of
     // the turn's final message against that turn's tool outputs. "off" (adoption
     // is explicit) | "warn" (report only) | "block" (a datum DENIED by its own

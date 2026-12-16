@@ -7,7 +7,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AI_ATTRIBUTION, CONVENTIONAL_HEADER } from "../harden/hook-templates.js";
-import { loadPolicy } from "../policy/engine.js";
 import { runCommand } from "../utils/process.js";
 import { weighedNet, movedLines, parseNumstat, showSpec } from "./loc-budget.js";
 import { budgetNote } from "./language-budget.js";
@@ -20,26 +19,26 @@ const ATTRIBUTION = new RegExp(AI_ATTRIBUTION, "i");
 // A binary file counts as one added line; a rename is judged by its new path.
 const rowsOf = (numstat) => parseNumstat(numstat).map((r) => ({ file: r.to, added: Number.isNaN(r.added) ? 1 : r.added, removed: Number.isNaN(r.removed) ? 0 : r.removed }));
 
+const PR_CEILING = 2000;
+const PR_TEST_CEILING = 4000;
+
 /**
- * The PR size budget, one source for every gate (PL-C, KJC-TSK-0735): the
- * policy's net_lines_added invariant, else method_gates.pr_size_max, 200.
+ * HU-5750 (ADR 0083): the PR's own ceiling, for PR-level readers (kj pr-size, the
+ * third-party PR checks). The COMMIT budget (commit_size_max, a policy
+ * net_lines_added max, the legacy pr_size_max) is commit-budget.js, never read here.
  */
-export function prSizeLimit({ projectDir, config }) {
-  const pol = loadPolicy({ projectDir });
-  const inv = pol.errors.length === 0
-    ? (pol.policy.invariants || []).find((i) => i.kind === "diff-threshold" && i.metric === "net_lines_added")
-    : null;
+export function prSizeLimit({ config }) {
+  const gates = config?.method_gates;
   return {
-    ideal: config?.method_gates?.pr_size_warn ?? 150,
-    limit: inv?.max ?? config?.method_gates?.pr_size_max ?? 200,
-    // HU-5525: tests have their own budget.
-    testLimit: config?.method_gates?.pr_test_size_max ?? 400,
-    source: inv ? `policy [${inv.id}]` : "method_gates",
+    limit: gates?.pr_size_ceiling ?? PR_CEILING,
+    testLimit: gates?.pr_test_size_ceiling ?? PR_TEST_CEILING,
+    source: "method_gates.pr_size_ceiling",
+    testSource: "method_gates.pr_test_size_ceiling",
   };
 }
 
 /** Net lines that count against the budget, as the CI gate counts them (generated output and human docs exempt). */
-export function sizeCheck({ numstat, limit, testLimit = 400, linesOf }) {
+export function sizeCheck({ numstat, limit, testLimit = PR_TEST_CEILING, linesOf }) {
   const { codeNet, testNet, codeBudget, testBudget, exempt } = weighedNet(numstat, linesOf);
   const exemptNote = exempt > 0 ? ` (${exempt} exempt)` : "";
   const codeNote = budgetNote(codeNet, codeBudget);
@@ -122,6 +121,6 @@ export async function prRequirementChecks({ range, projectDir, config, run = git
   const commitFormat = declaresCommitConvention(projectDir)
     ? conventional
     : { id: "conventional-commits", ok: null, skipped: true, detail: "the repo declares no commit convention (no commitlint config, no kj commit-msg hook): not checked" };
-  const { limit, testLimit } = prSizeLimit({ projectDir, config });
+  const { limit, testLimit } = prSizeLimit({ config });
   return [sizeCheck({ numstat, limit, testLimit, linesOf }), commitFormat, attribution, testsCheck({ config, numstat })];
 }

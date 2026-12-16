@@ -142,6 +142,25 @@ describe("prSizeCommand --base --limit", () => {
     expect((await run({ testLimit: "3" })).res).toMatchObject({ limit: 200, testLimit: 3, overTests: true, over: true });
   });
 
+  // HU-5750 (ADR 0083): a flag is the CI gate's per-PR budget; the limit not given is the commit budget, never the PR ceiling.
+  it("--test-limit alone judges 500 lines of code against the commit budget (200 with no policy) and fails", async () => {
+    writeFileSync(join(dir, "b.js"), lines(500));
+    const { res, out } = await run({ testLimit: "400" });
+    expect(res).toMatchObject({ codeNet: 500, limit: 200, testLimit: 400, overCode: true, over: true, mode: "budget", block: true });
+    expect(out).toContain("adds 500 net line(s) of code against main, over the limit of 200: partition it");
+  });
+
+  // HU-5750 (ADR 0083): with no flag the PR ceiling judges; the commit budget (a policy max, commit_size_max) never does.
+  it("with no flag it judges against the PR ceiling, never the commit budget", async () => {
+    mkdirSync(join(dir, ".karajan"));
+    writeFileSync(join(dir, ".karajan", "policy.yml"), "version: 1\ninvariants:\n  - { id: loc-budget, kind: diff-threshold, metric: net_lines_added, max: 10 }\n");
+    writeFileSync(join(dir, "b.js"), lines(30));
+    const config = { projectDir: dir, method_gates: { commit_size_max: 5, commit_test_size_max: 5 } };
+    const { res } = await run({}, config);
+    expect(res.codeBudget).toBeGreaterThan(10);
+    expect(res).toMatchObject({ limit: 2000, testLimit: 4000, source: "method_gates.pr_size_ceiling", mode: "ceiling", block: false, over: false });
+  });
+
   // HU-5525: through the real binary, as the CI gate runs it; a hermetic KARAJAN_HOME, outside the measured repo.
   it("kj pr-size --test-limit alone exits 1 when the tests are over it", () => {
     mkdirSync(join(dir, "tests"));
@@ -153,6 +172,21 @@ describe("prSizeCommand --base --limit", () => {
       expect(res.status).toBe(1);
       // HU-5655: the JSON the Sentinel reads carries the budget lines the limits judge.
       expect(JSON.parse(res.stdout)).toMatchObject({ testNet: 4, testBudget: 4, codeBudget: 0, limit: 200, testLimit: 3, overTests: true, over: true });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 70_000);
+
+  // HU-5750 (ADR 0083): the CI gate passes --limit alone and reads .testLimit and .over: its test budget stays 400.
+  it("kj pr-size --limit alone keeps the commit test budget (400) and exits 1 over it, as the CI gate runs it", () => {
+    mkdirSync(join(dir, "tests"));
+    writeFileSync(join(dir, "tests", "b.test.js"), lines(500));
+    const home = mkdtempSync(join(tmpdir(), "kj-prsize-home-"));
+    try {
+      const env = { ...process.env, KARAJAN_HOME: home, KJ_NO_UPDATE_CHECK: "1" };
+      const res = spawnSync(process.execPath, [KJ, "pr-size", "--limit", "200", "--json"], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
+      expect(res.status).toBe(1);
+      expect(JSON.parse(res.stdout)).toMatchObject({ testNet: 500, limit: 200, testLimit: 400, overCode: false, overTests: true, over: true });
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

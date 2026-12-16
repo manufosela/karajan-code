@@ -8,7 +8,8 @@
 import { runCommand } from "../utils/process.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { runOneShotReview } from "./one-shot-review.js";
-import { prRequirementChecks, prSizeLimit } from "./pr-requirements.js";
+import { commitSizeLimit } from "./commit-budget.js";
+import { prRequirementChecks } from "./pr-requirements.js";
 import { splitAdvice } from "./split-advice.js";
 import { isGenerated } from "./loc-budget.js";
 import { prSecurityChecks } from "./pr-security.js";
@@ -46,7 +47,8 @@ const finding = (i) => ({
 export async function thirdPartyReview({ range, config, projectDir, logger, task = null, gitDiff = gitDiffOf, run = runOneShotReview, requirements = prRequirementChecks, security = prSecurityChecks, sonar = sonarCheck, limit = DIFF_CLIP_CHARS, maxBatches = MAX_REVIEW_BATCHES, sizeLimit = null, verifier = null, verifierModel = null, verify = verifyFindings, reviewers = null, repoDocs = readRepoDocs, hasStore = hasAtrilStore, stackOf = detectStack, skillsFor = thirdPartySkills, lessons = null }) {
   const reviewerRole = assertPanel({ config, verifier, verifierModel, reviewers, logger });
   const diff = await gitDiff(projectDir, range);
-  const budget = () => sizeLimit ?? prSizeLimit({ projectDir, config }).limit;
+  // HU-5750 (ADR 0083): the split aims at the commit budget, never at the PR ceiling.
+  const budget = () => sizeLimit ?? commitSizeLimit({ projectDir, config }).limit;
   // KJC-TSK-1356 (#3027): past the ceiling, no reviewer runs: the size, the ceiling and the split.
   const tooLarge = sizeVerdict({ diff, config, range, budget });
   if (tooLarge) return tooLarge;

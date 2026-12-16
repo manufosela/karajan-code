@@ -119,6 +119,13 @@ describe("thirdPartyReview on a large PR", () => {
     expect(res.advice.split.chunks.length).toBeGreaterThan(1);
   });
 
+  // HU-5750 (ADR 0083): with no sizeLimit the split aims at the commit budget (200), never at the PR ceiling (2000).
+  it("with no sizeLimit the split advice aims at the commit budget, not the PR ceiling", async () => {
+    const diff = [file("src/main/java/com/acme/api/A.java", 450), file("src/main/java/com/acme/model/M.java", 400)].join("\n");
+    const res = await review(diff, vi.fn());
+    expect(res.verdict.summary).toContain("atomic PRs of about 200 lines of code");
+  });
+
   it("over 20 code files is too_large too; Markdown, docs, JSON and generated files never count", async () => {
     const run = verdictFor([]);
     const many = Array.from({ length: 21 }, (_, i) => file(`src/f${i}.js`, 2)).join("\n");

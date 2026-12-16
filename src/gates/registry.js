@@ -18,6 +18,8 @@ export const ADJUSTABLE_RULES = [
   { id: "pr-size", key: "pr_size", levels: ["warn", "block"], default: "warn", text: "a PR over its maximum size" },
   { id: "pr-size-ideal", key: "pr_size_warn", number: true, text: "ideal net lines of code per PR" },
   { id: "pr-size-max", key: "pr_size_max", number: true, text: "maximum net lines of code per PR" },
+  { id: "pr-size-ceiling", key: "pr_size_ceiling", number: true, text: "ceiling of net lines of code per whole PR" },
+  { id: "pr-test-size-ceiling", key: "pr_test_size_ceiling", number: true, text: "ceiling of net lines of tests per whole PR" },
   { id: "tests-with-code", key: "tests_with_code", levels: ["warn", "block"], text: "source changes without a test change" },
   { id: "dep-cooldown", key: "dep_cooldown", levels: ["warn", "block"], text: "a dependency published too recently" },
   { id: "mutation", key: "mutation", levels: ["off", "warn", "block"], default: "off", text: "surviving mutants after green" },

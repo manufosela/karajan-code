@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it, expect } from "vitest";
-import { sizeCheck, commitChecks, testsCheck, prRequirementChecks } from "../../src/review/pr-requirements.js";
+import { sizeCheck, commitChecks, testsCheck, prRequirementChecks, prSizeLimit } from "../../src/review/pr-requirements.js";
+import { commitSizeLimit } from "../../src/review/commit-budget.js";
 
 describe("sizeCheck", () => {
   it("compares the budgeted lines added with the repo's limit", () => {
@@ -58,6 +59,36 @@ describe("prRequirementChecks", () => {
     const checks = await prRequirementChecks({ range: "main...pr", projectDir: "/nowhere", config: {}, run });
     expect(calls).toEqual(["diff -M --numstat -z main...pr", "log --format=%H%x1f%s%x1f%b%x1e main..pr"]);
     expect(checks.map((c) => [c.id, c.ok])).toEqual([["size", true], ["conventional-commits", null], ["ai-attribution", true], ["tests", true]]);
+  });
+});
+
+// HU-5750 (ADR 0083): the PR ceiling and the commit budget are two numbers, each with one source.
+describe("prSizeLimit is the PR ceiling, never the commit budget (HU-5750)", () => {
+  const commitKeys = { commit_size_max: 50, commit_test_size_max: 70, pr_size_max: 60, pr_test_size_max: 80 };
+  const policyMax10 = "version: 1\ninvariants:\n  - { id: loc-budget, kind: diff-threshold, metric: net_lines_added, max: 10 }\n";
+  let dir;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "kj-pr-ceiling-")); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("reads pr_size_ceiling and pr_test_size_ceiling (2000 and 4000), not the commit budget keys", () => {
+    expect(prSizeLimit({ config: { method_gates: commitKeys } })).toEqual({
+      limit: 2000, testLimit: 4000, source: "method_gates.pr_size_ceiling", testSource: "method_gates.pr_test_size_ceiling",
+    });
+    const own = { method_gates: { ...commitKeys, pr_size_ceiling: 500, pr_test_size_ceiling: 800 } };
+    expect(prSizeLimit({ config: own })).toMatchObject({ limit: 500, testLimit: 800 });
+  });
+
+  it("a policy net_lines_added max binds the commit budget, not the PR checks", async () => {
+    mkdirSync(join(dir, ".karajan"));
+    writeFileSync(join(dir, ".karajan", "policy.yml"), policyMax10);
+    expect(commitSizeLimit({ projectDir: dir, config: {} })).toMatchObject({ limit: 10, source: "policy [loc-budget]" });
+    const run = async (_d, args) => (args[0] === "diff" ? "900\t0\tsrc/a.js\0" : "abc123\x1ffeat: a\x1f\x1e");
+    const size = (await prRequirementChecks({ range: "main...pr", projectDir: dir, config: { method_gates: commitKeys }, run })).find((c) => c.id === "size");
+    expect(size).toMatchObject({ ok: true, detail: expect.stringMatching(/within the 2000-line limit and the 4000-line test limit/) });
+  });
+
+  it("the commit budget has one home, commit-budget.js", async () => {
+    expect(await import("../../src/review/pr-requirements.js")).not.toHaveProperty("commitSizeLimit");
   });
 });
 

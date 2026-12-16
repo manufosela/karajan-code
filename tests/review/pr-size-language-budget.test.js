@@ -104,12 +104,12 @@ describe("language factors by file extension (sizeCheck / prRequirementChecks)",
 
   it("prRequirementChecks judges the weighted budget and names both raw and budget lines", async () => {
     const run = (stat) => async (_dir, args) => (args[0] === "diff" ? stat : "abc123\x1ffeat: swift\x1f\x1e");
-    const okSize = (await prRequirementChecks({ range: "main...pr", projectDir: "/nowhere", config: {}, run: run("350\t0\tsrc/App.swift\0") })).find((c) => c.id === "size");
+    const okSize = (await prRequirementChecks({ range: "main...pr", projectDir: "/nowhere", config: { method_gates: { pr_size_ceiling: 200 } }, run: run("350\t0\tsrc/App.swift\0") })).find((c) => c.id === "size");
     expect(okSize.ok).toBe(true);
     expect(okSize.detail).toMatch(/\b350\b/);
     expect(okSize.detail).toMatch(/\b175\b/);
 
-    const badSize = (await prRequirementChecks({ range: "main...pr", projectDir: "/nowhere", config: {}, run: run("420\t0\tsrc/App.swift\0") })).find((c) => c.id === "size");
+    const badSize = (await prRequirementChecks({ range: "main...pr", projectDir: "/nowhere", config: { method_gates: { pr_size_ceiling: 200 } }, run: run("420\t0\tsrc/App.swift\0") })).find((c) => c.id === "size");
     expect(badSize.ok).toBe(false);
     expect(badSize.detail).toMatch(/\b420\b/);
     expect(badSize.detail).toMatch(/\b210\b/);
