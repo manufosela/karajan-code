@@ -15,28 +15,50 @@ export function commitsRange(range) {
 /**
  * @param {(args: string[]) => Promise<string>} git the stdout of a git command; throws when it fails
  * @param {string} range
- * @returns {Promise<{sha: string, short: string, parent: string, merge: boolean}[]>} oldest first; a root
+ * @returns {Promise<{sha: string, short: string, parent: string, merge: boolean, extraParents: string[]}[]>} oldest first; a root
  *   commit's parent is the empty tree, a merge's its first parent
  */
 export async function rangeCommits(git, range) {
   const out = await git(["rev-list", "--reverse", "--format=%H %h %P", commitsRange(range)]);
   const rows = out.split("\n").filter((line) => line.trim() && !line.startsWith("commit ")).map((line) => line.trim().split(" "));
   const root = rows.some(([, , parent]) => !parent) ? (await git(["hash-object", "-t", "tree", "/dev/null"])).trim() : null;
-  return rows.map(([sha, short, parent, ...others]) => ({ sha, short, parent: parent || root, merge: others.length > 0 }));
+  return rows.map(([sha, short, parent, ...others]) => ({ sha, short, parent: parent || root, merge: others.length > 0, extraParents: others.slice(1) }));
 }
 
 /**
  * The tree a merge is measured against: git's automatic merge of its parents, conflict markers included, the
  * one `git show --remerge-diff` compares it with. Diffed against it, a clean merge measures 0 lines and one
- * that resolves conflicts, what its resolution introduces. An octopus, which git does not re-merge, is measured
- * against the merge of its first two parents: what the others bring counts as its own.
+ * that resolves conflicts, what its resolution introduces. An octopus, which git does not re-merge, is folded
+ * parent by parent (HU-5759), so none of what its parents bring counts as its own.
  * @param {(args: string[]) => Promise<{exitCode: number, stdout: string, stderr?: string}>} run git, exit code kept
  * @param {string} sha the merge commit
+ * @param {string[]} [extraParents] its third and later parents
  * @returns {Promise<string>} the tree's id
  */
-export async function remergedTree(run, sha) {
+export async function remergedTree(run, sha, extraParents = []) {
+  let side = `${sha}^1`;
+  let next = `${sha}^2`;
+  let tree = await mergedTree(run, sha, side, next);
+  for (const parent of extraParents) {
+    // merge-tree takes commits: one holding the merge so far lets git find the next merge base itself.
+    side = await treeCommit(run, sha, tree, [side, next]);
+    next = parent;
+    tree = await mergedTree(run, sha, side, next);
+  }
+  return tree;
+}
+
+/** A dangling commit of `tree`, never referenced; its own identity, so a machine without one can measure. */
+async function treeCommit(run, sha, tree, parents) {
+  const identity = ["-c", "user.name=kj", "-c", "user.email=kj@localhost"];
+  const res = await run([...identity, "commit-tree", tree, ...parents.flatMap((p) => ["-p", p]), "-m", "kj octopus baseline"]);
+  if (res.exitCode !== 0) throw new Error(`git commit-tree for ${sha} failed: ${(res.stderr || "").trim()}`);
+  return res.stdout.trim();
+}
+
+async function mergedTree(run, sha, ours, theirs) {
   // Unrelated histories too: --remerge-diff re-merges them over an empty base, and so does this.
-  const res = await run(["merge-tree", "--write-tree", "--allow-unrelated-histories", `${sha}^1`, `${sha}^2`]);
+  const res = await run(["merge-tree", "--write-tree", "--allow-unrelated-histories", ours, theirs]);
   const tree = (res.stdout || "").split("\n")[0].trim();
   // Exit 1 is a merge with conflicts: the tree still comes first, its markers in it.
   if (![0, 1].includes(res.exitCode) || !/^[0-9a-f]{40,64}$/.test(tree)) {
