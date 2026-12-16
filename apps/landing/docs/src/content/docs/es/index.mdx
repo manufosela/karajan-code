@@ -80,7 +80,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.55.0: kj vuelve a funcionar en Windows, y kj stage pinta muchas menos mallas (actual)
+### v5.56.0: kj vuelve a editar código en Windows, y el límite de líneas se aplica a cada commit (actual)
+
+En Windows los hooks del Sentinel ya no bloquean todos los Edit y Write, como pasaba en la 5.55.0. El límite de líneas (200 netas de código, 400 de tests) se aplica ahora a cada commit, y una PR entera es un propósito que se mide contra su propio techo, que solo avisa. kj recomienda Linear como tablero, con el HU Board como alternativa.
+
+### v5.55.0: kj vuelve a funcionar en Windows, y kj stage pinta muchas menos mallas
 
 `kj review` y `kj doctor` vuelven a encontrar el checkout principal en Windows: desde la 5.53.0 fallaban en todos los repos porque git y el sistema de ficheros escribían la ruta con separadores distintos. kj stage pinta su escena con una malla por material, los rótulos en un atlas de texturas y la figura del agente como un modelo de Blender con esqueleto.
 
