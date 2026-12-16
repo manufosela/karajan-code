@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { createContactShadow } from '../cast/props.js';
 import { foldable, mergeAdditions } from '../merge-static.js';
+import { patchRoleShader as patchRoles } from '../role-shader.js';
 
 const ROBOT_URL = '/stage/board-only/robot.glb';
 const FIGURE_URL = '/stage/board-only/agent-figure.glb';
@@ -190,54 +191,8 @@ function buildBaton() {
   return baton;
 }
 
-// Three's physical shader lines the role shader replaces, exactly; each must be there (patchRoleShader).
-const ROLE_LINES = {
-  uniforms: 'uniform vec3 diffuse;\nuniform vec3 emissive;\nuniform float roughness;\nuniform float metalness;\n',
-  clearcoat: '\tuniform float clearcoat;\n\tuniform float clearcoatRoughness;\n',
-  diffuse: 'vec4 diffuseColor = vec4( diffuse, opacity );',
-  vertexMain: 'void main() {',
-};
-/** What replaces each of ROLE_LINES in the fragment shader of a body of `n` roles. */
-const roleFragment = (n) => ({
-  uniforms: `uniform vec3 roleColor[ ${n} ];\nuniform vec3 roleEmissive[ ${n} ];\nuniform vec4 roleSurface[ ${n} ];\nvarying float vRole;\n`,
-  clearcoat: '',
-  diffuse: [
-    'int role = int( vRole + 0.5 );',
-    'vec3 diffuse = roleColor[ role ];',
-    'vec3 emissive = roleEmissive[ role ];',
-    'float roughness = roleSurface[ role ].x;',
-    'float metalness = roleSurface[ role ].y;',
-    'float clearcoat = roleSurface[ role ].z;',
-    'float clearcoatRoughness = roleSurface[ role ].w;',
-    ROLE_LINES.diffuse,
-  ].join('\n\t'),
-});
-
-/** `source` with `line` replaced by `by`; throws when three no longer writes `line`. */
-function replaceLine(source, line, by) {
-  if (!source.includes(line)) {
-    throw new Error(`kj stage: three's physical shader no longer has "${line.trim()}", the rigged robot cannot colour its parts`);
-  }
-  return source.replace(line, () => by);
-}
-
-/**
- * Patches a MeshPhysicalMaterial's shader (onBeforeCompile) so each fragment takes its role's colour,
- * roughness, metalness, clearcoat and emissive from `uniforms` (roleColor, roleEmissive, roleSurface),
- * indexed by the vertex attribute `role`.
- * @param {{ vertexShader: string, fragmentShader: string, uniforms: object }} shader
- * @param {object} uniforms
- * @param {{ roles: string[] }} kind the body it colours (the robot's by default); its roles size the uniform arrays.
- */
-export function patchRoleShader(shader, uniforms, kind = KINDS.robot) {
-  const replacement = roleFragment(kind.roles.length);
-  let fragment = shader.fragmentShader;
-  for (const key of Object.keys(replacement)) fragment = replaceLine(fragment, ROLE_LINES[key], replacement[key]);
-  shader.vertexShader = replaceLine(shader.vertexShader, ROLE_LINES.vertexMain,
-    `attribute float role;\nvarying float vRole;\n${ROLE_LINES.vertexMain}\n\tvRole = role;`);
-  shader.fragmentShader = fragment;
-  Object.assign(shader.uniforms, uniforms);
-}
+/** Colours a robot's parts by role (the robot is the default kind); the shader itself lives in role-shader.js. */
+export const patchRoleShader = (shader, uniforms, kind = KINDS.robot) => patchRoles(shader, uniforms, kind);
 
 /** A robot's live look of a part, from its authored `look`. */
 const liveLook = (look) => ({ ...look, color: new THREE.Color(look.color), emissive: new THREE.Color(look.emissive) });
