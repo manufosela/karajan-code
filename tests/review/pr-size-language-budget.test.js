@@ -221,10 +221,10 @@ describe("review gate size check and policy gate with language factors", () => {
     git("add", "src/App.swift", "tests/AppTests.swift");
     seedRagLedger(dir, ["src/App.swift", "tests/AppTests.swift"]);
   };
-  const runGate = async (config) => {
+  const runGate = async (config, flags = { staged: true }) => {
     const logs = [];
     const spy = vi.spyOn(console, "log").mockImplementation((...a) => logs.push(a.join(" ")));
-    const r = await reviewGateCommand({ config: { projectDir: dir, ...config }, flags: { staged: true } });
+    const r = await reviewGateCommand({ config: { projectDir: dir, ...config }, flags });
     spy.mockRestore();
     return { r, said: logs.join("\n") };
   };
@@ -300,6 +300,33 @@ describe("review gate size check and policy gate with language factors", () => {
     expect(denied.r).toMatchObject({ verdict: "rejected", reviewer: "policy" });
     expect(denied.said).toMatch(/\b450\b/);
     expect(denied.said).toMatch(/\b225\b/);
+  });
+
+  // HU-5749 (ADR 0083): on --range the policy max binds each commit, as the size gate does, and the denial names its lines.
+  it("policy gate on --range judges each commit's weighed lines, never the range's sum", async () => {
+    fs.mkdirSync(path.join(dir, ".karajan"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".karajan", "policy.yml"), "version: 1\ninvariants:\n  - { id: loc-budget, kind: diff-threshold, metric: net_lines_added, max: 200, enforcement: deny }\n");
+    fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+    const head = () => git("rev-parse", "HEAD").toString().trim();
+    const commit = (file, count) => {
+      fs.writeFileSync(path.join(dir, "src", file), codeLines(count));
+      git("add", "src");
+      git("commit", "-qm", `${file} ${count}`);
+    };
+
+    const twoOf120 = head();
+    commit("a.js", 120);
+    commit("b.js", 120);
+    seedRagLedger(dir, ["src/a.js", "src/b.js"]);
+    expect((await runGate({}, { range: `${twoOf120}..HEAD` })).r).toMatchObject({ verdict: "approved", reviewer: "codex" });
+
+    // 500 Swift lines weigh 250; the next commit shrinks the range's sum to 200 (100 weighed), under the max.
+    const shrunk = head();
+    commit("App.swift", 500);
+    commit("App.swift", 200);
+    const denied = await runGate({}, { range: `${shrunk}..HEAD` });
+    expect(denied.r).toMatchObject({ verdict: "rejected", reviewer: "policy" });
+    expect(denied.r.issues[0].description).toMatch(/net_lines_added=250\b.*\b500 raw net lines of code weigh 250\b/);
   });
 });
 

@@ -448,10 +448,28 @@ async function prSizeGate({ projectDir, config, range, generated, read }) {
   return over.length ? judgeOversize(budget.block, over) : null;
 }
 
+/** One commit's net lines, raw and weighed by language (HU-5655): the reading both the size gate and the policy judge. */
+async function weighedLines({ range, generated, read }) {
+  const numstat = await read(["-M", "--numstat", "-z"]);
+  return weighedNet(numstat, await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated), generated);
+}
+
+/**
+ * HU-5749 (ADR 0083): the code lines the policy's net_lines_added judges, raw and weighed: the largest commit's,
+ * each one read as prSizeGate reads it (staged, the diff is the commit). A range with no commits adds no lines.
+ * @returns {Promise<{raw: number, budget: number}>}
+ */
+async function largestCommitLines({ projectDir, range, generated, read }) {
+  let largest = null;
+  for (const commit of await budgetedCommits({ projectDir, range, generated, read })) {
+    const { codeNet, codeBudget } = await weighedLines(commit);
+    if (largest === null || codeBudget > largest.budget) largest = { raw: codeNet, budget: codeBudget };
+  }
+  return largest ?? { raw: 0, budget: 0 };
+}
+
 /** One commit's diff against the budget: what it says on the way and the limits it crosses, named by its label. */
 async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource }, { range, generated, read, label }) {
-  const numstat = await read(["-M", "--numstat", "-z"]);
-  const linesOf = await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated);
   // KJC-BUG-0205: the budget caps CODE growth, so generated output and human
   // documentation are exempt — the same rule CI applies. Counting everything
   // here warned 234 lines on a doc-only PR that CI counted at 104, and two
@@ -459,7 +477,7 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   // KJC-BUG-0434: measured NET, as CI and the policy's net_lines_added do — a rewrite in place is not growth.
   // HU-5525: code and tests apart, each against its own limit.
   // HU-5655: the limits judge the lines weighed by language; the message names both.
-  const { codeNet, testNet, codeBudget, testBudget, exempt } = weighedNet(numstat, linesOf, generated);
+  const { codeNet, testNet, codeBudget, testBudget, exempt } = await weighedLines({ range, generated, read });
   const code = `${label}${codeNet} net lines of code${budgetNote(codeNet, codeBudget)}`;
   // Said out loud: an exemption nobody sees is indistinguishable from a gate
   // that is not looking.
@@ -564,17 +582,16 @@ async function policyGate({ projectDir, diff, pol, changedFiles, std, range, che
   // KJC-BUG-0208: el mismo modulo que decide el presupuesto decide el metrico
   // del invariante. Sumar aqui el numstat entero daba dos cifras para la misma
   // regla en dos lineas seguidas del mismo comando.
-  const numstat = await read(["-M", "--numstat", "-z"]);
   // HU-5525: the policy's net_lines_added is the code budget.
   // HU-5655: the invariant judges the lines weighed by language; its reasons name both numbers.
-  const { codeNet, codeBudget } = weighedNet(numstat, await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated), generated);
+  // HU-5749 (ADR 0083): on a range, the largest commit's, as the size gate judges each; the rest stays range-wide.
+  const lines = await largestCommitLines({ projectDir, range, generated, read });
   const gate = evaluatePolicyGate({
-    policy: pol.policy, errors: pol.errors, files: changedFiles, netLinesAdded: codeBudget,
+    policy: pol.policy, errors: pol.errors, files: changedFiles, netLinesAdded: lines.budget,
     diffHashValue: diffHash(diff),
     recordException: (entry) => recordPolicyException({ projectDir, entry }),
     standingExceptions: std.standing,
   });
-  const lines = { raw: codeNet, budget: codeBudget };
   gate.denials = annotateBudgetViolations(gate.denials, pol.policy, lines);
   gate.warns = annotateBudgetViolations(gate.warns, pol.policy, lines);
   // ADR 0009 (KJC-BUG-0161): la exención ESTRUCTURAL del supervisor — un
