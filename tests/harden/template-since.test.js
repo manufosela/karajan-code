@@ -42,7 +42,7 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 // the hash pinned here: a judge older than that release cannot render the new template.
 describe("TEMPLATE_SINCE", () => {
   it.each([["pre-push", "5.41.0", "d1a79ab508d60d38098fe2f01c8efce51d1586ed63f5d3fea97fbfa08d51fd12"],
-    ["pre-commit", "5.54.0", "10e3081d84998ae8693f0978c71e509f5e3bb962d2ef1b83d1a6e46b8b5c4846"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
+    ["pre-commit", "5.55.0","b97a8443010898bf12a3142b21c7ea1ae67de9a7995bb15597521c7b1ca8fe55"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
     expect(sha256(renderCanonicalHook(hook, {}))).toBe(hash);
   });
@@ -67,7 +67,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
   });
 
   it.each([
-    ["the judges run the kj that ships it", [5, 54, 0]],
+    ["the judges run the kj that ships it", [5, 55, 0]],
     ["the base has no judge workflows", null],
   ])("writes the new template when %s", async (_, judgeVersion) => {
     await installHooks({ projectDir: repo, cmds: OLD });
