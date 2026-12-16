@@ -22,14 +22,13 @@ import { TYPING_YAW, accentOf, codeScrollAt, strayKeys, typingAt, visitKey, with
 import { createCup } from './cast/coffee-cart.js';
 import { hostsAtDesks, inHand } from './coffee.js';
 import { onFloor } from './idle-waits.js';
+import { HALO_Y, createHologram } from './hologram.js';
 
 // The robot is 3.5 m tall before scaling; a subagent is a dwarf (KJC-TSK-1435).
 const DWARF = 0.55;
 // KJC-TSK-1598: a host is a little bigger than everyone else.
 const SIZE = { subagent: DWARF, host: HOST_SCALE };
 const scaleOf = (worker) => SCALE.crew * (SIZE[worker.role] ?? 1);
-// Just over the helmet, in the robot's own frame.
-const HALO_Y = 3.75;
 
 /** KJC-TSK-1435 (ADR 0048): the host's name in its colour on its chest. Never a third-party logo. */
 function badge(name, accent) {
@@ -66,44 +65,6 @@ export function dispose(robot) {
   robot.root.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose?.(); });
 }
 
-/** KJC-TSK-1601: what the hologram shows, drawn once in light on a see-through canvas. */
-function glyphTexture(glyph, color) {
-  const canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
-  const ctx = canvas.getContext('2d');
-  ctx.font = '700 170px system-ui, "Noto Color Emoji", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.shadowColor = `#${color.toString(16).padStart(6, '0')}`;
-  ctx.shadowBlur = 28;
-  ctx.fillStyle = ctx.shadowColor;
-  ctx.fillText(glyph, 128, 140);
-  // Scan lines, as a projection has.
-  ctx.globalCompositeOperation = 'destination-out';
-  for (let y = 0; y < 256; y += 6) ctx.fillRect(0, y, 256, 2);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-/**
- * KJC-TSK-1601 (the maintainer, 2026-11-13): over a host's head, instead of a halo, a hologram of
- * `glyph` in `color` on a small base of light, with its beam; agents-floor.js turns it slowly.
- */
-function hologram(glyph, color) {
-  const group = new THREE.Group();
-  group.position.y = HALO_Y;
-  const light = { color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.05, 32), new THREE.MeshBasicMaterial({ ...light, opacity: 0.9 }));
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.28, 0.9, 32, 1, true), new THREE.MeshBasicMaterial({ ...light, opacity: 0.12, side: THREE.DoubleSide }));
-  beam.position.y = 0.47;
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({
-    map: glyphTexture(glyph, color), transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-  }));
-  face.position.y = 0.6;
-  group.add(base, beam, face);
-  return group;
-}
-
 /** A worker's robot, as the floor draws it (KJC-TSK-1618: the legend's portraits too). */
 export function robotFor(worker, avatar, me) {
   // KJC-TSK-1569 (ADR 0056): in the colour its owner gave its role, with its owner's backpack.
@@ -116,7 +77,7 @@ export function robotFor(worker, avatar, me) {
   // hologram of it over its head.
   if (worker.role === 'host') {
     const color = hostColor(worker, avatar);
-    robot.hologram = hologram(hologramOf(worker, avatar, me), color);
+    robot.hologram = createHologram(hologramOf(worker, avatar, me), color);
     robot.hover.add(badge(chestOf(worker, avatar), color), robot.hologram);
     robot.lift = HOST_SCALE;
   }
