@@ -59,7 +59,7 @@ export const tools = [
         format: { type: "string", enum: ["text", "json"] },
         trace: { type: "boolean", description: "Show chronological trace of all pipeline stages" },
         currency: { type: "string", enum: ["usd", "eur"], description: "Display costs in this currency" },
-        pgTask: { type: "string", description: "Filter reports by Planning Game card ID (e.g., KJC-TSK-0042)" },
+        pgTask: { type: "string", description: "Only with the optional Planning Game integration enabled: filter reports by its card ID" },
         kjHome: { type: "string" }
       }
     }
@@ -124,7 +124,7 @@ export const tools = [
   },
   {
     name: "kj_discover",
-    description: "Analyze a task for gaps, ambiguities, and missing information before execution. Returns a verdict (ready/needs_validation) with structured gap list. Can read task details from Planning Game if pgTask is provided.",
+    description: "Analyze a task for gaps, ambiguities, and missing information before execution. Returns a verdict (ready/needs_validation) with structured gap list. With the optional Planning Game integration enabled, pgTask adds that card's details.",
     inputSchema: {
       type: "object",
       properties: {
@@ -132,8 +132,8 @@ export const tools = [
         taskFile: { type: "string", description: "Alternative to `task`: path to a .md/text file." },
         mode: { type: "string", enum: ["gaps", "momtest", "wendel", "classify", "jtbd"], description: "Discovery mode: gaps (default), momtest (Mom Test questions), wendel (behavior change checklist), classify (START/STOP/DIFFERENT), or jtbd (Jobs-to-be-Done)" },
         context: { type: "string", description: "Additional context for the analysis (e.g., research output)" },
-        pgTask: { type: "string", description: "Planning Game card ID (e.g., KJC-TSK-0042). If provided, fetches full card details as additional context." },
-        pgProject: { type: "string", description: "Planning Game project ID. Required when pgTask is used." },
+        pgTask: { type: "string", description: "Only with the optional Planning Game integration enabled: Planning Game card ID. If provided, fetches full card details as additional context." },
+        pgProject: { type: "string", description: "Only with the optional Planning Game integration enabled: Planning Game project ID. Required when pgTask is used." },
         projectDir: { type: "string", description: "Absolute path to the project directory" },
         kjHome: { type: "string" }
       }
@@ -174,7 +174,7 @@ export const tools = [
         action: { type: "string", enum: ["create", "update", "list", "get"], description: "Action to perform" },
         title: { type: "string", description: "HU title (required for create)" },
         acceptanceCriteria: { type: "string", description: "Acceptance criteria, one per line" },
-        ref: { type: "string", description: "Id of this card's replica in the external tracker (Planning Game, Jira, Linear...)" },
+        ref: { type: "string", description: "Id of this card's replica in the external tracker (Linear, Jira, GitHub Issues...)" },
         tier: { type: "string", enum: ["trivial", "standard", "deep"], description: "How much model the card needs, judged as you plan it (for create): kj code writes it with that model" },
         tierReason: { type: "string", description: "Why that tier, in a few words (for create)" },
         huId: { type: "string", description: "HU ID (required for update/get)" },
