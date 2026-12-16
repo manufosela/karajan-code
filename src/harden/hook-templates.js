@@ -7,7 +7,7 @@
  * the project's NATIVE commands (from `cmds`), only when present. No npm/Node
  * is imposed on non-JS repos. See docs/specs/quality-harness.md §5.
  */
-import { rootLintSteps, rootTestSteps, toolStep } from "./root-steps.js";
+import { rootLintSteps, rootTestSteps, toolStep, UNSTAGED_GUARD } from "./root-steps.js";
 
 // KJC-TSK-1076: exported so the third-party PR checks apply the same rules.
 export const CONVENTIONAL_TYPES = "feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert";
@@ -267,9 +267,11 @@ export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention 
   switch (hook) {
     case "pre-commit": {
       const lines = [...baseBranchGuard(baseBranch), ...identityGuard("pre-commit"), "# Lint + format the working tree with the project's native tools."];
-      if (cmds.lint) lines.push(...toolStep("lint", cmds.lint, "lint failed"));
-      if (cmds.format) lines.push(...toolStep("format", cmds.format, "format check failed"));
-      if (cmds.roots) lines.push(...rootLintSteps(cmds));
+      const checks = { warnOnUnstaged: has("5.56.0") };
+      if (checks.warnOnUnstaged) lines.push(...UNSTAGED_GUARD);
+      if (cmds.lint) lines.push(...toolStep("lint", cmds.lint, "lint failed", checks));
+      if (cmds.format) lines.push(...toolStep("format", cmds.format, "format check failed", checks));
+      if (cmds.roots) lines.push(...rootLintSteps(cmds, checks));
       else if (!cmds.lint && !cmds.format) lines.push("# (no lint/format command detected for this stack)");
       lines.push(
         "# KJC-BUG-0164: attribution is surface EVERYWHERE — the staged diff's",

@@ -21,7 +21,7 @@ const TWO_ROOTS = {
 describe("HU-4036: a single root renders the hooks of today", () => {
   const py = { lint: "ruff check .", format: "ruff format --check .", test: "pytest" };
   it.each([
-    ["pre-commit", py, "c97d8f5307271bc38637faf4abc351534a3e991da6e18f66511868bbf0566cae"],
+    ["pre-commit", py, "74eb39c26a04eaa0a20bbbb60761223c42b2f2c15a42ce9ad00990ac4293bdd2"],
     ["pre-push", py, "68d6c91e015c7a0495deb3959bc9995afa38b281b9bf6a035ce52227183d95b0"],
     ["pre-push", { testSkippedByCi: true }, "e00817240d78e9d98f2077ccbd6456f54e85179d65c53779c762246efece374a"],
   ])("%s %j is byte-identical", (hook, cmds, golden) => expect(sha(hookBody(hook, cmds, { baseBranch: "main" }))).toBe(golden));
@@ -43,7 +43,7 @@ describe("HU-4036: the rendered steps of a multi-root repo", () => {
 
   it("a pinned step replaces the per-root steps of its kind", () => {
     const body = hookBody("pre-commit", { lint: "my-lint", ...TWO_ROOTS });
-    expect(body).toContain("my-lint || { echo 'kj harden: lint failed'; exit 1; }");
+    expect(body).toContain("my-lint || kj_check_failed 'lint failed'");
     expect(body).not.toContain("echo mobile ");
     expect(body).toContain(log("root-fmt"));
     expect(hookBody("pre-push", { test: "my-test", ...TWO_ROOTS })).not.toContain(log("mobile-test"));
