@@ -10,6 +10,9 @@
  *                      env var, or the one declared in board.token_env).
  * Detection is presence-based and format-agnostic (the MCP config files
  * are scanned as text) — v1 verifies a path exists, not connectivity.
+ * Offered boards (HU-5775): Linear first (recommended), then the HU Board
+ * (fallback without Linear), then other external boards. The Planning Game
+ * is ad hoc: never offered, only verified when a project declares it.
  */
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
@@ -44,23 +47,30 @@ function mcpConfigsMention(slug, projectDir, home, env) {
   return null;
 }
 
+/** How an external board is reachable from here, or null. */
+function detectionHint(slug, projectDir, home, env) {
+  const token = TOKEN_CONVENTIONS[slug].find((k) => env[k]);
+  if (token) return `token ${token}`;
+  return mcpConfigsMention(slug, projectDir, home, env) ? "MCP detected" : null;
+}
+
 /**
- * Boards reachable from this machine (KJC-TSK-0709): the bundled HU Board
- * always; planning-game / external candidates when their MCP appears in a
- * host config or a conventional token is exported. Presence-based, like
- * verifyBoardAccess — an OPTION list, not a connectivity check.
+ * Boards reachable from this machine (KJC-TSK-0709), in the order they are
+ * offered. Presence-based, like verifyBoardAccess — an OPTION list, not a
+ * connectivity check.
  */
 export function detectAvailableBoards({ projectDir = process.cwd(), env = process.env, home = os.homedir() } = {}) {
-  const boards = [{ value: "hu-board", label: "HU Board (bundled, zero setup)" }];
-  if (mcpConfigsMention("planning-game", projectDir, home, env)) {
-    boards.push({ value: "planning-game", label: "Planning Game (MCP detected)" });
+  const linear = [];
+  const others = [];
+  for (const slug of Object.keys(TOKEN_CONVENTIONS)) {
+    const hint = detectionHint(slug, projectDir, home, env);
+    if (!hint) continue;
+    const value = `external:${slug}`;
+    if (slug === "linear") linear.push({ value, label: `Linear (recommended, ${hint})` });
+    else others.push({ value, label: `${slug} (${hint})` });
   }
-  for (const [slug, envs] of Object.entries(TOKEN_CONVENTIONS)) {
-    const token = envs.find((k) => env[k]);
-    if (token) boards.push({ value: `external:${slug}`, label: `${slug} (token ${token})` });
-    else if (mcpConfigsMention(slug, projectDir, home, env)) boards.push({ value: `external:${slug}`, label: `${slug} (MCP detected)` });
-  }
-  return boards;
+  const huBoard = { value: "hu-board", label: "HU Board (bundled, for projects without Linear)" };
+  return [...linear, huBoard, ...others];
 }
 
 export function verifyBoardAccess({ config = {}, projectDir = process.cwd(), env = process.env, home = os.homedir() } = {}) {
