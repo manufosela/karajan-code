@@ -83,7 +83,7 @@ export function mergeByMaterial(root) {
 const textured = (material) => Object.values(material).some((value) => value?.isTexture === true);
 
 /** A fold writes its own vertex colours, so a material that already reads them (colour or alpha) is never folded. */
-const foldable = (m, keep) => !Array.isArray(m) && !keep.includes(m) && m.type === 'MeshStandardMaterial' && !m.transparent && !m.vertexColors && !textured(m);
+export const foldable = (m, keep) => !Array.isArray(m) && !keep.includes(m) && m.type === 'MeshStandardMaterial' && !m.transparent && !m.vertexColors && !textured(m);
 
 /** The serialised fields a fold may change: the material's identity and its colour. */
 const UNLOOKED = new Set(['uuid', 'name', 'color']);
