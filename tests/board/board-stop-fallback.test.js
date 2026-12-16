@@ -62,6 +62,8 @@ afterEach(() => {
 });
 
 const BOARD_VERSION = JSON.stringify({ version: "1.0.0", boot_time: "2026-01-01T00:00:00.000Z" });
+const SERVER = join(import.meta.dirname, "../../packages/hu-board/src/server.js");
+const terms = () => killCalls.filter((c) => c.sig === "SIGTERM").map((c) => c.pid);
 
 function fakeReq() {
   return { on: () => {}, end: () => {}, write: () => {}, destroy: () => {} };
@@ -108,6 +110,19 @@ function mockHttpError() {
   });
 }
 
+// A board listening on `host` alone (IPv6-only on ::1): any other host refuses the connection.
+function mockBoardOnlyOn(host) {
+  httpRequest.mockImplementation((opts, cb) => {
+    if (opts.host === host) {
+      replyWith(cb, 200, opts.path === "/api/version" ? BOARD_VERSION : "{}");
+      return fakeReq();
+    }
+    const handlers = {};
+    setImmediate(() => handlers.error?.(new Error("ECONNREFUSED")));
+    return { ...fakeReq(), on: (ev, fn) => { handlers[ev] = fn; } };
+  });
+}
+
 describe("stopBoard — three-step fallback", () => {
   it("strategy 1: live PID in the file → SIGTERM via PID, reports via:pidfile", async () => {
     writeFileSync(join(tmpHome, "hu-board.pid"), "12345");
@@ -137,10 +152,29 @@ describe("stopBoard — three-step fallback", () => {
   it("strategy 3: API endpoint unavailable (old build) → port-occupant SIGTERM, reports via:port-occupant", async () => {
     mockOldBoardNoShutdown();
     portOccupant.mockResolvedValue({ port: 4000, pid: 7777, command: "node", raw: "" });
+    const readCommandLine = vi.fn().mockResolvedValue(`/usr/bin/node ${SERVER}`);
     const { stopBoard } = await import("../../src/commands/board.js");
-    const result = await stopBoard({ port: 4000 });
+    const result = await stopBoard({ port: 4000, readCommandLine });
     expect(result).toMatchObject({ wasRunning: true, pid: 7777, via: "port-occupant" });
+    expect(readCommandLine).toHaveBeenCalledWith(7777);
     expect(killCalls.some((c) => c.pid === 7777 && c.sig === "SIGTERM")).toBe(true);
+  });
+
+  const notProven = (host) => `something listens on ${host}:4000 but kj cannot confirm it is the HU Board: not stopped`;
+  const notSeen = (host) => `kj cannot look up what listens on ${host}:4000: not stopped`;
+  it.each([
+    ["a foreign process on 127.0.0.1 while the board answers on ::1", "::1", async () => ({ pid: 7777 }), "/usr/bin/node /srv/other/server.js", notProven],
+    ["an editor on the board file", "127.0.0.1", async () => ({ pid: 7777 }), `vim ${SERVER}`, notProven],
+    ["an occupant with no visible pid", "127.0.0.1", async () => ({ pid: null }), `/usr/bin/node ${SERVER}`, notProven],
+    ["no occupant found", "127.0.0.1", async () => null, `/usr/bin/node ${SERVER}`, notSeen],
+    ["a failed lookup", "127.0.0.1", async () => { throw new Error("lsof missing"); }, `/usr/bin/node ${SERVER}`, notSeen],
+  ])("strategy 3, %s: nothing is killed and it is unconfirmed, never 'not running' (HU-5770)", async (_name, bind, lookup, line, message) => {
+    mockOldBoardNoShutdown();
+    portOccupant.mockImplementation(lookup);
+    const { stopBoard } = await import("../../src/commands/board.js");
+    const result = await stopBoard({ port: 4000, bind, readCommandLine: vi.fn().mockResolvedValue(line) });
+    expect(result).toEqual({ ok: false, unconfirmed: true, error: message(bind) });
+    expect(terms()).toEqual([]);
   });
 
   it("nothing running anywhere → wasRunning:false, no kill calls", async () => {
@@ -170,5 +204,90 @@ describe("stopBoard — three-step fallback", () => {
     expect(killCalls.filter((c) => c.sig === "SIGTERM")).toHaveLength(0);
     expect(portOccupant).not.toHaveBeenCalled();
     expect(httpRequest.mock.calls.some(([o]) => o.method === "POST")).toBe(false);
+  });
+});
+
+describe("stopBoard — bound to one non-loopback address (KJC-BUG-0693)", () => {
+  async function stopAt(bind, listener, commandLine = "") {
+    mockHttpError();
+    const { stopBoard } = await import("../../src/commands/board.js");
+    const findListener = vi.fn().mockResolvedValue(listener);
+    const readCommandLine = vi.fn().mockResolvedValue(commandLine);
+    const result = await stopBoard({ port: 4321, bind, findListener, readCommandLine });
+    return { result, findListener };
+  }
+
+  it("stops the board daemon listening on that address", async () => {
+    const { result, findListener } = await stopAt("100.64.0.7", { pid: 4242 }, `/usr/bin/node ${SERVER}`);
+    expect(findListener).toHaveBeenCalledWith("100.64.0.7", 4321);
+    expect(result).toEqual({ ok: true, wasRunning: true, pid: 4242, via: "address-occupant" });
+    expect(terms()).toEqual([4242]);
+  });
+
+  // startBoard spawns the daemon with process.execPath, and that binary is not always called node.
+  it.each([
+    ["nodejs, as Debian names node", "/usr/bin/nodejs", undefined],
+    ["kj's own node binary, whatever its file name", "/opt/runtimes/bin/node22-lts", "/opt/runtimes/bin/node22-lts"],
+  ])("stops the board daemon run by %s", async (_name, executable, execPath) => {
+    const realExecPath = process.execPath;
+    process.execPath = execPath ?? realExecPath;
+    try {
+      const { result } = await stopAt("100.64.0.7", { pid: 4242 }, `${executable} ${SERVER}`);
+      expect(result).toEqual({ ok: true, wasRunning: true, pid: 4242, via: "address-occupant" });
+      expect(terms()).toEqual([4242]);
+    } finally {
+      process.execPath = realExecPath;
+    }
+  });
+
+  it.each([
+    ["a foreign server", { pid: 4242 }, "/usr/bin/node /srv/other/server.js"],
+    ["an editor on the board file", { pid: 4242 }, `vim ${SERVER}`],
+    ["another binary, not node nor kj's own, on the board file", { pid: 4242 }, `/opt/runtimes/bin/node22-lts ${SERVER}`],
+    ["a listener with no visible pid", { pid: null }, ""],
+    ["a failed lookup", { unknown: true }, ""],
+  ])("never stops %s and does not say it was not running", async (_name, listener, commandLine) => {
+    const { result } = await stopAt("100.64.0.7", listener, commandLine);
+    expect(result).toMatchObject({ ok: false, unconfirmed: true });
+    expect(result).not.toHaveProperty("wasRunning");
+    expect(terms()).toEqual([]);
+  });
+
+  it("nothing listening there → wasRunning:false", async () => {
+    const { result } = await stopAt("100.64.0.7", null);
+    expect(result).toEqual({ ok: true, wasRunning: false });
+  });
+
+  it.each([
+    ["127.0.0.1", "127.0.0.1"], ["localhost", "localhost"], ["::1", "::1"], ["0.0.0.0", "127.0.0.1"], ["::", "127.0.0.1"],
+  ])("bind %s keeps the loopback path, asked at %s", async (bind, host) => {
+    const { result, findListener } = await stopAt(bind, { pid: 4242 });
+    expect(result).toEqual({ ok: true, wasRunning: false });
+    expect(findListener).not.toHaveBeenCalled();
+    expect(httpRequest.mock.calls.map(([o]) => o.host)).toEqual([host]);
+  });
+
+  it("a board listening only on ::1, with no pid file, is shut down there", async () => {
+    mockBoardOnlyOn("::1");
+    const { stopBoard } = await import("../../src/commands/board.js");
+    const result = await stopBoard({ port: 4321, bind: "::1" });
+    expect(result).toEqual({ ok: true, wasRunning: true, pid: null, via: "api" });
+    expect(httpRequest.mock.calls.filter(([o]) => o.method === "POST").map(([o]) => o.host)).toEqual(["::1"]);
+  });
+
+  it("boardCommand passes bind on, and reports the unconfirmed stop with a non-zero exit", async () => {
+    mockHttpError();
+    const findListener = vi.fn().mockResolvedValue({ unknown: true });
+    vi.doMock("../../src/utils/port-occupant.js", () => ({ getAddressListener: findListener, getPortOccupant: portOccupant }));
+    const { boardCommand } = await import("../../src/commands/board.js");
+    const logger = { info: vi.fn(), error: vi.fn() };
+    const before = process.exitCode;
+    await boardCommand({ action: "stop", port: 4321, bind: "100.64.0.7", logger });
+    expect(process.exitCode).toBe(1);
+    process.exitCode = before;
+    expect(findListener).toHaveBeenCalledWith("100.64.0.7", 4321);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("not stopped"));
+    expect(logger.info).not.toHaveBeenCalled();
+    vi.doUnmock("../../src/utils/port-occupant.js");
   });
 });

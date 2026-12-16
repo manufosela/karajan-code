@@ -4,7 +4,8 @@ import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, real
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { huCommand } from "../../src/commands/hu.js";
+import { backlogPlan, huCommand } from "../../src/commands/hu.js";
+import { savePlan } from "../../src/plan/plan-store.js";
 
 const ORIG_CWD = process.cwd();
 const CARD_FILE_RE = /(^|[/\\])HU-7\.(md|lock(\.[^/\\]+)*)$/;
@@ -42,6 +43,13 @@ async function seedLocalCard(id = "HU-7", status = "running") {
   await huCommand({ config: { projectDir: repo }, action: "add", args: [`MARKER_CARD_${id}`], flags: { id, json: true }, deps: localDeps() });
   if (status !== "pending") await move(id, status, { flags: { json: true } });
   clearOutput();
+}
+
+// HU-5771: kj hu add refuses these ids now; a plan file can still carry one.
+async function seedHostileCard(id) {
+  const plan = await backlogPlan(repo);
+  plan.hus.push({ id: `hu_hostile_${plan.hus.length}`, short_id: id, title: `MARKER_CARD_${id}`, status: "running" });
+  await savePlan(repo, plan);
 }
 
 function traceDirsAndCardOps(notebooksDir) {
@@ -310,9 +318,9 @@ describe("kj hu move <id> done removes the card notebook (HU-5720)", () => {
     plant(repo, ".karajan/parent-escaped.md", "MARKER_PARENT_ESCAPED\n");
     const outsideId = relative(notebooks(), join(outside, "escaped"));
 
-    await seedLocalCard(outsideId, "running");
+    await seedHostileCard(outsideId);
     await move(outsideId, "done");
-    await seedLocalCard("../parent-escaped", "running");
+    await seedHostileCard("../parent-escaped");
     await move("../parent-escaped", "done");
 
     expect([readFileSync(join(outside, "escaped.md"), "utf8"), readdirSync(outside), readFileSync(join(repo, ".karajan", "parent-escaped.md"), "utf8"), process.cwd()])

@@ -6,7 +6,8 @@ import { spawn } from "node:child_process";
 import { getKarajanHome } from "../utils/paths.js";
 import { projectSlug as slugOfDir } from "../plan/plan-store.js";
 import { mainCheckout } from "../utils/main-checkout.js";
-import { getPortOccupant } from "../utils/port-occupant.js";
+import { getAddressListener, getPortOccupant } from "../utils/port-occupant.js";
+import { runCommand } from "../utils/process.js";
 
 const BOARD_DIR = path.resolve(import.meta.dirname, "../../packages/hu-board");
 const PID_FILE = path.join(getKarajanHome(), "hu-board.pid");
@@ -318,6 +319,55 @@ export async function startBoard(desiredPort = 4000, opts = {}) {
   };
 }
 
+/** Loopback and wildcard binds: the board takes loopback requests without the token, at probeHost(bind). */
+const LOCAL_BINDS = new Set(["127.0.0.1", "localhost", "::1", "0.0.0.0", "::", ""]);
+
+async function readProcessCommandLine(pid) {
+  if (process.platform === "linux") {
+    return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim();
+  }
+  const res = await runCommand("ps", ["-ww", "-o", "args=", "-p", String(pid)]);
+  return res.stdout?.trim() ?? "";
+}
+
+/**
+ * True only for `<node> <BOARD_DIR>/src/server.js`, the daemon startBoard spawns with process.execPath:
+ * that very binary, whatever its name, or one called node or nodejs (Debian's) for another install.
+ */
+function isBoardCommandLine(line) {
+  const script = ` ${path.join(BOARD_DIR, "src/server.js")}`;
+  if (!line.endsWith(script)) return false;
+  const executable = line.slice(0, -script.length);
+  return executable === process.execPath || /(^|[\\/])node(js)?(\.exe)?$/.test(executable);
+}
+
+/**
+ * KJC-BUG-0693, HU-5770: `listener` is SIGTERMed only when its command line proves it is the board
+ * daemon. Anything else, or a pid kj cannot see, is never killed: it is reported unconfirmed.
+ */
+async function stopListenerIfBoard(listener, { where, via, readCommandLine = readProcessCommandLine }) {
+  const { pid } = listener;
+  try {
+    if (pid && isBoardCommandLine(await readCommandLine(pid))) {
+      process.kill(pid, "SIGTERM");
+      return { ok: true, wasRunning: true, pid, via };
+    }
+  } catch { /* unreadable or unkillable: reported as unconfirmed below */ }
+  const found = listener.unknown ? `kj cannot look up what listens on ${where}`
+    : `something listens on ${where} but kj cannot confirm it is the HU Board`;
+  return { ok: false, unconfirmed: true, error: `${found}: not stopped` };
+}
+
+/**
+ * KJC-BUG-0693: a board bound to one non-loopback address answers nothing on 127.0.0.1, and its
+ * API wants the token. So it is found at OS level and stopped only when its command line proves it.
+ */
+async function stopBoundBoard({ bind, port, findListener = getAddressListener, readCommandLine }) {
+  const listener = await findListener(bind, port);
+  if (!listener) return { ok: true, wasRunning: false };
+  return stopListenerIfBoard(listener, { where: `${bind}:${port}`, via: "address-occupant", readCommandLine });
+}
+
 export async function stopBoard(opts = {}) {
   const { port = 4000 } = opts;
   // Path 1: live PID in the file → straight SIGTERM. Pre-v2.7.5
@@ -332,16 +382,19 @@ export async function stopBoard(opts = {}) {
     return { ok: true, wasRunning: true, pid, via: "pidfile" };
   }
   fs.rmSync(PID_FILE, { force: true });
+  if (!LOCAL_BINDS.has(opts.bind ?? "")) return stopBoundBoard({ ...opts, port });
 
   // HU-4111: paths 2 and 3 act on whatever holds the port, so first prove
   // it is a HU Board. A foreign server on :4000 is never shut down or killed.
-  if (!(await isHuBoard(port))) return { ok: true, wasRunning: false };
+  // KJC-BUG-0693: asked where the bind answers, so a board on ::1 alone is found too.
+  const host = probeHost(opts.bind);
+  if (!(await isHuBoard(port, host))) return { ok: true, wasRunning: false };
 
   // Path 2: HTTP-ask the server to exit cleanly. Works for any
   // running server that has the /api/board/shutdown endpoint —
   // even when there's no PID file, no process tree to walk, etc.
   const shutdownUrl = `/api/board/shutdown`;
-  const shutdownOk = await postBoardShutdown(port, shutdownUrl);
+  const shutdownOk = await postBoardShutdown(port, shutdownUrl, host);
   if (shutdownOk) {
     return { ok: true, wasRunning: true, pid: null, via: "api" };
   }
@@ -350,25 +403,20 @@ export async function stopBoard(opts = {}) {
   // down. Find its PID via lsof / ss / netstat and SIGTERM it.
   // Works against truly old servers that don't have the shutdown
   // endpoint, with the cost of one extra subprocess call.
-  try {
-    const occupant = await getPortOccupant(port);
-    if (occupant?.pid) {
-      try { process.kill(occupant.pid, "SIGTERM"); } catch { /* gone */ }
-      return { ok: true, wasRunning: true, pid: occupant.pid, via: "port-occupant" };
-    }
-  } catch { /* lsof not installed etc — fall through */ }
-
-  return { ok: true, wasRunning: false };
+  // HU-5770: the lookup is by port alone (with the board on ::1 it can find
+  // a process on 127.0.0.1), so only a pid proven to be the board is killed.
+  const occupant = (await getPortOccupant(port).catch(() => null)) ?? { unknown: true };
+  return stopListenerIfBoard(occupant, { where: `${host}:${port}`, via: "port-occupant", readCommandLine: opts.readCommandLine });
 }
 
 /**
- * HU-4111: true only when `port` answers GET /api/version with the board's
+ * HU-4111: true only when `host:port` answers GET /api/version with the board's
  * JSON shape ({ version, boot_time }). Any other server, error or timeout → false.
  */
-function isHuBoard(port, timeoutMs = 750) {
+function isHuBoard(port, host, timeoutMs = 750) {
   return new Promise((resolve) => {
     const req = http.request(
-      { host: '127.0.0.1', port, path: '/api/version', method: 'GET', timeout: timeoutMs },
+      { host, port, path: '/api/version', method: 'GET', timeout: timeoutMs },
       (res) => {
         let body = '';
         res.on('data', (chunk) => { body += chunk; });
@@ -392,10 +440,10 @@ function isHuBoard(port, timeoutMs = 750) {
  * when the server acks (and is presumably exiting); false on any
  * error so the caller falls through to the next strategy.
  */
-function postBoardShutdown(port, urlPath, timeoutMs = 750) {
+function postBoardShutdown(port, urlPath, host, timeoutMs = 750) {
   return new Promise((resolve) => {
     const req = http.request(
-      { host: '127.0.0.1', port, path: urlPath, method: 'POST', timeout: timeoutMs,
+      { host, port, path: urlPath, method: 'POST', timeout: timeoutMs,
         headers: { 'Content-Type': 'application/json', 'Content-Length': '2' } },
       (res) => {
         const ok = res.statusCode >= 200 && res.statusCode < 400;
@@ -520,8 +568,11 @@ export async function boardCommand({ action = "start", port = 4000, bind = "127.
       return result;
     }
     case "stop": {
-      const result = await stopBoard({ port });
-      if (result.wasRunning) {
+      const result = await stopBoard({ port, bind });
+      if (result.unconfirmed) {
+        logger.error(result.error);
+        process.exitCode = 1;
+      } else if (result.wasRunning) {
         const pidPart = result.pid ? ` (PID ${result.pid})` : "";
         const viaPart = result.via && result.via !== "pidfile" ? ` [via ${result.via}]` : "";
         logger.info(`HU Board stopped${pidPart}${viaPart}`);

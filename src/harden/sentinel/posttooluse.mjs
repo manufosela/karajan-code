@@ -142,7 +142,9 @@ process.stdin.on("end", () => {
     // KJC-TSK-1888 (ADR 0073): a board's MCP that shows the replica In Progress (or later) clears it.
     // Read structurally: a failed call clears nothing, and only ONE object carrying both the id
     // and its own moved status counts (a parent's or sibling's status never does).
-    const MOVED = new Set(["in progress", "in_progress", "started", ...CLOSING]);
+    // HU-5703: in review is later too (PR open, review fixes asked).
+    const MOVED = new Set(["in progress", "in_progress", "started", "in review", "in_review", "in-review", "review", ...CLOSING]);
+    const isMoved = (status) => MOVED.has(String(status).toLowerCase());
     const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
     // A failed level fails the whole answer (null); {content:[parts]} wrapped again is
     // unwrapped up to three levels, as sourcesOf does (KJC-BUG-0440).
@@ -155,20 +157,21 @@ process.stdin.on("end", () => {
       return nested.includes(null) ? null : nested.flat();
     };
     // Returns true when a failure sits anywhere in the walked value: then the answer proves nothing.
-    const collectMoved = (value, ids) => {
-      if (Array.isArray(value)) return value.map((v) => collectMoved(v, ids)).includes(true);
+    const collectStatuses = (value, seen) => {
+      if (Array.isArray(value)) return value.map((v) => collectStatuses(v, seen)).includes(true);
       if (!isPlainObject(value)) return false;
       if (failed(value)) return true;
       // The Linear MCP answers with the issue key in `id`; only an issue-key shape counts (never a UUID).
       const issueKey = typeof value.id === "string" && /^[A-Z][A-Z0-9]*-\d+$/.test(value.id) ? value.id : undefined;
       const id = value.cardId ?? value.identifier ?? issueKey;
-      if (typeof id === "string" && typeof value.status === "string" && MOVED.has(value.status.toLowerCase())) ids.add(id);
-      return Object.values(value).map((v) => collectMoved(v, ids)).includes(true);
+      // A moved status wins over any other the same answer gives for that id.
+      if (typeof id === "string" && typeof value.status === "string" && !isMoved(seen.get(id))) seen.set(id, value.status);
+      return Object.values(value).map((v) => collectStatuses(v, seen)).includes(true);
     };
-    const replicaMovedIn = (res) => {
+    const replicaStatusesIn = (res) => {
       const bodies = answerBodies(res);
-      const ids = new Set();
-      return bodies === null || collectMoved(bodies, ids) ? new Set() : ids;
+      const seen = new Map();
+      return bodies === null || collectStatuses(bodies, seen) ? new Map() : seen;
     };
     if (/^mcp__.*__(update_card|get_card|save_issue|update_issue|get_issue)$/.test(String(tool))) {
       const state = load();
@@ -182,9 +185,13 @@ process.stdin.on("end", () => {
       const name = String(tool);
       const server = normalize(name.slice("mcp__".length, name.lastIndexOf("__")));
       const fromItsBoard = (entry) => !entry?.mcp || server.includes(normalize(entry.mcp));
-      const cleared = [...replicaMovedIn(response)].filter((ref) => pending?.[ref] && fromItsBoard(pending[ref]));
-      for (const ref of cleared) delete pending[ref];
-      if (cleared.length > 0) save(state);
+      const read = [...replicaStatusesIn(response)].filter(([ref]) => pending?.[ref] && fromItsBoard(pending[ref]));
+      for (const [ref, status] of read) {
+        if (isMoved(status)) delete pending[ref];
+        // HU-5703: the block message says what was read; board text, so one short line.
+        else pending[ref].seen = status.replaceAll(/\s+/g, " ").slice(0, 40);
+      }
+      if (read.length > 0) save(state);
     }
     if (/__update_card$/.test(String(tool)) && /^mcp__/.test(String(tool))) {
       // The MCP response reaches the hook as {content:[{text:"<json>"}]}: once

@@ -26,8 +26,7 @@ describe("pre-commit template includes the opt-in review gate", () => {
   // KJC-BUG-0296 (#1989): the agent's runtime files never enter a commit, however staged.
   it("refuses a commit whose staged list holds agent runtime files, and names them", () => {
     const body = hookBody("pre-commit", {});
-    expect(body).toContain("git diff --cached --name-only --diff-filter=d | grep -qE");
-    expect(body).toContain("scheduled_tasks");
+    expect(body).toContain("git diff --cached --name-only --diff-filter=d -- ':(glob).claude/*.lock' ':(glob).kj/**'");
     expect(body).toMatch(/agent runtime files are staged/);
     expect(body).toMatch(/git restore --staged/);
   });
@@ -49,6 +48,29 @@ describe("pre-commit template includes the opt-in review gate", () => {
       git("commit", "-q", "--no-verify", "-m", "legacy");
       git("rm", "-q", "--cached", ".kj/run.log");
       expect(check().status).toBe(0); // untracking it goes through
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  // HU-5296: git quotes unusual names in its name lists, so the guard filters by pathspec.
+  it.each([
+    [".kj/ñ.lock", 1],
+    [".claude/ñ.lock", 1],
+    [".claude/scheduled_tasks.lock", 1],
+    [".claude/sub/x.lock", 0],
+  ])("staging %s exits %i, whatever git quotes", (file, status) => {
+    const lines = hookBody("pre-commit", {}).split("\n");
+    const start = lines.findIndex((l) => l.includes("git diff --cached --name-only") && l.includes(".kj/"));
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "kj-runtime-quoted-"));
+    const git = (...a) => execFileSync("git", a, { cwd: repo });
+    try {
+      git("init", "-q", "-b", "main");
+      git("config", "core.quotePath", "true");
+      fs.mkdirSync(path.join(repo, path.dirname(file)), { recursive: true });
+      fs.writeFileSync(path.join(repo, file), "x\n");
+      git("add", "-f", file);
+      expect(spawnSync("sh", ["-c", lines.slice(start, start + 3).join("\n")], { cwd: repo }).status).toBe(status);
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
     }
