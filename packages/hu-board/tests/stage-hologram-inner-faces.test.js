@@ -14,9 +14,9 @@ const { position, normal, color } = geometry.attributes;
 const vector = (attribute, i) => new THREE.Vector3().fromBufferAttribute(attribute, i);
 const faces = Array.from({ length: geometry.index.count / 3 }, (_, f) => [0, 1, 2].map((k) => geometry.index.getX(f * 3 + k)));
 const winding = ([a, b, c]) => vector(position, b).sub(vector(position, a)).cross(vector(position, c).sub(vector(position, a)));
-// The beam is the dimmer of the two colours; its sides look straight out from the axis or in to it.
-const dimmest = Math.min(...Array.from({ length: color.count }, (_, i) => color.getX(i)));
-const beam = faces.filter(([a]) => color.getX(a) === dimmest);
+// The beam is the fainter of the two parts (its vertex alpha); its sides look straight out from the axis or in to it.
+const faintest = Math.min(...Array.from({ length: color.count }, (_, i) => color.getW(i)));
+const beam = faces.filter(([a]) => color.getW(a) === faintest);
 const outwards = (face) => winding(face).dot(vector(position, face[0]).setY(0)) > 0;
 
 describe("the inner faces of a host hologram's beam", () => {

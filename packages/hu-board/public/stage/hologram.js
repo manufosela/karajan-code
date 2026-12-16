@@ -1,15 +1,19 @@
 // KJC-TSK-1601 (the maintainer, 2026-11-13): over a host's head, instead of a halo, a hologram of its
 // glyph in its colour on a small base of light, with its beam; agents-floor.js turns it slowly.
-// KJC-TSK-1974 (ADR 0081): base and beam are one mesh, each vertex coloured by its part's colour times
-// its old opacity, which additive blending turns into the same light.
+// KJC-TSK-1974 (ADR 0081): base and beam are one mesh, each vertex in its part's colour with its old
+// opacity as its alpha. The renderer tone-maps before blending, so that opacity stays an alpha, applied
+// at blending as before; baked into the colour, tone mapping would bend it (codex on #5815).
 import * as THREE from 'three';
 import { concatenate } from './merge-static.js';
 
 // Just over the helmet, in the robot's own frame.
 export const HALO_Y = 3.75;
 
+// Each part's old opacity, now the alpha of its vertices.
 const BASE_GLOW = 0.9;
 const BEAM_GLOW = 0.12;
+// With vertexColors on, three reads a colour attribute of four components as rgb and the vertex's alpha.
+const RGBA = 4;
 
 /** KJC-TSK-1601: what the hologram shows, drawn once in light on a see-through canvas. */
 function glyphTexture(glyph, color) {
@@ -30,13 +34,13 @@ function glyphTexture(glyph, color) {
   return texture;
 }
 
-/** Gives every vertex of `geometry` the colour `color` dimmed to `glow`, and drops its unused uv. */
+/** Gives every vertex of `geometry` the colour `color` with `glow` as its alpha, and drops its unused uv. */
 function glowing(geometry, color, glow) {
-  const rgb = new THREE.Color(color).multiplyScalar(glow).toArray();
-  const colors = new Float32Array(geometry.attributes.position.count * 3);
-  for (let at = 0; at < colors.length; at += 3) colors.set(rgb, at);
+  const rgba = [...new THREE.Color(color).toArray(), glow];
+  const colors = new Float32Array(geometry.attributes.position.count * RGBA);
+  for (let at = 0; at < colors.length; at += RGBA) colors.set(rgba, at);
   geometry.deleteAttribute('uv');
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, RGBA));
   return geometry;
 }
 
@@ -58,7 +62,7 @@ function glowGeometry(color) {
   // concatenate() carries position, normal and uv; the colours are appended here, in the same order.
   const merged = concatenate(parts);
   const colors = parts.flatMap((part) => [...part.attributes.color.array]);
-  merged.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), RGBA));
   for (const part of parts) part.dispose();
   return merged;
 }

@@ -41,11 +41,14 @@ describe("a host's hologram", () => {
     expect(glow.material.side).toBe(THREE.FrontSide);
   });
 
-  it('colours the base at 0.9 and the beam at 0.12 of the host colour', () => {
+  // codex on #5815: the renderer tone-maps (ACES) before blending, so the old opacity must stay an alpha,
+  // applied at blending as before, never baked into the colour, which tone mapping would bend.
+  it('keeps the host colour on every vertex and each part\'s old opacity as its vertex alpha: 0.9 the base, 0.12 the beam', () => {
     const colors = glow.geometry.attributes.color;
+    expect(colors.itemSize).toBe(4);
     const seen = new Set();
-    for (let i = 0; i < colors.count; i++) seen.add([colors.getX(i), colors.getY(i), colors.getZ(i)].map((v) => v.toFixed(4)).join(','));
-    const at = (k) => new THREE.Color(COLOR).multiplyScalar(k).toArray().map((v) => v.toFixed(4)).join(',');
+    for (let i = 0; i < colors.count; i++) seen.add([colors.getX(i), colors.getY(i), colors.getZ(i), colors.getW(i)].map((v) => v.toFixed(4)).join(','));
+    const at = (alpha) => [...new THREE.Color(COLOR).toArray(), alpha].map((v) => v.toFixed(4)).join(',');
     expect([...seen].toSorted()).toEqual([at(0.9), at(0.12)].toSorted());
   });
 
