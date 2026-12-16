@@ -26,7 +26,7 @@ describe("diffTestsGate with mixed runners (HU-4918)", () => {
   it("names every runner that ran in the green note", async () => {
     const detect = async (dir) => ({ framework: dir.endsWith("/a") ? "vitest" : "jest", language: "javascript" });
     const out = await diffTestsGate({ projectDir: root, liveFiles: ["packages/a/x.test.js", "packages/b/y.test.js"], detect, run: green() });
-    expect(out.note).toBe("2 test file(s) of the diff passed with vitest, jest");
+    expect(out.note).toBe("1 test file(s) of the diff passed with report evidence (vitest): packages/a/x.test.js; 1 test file(s) of the diff passed with jest, judged by exit code only");
   });
 
   it("says which files ran and which had no runner, in one line", async () => {
@@ -35,7 +35,7 @@ describe("diffTestsGate with mixed runners (HU-4918)", () => {
     const out = await diffTestsGate({ projectDir: root, liveFiles: ["packages/a/x.test.js", "packages/b/y.test.js"], detect, run });
     expect(testRuns(run)).toHaveLength(1);
     expect(out.rejection).toBeNull();
-    expect(out.note).toBe("1 test file(s) of the diff passed with vitest; 1 test file(s) in the diff not run: no runner kj knows for go");
+    expect(out.note).toBe("1 test file(s) of the diff passed with report evidence (vitest): packages/a/x.test.js; 1 test file(s) in the diff not run: no runner kj knows for go");
   });
 
   it("detects the root once even when several packages fall back to it", async () => {

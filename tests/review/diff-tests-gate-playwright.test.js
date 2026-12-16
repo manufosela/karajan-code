@@ -17,7 +17,7 @@ const vitest = async () => ({ framework: "vitest", language: "javascript" });
 const gate = async (liveFiles) => {
   const run = fakeRunner();
   const out = await diffTestsGate({ projectDir: root, liveFiles, detect: vitest, run });
-  return { out, ran: testRuns(run).flatMap(([, args]) => args.slice(2)) };
+  return { out, ran: testRuns(run).flatMap(([, args]) => args.slice(2).filter((arg) => !arg.startsWith("--"))) };
 };
 
 beforeEach(() => {
@@ -33,7 +33,7 @@ describe("diffTestsGate with Playwright specs (HU-5049)", () => {
     const { out, ran } = await gate(["test/app.e2e.test.ts", "test/unit.test.ts"]);
     expect(ran).toEqual(["test/unit.test.ts"]);
     expect(out.rejection).toBeNull();
-    expect(out.note).toBe("1 test file(s) of the diff passed with vitest; 1 Playwright test file(s) in the diff not run: their own CI runs them");
+    expect(out.note).toBe("1 test file(s) of the diff passed with report evidence (vitest): test/unit.test.ts; 1 Playwright test file(s) in the diff not run: their own CI runs them");
   });
 
   it("uses Playwright's default testMatch inside testDir", async () => {

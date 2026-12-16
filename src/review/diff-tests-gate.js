@@ -1,9 +1,10 @@
 // HU-4870 (KJC-TSK-1761): kj review --staged runs the diff's own test files before the reviewer;
 // a red one ends the review in a rejection without calling the model.
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { runCommand } from "../utils/process.js";
 import { playwrightMatcher } from "./playwright-specs.js";
+import { canonical, PASSED, runWithEvidence } from "./vitest-evidence.js";
 import { detectTestFramework, TEST_PATTERNS_BY_LANGUAGE } from "../utils/project-detect.js";
 
 const TAIL_LINES = 40;
@@ -32,12 +33,6 @@ function runnerFor({ framework, language }) {
 
 // vitest prefixes each listed path with "[project] " when the config declares projects.
 const PROJECT_LABEL = /^\[[^\]]*\]\s+/;
-
-/** The absolute path with symlinks resolved: jest lists real paths. */
-function canonical(dir, file) {
-  const absolute = path.resolve(dir, file);
-  return existsSync(absolute) ? realpathSync(absolute) : absolute;
-}
 
 /**
  * Which files the runner's default config includes, asked before running: no test can fake it (HU-5084).
@@ -126,28 +121,60 @@ async function runGroup(whole, detectGroup, run) {
   const included = narrow(group, isIncluded);
   const unincluded = narrow(group, (file) => !isIncluded(file)).repoFiles;
   if (included.files.length === 0) return { group: included, playwright, unincluded };
-  const result = await run(runner.command, [...runner.args, ...included.files], { cwd: group.dir });
-  return { group: included, playwright, unincluded, listingFailure, runner, result };
+  const ran = runner.name === "vitest"
+    ? await runWithEvidence(run, runner, included)
+    : { result: await run(runner.command, [...runner.args, ...included.files], { cwd: group.dir }) };
+  return { group: included, playwright, unincluded, listingFailure, runner, ...ran };
 }
 
 const listingFailures = (outcomes) => outcomes.map((outcome) => outcome.listingFailure).filter(Boolean);
 
 const runnerNames = (outcomes) => [...new Set(outcomes.map((outcome) => outcome.runner.name))].join(", ");
 
-function failure(reds) {
+const isRed = (outcome) => outcome.result.exitCode !== 0;
+
+/** The vitest files its report does not prove passed. */
+const unproven = ({ group, evidence }) =>
+  group.repoFiles.map((file, i) => ({ file, state: evidence?.states[i] })).filter(({ state }) => state && state !== PASSED);
+
+const stateLines = (outcomes) => outcomes.flatMap(unproven).map(({ file, state }) => `${file}: ${state}`);
+
+function redLines(reds) {
+  if (reds.length === 0) return [];
   const files = reds.flatMap((red) => red.group.repoFiles);
   const summary = `${files.length} test file(s) of the diff fail with ${runnerNames(reds)}: ${files.join(", ")}`;
-  const description = [...listingFailures(reds), summary,...reds.map((red) => outputTail(red.result))].join("\n");
+  const states = stateLines(reds.filter((red) => red.evidence?.hasReport));
+  return [summary, ...states, ...reds.map((red) => outputTail(red.result))];
+}
+
+/** Exit 0 without evidence: the files and their states, on the one line kj prints; the console output proves nothing. */
+function unprovenLines(outcomes) {
+  const lines = stateLines(outcomes);
+  return lines.length > 0 ? [`${lines.length} test file(s) of the diff without evidence of passing: ${lines.join("; ")}`] : [];
+}
+
+/** The rejection, or null when every run is green and proven. */
+function failure(ran) {
+  const lines = [...redLines(ran.filter(isRed)), ...unprovenLines(ran.filter((outcome) => !isRed(outcome)))];
+  if (lines.length === 0) return null;
+  const description = [...listingFailures(ran), ...lines].join("\n");
   return { rejection: { verdict: "rejected", reviewer: "diff-tests", issues: [{ severity: "high", description }] }, note: null };
 }
 
-function successNote(outcomes) {
-  const ran = outcomes.filter((outcome) => outcome.runner);
+function passedNotes(ran) {
   const notes = [];
-  if (ran.length > 0) {
-    const count = ran.reduce((sum, outcome) => sum + outcome.group.files.length, 0);
-    notes.push(`${count} test file(s) of the diff passed with ${runnerNames(ran)}`);
+  const proven = ran.filter((outcome) => outcome.evidence).flatMap((outcome) => outcome.group.repoFiles);
+  if (proven.length > 0) notes.push(`${proven.length} test file(s) of the diff passed with report evidence (vitest): ${proven.join(", ")}`);
+  const byExit = ran.filter((outcome) => !outcome.evidence);
+  if (byExit.length > 0) {
+    const count = byExit.reduce((sum, outcome) => sum + outcome.group.files.length, 0);
+    notes.push(`${count} test file(s) of the diff passed with ${runnerNames(byExit)}, judged by exit code only`);
   }
+  return notes;
+}
+
+function successNote(outcomes) {
+  const notes = passedNotes(outcomes.filter((outcome) => outcome.runner));
   notes.push(...listingFailures(outcomes));
   for (const { group, skipped }of outcomes.filter((outcome) => outcome.skipped)) {
     notes.push(`${group.files.length} test file(s) in the diff not run: no runner kj knows for ${skipped}`);
@@ -161,14 +188,12 @@ function successNote(outcomes) {
   return notes.join("; ");
 }
 
-/** Runs the diff's test files from their own package: red rejects, green or unknown runner goes on with a note. */
+/** Runs the diff's test files from their own package: red or unproven rejects, the rest goes on with a note. */
 export async function diffTestsGate({ projectDir, liveFiles, detect = detectTestFramework, run = runCommand }) {
   const files = diffTestFiles(liveFiles);
   if (files.length === 0) return { rejection: null, note: null };
   const detectGroup = detectorFor(projectDir, detect);
   const outcomes = [];
   for (const group of groupByPackage(projectDir, files)) outcomes.push(await runGroup(group, detectGroup, run));
-  const reds = outcomes.filter((outcome) => outcome.runner && outcome.result.exitCode !== 0);
-  if (reds.length > 0) return failure(reds);
-  return { rejection: null, note: successNote(outcomes) };
+  return failure(outcomes.filter((outcome) => outcome.runner)) ?? { rejection: null, note: successNote(outcomes) };
 }

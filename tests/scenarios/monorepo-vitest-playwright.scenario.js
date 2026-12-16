@@ -14,9 +14,13 @@ const FILES = {
 let p;
 afterEach(() => p?.cleanup());
 
-async function reviewStaged(staged) {
+async function stageAndReview(staged) {
   p = await makeSonarProject({ files: FILES, staged, tools: ["npx"] });
-  const r = await p.review();
+  return p.review();
+}
+
+async function reviewStaged(staged) {
+  const r = await stageAndReview(staged);
   expect(r.status, r.output).toBe(0);
   expect(p.reviewerCalled(), r.output).toBe(true);
 }
@@ -30,8 +34,19 @@ describe("scenario: a monorepo with vitest and Playwright", () => {
       "packages/a/test/sum.test.js": 'import { sum } from "../src/sum.js";\nit("adds", () => expect(sum(1, 2)).toBe(3));\n',
     });
     const run = npxCalls().find(({ argv }) => argv[1] === "run");
-    expect(run?.argv).toEqual(["vitest", "run", "test/sum.test.js"]);
+    const report = expect.stringMatching(/^--outputFile\.json=/);
+    expect(run?.argv).toEqual(["vitest", "run", "--reporter=default", "--reporter=json", report, "test/sum.test.js"]);
     expect(run.cwd.endsWith("packages/a"), run.cwd).toBe(true);
+  });
+
+  // HU-5803: vitest exits 0 on a file whose only test is skipped; its report proves no test ran.
+  it("a vitest test that only skips exits 0 and is refused for insufficient evidence, the reviewer never called", async () => {
+    const r = await stageAndReview({ "packages/a/test/skip.test.js": 'it.skip("adds", () => {});\n' });
+    expect(npxCalls().some(({ argv }) => argv[1] === "run"), r.output).toBe(true);
+    expect(r.status, r.output).toBe(1);
+    expect(r.output).toContain("without evidence of passing");
+    expect(r.output).toMatch(/packages\/a\/test\/skip\.test\.js: insufficient evidence/);
+    expect(p.reviewerCalled(), r.output).toBe(false);
   });
 
   it("a staged Playwright spec is not run by vitest and does not block", async () => {

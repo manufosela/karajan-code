@@ -2,7 +2,7 @@
 // a red one ends the review in a rejection without calling the model.
 import { describe, expect, it, vi } from "vitest";
 import { diffTestFiles, diffTestsGate } from "../../src/review/diff-tests-gate.js";
-import { fakeRunner, testRuns } from "./_fake-runner.js";
+import { fakeRunner, isListing, testRuns, vitestArgs } from "./_fake-runner.js";
 
 const vitest = async () => ({ hasTests: true, framework: "vitest", language: "javascript" });
 const passing = vi.fn(async () => ({ exitCode: 0, stdout: "2 passed", stderr: "" }));
@@ -19,7 +19,7 @@ describe("diffTestsGate (HU-4870)", () => {
     const run = fakeRunner();
     const out = await diffTestsGate({ projectDir: "/p", liveFiles: ["src/a.js", "tests/a.test.js"], detect: vitest, run });
     expect(out.rejection).toBeNull();
-    expect(run).toHaveBeenCalledWith("npx", ["vitest", "run", "tests/a.test.js"], { cwd: "/p" });
+    expect(run).toHaveBeenCalledWith("npx", vitestArgs("tests/a.test.js"), { cwd: "/p" });
     expect(out.note).toMatch(/1 test file.*passed/);
   });
 
@@ -31,6 +31,16 @@ describe("diffTestsGate (HU-4870)", () => {
     expect(issue.severity).toBe("high");
     expect(issue.description).toMatch(/tests\/a\.test\.js/);
     expect(issue.description).toMatch(/expected 3 to be 4/);
+  });
+
+  // HU-5803: kj review prints only the first line of the rejection, so that line names each file and its state.
+  it("an exit 0 without report evidence names each file and its state on the line kj prints", async () => {
+    const files = ["tests/a.test.js", "tests/b.test.js"];
+    const run = vi.fn(async (_command, args) => ({ exitCode: 0, stdout: isListing(args) ? files.join("\n") : "", stderr: "" }));
+    const out = await diffTestsGate({ projectDir: "/p", liveFiles: files, detect: vitest, run });
+    const [printed] = out.rejection.issues[0].description.split("\n");
+    const states = files.map((file) => `${file}: not run: vitest wrote no report`).join("; ");
+    expect(printed).toBe(`2 test file(s) of the diff without evidence of passing: ${states}`);
   });
 
   it("uses jest and pytest the same way", async () => {

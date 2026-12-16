@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { diffTestsGate } from "../../src/review/diff-tests-gate.js";
-import { fakeRunner, testRuns } from "./_fake-runner.js";
+import { fakeRunner, testRuns, vitestArgs } from "./_fake-runner.js";
 
 let root;
 const seed = (rel, text = "{}") => {
@@ -28,7 +28,7 @@ describe("diffTestsGate in a monorepo (HU-4918)", () => {
   it("runs a package's test from that package, with the path relative to it", async () => {
     const run = green();
     const out = await diffTestsGate({ projectDir: root, liveFiles: ["packages/hu-board/tests/stage.test.js"], detect: vitest, run });
-    expect(run).toHaveBeenCalledWith("npx", ["vitest", "run", "tests/stage.test.js"], { cwd: join(root, "packages/hu-board") });
+    expect(run).toHaveBeenCalledWith("npx", vitestArgs("tests/stage.test.js"), { cwd: join(root, "packages/hu-board") });
     expect(out.rejection).toBeNull();
   });
 
@@ -40,8 +40,8 @@ describe("diffTestsGate in a monorepo (HU-4918)", () => {
       detect: vitest,
       run,
     });
-    expect(run).toHaveBeenCalledWith("npx", ["vitest", "run", "tests/a.test.js"], { cwd: root });
-    expect(run).toHaveBeenCalledWith("npx", ["vitest", "run", "tests/b.test.js", "tests/c.test.js"], { cwd: join(root, "packages/hu-board") });
+    expect(run).toHaveBeenCalledWith("npx", vitestArgs("tests/a.test.js"), { cwd: root });
+    expect(run).toHaveBeenCalledWith("npx", vitestArgs("tests/b.test.js", "tests/c.test.js"), { cwd: join(root, "packages/hu-board") });
     expect(testRuns(run)).toHaveLength(2);
     expect(out.note).toMatch(/3 test file\(s\) of the diff passed/);
   });
@@ -56,7 +56,7 @@ describe("diffTestsGate in a monorepo (HU-4918)", () => {
     const detect = vi.fn(async (dir) => (dir === root ? vitest() : null));
     const run = green();
     await diffTestsGate({ projectDir: root, liveFiles: ["packages/hu-board/tests/b.test.js"], detect, run });
-    expect(run).toHaveBeenCalledWith("npx", ["vitest", "run", "tests/b.test.js"], { cwd: join(root, "packages/hu-board") });
+    expect(run).toHaveBeenCalledWith("npx", vitestArgs("tests/b.test.js"), { cwd: join(root, "packages/hu-board") });
   });
 
   it("a red package rejects, naming its files with the repo path", async () => {
