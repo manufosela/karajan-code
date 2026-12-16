@@ -80,7 +80,7 @@ export function mergeByMaterial(root) {
 }
 
 /** True when any property of `material` holds a texture (map, normalMap, roughnessMap, envMap...). */
-const textured = (material) => Object.values(material).some((value) => value?.isTexture === true);
+export const textured = (material) => Object.values(material).some((value) => value?.isTexture === true);
 
 /** A fold writes its own vertex colours, so a material that already reads them (colour or alpha) is never folded. */
 export const foldable = (m, keep) => !Array.isArray(m) && !keep.includes(m) && m.type === 'MeshStandardMaterial' && !m.transparent && !m.vertexColors && !textured(m);

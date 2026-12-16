@@ -1,7 +1,7 @@
 // KJC-TSK-1970 (ADR 0081): the fixed parts of a group drawn as one mesh per shadow setting, each vertex
 // coloured by its role (its original material), which the merged material reads as it draws.
 import * as THREE from 'three';
-import { concatenate, foldable, placed } from './merge-static.js';
+import { concatenate, foldable, placed, textured } from './merge-static.js';
 import { patchRoleShader } from './role-shader.js';
 
 /** The uniforms of `materials`, read when three draws: changing a material changes what is drawn. */
@@ -19,18 +19,41 @@ function roleUniforms(materials) {
     },
     roleSurface: {
       get value() {
-        materials.forEach((m, i) => surface.set([m.roughness, m.metalness, 0, 0], i * 4));
+        materials.forEach((m, i) => surface.set([m.roughness, m.metalness, m.clearcoat ?? 0, m.clearcoatRoughness ?? 0], i * 4));
         return surface;
       },
     },
   };
 }
 
+/** True for an opaque, untextured physical material whose only physical extra is clearcoat. */
+const clearcoated = (m) => m.type === 'MeshPhysicalMaterial' && !m.transparent && !m.vertexColors && !textured(m)
+  && [m.transmission, m.sheen, m.iridescence, m.anisotropy, m.dispersion].every((extra) => extra === 0)
+  && m.ior === 1.5 && m.specularIntensity === 1 && m.specularColor.getHex() === 0xffffff;
+
+/** The render state a part shares with the merged material to join it; a part drawn any other way stays apart. */
+const DRAW_STATE = ['side', 'wireframe', 'flatShading', 'alphaTest', 'blending', 'depthTest', 'depthWrite', 'polygonOffset'];
+
+/**
+ * A fresh material holds three's default render state, the one the merged material draws with. Read from it, not
+ * named: the film's copy of three, which the landing runs this module with, exports neither FrontSide nor
+ * NormalBlending (ADR 0082).
+ */
+const DEFAULT_DRAW = new THREE.MeshStandardMaterial();
+
+/** True when `m` draws with the merged material's render state: standard and physical parts alike. */
+const drawsByDefault = (m) => DRAW_STATE.every((key) => m[key] === DEFAULT_DRAW[key]);
+
+/** A part the role shader draws as its own material would: plain standard or clearcoated, at the default render state. */
+const roleDrawable = (m) => (foldable(m, []) || clearcoated(m)) && drawsByDefault(m);
+
+/** Physical only when a part is, so three compiles the clearcoat path; standard parts read clearcoat 0. */
 function roleMaterial(materials) {
-  const material = new THREE.MeshStandardMaterial();
+  const physical = materials.some((m) => m.isMeshPhysicalMaterial);
+  const material = physical ? new THREE.MeshPhysicalMaterial({ clearcoat: 1 }) : new THREE.MeshStandardMaterial();
   const uniforms = roleUniforms(materials);
   material.onBeforeCompile = (shader) => patchRoleShader(shader, uniforms, { roles: materials });
-  material.customProgramCacheKey = () => `kj-stage-role-merge-${materials.length}`;
+  material.customProgramCacheKey = () => `kj-stage-role-merge-${physical ? 'physical-' : ''}${materials.length}`;
   return material;
 }
 
@@ -39,7 +62,7 @@ function groupByShadows(parts) {
   const groups = new Map();
   for (const part of parts) {
     part.traverse((o) => {
-      if (!o.isMesh || !foldable(o.material, []) || !o.geometry.attributes.normal) return;
+      if (!o.isMesh || !roleDrawable(o.material) || !o.geometry.attributes.normal) return;
       const key = `${o.castShadow}|${o.receiveShadow}`;
       groups.set(key, [...(groups.get(key) ?? []), o]);
     });
@@ -78,8 +101,9 @@ function mergeGroup(root, meshes, inverse) {
 }
 
 /**
- * Merges the plain opaque standard meshes under `parts` (subtrees of `root`, fixed relative to it) into
- * one mesh per shadow setting under `root`; the rest stays. Returns the draw calls saved.
+ * Merges the plain opaque standard or clearcoated meshes under `parts` (subtrees of `root`, fixed relative to it),
+ * drawn with three's default render state, into one mesh per shadow setting under `root`; the rest stays.
+ * Returns the draw calls saved.
  */
 export function mergeByRole(root, parts) {
   root.updateMatrixWorld(true);
