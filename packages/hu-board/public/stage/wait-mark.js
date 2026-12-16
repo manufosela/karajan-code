@@ -2,6 +2,7 @@
 // head (its hologram sits over it): an amber "!" when it waits for you, a blue hourglass when it
 // waits for a process. wait-look.js says which and how they move.
 import * as THREE from 'three';
+import { mergeByMaterial } from './merge-static.js';
 
 const AMBER = 0xffb347;
 const BLUE = 0x4fb3e8;
@@ -54,6 +55,7 @@ export function showWaitMark(robot, look) {
   if (!robot.waitMarks) {
     robot.waitMarks = { alert: alert(), hourglass: hourglass(), check: check() };
     for (const mark of Object.values(robot.waitMarks)) {
+      mergeByMaterial(mark); // KJC-TSK-1966: the parts never move inside a mark, one mesh per material
       mark.position.set(1.9, 3.2, 0);
       mark.visible = false;
       robot.hover.add(mark);
