@@ -125,6 +125,33 @@ describe("Sentinel: a taken card's replica moves on its board before the work ad
     expect(bash("git commit -m x").status).toBe(0);
   });
 
+  // HU-5703 (#5703): a card in review is past In Progress; the Linear integration keeps it there.
+  it.each(["In Review", "in_review", "Review", "in-review"])("a replica shown as %s counts as moved", (status) => {
+    fakeKj(LINEAR_TAKEN);
+    expect(edit().status).toBe(0);
+    expect(bash("git commit -m x").status).toBe(2);
+    mcpRaw("get_issue", "BACK-559", answer({ id: "BACK-559", status }), "claude_ai_Linear");
+    expect(bash("git commit -m x").status).toBe(0);
+  });
+
+  it.each(["Todo", "Backlog", "Pending"])("a replica shown as %s stays pending and the block names what was read", (status) => {
+    fakeKj(LINEAR_TAKEN);
+    expect(edit().status).toBe(0);
+    expect(bash("git commit -m x").stderr).not.toMatch(/last showed/);
+    mcpRaw("get_issue", "BACK-559", answer({ id: "BACK-559", status }), "claude_ai_Linear");
+    const blocked = bash("git commit -m x");
+    expect(blocked.status).toBe(2);
+    expect(blocked.stderr).toContain(`(the board last showed it as: ${status})`);
+  });
+
+  it("a failed answer or another board's answer records no status", () => {
+    fakeKj(LINEAR_TAKEN);
+    expect(edit().status).toBe(0);
+    mcpRaw("get_issue", "BACK-559", answer({ id: "BACK-559", status: "Todo" }, { isError: true }), "claude_ai_Linear");
+    mcpRaw("get_issue", "BACK-559", answer({ id: "BACK-559", status: "Todo" }), "planning-game-personal");
+    expect(bash("git commit -m x").stderr).not.toMatch(/last showed/);
+  });
+
   it("a failed Linear answer carrying an issue-key id still clears nothing", () => {
     fakeKj(LINEAR_TAKEN);
     expect(edit().status).toBe(0);
