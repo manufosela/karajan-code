@@ -1,6 +1,7 @@
 // KJC-TSK-1486: the laptop an agent opens at its bench, its screen lit in the
 // agent's colour with lines of code, so a working robot is seen programming.
 import * as THREE from 'three';
+import { mergeByRole } from './role-merge.js';
 
 // One screen of code; the canvas holds it twice, one copy over the other (KJC-TSK-1493).
 const SCREEN = { width: 256, height: 160 };
@@ -44,6 +45,8 @@ export function createLaptop(accent) {
   screen.position.set(0, 0.4, 0.021);
   lid.add(back, screen);
   laptop.add(base, keys, lid);
+  // KJC-TSK-1973 (ADR 0081): the shell, keyboard and lid draw as one mesh coloured by role; the screen stays apart.
+  mergeByRole(laptop, [base, keys, lid]);
   // Floating at the height of the typing hands, just in front of the body.
   laptop.position.set(0, 0.62, 1.05);
   laptop.rotation.y = Math.PI;
