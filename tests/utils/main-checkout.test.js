@@ -4,7 +4,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { mainCheckout } from "../../src/utils/main-checkout.js";
+import { mainCheckout, samePath } from "../../src/utils/main-checkout.js";
+
+describe("samePath (#5670: git prints forward slashes on Windows, realpath backslashes)", () => {
+  it("matches both separators on win32, whatever the case", () => {
+    expect(samePath("C:/repo/.git", "C:\\repo\\.git", "win32")).toBe(true);
+    expect(samePath("C:/repo/.git", "c:\\Repo\\.git", "win32")).toBe(true);
+    expect(samePath("C:/repo/.git", "C:\\other\\.git", "win32")).toBe(false);
+  });
+
+  it("is case-sensitive on linux", () => {
+    expect(samePath("/a/B", "/a/b", "linux")).toBe(false);
+    expect(samePath("/a/b/", "/a/b", "linux")).toBe(true);
+  });
+});
 
 let dir;
 let main;
