@@ -32,18 +32,18 @@ it("hu start reuses the lane named after the ref the shared board's row carries"
 
 describe("starting an HU names its skills", () => {
   it("moving to running prints the skills that apply and where to read them, from the HU's text", async () => {
-    await hu("add", ["Responsive frontend login form"], { id: "T-1" });
-    await hu("move", ["T-1", "running"]);
+    await hu("add", ["Responsive frontend login form"], { id: "TK-1" });
+    await hu("move", ["TK-1", "running"]);
     expect(skills).toHaveBeenCalledWith(expect.objectContaining({ role: "coder", task: expect.stringMatching(/Responsive frontend login form/), projectDir: dir }));
-    expect(seen.join("\n")).toMatch(/skills for T-1.*\n- frontend-ui-engineering: read \/k\/frontend-ui-engineering\/SKILL\.md/i);
+    expect(seen.join("\n")).toMatch(/skills for TK-1.*\n- frontend-ui-engineering: read \/k\/frontend-ui-engineering\/SKILL\.md/i);
   });
 
   it("no skill applies: nothing is printed about skills; other moves never ask", async () => {
-    await hu("add", ["Rename a variable"], { id: "T-2" });
-    await hu("move", ["T-2", "running"]);
+    await hu("add", ["Rename a variable"], { id: "TK-2" });
+    await hu("move", ["TK-2", "running"]);
     expect(seen.join("\n")).not.toMatch(/skills for/i);
     skills.mockClear();
-    await hu("move", ["T-2", "done"]);
+    await hu("move", ["TK-2", "done"]);
     expect(skills).not.toHaveBeenCalled();
   });
 });

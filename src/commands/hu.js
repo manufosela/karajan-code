@@ -29,6 +29,7 @@ import { startAction } from "./hu-start.js";
 import { traceCard } from "../hu/card-trace.js";
 import { removeCardNotebook } from "../notebook/close-notebook.js";
 import { replicaMcpOf, takeAction } from "../hu/take-card.js";
+import { CARD_REF_RE } from "../review/card-first.js";
 
 // KJC-TSK-0661 (Jorge's friction): every HU records WHO created it — the
 // board must never show work nobody can trace. Host agent env → that agent;
@@ -519,7 +520,19 @@ function nextHuRef(plan) {
 // legacy single-criterion alias.
 const TASK_TYPES = ["sw", "infra", "doc", "add-tests", "refactor"];
 
+// HU-5771: the Sentinel reads the card from the branch name, so an --id it cannot
+// read whole (a letter glued to the number) would block the lane's first write.
+function assertCardId(id) {
+  const base = String(id).replace(/-[A-Z]$/, ""); // the split suffix of a card (HU-3502)
+  if (CARD_REF_RE.exec(base)?.[0] === base) return;
+  throw new Error(
+    `--id "${id}" is not a card id a branch can reference: use letter groups ending in a number `
+    + "(HU-1136, HU-XXX-1136), with an optional split letter after a dash (HU-XXX-1136-B)"
+  );
+}
+
 function assertAddFlags(plan, flags) {
+  if (flags.id) assertCardId(flags.id);
   // KJC-TSK-0669 (absolute rule): cards are permanent. The delete-and-
   // recreate "fix" an agent improvises loses history and duplicates ids —
   // refuse it with the norm spelled out.

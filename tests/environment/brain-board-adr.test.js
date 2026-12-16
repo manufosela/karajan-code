@@ -24,10 +24,10 @@ describe("kj hu", () => {
   });
 
   it("move accepts short_id and validates statuses", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["Thing"], flags: { json: true, id: "T-1" } });
-    const moved = await huCommand({ config: cfg(), action: "move", args: ["T-1", "running"], flags: { json: true } });
+    await huCommand({ config: cfg(), action: "add", args: ["Thing"], flags: { json: true, id: "TK-1" } });
+    const moved = await huCommand({ config: cfg(), action: "move", args: ["TK-1", "running"], flags: { json: true } });
     expect(moved.status).toBe("running");
-    await expect(huCommand({ config: cfg(), action: "move", args: ["T-1", "flying"], flags: {} }))
+    await expect(huCommand({ config: cfg(), action: "move", args: ["TK-1", "flying"], flags: {} }))
       .rejects.toThrow(new RegExp(HU_STATUSES.join(", ")));
     await expect(huCommand({ config: cfg(), action: "move", args: ["NOPE", "done"], flags: {} }))
       .rejects.toThrow(/not found/);
@@ -37,18 +37,18 @@ describe("kj hu", () => {
   // fires at the moment of the deviation: a SECOND concurrent task should
   // live in its own lane.
   it("moving a second HU to running nudges towards kj worktree start", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["Primera"], flags: { json: true, id: "T-A" } });
-    await huCommand({ config: cfg(), action: "add", args: ["Segunda"], flags: { json: true, id: "T-B" } });
-    await huCommand({ config: cfg(), action: "move", args: ["T-A", "running"], flags: { json: true } });
+    await huCommand({ config: cfg(), action: "add", args: ["Primera"], flags: { json: true, id: "TK-3" } });
+    await huCommand({ config: cfg(), action: "add", args: ["Segunda"], flags: { json: true, id: "TK-4" } });
+    await huCommand({ config: cfg(), action: "move", args: ["TK-3", "running"], flags: { json: true } });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      await huCommand({ config: cfg(), action: "move", args: ["T-B", "running"], flags: { json: true } });
+      await huCommand({ config: cfg(), action: "move", args: ["TK-4", "running"], flags: { json: true } });
       const out = warn.mock.calls.flat().join("\n");
       expect(out).toMatch(/kj worktree start/);
-      expect(out).toMatch(/T-A/); // names the other running card
+      expect(out).toMatch(/TK-3/); // names the other running card
       warn.mockClear();
       // no-op re-move (already running) must not re-nudge
-      await huCommand({ config: cfg(), action: "move", args: ["T-B", "running"], flags: { json: true } });
+      await huCommand({ config: cfg(), action: "move", args: ["TK-4", "running"], flags: { json: true } });
       expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
@@ -128,8 +128,8 @@ describe("kj hu", () => {
   });
 
   it("a skipped HU does not block reusing its title", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["Rebuild the login form"], flags: { json: true, id: "L-1" } });
-    await huCommand({ config: cfg(), action: "move", args: ["L-1", "skipped"], flags: { json: true } });
+    await huCommand({ config: cfg(), action: "add", args: ["Rebuild the login form"], flags: { json: true, id: "LF-1" } });
+    await huCommand({ config: cfg(), action: "move", args: ["LF-1", "skipped"], flags: { json: true } });
     const added = await huCommand({ config: cfg(), action: "add", args: ["Rebuild the login form"], flags: { json: true } });
     expect(added.status).toBe("pending");
   });
