@@ -11,6 +11,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 const lines = hookBody("pre-commit", {}).split("\n");
 const start = lines.findIndex((l) => l.includes("KJC-TSK-1234"));
 const block = lines.slice(start, lines.indexOf("fi", start) + 1).join("\n");
+const SONAR_RENAMED = "MARKER_SONAR_HU5296"; // constant: no literal reads as a hardcoded secret
 let repo;
 let shim;
 const git = (...args) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: repo });
@@ -57,6 +58,16 @@ describe("pre-commit: no secret in the shared kj.config.yml", () => {
     expect(check().status).toBe(0);
     git("rm", "-q", "--cached", ".karajan/kj.config.yml");
     expect(check().status).toBe(0);
+  });
+
+  // HU-5296: a rename into the shared config is a staged config like any other.
+  it("checks a file renamed into the shared config", () => {
+    fs.writeFileSync(path.join(repo, "draft.yml"), `sonarqube:\n  token: ${SONAR_RENAMED}\n`);
+    git("add", "draft.yml");
+    git("commit", "-q", "--no-verify", "-m", "draft");
+    fs.mkdirSync(path.join(repo, ".karajan"));
+    git("mv", "draft.yml", ".karajan/kj.config.yml");
+    expect(check().status).toBe(1);
   });
 
   // HU-3530: the hooks of kj apply only to someone who has kj; without it the check is skipped, visibly.

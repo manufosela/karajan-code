@@ -37,12 +37,22 @@ export const PROFILE_HOOKS = {
 };
 
 /**
- * HU-5032 (ADR 0069): the kj release since which each hook's CURRENT template exists. A judge on an
- * older kj cannot recompute it, so until the base runs this kj, kj harden writes the hook with its
- * previous template (hookBody's previousTemplate) and the current settings.
- * Changing a hook template means bumping its entry here (and the hashes tests/harden/template-since pins).
+ * HU-5032 (ADR 0069), HU-5296: the kj releases that changed each hook's template, oldest first. A judge on
+ * an older kj than the last cannot recompute the current template, so until the base runs this kj, kj harden
+ * writes the hook with the template that judge renders (hookBody's `predates`) and the current settings.
+ * Changing a hook template means appending its release here (and the hashes tests/harden/template-since pins).
  */
-export const TEMPLATE_SINCE = { "pre-push": "5.41.0", "pre-commit": "5.54.0" };
+export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0"] };
+
+/** The release since which each hook's CURRENT template exists: the last of its history. */
+export const TEMPLATE_SINCE = Object.fromEntries(Object.entries(TEMPLATE_HISTORY).map(([hook, releases]) => [hook, releases.at(-1)]));
+
+/** Whether the `hook` template that predates kj `predates` (null: the current one) has the change kj `since` made. */
+function templateChanges(hook, predates) {
+  const releases = TEMPLATE_HISTORY[hook] ?? [];
+  if (predates !== null && !releases.includes(predates)) throw new Error(`no ${hook} template predates kj ${predates}`);
+  return (since) => predates === null || releases.indexOf(since) < releases.indexOf(predates);
+}
 
 /** Build the managed body for a single hook. */
 // KJC-TSK-0645: `core.hooksPath .karajan/hooks` eclipses the user's global
@@ -223,12 +233,22 @@ function bakedConvention(value) {
 
 // HU-5699: a pair notebook is the lane's, never a commit's. git answers by pathspec: the name list
 // quotes a name with non-ASCII bytes, which an anchored grep misses. Deletions left out: untracking is the fix.
-const notebookGuard = (previousTemplate) => (previousTemplate ? [] : [
+const NOTEBOOK_GUARD = [
   "# HU-5699: a pair notebook (.karajan/notebooks/) never enters a commit, whatever its name.",
   "if git diff --cached --name-only --diff-filter=d -- .karajan/notebooks/ | grep -q .; then",
   "  echo 'kj harden: a pair notebook is staged (.karajan/notebooks/), unstage it: git restore --staged <path>'; exit 1",
   "fi",
-]);
+];
+
+// HU-5296: the runtime files and the shared config are asked for by pathspec too (:(glob): * stays
+// in its directory). The templates before 5.56.0 grepped the printed names, which quoting defeats.
+const runtimeGuardTest = (previousTemplate) => (previousTemplate
+  ? "if git diff --cached --name-only --diff-filter=d | grep -qE '^(\\.claude/[^/]*\\.lock|\\.claude/scheduled_tasks\\.lock|\\.kj/|\\.karajan/identity\\.local\\.yml|\\.karajan/harness/sentinel-state\\.json)'; then"
+  : "if git diff --cached --name-only --diff-filter=d -- ':(glob).claude/*.lock' ':(glob).kj/**' .karajan/identity.local.yml .karajan/harness/sentinel-state.json | grep -q .; then");
+
+const sharedConfigTest = (previousTemplate) => (previousTemplate
+  ? "if git diff --cached --name-only --diff-filter=d | grep -qx '.karajan/kj.config.yml'; then"
+  : "if git diff --cached --name-only --diff-filter=d -- .karajan/kj.config.yml | grep -q .; then");
 
 // HU-3731: with no test command the push still goes through, but the hook says
 // so. A suite dropped because CI runs it per PR (cmds.testSkippedByCi, set by
@@ -239,8 +259,9 @@ function prePushWithoutTests(cmds) {
   return [...why, "# No test command detected for this stack: say so, do not block the push.", "echo 'kj harden: tests skipped: no test command detected for this stack'"];
 }
 
-/** `previousTemplate`: the hook as a judge older than TEMPLATE_SINCE[hook] renders it (HU-5032). */
-export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention = "conventional", previousTemplate = false } = {}) {
+/** `predates`: a release of TEMPLATE_HISTORY[hook], to render the hook as the kj before it did (HU-5032, HU-5296); null, the current one. */
+export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention = "conventional", predates = null } = {}) {
+  const has = templateChanges(hook, predates);
   const chain = hook === "pre-commit" ? chainToGlobalOnly(hook) : chainToGlobal(hook);
   const conv = bakedConvention(commitConvention);
   switch (hook) {
@@ -269,15 +290,15 @@ export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention 
         "# enter a commit, however they were staged (a blanket `git add -A` put a",
         "# Claude scheduler lock into main). Checked on the staged list itself,",
         "# deletions left out: untracking a runtime file is the fix (KJC-BUG-0307).",
-        "if git diff --cached --name-only --diff-filter=d | grep -qE '^(\\.claude/[^/]*\\.lock|\\.claude/scheduled_tasks\\.lock|\\.kj/|\\.karajan/identity\\.local\\.yml|\\.karajan/harness/sentinel-state\\.json)'; then",
+        runtimeGuardTest(!has("5.56.0")),
         "  echo 'kj harden: agent runtime files are staged (.claude/*.lock, .kj/, identity.local.yml, sentinel-state.json) — unstage them: git restore --staged <path>'; exit 1",
         "fi",
-        ...notebookGuard(previousTemplate),
+        ...(has("5.54.0") ? NOTEBOOK_GUARD : []),
         "# KJC-TSK-1234 (ADR 0032): the project's kj.config.yml travels with the repo, so its staged",
         "# version is checked for secrets by kj, which parses the YAML (raw text can spell a key in",
         "# too many ways). HU-3530: the hooks of kj apply to whoever has kj; without it the check is",
         "# skipped with a notice, never silently and never blocking.",
-        "if git diff --cached --name-only --diff-filter=d | grep -qx '.karajan/kj.config.yml'; then",
+        sharedConfigTest(!has("5.56.0")),
         "  if command -v kj >/dev/null 2>&1; then",
         "    git show ':.karajan/kj.config.yml' | kj config --check-secrets - || { echo 'kj harden: keep tokens and passwords out of the shared kj.config.yml'; exit 1; }",
         "  else",
@@ -376,7 +397,7 @@ export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention 
         "  echo 'kj harden: git user.name/user.email not set — refusing to push'; exit 1",
         "fi",
         'echo "kj harden: pushing as $(git config user.name) <$(git config user.email)>"',
-        ...identityGuard("pre-push", previousTemplate),
+        ...identityGuard("pre-push", !has("5.41.0")),
         "# Run the test suite before pushing.",
       ];
       if (cmds.test) lines.push(`${cmds.test} || { echo 'kj harden: tests failed'; exit 1; }`);
