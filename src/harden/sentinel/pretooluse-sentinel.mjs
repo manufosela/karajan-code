@@ -865,7 +865,8 @@ process.stdin.on("end", () => {
       const replicas = Object.entries(load().sessions?.[sid]?.replica_pending || {});
       const opensPr = () => shellSegments(cmd).some((ws) => inOrder(["gh", "pr", "create"], ws.map((w) => w.slice(w.lastIndexOf("/") + 1))));
       if (replicas.length > 0 && (plan.commits || opensPr())) {
-        const pending = replicas.map(([ref, p]) => "- " + ref + (p?.order ? ": " + p.order : "")).join("\n");
+        const seen = (p) => (p?.seen ? t("replica_seen", lang, { status: p.seen }) : "");
+        const pending = replicas.map(([ref, p]) => "- " + ref + (p?.order ? ": " + p.order : "") + seen(p)).join("\n");
         console.error(t("replica_pending", lang, { pending }) + doc("board-sync"));
         process.exit(2);
       }
