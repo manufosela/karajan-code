@@ -23,7 +23,7 @@ const PY = { lint: "ruff check .", format: "ruff format --check .", test: "pytes
 const PRE_COMMIT = {
   "5.54.0": "94fecb977232c6edafcbeb9ae83abee6d98a17caad0f273d2e7858fa9ac0103b",
   "5.56.0": "7373ef449fab0d2141ff810fc3f36f89f2ea95c24377003eb1b83c26f6291fea",
-  current: "c97d8f5307271bc38637faf4abc351534a3e991da6e18f66511868bbf0566cae",
+  current: "74eb39c26a04eaa0a20bbbb60761223c42b2f2c15a42ce9ad00990ac4293bdd2",
 };
 const V540 = {
   "{}": "4778d6f623cf2c7f26f6254053bb839b8bfb080caeaddc97f83140f28abbede6",
@@ -54,7 +54,7 @@ describe("TEMPLATE_SINCE", () => {
   });
 
   it.each([["pre-push", "5.41.0", "d1a79ab508d60d38098fe2f01c8efce51d1586ed63f5d3fea97fbfa08d51fd12"],
-    ["pre-commit", "5.56.0","b97a8443010898bf12a3142b21c7ea1ae67de9a7995bb15597521c7b1ca8fe55"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
+    ["pre-commit", "5.56.0","4d9b4eb3ff156b7629b6e969cba0d9951f7b7c8ea738f8817d6e9ba02193bab3"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
     expect(sha256(renderCanonicalHook(hook, {}))).toBe(hash);
   });

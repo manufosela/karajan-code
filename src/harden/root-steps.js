@@ -9,9 +9,21 @@ export const toolOf = (cmd) => {
   return /^[\w./@-]+$/.test(tool) ? tool : null;
 };
 
+// HU-5301 (ADR 0085): lint and format read the working tree; with unstaged changes to tracked files
+// their failure says nothing sure about the commit, so it warns and leaves the gate to CI.
+export const UNSTAGED_GUARD = [
+  "kj_unstaged=$(git diff --name-only)",
+  "kj_check_failed() {",
+  `  if [ -z "$kj_unstaged" ]; then printf 'kj harden: %s\\n' "$1"; exit 1; fi`,
+  `  printf 'kj harden: %s, but it read unstaged changes: not blocking, CI lint stays the gate. Unstaged:\\n' "$1"`,
+  `  printf '%s\\n' "$kj_unstaged" | sed 's/^/  /'`,
+  "}",
+];
+
 /** A lint/format step that says it was skipped, and why, when its tool is not on PATH: never a failure of every commit. */
-export function toolStep(step, cmd, failure) {
-  const run = `${cmd} || { echo 'kj harden: ${failure}'; exit 1; }`;
+export function toolStep(step, cmd, failure, { warnOnUnstaged = false } = {}) {
+  const onFailure = warnOnUnstaged ? `kj_check_failed '${failure}'` : `{ echo 'kj harden: ${failure}'; exit 1; }`;
+  const run = `${cmd} || ${onFailure}`;
   const tool = toolOf(cmd);
   if (!tool) return [run];
   return [`if command -v ${tool} >/dev/null 2>&1; then`, `  ${run}`, "else", `  echo 'kj harden: ${step} skipped: ${tool} not found'`, "fi"];
@@ -30,11 +42,11 @@ function rootBlock(root, roots, guard, body) {
 const noCommand = (root, what) => `# ${root.dir.replace(/[\r\n]/g, " ")} (${root.language}): no ${what} command for this stack root`;
 
 /** pre-commit: each root's lint and format, when the staged files touch it. */
-export function rootLintSteps(cmds) {
+export function rootLintSteps(cmds, options) {
   const lines = ["# HU-4036: each stack root lints from its dir, only when the staged files touch it.", "kj_staged_touches() { if git diff --cached --quiet -- \"$@\"; then return 1; fi; }"];
   for (const root of cmds.roots) {
     const steps = [["lint", "lint failed"], ["format", "format check failed"]].filter(([s]) => !cmds[s] && root[s]);
-    const body = steps.flatMap(([s, failure]) => toolStep(s, root[s], `${failure} in ${quoted(root.dir)}`));
+    const body = steps.flatMap(([s, failure]) => toolStep(s, root[s], `${failure} in ${quoted(root.dir)}`, options));
     if (body.length) lines.push(...rootBlock(root, cmds.roots, "kj_staged_touches", body));
     else if (!cmds.lint || !cmds.format) lines.push(noCommand(root, "lint/format"));
   }
