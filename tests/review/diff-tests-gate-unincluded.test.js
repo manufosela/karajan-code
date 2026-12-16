@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { diffTestsGate } from "../../src/review/diff-tests-gate.js";
-import { fakeRunner, testRuns } from "./_fake-runner.js";
+import { fakeRunner, testRuns, vitestArgs } from "./_fake-runner.js";
 
 const KEPT = "tests/a.test.js";
 const LEFT_OUT = "tests/scenarios/governance.scenario.test.js";
@@ -16,15 +16,15 @@ const gate = (run, { framework = "vitest", liveFiles = [KEPT, LEFT_OUT], project
 
 describe("diffTestsGate with files the runner's default config does not include (HU-5084)", () => {
   it.each([
-    ["vitest", ["vitest", "list", "--filesOnly"], ["vitest", "run"], KEPT],
-    ["jest", ["jest", "--listTests"], ["jest"], `/nowhere/${KEPT}`],
-  ])("%s runs only what it lists and notes the rest", async (framework, listArgs, runArgs, line) => {
+    ["vitest", ["vitest", "list", "--filesOnly"], vitestArgs(KEPT), KEPT, `report evidence (vitest): ${KEPT}`],
+    ["jest", ["jest", "--listTests"], ["jest", KEPT], `/nowhere/${KEPT}`, "jest, judged by exit code only"],
+  ])("%s runs only what it lists and notes the rest", async (framework, listArgs, runArgs, line, judged) => {
     const run = fakeRunner(undefined, listed(line));
     const out = await gate(run, { framework });
     expect(run.mock.calls[0]).toEqual(["npx", [...listArgs, KEPT, LEFT_OUT], { cwd: "/nowhere" }]);
-    expect(testRuns(run)).toEqual([["npx", [...runArgs, KEPT], { cwd: "/nowhere" }]]);
+    expect(testRuns(run)).toEqual([["npx", runArgs, { cwd: "/nowhere" }]]);
     expect(out.rejection).toBeNull();
-    expect(out.note).toBe(`1 test file(s) of the diff passed with ${framework}; ${NOTE}`);
+    expect(out.note).toBe(`1 test file(s) of the diff passed with ${judged}; ${NOTE}`);
   });
 
   it("runs nothing when the listing includes none of the files", async () => {
@@ -68,8 +68,8 @@ describe("diffTestsGate with files the runner's default config does not include 
   it("a failed listing skips nothing: every file runs, and the note says why", async () => {
     const run = fakeRunner(undefined, failedListing);
     const out = await gate(run);
-    expect(testRuns(run)).toEqual([["npx", ["vitest", "run", KEPT, LEFT_OUT], { cwd: "/nowhere" }]]);
-    expect(out.note).toBe(`2 test file(s) of the diff passed with vitest; ${FAILED}`);
+    expect(testRuns(run)).toEqual([["npx", vitestArgs(KEPT, LEFT_OUT), { cwd: "/nowhere" }]]);
+    expect(out.note).toBe(`2 test file(s) of the diff passed with report evidence (vitest): ${KEPT}, ${LEFT_OUT}; ${FAILED}`);
   });
 
   it("a red run after a failed listing starts the rejection with the reason", async () => {
