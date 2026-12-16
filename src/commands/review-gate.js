@@ -396,8 +396,8 @@ async function budgetedCommits({ projectDir, range, generated, read }) {
   if (!range) return [{ range, generated, read, label: "" }];
   const attrBase = (await sealBase(rawGit, range)) ?? "";
   const commits = [];
-  for (const { sha, short, parent, merge } of await rangeCommits(rawGit, range)) {
-    const own = `${merge ? await remergedTree((args) => runCommand("git", args), sha) : parent}..${sha}`;
+  for (const { sha, short, parent, merge, extraParents } of await rangeCommits(rawGit, range)) {
+    const own = `${merge ? await remergedTree((args) => runCommand("git", args), sha, extraParents) : parent}..${sha}`;
     const changedFiles = (await rawDiff(own, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
     commits.push({ range: own, label: `commit ${short}: `, ...(await diffReading({ projectDir, range: own, attrBase, changedFiles })) });
   }
