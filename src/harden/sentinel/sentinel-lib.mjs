@@ -4,7 +4,7 @@
 import process from "node:process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execSync, spawnSync } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import { basename, dirname, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,6 +42,48 @@ export const boardCardOf = (branch) => {
   if (!m || (!ref.includes("/") && m[1] !== m[1].toUpperCase())) return null;
   return m[1].toUpperCase() + (/^-[A-Z](?![A-Za-z0-9])/.exec(ref.slice(m[0].length))?.[0] ?? "");
 };
+// HU-5795: on Windows npm installs kj as kj.cmd, which Node runs only through cmd.exe, and
+// cmd.exe rewrites what it is handed (a newline ends the command). The shim names the script
+// it runs: this node runs that script itself, no shell, so every argument reaches kj as given.
+const SHIM_SCRIPT = /"(?:%dp0%|%~dp0)\\([^"]+\.js)"/;
+// The kj.cmd cmd.exe would run, read from PATH and not from `where`, which answers in the
+// console code page (a profile path with accents comes back garbled) and looks in the working
+// directory first. Here the working directory is searched only where PATH names it: a relative
+// entry (`.`, node_modules\.bin) is read against it, as execvp reads one; an empty entry names
+// nothing. Null when a kj.exe (the single-file kj) comes first, or there is no kj.
+export const kjShimOnPath = (path = process.env.PATH, exists = existsSync, cwd = process.cwd()) => {
+  for (const entry of String(path ?? "").split(win32.delimiter)) {
+    const named = entry.replace(/^"(.*)"$/, "$1");
+    if (!named) continue;
+    const dir = win32.resolve(cwd, named);
+    if (exists(win32.join(dir, "kj.exe"))) return null;
+    if (exists(win32.join(dir, "kj.cmd"))) return win32.join(dir, "kj.cmd");
+  }
+  return null;
+};
+// The absolute script a cmd-shim runs ("%dp0%\...\kj.js", or "%~dp0\...\kj.js" in older
+// shims); null when the shim cannot be read, has another shape, or names a missing script.
+export const kjShimScript = (shim, read = readFileSync, exists = existsSync) => {
+  let text = "";
+  try { text = shim ? read(shim, "utf8") : ""; } catch { /* an unreadable shim names no script */ }
+  const rel = SHIM_SCRIPT.exec(text)?.[1];
+  const script = rel && win32.join(win32.dirname(shim), rel);
+  return script && exists(script) ? script : null;
+};
+// One answer per working directory: a relative PATH entry names a different folder in each.
+const kjScripts = new Map();
+const kjScriptIn = (cwd = process.cwd()) => {
+  if (!kjScripts.has(cwd)) kjScripts.set(cwd, kjShimScript(kjShimOnPath(process.env.PATH, existsSync, cwd)));
+  return kjScripts.get(cwd);
+};
+// The shim is looked for from the working directory kj will run in, the one cmd.exe would read
+// PATH against. With no script to run (the single-file kj.exe, or no kj at all) kj runs as it always
+// did, with no shell: a kj.exe answers, a missing kj fails with ENOENT and each caller keeps its fail-closed path.
+export const runKj = (args, opts, { platform = process.platform, run = spawnSync, script = kjScriptIn } = {}) => {
+  const js = platform === "win32" ? script(opts?.cwd) : null;
+  return js ? run(process.execPath, [js, ...args], opts) : run("kj", args, opts);
+};
+export const startKj = (args, opts, { platform, run = spawn, script } = {}) => runKj(args, opts, { platform, run, script });
 export const BASE_BRANCHES = new Set(["main", "master"]);
 // KJC-BUG-0501: valid JSON of another type (null, 7, []) is as unusable as corrupt JSON.
 export const load = () => {
@@ -271,7 +313,7 @@ export const stagedVerdict = (dir) => {
 // answer, every pending move blocks.
 export const boardGate = (sid, pend) => {
   if (!pend.length) return { blocking: [], carried: [] };
-  const bg = spawnSync("kj", ["sentinel", "board-gate", "--session", sid, "--json"], { cwd: ROOT, encoding: "utf8" });
+  const bg = runKj(["sentinel", "board-gate", "--session", sid, "--json"], { cwd: ROOT, encoding: "utf8" });
   if (!bg.error && (bg.status === 0 || bg.status === 2)) {
     try { const d = JSON.parse(bg.stdout); return { blocking: d.blocking || [], carried: d.carried || [], reason: d.reason || "" }; } catch { /* unreadable: as always */ }
   }

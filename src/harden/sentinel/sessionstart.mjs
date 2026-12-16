@@ -5,8 +5,7 @@
 // state of the session. A new session gets no rules: CLAUDE.md already brings them.
 // Copied byte for byte into .karajan/harness; never fails a session (exit 0).
 import process from "node:process";
-import { spawn, spawnSync } from "node:child_process";
-import { CARD, ROOT, branchOf, enterLane, load, pendingMoves } from "./sentinel-lib.mjs";
+import { CARD, ROOT, branchOf, enterLane, load, pendingMoves, runKj, startKj } from "./sentinel-lib.mjs";
 import { rulesDriftNotice } from "./sentinel-rules.mjs";
 
 const RULES = [
@@ -27,7 +26,7 @@ const RULES = [
 const startBoard = () => {
   if (process.env.KJ_BOARD_AUTOSTART === "off") return;
   try {
-    const child = spawn("kj", ["board", "start"], { cwd: ROOT, detached: true, stdio: "ignore" });
+    const child = startKj(["board", "start"], { cwd: ROOT, detached: true, stdio: "ignore" });
     child.on("error", () => { /* no kj: the session goes on */ });
     child.unref();
   } catch { /* never fails a session */ }
@@ -42,7 +41,7 @@ process.stdin.on("end", () => {
     enterLane(load(), sid, cwd);
     // KJC-TSK-0949: an MD changed and its compiled rules fell behind. Said at
     // every start, a new session included: that one gets this line and nothing else.
-    const drift = rulesDriftNotice({ root: ROOT, run: spawnSync });
+    const drift = rulesDriftNotice({ root: ROOT, run: (_kj, args, opts) => runKj(args, opts) });
     const lines = [];
     if (source === "compact" || source === "resume") {
       const branch = branchOf() || "?";
@@ -54,7 +53,7 @@ process.stdin.on("end", () => {
     if (drift) lines.push(`Karajan: ${drift}`);
     // KJC-TSK-1205 (ADR 0030): integrity is checked when the session starts, not only
     // when a turn ends. Said first, to the agent and to the person; kj missing says nothing.
-    const ver = spawnSync("kj", ["sentinel", "verify", "--json"], { cwd: ROOT, encoding: "utf8", timeout: 15000 });
+    const ver = runKj(["sentinel", "verify", "--json"], { cwd: ROOT, encoding: "utf8", timeout: 15000 });
     let alarm = null;
     if (!ver.error && ver.status !== 0 && ver.status !== null) {
       let what = ["?"];
@@ -64,7 +63,7 @@ process.stdin.on("end", () => {
     }
     // KJC-TSK-0986 (HUM-F, ADR 0018): once per kj version, the invitation to
     // enroll the phone when none is; kj decides and remembers, the hook relays.
-    const invite = spawnSync("kj", ["identity", "phone-invite"], { encoding: "utf8", timeout: 8000 });
+    const invite = runKj(["identity", "phone-invite"], { encoding: "utf8", timeout: 8000 });
     const inviteText = invite.status === 0 ? String(invite.stdout || "").trim() : "";
     if (inviteText) lines.push(`Karajan: ${inviteText}`);
     if (lines.length === 0) process.exit(0);
