@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import net from "node:net";
+import http from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const originalKjHome = process.env.KJ_HOME;
@@ -12,6 +13,16 @@ const freePort = () => new Promise((resolve) => {
     const { port } = server.address();
     server.close(() => resolve(port));
   });
+});
+
+/** A fake HU Board on ::1 alone, nothing on 127.0.0.1: it names itself and records each shutdown asked. */
+const ipv6OnlyBoard = (shutdowns) => new Promise((resolve, reject) => {
+  const server = http.createServer((req, res) => {
+    if (req.method === "POST" && req.url === "/api/board/shutdown") shutdowns.push(req.url);
+    const board = { version: "1.0.0", boot_time: "2026-01-01T00:00:00.000Z" };
+    res.end(JSON.stringify(req.url === "/api/version" ? board : {}));
+  });
+  server.once("error", reject).listen({ port: 0, host: "::1", ipv6Only: true }, () => resolve(server));
 });
 
 describe("board command", () => {
@@ -63,6 +74,27 @@ describe("board command", () => {
       expect(result.wasRunning).toBe(false);
       expect(kill.mock.calls.filter(([, signal]) => signal === "SIGTERM")).toEqual([]);
     } finally {
+      kill.mockRestore();
+      vi.doUnmock("../../src/utils/port-occupant.js");
+    }
+  });
+
+  it("stopBoard --bind ::1 shuts down a board listening only on ::1 with no pid file (KJC-BUG-0693)", async ({ skip }) => {
+    const shutdowns = [];
+    const board = await ipv6OnlyBoard(shutdowns).catch((err) =>
+      skip(["EADDRNOTAVAIL", "EAFNOSUPPORT"].includes(err.code), "this host has no IPv6 loopback") ?? Promise.reject(err));
+    vi.resetModules();
+    vi.doMock("../../src/utils/port-occupant.js", () => ({ getPortOccupant: async () => null, getAddressListener: async () => null }));
+    const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+    try {
+      const { stopBoard } = await import("../../src/commands/board.js");
+      const result = await stopBoard({ port: board.address().port, bind: "::1" });
+      expect(result).toEqual({ ok: true, wasRunning: true, pid: null, via: "api" });
+      expect(shutdowns).toEqual(["/api/board/shutdown"]);
+      expect(kill.mock.calls.filter(([, signal]) => signal === "SIGTERM")).toEqual([]);
+    } finally {
+      board.close();
+      board.closeAllConnections();
       kill.mockRestore();
       vi.doUnmock("../../src/utils/port-occupant.js");
     }
