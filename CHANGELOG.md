@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.56.0] - 2026-12-16
+
+kj can edit code on Windows again, the line budget binds each commit while a whole PR gets its own ceiling, and kj recommends Linear as the board.
+
+### Added
+- **Line budget per commit** (ADR 0083): `kj review --range` and the policy line threshold judge each commit of a branch against the commit budget, 200 net lines of code and 400 of tests (#5760, #5764).
+- **PR ceiling**: `kj pr-size` and the PR checks judge a whole PR against its own ceiling (`method_gates.pr_size_ceiling` 2000, `pr_test_size_ceiling` 4000), which warns unless `method_gates.pr_size` is `block` (#5789).
+- **Boards**: kj recommends Linear, falls back to the HU Board and names the Planning Game only as an optional integration (#5781, #5783, #5784).
+- **kj stage**: the bench measures a fixed factory scene with `--scene` (#5788).
+
+### Fixed
+- **Windows**: the Sentinel's hooks run kj through the script its npm shim names, so Edit and Write are no longer blocked as they were on 5.55.0 (#5796); agents resolve a CLI to its `.cmd`, never npm's extensionless shim (#5779).
+- **Reviews**: a PR whose only work is the seal commit passes the verdicts check (#5794); an octopus merge is measured against the merge of all its parents (#5793); a replica in review lets the card's work be committed (#5776).
+- **Hooks**: the pre-commit guards ask git by pathspec, so a quoted file name is caught (#5762), and lint and format block only when they read what is staged (#5792).
+- `kj code` reports only the assertions the coder removed, not earlier ones (#5769); the red check mirrors the `node_modules` of the subfolder the tests run from (#5766); `kj hu add` refuses an `--id` no branch can reference (#5790); `kj board stop` finds a board bound to another local address (#5772).
+
+### Security
+- vite bumped past GHSA-p4f5-76q4-ffq7 in every lockfile (#5799).
+
+### Performance
+- **kj stage**: the costumed pieces and the wait marks draw fewer meshes (#5782, #5786), and the role shader is one module the whole stage uses (#5801).
+
 ## [5.55.0] - 2026-12-16
 
 kj works on Windows again, and kj stage draws its scene with far fewer meshes.
