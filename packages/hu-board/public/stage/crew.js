@@ -9,6 +9,7 @@ import { rowAgents } from './row-agents.js';
 import { makeRobot } from './robot-maker.js';
 import { createPiece } from './cast/piece.js';
 import { createStand } from './cast/stand.js';
+import { mergeStand } from './stand-merge.js';
 import { createCostumedPiece } from './costumed-piece.js';
 import { createTrafficLightPost } from './traffic-light-post.js';
 import { createSonarLight } from './sonar-light.js';
@@ -95,6 +96,7 @@ export function populate(scene) {
     return [id, robot];
   }));
   const stand = createStand('atril', [['atril', 'skills'], ...STATIONS.map((id) => [LOOKS[id][0], 'skill'])]);
+  mergeStand(stand); // KJC-TSK-1976: before place, so the shadows are judged on what is drawn
   place(stand.group, STAND, SCALE.stand);
   // KJC-TSK-1850: the review post is the reviewer's agent figure; Solomon's stands right after it.
   const posts = { review: agentPost('review'), solomon: agentPost('solomon') };
