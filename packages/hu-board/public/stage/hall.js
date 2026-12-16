@@ -8,6 +8,7 @@ import { NAMEPLATE } from './hall-sizes.js';
 import { deskParts } from './desk-layout.js';
 import { createBelt } from './belt.js';
 import { mergeByMaterial } from './merge-static.js';
+import { mergeByRole } from './role-merge.js';
 import { gapDue, gapSince, leaveSlot, opacityAt, packSlots, slideAt, takeSlot } from './hall-motion.js';
 import { CRANE, craneParkAt, hookAt, loadAt } from './crane.js';
 import { createWallDrone } from './wall-drone-mesh.js';
@@ -106,14 +107,15 @@ function workshop(name) {
   // KJC-TSK-1591: a desk at each seat where the bench was; one wood material, dimmed as one.
   const wood = matte(BENCH);
   const { plate, paint } = nameplate(name);
-  group.add(pad, desks(wood), plate);
+  const tables = desks(wood);
+  group.add(pad, tables, plate);
   const show = (line, state) => {
     const lit = state === 'working';
     pad.material.color.setHex(lit ? PAD : PAD_DIM);
     wood.color.setHex(lit ? BENCH : BENCH_DIM);
     paint(line, state);
   };
-  return { group, show };
+  return { group, show, fixed: [pad, tables] };
 }
 
 /**
@@ -275,6 +277,8 @@ export function createHall(scene, lanes) {
     sonar.group.scale.setScalar(SONAR_LIGHT.scale);
     shop.group.add(sonar.group);
     sonarLights.set(lane, sonar.setLamp);
+    // KJC-TSK-1970: what never moves is one draw per shadow setting (the belt moves, the plate is textured).
+    mergeByRole(shop.group, [...shop.fixed, gate, post.group, sonar.group]);
     shops.set(lane, shop);
     slots = takeSlot(slots, last, lane); // KJC-BUG-0633: back where it stood, if free
     scene.add(shop.group);

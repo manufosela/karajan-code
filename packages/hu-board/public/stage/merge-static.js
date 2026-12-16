@@ -6,7 +6,7 @@ import * as THREE from 'three';
 const NAMES = ['position', 'normal', 'uv'];
 
 /** The geometry of `mesh` in the frame of the root: a copy, indexed, with its matrix applied. */
-function placed(mesh, relative) {
+export function placed(mesh, relative) {
   const geometry = mesh.geometry.clone().applyMatrix4(relative);
   if (!geometry.index) {
     const count = geometry.attributes.position.count;
