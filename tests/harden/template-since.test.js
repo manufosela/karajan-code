@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hardenCommand } from "../../src/commands/harden.js";
 import { installHooks, renderCanonicalHook } from "../../src/harden/harden-engine.js";
 import { handEditDetector } from "../../src/harden/hand-edit.js";
-import { hookBody, SHEBANG, TEMPLATE_SINCE } from "../../src/harden/hook-templates.js";
+import { hookBody, SHEBANG, TEMPLATE_HISTORY, TEMPLATE_SINCE } from "../../src/harden/hook-templates.js";
 import { PROVENANCE_FILE } from "../../src/harden/supervisor-commit.js";
 import { verifiedSupervisorFiles } from "../../src/policy/supervisor-verify.js";
 
@@ -18,6 +18,13 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const OLD = { test: "npm run old-suite" }; // another pre-push: what the base's kj rendered
 const NEW = { test: "npm test" }; // the project's current settings
 const OLDER_JUDGE = [5, 40, 0];
+const PY = { lint: "ruff check .", format: "ruff format --check .", test: "pytest" };
+// The pre-commit bodies tests/harden/root-steps pins for PY on main: kj 5.53.0's, 5.54.0's (5.55.0's too) and the current one.
+const PRE_COMMIT = {
+  "5.54.0": "94fecb977232c6edafcbeb9ae83abee6d98a17caad0f273d2e7858fa9ac0103b",
+  "5.56.0": "7373ef449fab0d2141ff810fc3f36f89f2ea95c24377003eb1b83c26f6291fea",
+  current: "c97d8f5307271bc38637faf4abc351534a3e991da6e18f66511868bbf0566cae",
+};
 const V540 = {
   "{}": "4778d6f623cf2c7f26f6254053bb839b8bfb080caeaddc97f83140f28abbede6",
   [JSON.stringify(NEW)]: "6e64be6b939e7c44231bbf7e533910ea9d960a720dd04d67807d71f4b757422d",
@@ -38,9 +45,14 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-// Changing a hook template means bumping its TEMPLATE_SINCE to the release that ships it, and updating
+// Changing a hook template means appending the release that ships it to its TEMPLATE_HISTORY, and updating
 // the hash pinned here: a judge older than that release cannot render the new template.
 describe("TEMPLATE_SINCE", () => {
+  it("is the last release of each hook's TEMPLATE_HISTORY, oldest first", () => {
+    expect(TEMPLATE_HISTORY).toEqual({ "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0"] });
+    expect(TEMPLATE_SINCE).toEqual({ "pre-push": "5.41.0", "pre-commit": "5.56.0" });
+  });
+
   it.each([["pre-push", "5.41.0", "d1a79ab508d60d38098fe2f01c8efce51d1586ed63f5d3fea97fbfa08d51fd12"],
     ["pre-commit", "5.56.0","b97a8443010898bf12a3142b21c7ea1ae67de9a7995bb15597521c7b1ca8fe55"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
@@ -52,16 +64,25 @@ describe("TEMPLATE_SINCE", () => {
     expect(sha256(renderCanonicalHook("pre-push", { cmds, previousTemplate: { "pre-push": true } }))).toBe(V540[JSON.stringify(cmds)]);
   });
 
-  // HU-5296: the generation names the release the written template predates; a legacy `true`, what it meant then.
+  // HU-5296: the generation names the release the written template predates; a legacy `true`, the one it
+  // meant when written (5.53's pre-commit); any other value, the current template.
   it.each([
-    ["pre-commit", "5.56.0", true],
-    ["pre-commit", true, false],
-    ["pre-push", true, true],
-    ["pre-commit", "5.54.0", false],
-    ["pre-push", "5.40.0", false],
-  ])("a %s recorded as %j renders the previous template: %s", (hook, recorded, previous) => {
-    const rendered = renderCanonicalHook(hook, { previousTemplate: { [hook]: recorded } });
-    expect(managedBody(rendered, hook)).toBe(hookBody(hook, {}, { previousTemplate: previous }));
+    ["pre-commit", "5.54.0", "5.54.0"],
+    ["pre-commit", "5.56.0", "5.56.0"],
+    ["pre-commit", true, "5.54.0"],
+    ["pre-push", true, "5.41.0"],
+    ["pre-push", "5.41.0", "5.41.0"],
+    ["pre-commit", "5.55.0", null],
+    ["pre-push", "5.40.0", null],
+    ["commit-msg", true, null],
+  ])("a %s recorded as %j renders the template that predates kj %s (null: the current one)", (hook, recorded, predates) => {
+    const rendered = renderCanonicalHook(hook, { cmds: PY, baseBranch: "main", previousTemplate: { [hook]: recorded } });
+    expect(managedBody(rendered, hook)).toBe(hookBody(hook, PY, { baseBranch: "main", predates }));
+  });
+
+  it("hookBody refuses a release that is not in the hook's history", () => {
+    expect(() => hookBody("pre-commit", {}, { predates: "5.55.0" })).toThrow("no pre-commit template predates kj 5.55.0");
+    expect(() => hookBody("commit-msg", {}, { predates: "5.41.0" })).toThrow("no commit-msg template predates kj 5.41.0");
   });
 });
 
@@ -70,7 +91,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     await installHooks({ projectDir: repo, cmds: OLD });
     const res = await installHooks({ projectDir: repo, cmds: NEW, judgeVersion: OLDER_JUDGE });
     expect(prePush(res).action).toBe("deferred");
-    expect(res.generation.previousTemplate).toEqual({ "pre-commit": "5.56.0", "pre-push": "5.41.0" });
+    expect(res.generation.previousTemplate).toEqual({ "pre-commit": "5.54.0", "pre-push": "5.41.0" });
     expect(sha256(read())).toBe(V540[JSON.stringify(NEW)]);
     expect(res.generation.bodySha256["pre-push"]).toBe(sha256(managedBody(read())));
     const files = [{ file: ".karajan/hooks/pre-push", sha256: sha256(read()) }];
@@ -89,12 +110,19 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     expect(res.generation).not.toHaveProperty("previousTemplate");
   });
 
-  // HU-5296: a 5.54 judge takes `true` for its own previous pre-commit (5.53's); a release it renders as its current.
-  it("with the judges on kj 5.54.0, records the release the deferred pre-commit predates, not true", async () => {
-    const res = await installHooks({ projectDir: repo, judgeVersion: [5, 54, 0] });
-    expect(res.generation.previousTemplate).toEqual({ "pre-commit": "5.56.0" });
+  // HU-5296: each judge gets the pre-commit it renders, named by the first release of the history newer than
+  // it. A 5.53 judge ignores the record; a 5.54 or 5.55 one reads only `true`, so a release renders its current.
+  it.each([
+    [[5, 53, 0], "5.54.0"],
+    [[5, 54, 0], "5.56.0"],
+    [[5, 55, 0], "5.56.0"],
+    [[5, 56, 0], undefined],
+  ])("with the judges on kj %j, writes the pre-commit they render and records %s", async (judgeVersion, predates) => {
+    const res = await installHooks({ projectDir: repo, cmds: PY, baseBranch: "main", judgeVersion });
+    expect(res.generation.previousTemplate).toEqual(predates && { "pre-commit": predates });
+    expect(res.hooks.find((h) => h.hook === "pre-commit").action).toBe(predates ? "deferred" : "inserted");
     const written = readFileSync(join(repo, ".karajan", "hooks", "pre-commit"), "utf8");
-    expect(managedBody(written, "pre-commit")).toBe(hookBody("pre-commit", {}, { previousTemplate: true }));
+    expect(sha256(managedBody(written, "pre-commit"))).toBe(PRE_COMMIT[predates ?? "current"]);
     expect(written).toBe(renderCanonicalHook("pre-commit", res.generation));
   });
 

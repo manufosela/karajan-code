@@ -15,7 +15,7 @@ import { upsertManagedBlock } from "../utils/managed-markers.js";
 import { runCommand } from "../utils/process.js";
 import { predates } from "./critical-seal.js";
 import { bodyDigest, handEditDetector, recordWrittenHooks } from "./hand-edit.js";
-import { hookBody, PROFILE_HOOKS, SHEBANG, TEMPLATE_SINCE } from "./hook-templates.js";
+import { hookBody, PROFILE_HOOKS, SHEBANG, TEMPLATE_HISTORY } from "./hook-templates.js";
 import { chainTeamHooks } from "./team-hooks.js";
 
 const BLOCK_VERSION = 1;
@@ -29,11 +29,11 @@ export function isGitRepo(projectDir) {
 // HU-5296 (ADR 0069): a legacy `true` stands for the TEMPLATE_SINCE of the kj that wrote it.
 const LEGACY_PREVIOUS_TEMPLATE = { "pre-push": "5.41.0", "pre-commit": "5.54.0" };
 
-/** Whether `generation` wrote `hook` with its previous template: the release it records is TEMPLATE_SINCE[hook]. */
-function writtenWithPreviousTemplate(generation, hook) {
+/** The release of TEMPLATE_HISTORY[hook] whose predecessor `generation` wrote `hook` with; null, the current template. */
+function writtenPredating(generation, hook) {
   const recorded = generation.previousTemplate?.[hook];
-  const predated = recorded === true ? LEGACY_PREVIOUS_TEMPLATE[hook] : recorded;
-  return typeof predated === "string" && predated === TEMPLATE_SINCE[hook];
+  const release = recorded === true ? LEGACY_PREVIOUS_TEMPLATE[hook] : recorded;
+  return TEMPLATE_HISTORY[hook]?.includes(release) ? release : null;
 }
 
 /**
@@ -45,13 +45,12 @@ function writtenWithPreviousTemplate(generation, hook) {
 export function renderCanonicalHook(hook, generation = {}) {
   // KJC-BUG-0538: a provenance sealed before commitConvention existed renders it as conventional, as it was.
   const { cmds = {}, baseBranch = null, commitConvention = "conventional" } = generation;
-  // HU-5032: a hook written with its previous template, for the base's older judges, renders as it was written.
-  const previousTemplate = writtenWithPreviousTemplate(generation, hook);
+  // HU-5032, HU-5296: a hook written with an older template, for the base's older judges, renders as it was written.
   const { content } = upsertManagedBlock({
     source: HOOK_PREAMBLE,
     blockId: `hook:${hook}`,
     version: BLOCK_VERSION,
-    body: hookBody(hook, cmds, { baseBranch, commitConvention, previousTemplate }),
+    body: hookBody(hook, cmds, { baseBranch, commitConvention, predates: writtenPredating(generation, hook) }),
     style: "hash",
   });
   return content;
@@ -71,9 +70,9 @@ function upsertHook({ target, hook, body, editedByHand, previousTemplate }) {
   return { content: upsert.content, action: deferred ? "deferred" : upsert.action };
 }
 
-/** HU-5032: whether a judge on kj `judgeVersion` ([major, minor, patch] or null) predates a hook's template. */
-const predatesTemplate = (judgeVersion) => (hook) =>
-  typeof TEMPLATE_SINCE[hook] === "string" && predates(judgeVersion, TEMPLATE_SINCE[hook].split(".").map(Number));
+/** HU-5032, HU-5296: the first release of `hook`'s template history newer than a judge on kj `judgeVersion` ([major, minor, patch] or null); null, none. */
+const predatedRelease = (judgeVersion, hook) =>
+  (TEMPLATE_HISTORY[hook] ?? []).find((release) => predates(judgeVersion, release.split(".").map(Number))) ?? null;
 
 const LEFT_AS_IS = new Set(["unchanged", "kept-edited"]);
 
@@ -101,15 +100,15 @@ export async function installHooks({
   const bodySha256 = {};
   const written = {};
   const editedByHand = handEditDetector(projectDir, renderCanonicalHook, HOOK_PREAMBLE);
-  // HU-5032 (ADR 0069): a hook whose template is newer than the base's judges is written with its
-  // previous template and the current settings, what those judges render; the generation says so.
-  const previousTemplate = hooks.filter(predatesTemplate(judgeVersion));
+  // HU-5032 (ADR 0069), HU-5296: a hook whose template is newer than the base's judges is written with the
+  // template they render and the current settings; the generation names the release that template predates.
+  const previousTemplate = Object.fromEntries(hooks.map((hook) => [hook, predatedRelease(judgeVersion, hook)]).filter(([, release]) => release));
   for (const hook of hooks) {
     const target = join(absHooksDir, hook);
-    const previous = previousTemplate.includes(hook);
-    const body = hookBody(hook, cmds, { baseBranch, commitConvention, previousTemplate: previous });
+    const release = previousTemplate[hook] ?? null;
+    const body = hookBody(hook, cmds, { baseBranch, commitConvention, predates: release });
     bodySha256[hook] = bodyDigest(body);
-    const { content, action } = upsertHook({ target, hook, body, editedByHand, previousTemplate: previous });
+    const { content, action } = upsertHook({ target, hook, body, editedByHand, previousTemplate: release !== null });
     results.push({ hook, target, action, ...(action === "deferred" ? { judgeVersion: judgeVersion.join(".") } : {}) });
     if (!dryRun && !LEFT_AS_IS.has(action)) {
       mkdirSync(absHooksDir, { recursive: true });
@@ -129,5 +128,5 @@ export async function installHooks({
   // provenance necesita registrar para que CI pueda recomputar y comparar.
   // HU-4997: and the digest of each managed body, for a kj that cannot re-render this template.
   // HU-5296 (ADR 0069): a deferred hook names the release its template predates; a judge reading only `true` renders its current one.
-  return { profile, hooksPath: HOOKS_DIR, dryRun, hooks: results, teamHooks, generation: { profile, cmds, baseBranch, commitConvention, bodySha256, ...(previousTemplate.length ? { previousTemplate: Object.fromEntries(previousTemplate.map((h) => [h, TEMPLATE_SINCE[h]])) } : {}) } };
+  return { profile, hooksPath: HOOKS_DIR, dryRun, hooks: results, teamHooks, generation: { profile, cmds, baseBranch, commitConvention, bodySha256, ...(Object.keys(previousTemplate).length ? { previousTemplate } : {}) } };
 }
