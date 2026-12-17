@@ -9,7 +9,7 @@ import { SCALE } from './layout.js';
 import { onScreen, tagAt } from './screen.js';
 import { declutter, pickNear, tagText } from './robot-labels.js';
 import { createLaptop } from './laptop.js';
-import { dress } from './attire.js';
+import { attireKey, dress } from './attire.js';
 import { avatarFor, ownerColor } from './avatars.js';
 import { carry } from './backpack.js';
 import { wear } from './costume-mesh.js';
@@ -65,14 +65,22 @@ export function dispose(robot) {
   robot.root.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose?.(); });
 }
 
+/** KJC-TSK-1978: whether `robot` wears another accessory or build than `worker`'s model and effort ask for. */
+export const wearsOther = (robot, worker) => robot.attire?.key !== attireKey(worker);
+
 /** A worker's robot, as the floor draws it (KJC-TSK-1618: the legend's portraits too). */
 export function robotFor(worker, avatar, me) {
   // KJC-TSK-1569 (ADR 0056): in the colour its owner gave its role, with its owner's backpack.
   // KJC-TSK-1603: the robot in its agent's colour; its backpack in its owner's, which marks all theirs.
   // KJC-TSK-1814 (the maintainer, 2026-11-27): an agent is never Karajan's robot, but a figure of its own.
   const robot = makeFigure({ color: accentOf(worker.agent), name: worker.agent });
-  carry(robot, avatar?.emblem ?? null, ownerColor(avatar));
-  wear(robot, worker.role); // KJC-TSK-1604: Solomon as a king
+  // KJC-TSK-1978: the rigged figure draws all it wears inside its body; the primitive one keeps it apart.
+  const hang = () => {
+    carry(robot, avatar?.emblem ?? null, ownerColor(avatar));
+    wear(robot, worker.role); // KJC-TSK-1604: Solomon as a king
+    dress(robot, worker); // KJC-TSK-1538: its model's accessory and its effort's build
+  };
+  if (robot.absorb) robot.absorb(hang); else hang();
   // KJC-TSK-1598: a host stands out: bigger, its owner's emblem on its chest. KJC-TSK-1601: and a
   // hologram of it over its head.
   if (worker.role === 'host') {
@@ -169,6 +177,20 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
     dispose(robot);
     if (robot.beam) { scene.remove(robot.beam); robot.beam.material.dispose(); }
   };
+  /** KJC-TSK-1978: the robot kept under `key` for `worker`, built when there is none or it is dressed for other ones. */
+  const robotOf = (key, worker) => {
+    let robot = robots.get(key);
+    // KJC-TSK-1978: what the body took in cannot come out, so a robot dressed for other ones is built again.
+    if (robot && wearsOther(robot, worker)) { drop(robot); robots.delete(key); robot = undefined; }
+    if (!robot) {
+      // `me` (this person's login, declared at the top of createAgentsFloor) names the own host's
+      // hologram; `own`, the saved avatar, does not carry the login.
+      robot = robotFor(worker, avatarFor(worker, own), me);
+      scene.add(robot.root);
+      robots.set(key, robot);
+    }
+    return robot;
+  };
   const screenOf = (point) => onScreen((origin ? point.clone().add(origin) : point.clone()).project(camera), innerWidth, innerHeight);
   /**
    * KJC-TSK-1600: each robot's label as robot-labels.js says: the robot under the pointer says
@@ -225,18 +247,11 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
       bodies = placed.map(({ pose: { x, z, yaw, walking } }) => ({ x, z, yaw, walking }));
       for (const { worker, pose } of posed) {
         const key = visitKey(worker);
-        let robot = robots.get(key);
         if (!pose) {
-          if (robot) { drop(robot); robots.delete(key); }
+          if (robots.has(key)) { drop(robots.get(key)); robots.delete(key); }
           continue;
         }
-        if (!robot) {
-          // `me` (this person's login, declared at the top of createAgentsFloor) names the own host's
-          // hologram; `own`, the saved avatar, does not carry the login.
-          robot = robotFor(worker, avatarFor(worker, own), me);
-          scene.add(robot.root);
-          robots.set(key, robot);
-        }
+        const robot = robotOf(key, worker);
         robot.root.position.set(pose.x, 0, pose.z);
         robot.root.rotation.y = pose.yaw;
         // KJC-TSK-1611, 1633: one that appears or leaves teleports: a thin, tall line in a beam of light.
