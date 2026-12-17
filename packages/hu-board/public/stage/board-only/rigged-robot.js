@@ -329,16 +329,16 @@ function takeIn(body, clothes, roles) {
 /**
  * KJC-TSK-1962: the robot's `absorb`. What `build` hangs on the bones that can be is drawn by the body, each
  * material a new role with a live look (returned by material; `keep` get one even unused); so is the robot's
- * own `baton` when in sight. The rest stays where it is, merged by material.
+ * own `baton` when in sight (the figure has none). The rest stays where it is, merged by material.
  */
-function absorberOf({ root, body, bones, looks, baton }) {
-  let roles = KINDS.robot.roles;
+function absorberOf({ root, body, bones, looks, kind, baton = null }) {
+  let roles = kind.roles;
   return (build, { keep = [] } = {}) => {
     const anchors = Object.values(bones);
     let clothes = [];
     mergeAdditions(anchors, () => {
       const found = hung(anchors, build);
-      if (baton.parent && shown(baton)) found.push(baton);
+      if (baton?.parent && shown(baton)) found.push(baton);
       root.updateMatrixWorld(true);
       clothes = found.map((mesh) => ({ mesh, bone: boneAbove(mesh.parent) }));
       // Out of the scene, their world matrices stay as they were: what takeIn places them by.
@@ -346,12 +346,12 @@ function absorberOf({ root, body, bones, looks, baton }) {
     });
     const meshes = clothes.map(({ mesh }) => mesh);
     // The baton's role (white, its colours per vertex) is there even while a held prop hides it.
-    const materials = [...new Set([...meshes.map((mesh) => mesh.material), ...keep, baton.material])];
+    const materials = [...new Set([...meshes.map((mesh) => mesh.material), ...keep, ...(baton ? [baton.material] : [])])];
     for (const material of materials) looks[material.uuid] = liveLook(authoredLook(material));
     roles = [...new Set([...roles, ...materials.map((material) => material.uuid)])];
     const colored = takeIn(body, clothes, roles);
     for (const thing of [...meshes.flatMap((mesh) => [mesh.geometry, mesh.material]), body.material]) thing.dispose();
-    body.material = roleMaterial(looks, { ...KINDS.robot, roles, program: `${KINDS.robot.program}-${roles.length}` });
+    body.material = roleMaterial(looks, { ...kind, roles, program: `${kind.program}-${roles.length}` });
     body.material.vertexColors = colored;
     return new Map(materials.map((material) => [material, looks[material.uuid]]));
   };
@@ -415,7 +415,7 @@ export function createRiggedRobot(template, { accent, bow = accent, name }) {
   return {
     root, hover, head, eyes, armL, armR,
     /** Draws what `build` hangs on the bones inside the body (absorberOf). */
-    absorb: absorberOf({ root, body, bones, looks, baton }),
+    absorb: absorberOf({ root, body, bones, looks, kind: KINDS.robot, baton }),
     /** Frees what this robot owns when it leaves the floor (agents-floor.js dispose). */
     dispose: disposerOf(root, [baton, shadow]),
     /**
@@ -477,6 +477,8 @@ export function createRiggedFigure(template, { color, name }) {
   const lit = new THREE.Color(EYES_LIT);
   return {
     root, hover, head, eyes, armL, armR,
+    /** Draws what `build` hangs on the bones inside the body (absorberOf); the figure has no baton. */
+    absorb: absorberOf({ root, body, bones, looks, kind: KINDS.figure }),
     /** Frees what this figure owns when it leaves the floor (agents-floor.js dispose). */
     dispose: disposerOf(root, [shadow]),
     /** This figure's live look of a part (`KINDS.figure.roles`). */
