@@ -284,11 +284,7 @@ describe("kj tournament --design --card (HU-5805)", () => {
   });
 
   it("strips undeclared top-level keys from designer proposals before blind A/B evaluation and design.json", async () => {
-    const calls = wireAgents({
-      claude: okReply(proposalJson("A", { provider: "claude", model: "claude-sonnet-4-6", MARKER_EXTRA_FIELD: "MARKER_EXTRA_VALUE" })),
-      codex: okReply(proposalJson("B", { provider: "codex", model: "gpt-5.4", MARKER_EXTRA_FIELD: "MARKER_EXTRA_VALUE" })),
-      agy: okReply(evaluationJson()),
-    });
+    const calls = wireAgents({ claude: okReply(proposalJson("A", { provider: "claude", model: "claude-sonnet-4-6", MARKER_EXTRA_FIELD: "MARKER_EXTRA_VALUE" })), codex: okReply(proposalJson("B", { provider: "codex", model: "gpt-5.4", MARKER_EXTRA_FIELD: "MARKER_EXTRA_VALUE" })), agy: okReply(evaluationJson()) });
     const run = await runDesign();
     const evalPrompt = calls.find((c) => c.provider === "agy")?.prompt ?? "";
     const declared = ["approach", "complexity", "criteria_coverage", "open_decisions", "reversibility", "risks", "test_plan"];
@@ -300,11 +296,7 @@ describe("kj tournament --design --card (HU-5805)", () => {
   });
 
   it("strips extra keys from designer criteria_coverage before blind A/B evaluation and design.json", async () => {
-    const calls = wireAgents({
-      claude: okReply(proposalJson("A", { criteria_coverage: { AC1: "MARKER_A_AC1", AC2: "MARKER_A_AC2", author: "MARKER_NESTED_AUTHOR", AC3: { model: "MARKER_NESTED_MODEL" } } })),
-      codex: okReply(proposalJson("B", { criteria_coverage: { AC1: "MARKER_B_AC1", AC2: "MARKER_B_AC2", author: "MARKER_NESTED_AUTHOR", AC3: { model: "MARKER_NESTED_MODEL" } } })),
-      agy: okReply(evaluationJson()),
-    });
+    const calls = wireAgents({ claude: okReply(proposalJson("A", { criteria_coverage: { AC1: "MARKER_A_AC1", AC2: "MARKER_A_AC2", author: "MARKER_NESTED_AUTHOR", AC3: { model: "MARKER_NESTED_MODEL" } } })), codex: okReply(proposalJson("B", { criteria_coverage: { AC1: "MARKER_B_AC1", AC2: "MARKER_B_AC2", author: "MARKER_NESTED_AUTHOR", AC3: { model: "MARKER_NESTED_MODEL" } } })), agy: okReply(evaluationJson()) });
     const run = await runDesign();
     const evalPrompt = calls.find((c) => c.provider === "agy")?.prompt ?? "";
     expect(run.failedNonZero).toBe(false);
@@ -352,5 +344,13 @@ describe("kj tournament --design --card (HU-5805)", () => {
     const run = await runDesign({ design: true, card: "HU-7", designers: "codex,claude" }, makeConfig({ roles: {} }));
     const evalPrompt = calls.find((c) => c.provider === "agy")?.prompt ?? "";
     expect({ failed: run.failedNonZero, model: run.json?.calls?.A?.model, approach: run.json?.proposals?.A?.approach, hasMarker: evalPrompt.includes("MARKER_RUNTIME_MODEL"), hasPlaceholder: evalPrompt.includes("[designer]"), leaksModel: /gpt-5\.4/i.test(evalPrompt) }).toEqual({ failed: false, model: "gpt-5.4", approach: approachA, hasMarker: true, hasPlaceholder: true, leaksModel: false });
+  });
+
+  it("falls back to claude as evaluator when candidateStatus omits claude and the other read-only providers are designers", async () => {
+    detectHostAgent.mockReturnValue("gemini");
+    candidateStatus.mockResolvedValue(["codex", "agy", "aider"].map((name) => ({ name, installed: true, authenticated: true })));
+    const calls = wireAgents({ codex: okReply(proposalJson("A")), agy: okReply(proposalJson("B")), claude: okReply(evaluationJson()) });
+    const run = await runDesign({ design: true, card: "HU-7", designers: "codex,agy" }, makeConfig());
+    expect({ failed: run.failedNonZero, outcome: run.json?.outcome, provider: calls.at(-1)?.provider, method: calls.at(-1)?.method }).toEqual({ failed: false, outcome: "decided", provider: "claude", method: "reviewTask" });
   });
 });

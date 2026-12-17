@@ -9,7 +9,7 @@ import { resolveCardContext } from "../prompts/card-context.js";
 import { findBoardHu } from "../hu/board-lookup.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { withRoleModel } from "../brain/role-fallback-chain.js";
-import { candidateStatus } from "../review/reviewer-fallback.js";
+import { REVIEWER_CANDIDATES, candidateStatus } from "../review/reviewer-fallback.js";
 import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
 import { detectHostAgent } from "../utils/agent-detect.js";
 import { escapeRegExp } from "../utils/escape-regexp.js";
@@ -49,12 +49,12 @@ function designersOf(config, flags) {
   return { designers: names.map((provider, i) => ({ label: LABELS[i], ...seatOf(config, provider) })) };
 }
 
-/** As kj tournament --judge, among the read-only providers only (aider's reviewTask runs as its runTask): the configured reviewer unless it designs or hosts, else the first clean candidate. */
+/** As kj tournament --judge, among the read-only providers only (aider's reviewTask runs as its runTask): the configured reviewer unless it designs or hosts, else the first clean candidate. Each keeps the status candidateStatus reports; one it never probes (claude is no reviewer candidate) is offered, and assertAgentsAvailable confirms it before any agent call. */
 async function evaluatorOf(config, designers, deps) {
-  const reviewer = resolveRole(config, "reviewer").provider;
+  const [reviewer, reported] = [resolveRole(config, "reviewer").provider, await deps.candidateStatus()];
+  const statusOf = (provider) => reported.find((s) => s.name === provider) ?? (REVIEWER_CANDIDATES.some((c) => c.name === provider) ? null : { name: provider, installed: true, authenticated: true });
   const name = pickJudge({
-    configured: readOnly(reviewer) ? reviewer : null, participants: designers.map((s) => s.provider),
-    host: deps.detectHostAgent(), statuses: (await deps.candidateStatus()).filter((s) => readOnly(s.name)),
+    configured: readOnly(reviewer) ? reviewer : null, participants: designers.map((s) => s.provider), host: deps.detectHostAgent(), statuses: READ_ONLY_PROVIDERS.map(statusOf).filter(Boolean),
   });
   return name ? seatOf(config, name) : null;
 }
