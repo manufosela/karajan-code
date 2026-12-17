@@ -41,10 +41,13 @@ const ATTIRE = {
   },
 };
 
+/** KJC-TSK-1978: the key an attire is worn under, so the floor can tell a robot dressed for other ones. */
+export const attireKey = ({ model, effort } = {}) => `${familyOf(model)}:${buildOf(effort)}`;
+
 /** Dresses `robot` for `{ model, effort }`; dressing it again for the same ones changes nothing. */
 export function dress(robot, { model, effort } = {}) {
   const family = familyOf(model);
-  const key = `${family}:${buildOf(effort)}`;
+  const key = attireKey({ model, effort });
   if (robot.attire?.key === key) return;
   if (robot.attire) robot.head.remove(robot.attire.group);
   const group = new THREE.Group();
