@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { runCommand } from "../utils/process.js";
-import { checkVerdict, diffHash, loadVerdict, pruneVerdicts, saveVerdict, saveVerdictAt } from "../review/verdict-store.js";
+import { checkVerdict, diffHash, loadVerdict, pruneVerdicts, restoreVerdict, saveVerdict, saveVerdictAt } from "../review/verdict-store.js";
 import { runOneShotReview } from "../review/one-shot-review.js";
 import { runSolomonArbitration } from "../review/solomon-arbitration.js";
 import { ensureGateTrackable } from "../review/gate-gitignore.js";
@@ -937,6 +937,36 @@ function proposeToNotebook({ projectDir, card, record }) {
   if (said) console.log(said);
 }
 
+/**
+ * HU-5826: the ruling Solomon settled this diff with (one on the diff it read), or null: the diff's own verdict, or the one
+ * a gate's later rejection keeps under it (`underGate`). Only the ruling's own mark counts: a gate's refusal, the loop's
+ * reports and a ruling on findings alone settle nothing.
+ */
+async function settledRuling(projectDir, diff) {
+  const hash = diffHash(diff);
+  const own = await loadVerdict(projectDir, hash);
+  const ruling = [own, own?.settledRuling].find((r) => r?.arbitration?.settled === true && r.diffHash === hash);
+  return ruling ? { ruling, underGate: ruling !== own } : null;
+}
+
+/**
+ * HU-5826: a gate's rejection binds a diff Solomon settled too, so it is recorded over the ruling (KJC-BUG-0423: the
+ * commit refuses the diff), and keeps the ruling under it, to stand again once the gate passes.
+ */
+async function recordGateRejection({ projectDir, diff, rejection, ruling }) {
+  await saveVerdict(projectDir, diff, ruling ? { ...rejection, settledRuling: ruling } : rejection);
+  if (ruling) console.log("ℹ Solomon's ruling on this diff waits under the gate's rejection: once the gate passes, it stands again with no new review.");
+  return rejection;
+}
+
+/** HU-5826: a diff Solomon settled passed every gate: its ruling stands (put back over a gate's earlier rejection), never reviewed again. */
+async function keepRuling(projectDir, { ruling, underGate }) {
+  if (underGate) await restoreVerdict(projectDir, ruling);
+  console.log(`⚖ This diff was settled by Solomon (${ruling.arbitration.solomon}: ${ruling.arbitration.ruling}); kj keeps the ruling and does not review it again.`);
+  process.exitCode = ruling.verdict === "approved" ? 0 : 1;
+  return ruling;
+}
+
 /** --check exits 1 when a gate refuses the diff (each one says why) and 2 when it could not finish (the cause on stderr). */
 export async function reviewGateCommand(args) {
   if (!args.flags?.check) return runReviewGate(args);
@@ -1008,7 +1038,9 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // KJC-TSK-1257: the review path's gates in their order; each may reject, and what they found
   // that does not reject travels to the reviewer inside the task. KJC-BUG-0423 (#2665): --check
   // does not run these, so their rejection is recorded for the diff, replacing an earlier APPROVED.
-  const recorded = (rejection) => saveVerdict(projectDir, diff, rejection).then(() => rejection);
+  // HU-5826: a Solomon ruling too, which waits under the rejection; past every gate, the ruling stands.
+  const settled = await settledRuling(projectDir, diff);
+  const recorded = (rejection) => recordGateRejection({ projectDir, diff, rejection, ruling: settled?.ruling });
   const sonar = await sonarPregate({ config, logger, read, liveFiles, enabled: flags.sonar !== false, generated, layout });
   if (sonar.rejection) return recorded(sonar.rejection);
   const sonarRejection = sonarRequirementGate({ config, liveFiles, std, record: sonar.record, generated, layout });
@@ -1031,6 +1063,7 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   }
   const cooldown = await cooldownStep({ diff: rendered, config, std });
   if (cooldown.rejection) return recorded(cooldown.rejection);
+  if (settled) return keepRuling(projectDir, settled); // HU-5826: no later review of a diff Solomon settled replaces the ruling
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note].reduce(withNote, flags.task);
 
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });

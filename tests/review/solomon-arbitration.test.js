@@ -102,6 +102,19 @@ describe("runSolomonArbitration", () => {
     expect((await checkVerdict(dir, DIFF)).ok).toBe(false);
   });
 
+  // HU-5826: a ruling on the diff Solomon read is settled (no later review of that diff replaces it); a refusal is not.
+  it.each(["approve", "reject"])("a %s ruling on the diff Solomon read marks its arbitration settled", async (r) => {
+    await seedRejected([{ id: "I1", severity: "medium", description: "naming" }]);
+    const res = await runSolomonArbitration({ ...base, projectDir: dir, diff: DIFF, position: "p", createAgentFn: () => ruling(r) });
+    expect(res.record.arbitration).toMatchObject({ ruling: r, solomon: "gemini", settled: true });
+  });
+
+  it("a security refusal, where Solomon is not consulted, leaves its arbitration unsettled", async () => {
+    await seedRejected([{ id: "S1", severity: "high", category: "security", description: "x" }]);
+    const res = await runSolomonArbitration({ ...base, projectDir: dir, diff: DIFF, position: "p", createAgentFn: () => ruling("approve") });
+    expect(res.record.arbitration).not.toHaveProperty("settled");
+  });
+
   it("security issues are never overridable — the arbiter is not even consulted", async () => {
     await seedRejected([{ id: "S1", severity: "critical", description: "SQL injection via unsanitized user input" }]);
     const agent = ruling("approve");

@@ -259,13 +259,18 @@ function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, rea
   };
 }
 
-/** HU-5497: records Solomon's ruling on the review under dispute, by its hash, and says which findings still block. */
+/**
+ * HU-5497: records Solomon's ruling on the review under dispute, by its hash, and says which findings still block.
+ * HU-5826: a ruling on a diff Solomon read is `settled`: it binds that diff, and no later review of it replaces it.
+ * One on findings alone (the diff not kept) restarts the loop instead, as a gate's refusal or the loop's reports do.
+ */
 async function recordRuling({ projectDir, dispute, parsed, all, disputed, findingId, position, solomon, hostAgent }) {
   const { verdict, hash, read } = dispute;
   const arbitration = {
     position, ruling: parsed.ruling, reasoning: parsed.reasoning || "", solomon,
     ...(parsed.approach ? { approach: parsed.approach } : {}),
     ...(findingId ? { findingId } : {}),
+    ...(read ? { settled: true } : {}),
     originalVerdict: { reviewer: verdict.reviewer, issues: verdict.issues, unanchored: verdict.unanchored },
   };
   const remaining = parsed.ruling === "approve" && read ? all.filter((issue) => !disputed.includes(issue)) : all;

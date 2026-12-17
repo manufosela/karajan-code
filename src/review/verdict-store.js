@@ -73,6 +73,18 @@ export async function saveVerdictAt(projectDir, hash, verdict) {
 }
 
 /**
+ * HU-5826: puts a verdict kj saved back as it was saved (its stamp, time and event, logged already, so the review loop
+ * counts it once) over the later verdict of its diff, which is logged first, as any overwritten one.
+ */
+export async function restoreVerdict(projectDir, record) {
+  if (!HASH.test(String(record?.diffHash))) throw new Error(`not a diff hash: ${record?.diffHash}`);
+  const file = verdictPath(projectDir, record.diffHash);
+  await logOverwrittenVerdict(projectDir, file);
+  await fs.writeFile(file, `${JSON.stringify(record, null, 2)}\n`);
+  return record;
+}
+
+/**
  * Opportunistic GC for the verdict store: removes verdict files whose mtime is
  * older than `maxAgeDays`. A verdict only counts for a byte-identical diff, so
  * an aged one can never be re-checked. `now`/`dryRun` injectable for tests.
