@@ -135,11 +135,13 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--score <id>", "Score an EXISTING tournament from its artifacts (deterministic, zero LLM)")
     .option("--judge <id>", "Cross-AI judge ranks the finalists (scoreboard in sight; solomon on tie/dispute)")
     .option("--crown <id>", "Commit the judged winner in its lane THROUGH the real review gate")
-    .option("--card <ref>", "With --crown: card reference for the commit message (card-first gates)")
+    .option("--card <ref>", "With --crown: card reference for the commit message (card-first gates); with --design: the card whose designs are compared")
+    .option("--design", "Compare two independent design proposals for --card against its contract; implements nothing")
+    .option("--designers <csv>", "With --design: exactly two read-only providers (default: the coder's and the reviewer's), e.g. claude,codex")
     .option("--json", "With --score/--judge/--crown: emit stable JSON")
     .action(async (task, flags) => {
       await withConfig(pkgVersion, "tournament", flags, async ({ config, logger }) => {
-        if (flags.score || flags.judge || flags.crown) {
+        if (flags.design || flags.score || flags.judge || flags.crown) {
           await tournamentCommand({ task: "", config, logger, flags });
           return;
         }
