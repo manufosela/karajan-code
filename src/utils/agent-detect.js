@@ -41,14 +41,27 @@ export async function detectObservedAgents() {
   );
 }
 
+const VERSION_TIMEOUT_MS = 5000;
+
+/** One line saying why the version probe of a binary failed. */
+function probeFailureReason(res) {
+  if (res.timedOut) return `timed out after ${VERSION_TIMEOUT_MS}ms`;
+  const line = (res.stderr || "").split("\n").map((l) => l.trim()).find(Boolean);
+  const head = res.spawnError ? res.spawnError !== true && res.spawnError : `exited with ${res.exitCode}`;
+  return [head, line].filter(Boolean).join(": ");
+}
+
 export async function checkBinary(name, versionArg = "--version") {
   const resolved = resolveBin(name);
   // KJC-BUG-0113: a zombie CLI that hangs on --version (seen with the
   // retired Gemini Code Assist binary) must not hang init/preflight —
   // 5s is generous for a version print.
-  const res = await runCommand(resolved, [versionArg], { timeout: 5000 });
+  const res = await runCommand(resolved, [versionArg], { timeout: VERSION_TIMEOUT_MS });
   const version = (res.stdout || res.stderr || "").split("\n")[0].trim();
-  return { ok: res.exitCode === 0, version, path: resolved };
+  const ok = res.exitCode === 0;
+  // resolveBin hands back the bare name when it finds nothing.
+  const result = { ok, found: resolved !== name, version, path: resolved };
+  return ok ? result : { ...result, reason: probeFailureReason(res) };
 }
 
 export async function detectAvailableAgents() {

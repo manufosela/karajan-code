@@ -18,6 +18,11 @@ import { withDocLink } from "../utils/doc-links.js";
 import { getInstallHint, appliesToStack } from "../utils/install-hints.js";
 import { STRATEGY } from "./types.js";
 
+/** A CLI that resolved but failed its version probe is not "Not found". */
+function unavailableDetail(bin, { found, path, reason }) {
+  return found ? `Found at ${path}, but "${bin} --version" ${reason}` : "Not found";
+}
+
 /**
  * Check the presence of a named agent CLI (claude/codex/gemini/aider).
  */
@@ -31,7 +36,7 @@ function createAgentCheck(agent) {
       return {
         ok: result.ok,
         severity: "warn", // missing one agent CLI shouldn't block — user may not use it
-        detail: result.ok ? `${result.version} (${result.path})` : "Not found",
+        detail: result.ok ? `${result.version} (${result.path})` : unavailableDetail(agent.name, result),
         fix: result.ok ? undefined : withDocLink(`Install: ${agent.install}`, "agent_not_found"),
       };
     },
@@ -78,7 +83,7 @@ function createCoreBinaryCheck(bin) {
       return {
         ok: result.ok,
         severity: "fail",
-        detail: result.ok ? result.version : "Not found",
+        detail: result.ok ? result.version : unavailableDetail(bin, result),
         fix: result.ok ? undefined : `Install ${bin} from its official website.`,
       };
     },
@@ -98,7 +103,7 @@ function createDockerCheck() {
       return {
         ok: docker.ok,
         severity: "warn", // only required if Sonar enabled; soft-fail here
-        detail: docker.ok ? docker.version : "Not found",
+        detail: docker.ok ? docker.version : unavailableDetail("docker", docker),
         fix: docker.ok ? undefined : withDocLink("Install Docker: https://docs.docker.com/get-docker/", "sonar_docker"),
       };
     },
@@ -175,7 +180,7 @@ function createAuditToolCheck(tool, { gatedByStack = false, label }) {
       return {
         ok: false,
         severity: "warn",
-        detail: "Not found — `kj audit` dimension will degrade",
+        detail: `${unavailableDetail(tool, result)} — \`kj audit\` dimension will degrade`,
         fix: fixLine,
         extra: { tool, suggested: hint.command, manager: hint.manager, manualUrl: hint.manualUrl },
       };
