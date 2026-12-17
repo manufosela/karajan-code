@@ -9,6 +9,7 @@ import { runTournament } from "../tournament/run.js";
 import { scoreTournament } from "../tournament/scoreboard.js";
 import { judgeTournament } from "../tournament/judge.js";
 import { crownWinner } from "../tournament/crown.js";
+import { runDesignComparison } from "../tournament/design.js";
 
 // The id feeds a path — same traversal class codex caught in TOR-A's coder
 // names: strict slug, no separators, before any filesystem use.
@@ -63,8 +64,9 @@ const ID_ACTIONS = [["judge", judgeAction], ["crown", crownAction], ["score", sc
 export async function tournamentCommand({
   task, config, logger = console, flags = {},
   runTournamentFn = runTournament, scoreTournamentFn = scoreTournament,
-  judgeTournamentFn = judgeTournament, crownWinnerFn = crownWinner,
+  judgeTournamentFn = judgeTournament, crownWinnerFn = crownWinner, designFn = runDesignComparison,
 }) {
+  if (flags.design) return designFn({ config, logger, flags }); // HU-5805: opt-in, compares designs and implements nothing
   const idAction = ID_ACTIONS.find(([flag]) => flags[flag]);
   if (idAction) return idAction[1]({ config, logger, flags, scoreTournamentFn, judgeTournamentFn, crownWinnerFn });
 

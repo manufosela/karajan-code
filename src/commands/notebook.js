@@ -16,7 +16,7 @@ import { previousProposals, proposedSection } from "../notebook/proposed-items.j
 const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent };
 const NOTEBOOK_DIR = [".karajan", "notebooks"];
 const ROLES = ["coder", "reviewer", "solomon"];
-const READ_ONLY_PROVIDERS = ["claude", "codex", "agy"]; // their reviewTask enforces read-only: claude pins --tools, codex runs --sandbox read-only, agy keeps tool prompts denied; aider and the rest may write
+export const READ_ONLY_PROVIDERS = ["claude", "codex", "agy"]; // their reviewTask enforces read-only: claude pins --tools, codex runs --sandbox read-only, agy keeps tool prompts denied; aider and the rest may write
 const KINDS = [["use_cases", "Use cases"], ["corner_cases", "Corner cases"], ["security", "Security"], ["rules", "Applicable rules"]];
 const MAX_ITEM = 500; // a longer item fails its turn: kj never truncates one, so two items alike up to the limit stay two
 const TURN_SHAPE = `{"agree": boolean, "use_cases": [string], "corner_cases": [string], "security": [string], "rules": [string]} (each string at most ${MAX_ITEM} characters)`;
@@ -114,7 +114,7 @@ async function askTurn({ config, logger, deps, card, signerOf, notebook }) {
 const isTurn = (reply) => typeof reply?.agree === "boolean"
   && KINDS.every(([key]) => Array.isArray(reply[key]) && reply[key].every((item) => typeof item === "string" && item.length <= MAX_ITEM));
 
-const failureOf = (role, provider, result) => {
+export const failureOf = (role, provider, result) => {
   const why = String(result.error || `exit ${result.exitCode}`).split("\n")[0].slice(0, 300);
   return result.quota || isQuotaExhausted(result.error)
     ? `the ${role}'s agent ${provider} is out of quota or hit its usage limit: ${why}`
