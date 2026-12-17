@@ -939,15 +939,29 @@ function proposeToNotebook({ projectDir, card, record }) {
 
 /** HU-5826: what saveVerdictAt stamps on every save: a ruling given back is stamped anew, as a later event. */
 const STAMPED_FIELDS = new Set(["kj", "diffHash", "timestamp", "eventId", "seq"]);
+/** HU-5826: the gates' evidence, by the names a review record gives it (one-shot-review.js). */
+const EVIDENCE_FIELDS = ["sonar", "rag", "ui"];
+
+/** HU-5826: the gates' evidence as a review record carries it: a field only where its gate produced one. */
+const gateEvidence = ({ sonar, rag, ui }) => ({ ...(sonar ? { sonar } : {}), ...(rag ? { rag } : {}), ...(ui ? { ui } : {}) });
+
+/** Sorts every object's keys, so the same evidence stringifies the same whatever order it was written in. */
+const sortedKeys = (_key, value) => (value && typeof value === "object" && !Array.isArray(value)
+  ? Object.fromEntries(Object.keys(value).toSorted().map((key) => [key, value[key]]))
+  : value);
+/** HU-5826: a record's gate evidence as stable text, a block it lacks as null. */
+const evidenceOf = (record) => JSON.stringify(EVIDENCE_FIELDS.map((field) => record[field] ?? null), sortedKeys);
 
 /**
- * HU-5826: every gate passed on a diff Solomon approved, so the ruling stands and no reviewer is called. When a
- * gate's rejection replaced it in the store (holding it), it is given back; otherwise nothing is saved.
+ * HU-5826: every gate passed on a diff Solomon approved, so the ruling stands and no reviewer is called. It carries the
+ * evidence those gates just produced in place of its own (a lapsed grant's would keep `kj review --check` closed), and
+ * it is saved when a gate's rejection replaced it in the store (holding it) or that evidence changed; otherwise nothing is.
  */
-async function settledBySolomon({ projectDir, stored, ruling }) {
-  const record = stored.eventId === ruling.eventId
+async function settledBySolomon({ projectDir, stored, ruling, evidence }) {
+  const kept = Object.entries(ruling).filter(([field]) => !STAMPED_FIELDS.has(field) && !EVIDENCE_FIELDS.includes(field));
+  const record = stored.eventId === ruling.eventId && evidenceOf(ruling) === evidenceOf(evidence)
     ? ruling
-    : await saveVerdictAt(projectDir, ruling.diffHash, Object.fromEntries(Object.entries(ruling).filter(([field]) => !STAMPED_FIELDS.has(field))));
+    : await saveVerdictAt(projectDir, ruling.diffHash, { ...Object.fromEntries(kept), ...evidence });
   console.log(`✓ settled by Solomon (${record.reviewer.slice("solomon:".length)}) for this exact diff (${record.diffHash.slice(0, 12)}): no new review; the ruling stands`);
   process.exitCode = 0;
   return record;
@@ -1052,7 +1066,7 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   }
   const cooldown = await cooldownStep({ diff: rendered, config, std });
   if (cooldown.rejection) return recorded(cooldown.rejection);
-  if (ruling) return settledBySolomon({ projectDir, stored, ruling });
+  if (ruling) return settledBySolomon({ projectDir, stored, ruling, evidence: gateEvidence({ sonar: sonar.record, rag: rag.record, ui: uiRecord }) });
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note].reduce(withNote, flags.task);
 
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
