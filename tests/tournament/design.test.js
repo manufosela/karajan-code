@@ -52,8 +52,7 @@ const evaluationJson = (over = {}) => JSON.stringify({
 });
 
 function writeNotebook(cardId, { signatures = PANEL_SIGS, item = "MARKER_CONTRACT_UC_1" } = {}) {
-  const dir = join(repo, ".karajan", "notebooks");
-  mkdirSync(dir, { recursive: true });
+  const dir = join(repo, ".karajan", "notebooks"); mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${cardId}.md`), [
     `# Notebook ${cardId}: MARKER_CARD_TITLE`, "", "## Round 1", "", "Agrees: no", "- Use cases: MARKER_DEBATE_ONLY_NOISE", "",
     "## Contract", "", "### Use cases", "", `- ${item}`, "", ...(signatures ? ["## Signatures", "", ...signatures, ""] : []),
@@ -66,8 +65,7 @@ function wireAgents(handlers) {
     const run = (method) => vi.fn(async (args) => {
       const call = { provider, method, role: args?.role, prompt: typeof args === "string" ? args : (args?.prompt ?? "") };
       calls.push(call);
-      const h = handlers[provider];
-      if (!h) throw new Error(`unexpected agent call: ${provider}`);
+      const h = handlers[provider]; if (!h) throw new Error(`unexpected agent call: ${provider}`);
       return typeof h === "function" ? h(call) : h;
     });
     return { reviewTask: run("reviewTask"), runTask: run("runTask") };
@@ -81,13 +79,11 @@ const readDesign = (dirName) => {
   const raw = file && existsSync(file) ? readFileSync(file, "utf8") : "";
   return { raw, json: raw ? JSON.parse(raw) : null, file };
 };
-const readTreeText = (root) => (existsSync(root)
-  ? readdirSync(root, { withFileTypes: true }).map((e) => (e.isDirectory() ? readTreeText(join(root, e.name)) : readFileSync(join(root, e.name), "utf8"))).join("") : "");
+const readTreeText = (root) => (existsSync(root) ? readdirSync(root, { withFileTypes: true }).map((e) => (e.isDirectory() ? readTreeText(join(root, e.name)) : readFileSync(join(root, e.name), "utf8"))).join("") : "");
 async function runDesign(flags = { design: true, card: "HU-7" }, config = makeConfig()) {
   let result = null, error = null;
   try { result = await tournamentCommand({ task: "", config, logger, flags }); } catch (err) { error = err; }
-  const dirs = designDirs();
-  const logs = allLogs(logger);
+  const dirs = designDirs(), logs = allLogs(logger);
   return { result, error, dirs, logs, ...readDesign(dirs[0]), failedNonZero: Boolean(error || (process.exitCode ?? 0) !== 0), output: `${error?.message ?? ""}\n${logs}` };
 }
 const okReply = (output, extra = {}) => ({ ok: true, exitCode: 0, output, ...extra });
@@ -97,8 +93,7 @@ beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "kj-tor-design-")); logger = createNoopLoggerWithContext();
   git("init", "-q", "-b", "main");
   writeFileSync(join(repo, ".gitignore"), ".karajan/\n.kj/\n");
-  mkdirSync(join(repo, "src"), { recursive: true });
-  writeFileSync(join(repo, "src", "sentinel.js"), "export const x = 'MARKER_REPO_CODE_NOT_IN_BRIEF';\n");
+  mkdirSync(join(repo, "src"), { recursive: true }); writeFileSync(join(repo, "src", "sentinel.js"), "export const x = 'MARKER_REPO_CODE_NOT_IN_BRIEF';\n");
   git("add", "-A"); git("commit", "-qm", "init");
   findBoardHu.mockResolvedValue(makeHu()); detectHostAgent.mockReturnValue("claude");
   candidateStatus.mockResolvedValue(["claude", "codex", "agy"].map((name) => ({ name, installed: true, authenticated: true })));
@@ -115,7 +110,6 @@ describe("kj tournament --design --card (HU-5805)", () => {
       task: "build feature", config: makeConfig(), logger, flags: { coders: "claude,codex" },
       runTournamentFn: async (args) => { seen = args; return { id: "tor-1", dir: join(repo, ".kj", "tournaments", "tor-1"), lanes: [{ coder: "claude", status: "completed", suite: { ok: true } }] }; },
     });
-
     expect(longs).toEqual(expect.arrayContaining(["--design", "--designers", "--card", "--coders", "--score", "--judge", "--crown"]));
     expect(seen).toMatchObject({ task: "build feature", coders: ["claude", "codex"] });
     expect(res.id).toBe("tor-1");
@@ -135,7 +129,6 @@ describe("kj tournament --design --card (HU-5805)", () => {
     const first = await runDesign();
     const second = await runDesign();
     const [callA, callB, callEval] = ["claude", "codex", "agy"].map((p) => calls.find((c) => c.provider === p));
-
     expect(first.failedNonZero).toBe(false);
     expect(calls.slice(0, 3).every((c) => c.method === "reviewTask")).toBe(true);
     expect(ragQueryCommand).not.toHaveBeenCalled();
@@ -188,7 +181,6 @@ describe("kj tournament --design --card (HU-5805)", () => {
   ])("refuses invalid input (%s) before any agent call and writes nothing", async (_label, flags, config, expectedErr) => {
     wireAgents({});
     const run = await runDesign(flags, config);
-
     expect(run.failedNonZero).toBe(true);
     expect(run.output).toMatch(expectedErr);
     expect(createAgent).not.toHaveBeenCalled();
@@ -199,17 +191,14 @@ describe("kj tournament --design --card (HU-5805)", () => {
     detectHostAgent.mockReturnValue("claude");
     const calls1 = wireAgents({ claude: okReply(proposalJson("A")), agy: okReply(proposalJson("B")), codex: okReply(evaluationJson()) });
     const r1 = await runDesign({ design: true, card: "HU-7", designers: "claude,agy" }, makeConfig());
-
     detectHostAgent.mockReturnValue("gemini");
     candidateStatus.mockResolvedValue(["gemini", "agy"].map((name) => ({ name, installed: true, authenticated: true })));
     const calls2 = wireAgents({ claude: okReply(proposalJson("A")), codex: okReply(proposalJson("B")), agy: okReply(evaluationJson()) });
     const r2 = await runDesign({ design: true, card: "HU-7", designers: "claude,codex" }, makeConfig({ reviewer: "gemini", roles: { coder: { provider: "claude" }, reviewer: { provider: "gemini" } } }));
-
     createAgent.mockClear();
     detectHostAgent.mockReturnValue("agy");
     candidateStatus.mockResolvedValue(["claude", "codex", "agy"].map((name) => ({ name, installed: true, authenticated: true })));
     const r3 = await runDesign({ design: true, card: "HU-7", designers: "claude,codex" }, makeConfig());
-
     expect(r1.failedNonZero).toBe(false);
     expect(calls1.at(-1)?.provider).toBe("codex");
     expect(r2.failedNonZero).toBe(false);
@@ -342,5 +331,26 @@ describe("kj tournament --design --card (HU-5805)", () => {
     expect(evalPrompt).toContain("[designer]");
     expect(evalPrompt).not.toMatch(/claude|codex|sonnet|gpt-5\.4/i);
     expect(run.json?.proposals?.A?.approach).toBe(approachA);
+  });
+
+  it("restricts the evaluator to read-only providers and fails before any agent runs when none is left", async () => {
+    const cfg = makeConfig({ reviewer: "aider", roles: { coder: { provider: "claude" }, reviewer: { provider: "aider" } } });
+    const flags = { design: true, card: "HU-7", designers: "claude,codex" };
+    const calls = wireAgents({ claude: okReply(proposalJson("A")), codex: okReply(proposalJson("B")), agy: okReply(evaluationJson()), aider: okReply(evaluationJson()), gemini: okReply(evaluationJson()) });
+    candidateStatus.mockResolvedValue(["gemini", "agy"].map((name) => ({ name, installed: true, authenticated: true })));
+    const r1 = await runDesign(flags, cfg);
+    createAgent.mockClear();
+    candidateStatus.mockResolvedValue(["claude", "codex", "aider", "gemini"].map((name) => ({ name, installed: true, authenticated: true })));
+    const r2 = await runDesign(flags, cfg);
+    expect({ failed: r1.failedNonZero, eval: calls.at(-1)?.provider, nonRo: calls.some((c) => ["aider", "gemini"].includes(c.provider)) }).toEqual({ failed: false, eval: "agy", nonRo: false });
+    expect({ failed: r2.failedNonZero, dirs: r2.dirs.length, called: createAgent.mock.calls.length, out: r2.output }).toMatchObject({ failed: true, dirs: 1, called: 0, out: expect.stringMatching(/evaluator|judge|clean|read-only/i) });
+  });
+
+  it("blinds an unconfigured designer's runtime-reported model in the evaluator prompt and records it in design.json", async () => {
+    const approachA = "As gpt-5.4 I propose MARKER_RUNTIME_MODEL";
+    const calls = wireAgents({ codex: okReply(proposalJson("A", { approach: approachA }), { model: "gpt-5.4" }), claude: okReply(proposalJson("B")), agy: okReply(evaluationJson()) });
+    const run = await runDesign({ design: true, card: "HU-7", designers: "codex,claude" }, makeConfig({ roles: {} }));
+    const evalPrompt = calls.find((c) => c.provider === "agy")?.prompt ?? "";
+    expect({ failed: run.failedNonZero, model: run.json?.calls?.A?.model, approach: run.json?.proposals?.A?.approach, hasMarker: evalPrompt.includes("MARKER_RUNTIME_MODEL"), hasPlaceholder: evalPrompt.includes("[designer]"), leaksModel: /gpt-5\.4/i.test(evalPrompt) }).toEqual({ failed: false, model: "gpt-5.4", approach: approachA, hasMarker: true, hasPlaceholder: true, leaksModel: false });
   });
 });
