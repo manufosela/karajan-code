@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { runCommand } from "../utils/process.js";
-import { checkVerdict, diffHash, loadVerdict, pruneVerdicts, saveVerdict, saveVerdictAt } from "../review/verdict-store.js";
+import { checkVerdict, diffHash, heldSolomonRuling, loadVerdict, pruneVerdicts, saveVerdict, saveVerdictAt } from "../review/verdict-store.js";
 import { runOneShotReview } from "../review/one-shot-review.js";
 import { runSolomonArbitration } from "../review/solomon-arbitration.js";
 import { ensureGateTrackable } from "../review/gate-gitignore.js";
@@ -937,6 +937,36 @@ function proposeToNotebook({ projectDir, card, record }) {
   if (said) console.log(said);
 }
 
+/** HU-5826: what saveVerdictAt stamps on every save: a ruling given back is stamped anew, as a later event. */
+const STAMPED_FIELDS = new Set(["kj", "diffHash", "timestamp", "eventId", "seq"]);
+/** HU-5826: the gates' evidence, by the names a review record gives it (one-shot-review.js). */
+const EVIDENCE_FIELDS = ["sonar", "rag", "ui"];
+
+/** HU-5826: the gates' evidence as a review record carries it: a field only where its gate produced one. */
+const gateEvidence = ({ sonar, rag, ui }) => ({ ...(sonar ? { sonar } : {}), ...(rag ? { rag } : {}), ...(ui ? { ui } : {}) });
+
+/** Sorts every object's keys, so the same evidence stringifies the same whatever order it was written in. */
+const sortedKeys = (_key, value) => (value && typeof value === "object" && !Array.isArray(value)
+  ? Object.fromEntries(Object.keys(value).toSorted().map((key) => [key, value[key]]))
+  : value);
+/** HU-5826: a record's gate evidence as stable text, a block it lacks as null. */
+const evidenceOf = (record) => JSON.stringify(EVIDENCE_FIELDS.map((field) => record[field] ?? null), sortedKeys);
+
+/**
+ * HU-5826: every gate passed on a diff Solomon approved, so the ruling stands and no reviewer is called. It carries the
+ * evidence those gates just produced in place of its own (a lapsed grant's would keep `kj review --check` closed), and
+ * it is saved when a gate's rejection replaced it in the store (holding it) or that evidence changed; otherwise nothing is.
+ */
+async function settledBySolomon({ projectDir, stored, ruling, evidence }) {
+  const kept = Object.entries(ruling).filter(([field]) => !STAMPED_FIELDS.has(field) && !EVIDENCE_FIELDS.includes(field));
+  const record = stored.eventId === ruling.eventId && evidenceOf(ruling) === evidenceOf(evidence)
+    ? ruling
+    : await saveVerdictAt(projectDir, ruling.diffHash, { ...Object.fromEntries(kept), ...evidence });
+  console.log(`✓ settled by Solomon (${record.reviewer.slice("solomon:".length)}) for this exact diff (${record.diffHash.slice(0, 12)}): no new review; the ruling stands`);
+  process.exitCode = 0;
+  return record;
+}
+
 /** --check exits 1 when a gate refuses the diff (each one says why) and 2 when it could not finish (the cause on stderr). */
 export async function reviewGateCommand(args) {
   if (!args.flags?.check) return runReviewGate(args);
@@ -959,6 +989,10 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
 
   const card = await enforceCardFirst({ config, projectDir });
   if (!card.ok) return { verdict: "rejected", reviewer: "card-first", issues: [{ severity: "high", description: card.reason }] };
+
+  // HU-5826: a Solomon approval of this exact diff, kept or held by a gate's rejection: every gate still runs, the reviewer does not.
+  const stored = flags.staged && !flags.range && !flags.check ? await loadVerdict(projectDir, diffHash(diff)) : null;
+  const ruling = heldSolomonRuling(stored);
 
   // HU-5492: 3 rejections on the branch since its last approval or Solomon ruling: Solomon before another review.
   const solomon = flags.staged && !flags.range && !flags.check ? await solomonDue(projectDir) : null;
@@ -1008,7 +1042,8 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // KJC-TSK-1257: the review path's gates in their order; each may reject, and what they found
   // that does not reject travels to the reviewer inside the task. KJC-BUG-0423 (#2665): --check
   // does not run these, so their rejection is recorded for the diff, replacing an earlier APPROVED.
-  const recorded = (rejection) => saveVerdict(projectDir, diff, rejection).then(() => rejection);
+  // HU-5826: one that replaces a Solomon ruling holds it, so the ruling comes back once the gate passes.
+  const recorded = (rejection) => saveVerdict(projectDir, diff, ruling ? { ...rejection, heldRuling: ruling } : rejection).then(() => rejection);
   const sonar = await sonarPregate({ config, logger, read, liveFiles, enabled: flags.sonar !== false, generated, layout });
   if (sonar.rejection) return recorded(sonar.rejection);
   const sonarRejection = sonarRequirementGate({ config, liveFiles, std, record: sonar.record, generated, layout });
@@ -1031,6 +1066,7 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   }
   const cooldown = await cooldownStep({ diff: rendered, config, std });
   if (cooldown.rejection) return recorded(cooldown.rejection);
+  if (ruling) return settledBySolomon({ projectDir, stored, ruling, evidence: gateEvidence({ sonar: sonar.record, rag: rag.record, ui: uiRecord }) });
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note].reduce(withNote, flags.task);
 
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });

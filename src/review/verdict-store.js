@@ -112,6 +112,21 @@ export async function loadVerdict(projectDir, hash) {
   }
 }
 
+/** HU-5826: a stored verdict that is Solomon's approving ruling (it outlives any later review of the same diff). */
+export function isSolomonApproval(record) {
+  return record?.verdict === "approved"
+    && record.arbitration?.ruling === "approve"
+    && typeof record.reviewer === "string"
+    && record.reviewer.startsWith("solomon:");
+}
+
+/** HU-5826: the Solomon approval a stored verdict stands on: itself, the one a gate's rejection holds for the same diff, or null. */
+export function heldSolomonRuling(record) {
+  if (isSolomonApproval(record)) return record;
+  const held = record?.heldRuling;
+  return isSolomonApproval(held) && held.diffHash === record.diffHash ? held : null;
+}
+
 /**
  * ENV-F1 (KJC-TSK-0643): headless pipeline sessions call this after staging
  * and before committing. Their reviewer ALREADY cross-AI-reviewed the work,
