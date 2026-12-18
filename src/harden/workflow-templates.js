@@ -20,7 +20,7 @@ export const PINNED_ACTIONS = {
   setupNode: "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6",
   setupPython: "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6",
   setupGo: "actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6",
-  setupPhp: "shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2",
+  setupPhp: "shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2",
   setupJava: "actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5",
 };
 
