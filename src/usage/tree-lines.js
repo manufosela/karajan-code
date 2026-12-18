@@ -24,6 +24,9 @@ export const headCommit = (projectDir) => git(projectDir, ["rev-parse", "HEAD"])
 const nameStatus = (projectDir, against) => gitFields(projectDir, ["diff", "--relative", "--name-status", "--no-renames", ...against]).flatMap((status, i, all) => (i % 2 ? [] : [{ status, path: all[i + 1] }]));
 export const treeChanges = (projectDir, base) => [...nameStatus(projectDir, [base]), ...nameStatus(projectDir, ["--cached", "HEAD"]), ...gitFields(projectDir, ["ls-files", "--others", "--exclude-standard"]).map((file) => ({ status: "A", path: file }))]
   .filter((c, i, all) => all.findIndex((o) => o.path === c.path) === i).map((c) => (fs.existsSync(path.join(projectDir, c.path)) ? c : { ...c, status: "D" }));
+// HU-5828: the paths the tree holds apart from the index (an edit left unstaged, an untracked file), and the ones the index stages against HEAD.
+export const unstagedPaths = (projectDir) => [...gitFields(projectDir, ["diff", "--relative", "--name-only", "--no-renames"]), ...gitFields(projectDir, ["ls-files", "--others", "--exclude-standard"])];
+export const stagedPaths = (projectDir) => gitFields(projectDir, ["diff", "--relative", "--name-only", "--no-renames", "--cached", "HEAD"]);
 
 /** {added, removed} of the tree against HEAD; binary files count 0. Throws outside a git repo with a commit. */
 export function treeLines(projectDir) {
