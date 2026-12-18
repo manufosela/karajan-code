@@ -57,34 +57,40 @@ export function checkTransition(state, step) {
 
 function verdictState(verdict, rejections) {
   if (isSolomonApproval(verdict)) return "settled_by_solomon";
+  // An open loop of three rejections wins over an older approval of the same diff: the review gate requires Solomon.
+  if (rejections >= SOLOMON_AFTER_REJECTIONS) return "rejected_3";
   if (verdict.verdict === "approved") return "approved";
-  return `rejected_${Math.min(Math.max(rejections, 1), SOLOMON_AFTER_REJECTIONS)}`;
+  return `rejected_${Math.max(rejections, 1)}`;
 }
 
-const contractState = (contract) => (contract?.red === "verified" ? "red_checked" : "tests_written");
+// A recorded test file that drifted from its hash voids the tester's red: kj code refuses that contract.
+const contractState = (contract, driftedFiles) =>
+  (contract?.red === "verified" && !driftedFiles.length ? "red_checked" : "tests_written");
 
-function dirtyState({ contract, changedFiles, unreviewedFiles, verdict, rejections, commitsAhead }) {
+function dirtyState({ contract, driftedFiles, changedFiles, unreviewedFiles, verdict, rejections, commitsAhead }) {
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
   if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
   if (rejections >= SOLOMON_AFTER_REJECTIONS) return "rejected_3";
   const tests = new Set((contract?.files ?? []).map((f) => f.path));
   const codeChanged = changedFiles.some((file) => !tests.has(file));
-  return codeChanged || commitsAhead > 0 || !contract ? "code_written" : contractState(contract);
+  return codeChanged || commitsAhead > 0 || !contract ? "code_written" : contractState(contract, driftedFiles);
 }
 
 /**
- * The card's state from its recorded evidence: the test contract, the files changed in the tree (kj's own state aside),
- * the files of that work beyond the staged diff (unreviewedFiles), the verdict of the staged diff, the rejections in the
- * branch's open review loop, the commits ahead of base and the PR.
+ * The card's state from its recorded evidence: the test contract and its drifted files, the files changed in the tree
+ * (kj's own state aside), the files of that work beyond the staged diff (unreviewedFiles), the verdict of the staged
+ * diff, the rejections in the branch's open review loop, the commits ahead of base and the PR.
  */
 export function deriveCardState({
-  contract = null, changedFiles = [], unreviewedFiles = [], verdict = null, rejections = 0, commitsAhead = 0, pr = null,
+  contract = null, driftedFiles = [], changedFiles = [], unreviewedFiles = [], verdict = null, rejections = 0, commitsAhead = 0, pr = null,
 } = {}) {
   if (pr?.state === "merged") return "merged";
-  if (changedFiles.length) return dirtyState({ contract, changedFiles, unreviewedFiles, verdict, rejections, commitsAhead });
+  if (changedFiles.length) {
+    return dirtyState({ contract, driftedFiles, changedFiles, unreviewedFiles, verdict, rejections, commitsAhead });
+  }
   if (pr?.state === "open") return "pr_open";
   if (commitsAhead > 0) return "committed";
-  return contract ? contractState(contract) : "new";
+  return contract ? contractState(contract, driftedFiles) : "new";
 }
 
 const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -104,8 +110,8 @@ async function stagedVerdict(projectDir) {
  * The paths of the work beyond the staged diff: edits left unstaged and untracked files. The tester's files at their
  * recorded hash are kj's record, not unreviewed work, unless the staged diff holds another version of them.
  */
-function unreviewedPaths(projectDir, contract) {
-  const drifted = new Set(contract ? contractDrift(projectDir, contract) : []);
+function unreviewedPaths(projectDir, contract, driftedFiles) {
+  const drifted = new Set(driftedFiles);
   const recorded = new Set((contract?.files ?? []).map((f) => f.path).filter((p) => !drifted.has(p)));
   const staged = new Set(stagedPaths(projectDir));
   return unstagedPaths(projectDir).filter((p) => staged.has(p) || !recorded.has(p));
@@ -116,10 +122,12 @@ export async function cardState({ projectDir, cardId, base = "main", pr = null }
   const branch = await branchOf(projectDir);
   const loop = branch ? currentLoop(await reviewRecords(projectDir), { branch }) : [];
   const contract = readContract(projectDir, cardId);
+  const driftedFiles = contract ? contractDrift(projectDir, contract) : [];
   return deriveCardState({
     contract,
+    driftedFiles,
     changedFiles: treeChanges(projectDir, "HEAD").map((c) => c.path),
-    unreviewedFiles: unreviewedPaths(projectDir, contract),
+    unreviewedFiles: unreviewedPaths(projectDir, contract, driftedFiles),
     verdict: await stagedVerdict(projectDir),
     rejections: loop.length,
     commitsAhead: commitsAheadOf(projectDir, base),

@@ -7,13 +7,13 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
-import { cardState, checkTransition } from "../../src/hu/card-flow.js";
+import { cardState, checkTransition, deriveCardState } from "../../src/hu/card-flow.js";
 
 describe("cardState against the git tree", () => {
   let dir;
   const git = (...args) =>
     execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { env: isolatedGitEnv(), encoding: "utf8" });
-  const write = (file, body) => fs.writeFileSync(path.join(dir, file), body);
+  const write = (file, body) => { fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), body); };
   const state = () => cardState({ projectDir: dir, cardId: "HU-5828", base: "trunk" });
   const rule = (verdict) => saveVerdict(dir, git("diff", "--cached"), { verdict: "approved", reviewer: "codex", branch: "feat/x", issues: [], ...verdict });
 
@@ -42,7 +42,6 @@ describe("cardState against the git tree", () => {
   it("a staged diff's verdict covers no edit left unstaged nor untracked file, the tester's files at their hash aside", async () => {
     const body = "// MARKER_TEST\n";
     write("a.test.js", body);
-    fs.mkdirSync(path.join(dir, ".karajan/harness/test-contract"), { recursive: true });
     const files = [{ path: "a.test.js", sha256: createHash("sha256").update(body).digest("hex") }];
     write(".karajan/harness/test-contract/HU-5828.json", JSON.stringify({ card: "HU-5828", files }));
     git("checkout", "-qb", "feat/x");
@@ -64,4 +63,13 @@ describe("cardState against the git tree", () => {
     write("a.test.js", body); // back at its hash, but the staged diff holds another version
     expect(await state()).toBe("code_written");
   });
+
+  it("verified red does not hold once a recorded test file is gone (clean tree) or edited (dirty tree)", async () => {
+    write(".karajan/harness/test-contract/HU-5828.json", JSON.stringify({ card: "HU-5828", files: [{ path: "a.test.js", sha256: "0".repeat(64) }], red: "verified" }));
+    expect(checkTransition(await state(), "code")).toMatchObject({ state: "tests_written", legal: false, next: "test" });
+    write("a.test.js", "// MARKER_EDIT\n");
+    expect(checkTransition(await state(), "code")).toMatchObject({ state: "tests_written", legal: false, next: "test" });
+  });
 });
+
+it.each([["codex", undefined, "rejected_3"], ["solomon:agy", { ruling: "approve" }, "settled_by_solomon"]])("an open loop of three rejections and an approval by %s of the restored diff", (reviewer, arbitration, expected) => expect(deriveCardState({ changedFiles: ["a.js"], verdict: { verdict: "approved", reviewer, arbitration }, rejections: 3 })).toBe(expected));
