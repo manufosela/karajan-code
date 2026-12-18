@@ -14,7 +14,7 @@
  * planId, in routes/api.js).
  */
 
-import { existsSync, mkdirSync, openSync, readdirSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -98,20 +98,43 @@ function spawnKj(command, built) {
     return { ok: true, commandId, pid: 0, logPath, argv: [process.execPath, ...argv] };
   }
 
-  const out = openSync(logPath, "a");
-  const err = openSync(logPath, "a");
-  const child = spawn(process.execPath, argv, {
-    cwd: built.projectDir || process.cwd(),
-    detached: true,
-    stdio: ["ignore", out, err],
-    // KJ_INSIDE_BOARD: lets `kj clean --nuke` skip SIGTERMing the
-    // board (it'd kill the page the user is looking at). Other
-    // future "is this run hosted by the board" branches can read
-    // the same flag.
-    env: { ...process.env, CLAUDECODE: undefined, KJ_INSIDE_BOARD: "1" },
-  });
+  const child = spawnIntoLog(argv, built.projectDir || process.cwd(), logPath);
+  // A failed spawn is an 'error' event on the child: unhandled it would take the board down, so it goes to the run log.
+  child.on("error", (error) => recordSpawnFailure(logPath, error));
   child.unref();
   return { ok: true, commandId, pid: child.pid ?? 0, logPath };
+}
+
+/** Spawn node detached, its stdout and stderr appended to `logPath`. */
+function spawnIntoLog(argv, cwd, logPath) {
+  const out = openSync(logPath, "a");
+  const err = openSync(logPath, "a");
+  try {
+    return spawn(process.execPath, argv, {
+      cwd,
+      detached: true,
+      stdio: ["ignore", out, err],
+      // KJ_INSIDE_BOARD: lets `kj clean --nuke` skip SIGTERMing the
+      // board (it'd kill the page the user is looking at). Other
+      // future "is this run hosted by the board" branches can read
+      // the same flag.
+      env: { ...process.env, CLAUDECODE: undefined, KJ_INSIDE_BOARD: "1" },
+    });
+  } finally {
+    // The child holds its own copies of the log descriptors; the board keeps none, or each run
+    // leaks two, a spawn that throws included.
+    closeSync(out);
+    closeSync(err);
+  }
+}
+
+/** Write a failed spawn into the run log the board tails; if even that fails, say it on the board's stderr. */
+function recordSpawnFailure(logPath, error) {
+  try {
+    appendFileSync(logPath, `kj board: spawn failed: ${error.message}\n`);
+  } catch (writeError) {
+    console.error(`[command-runner] spawn failed (${error.message}) and ${logPath} could not record it: ${writeError.message}`);
+  }
 }
 
 const CARD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
