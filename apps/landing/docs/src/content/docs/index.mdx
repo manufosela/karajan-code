@@ -80,7 +80,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.56.0: kj edits code on Windows again, and the line budget binds each commit (current)
+### v5.57.0: kj compares two blind design proposals for a card, and a Solomon ruling holds (current)
+
+`kj tournament --design --card <id>` has two read-only designers propose blind and a clean evaluator compare them, so you choose a design before any code is written. A Solomon approval holds when the same diff is reviewed again, vitest tests pass only on this run's report, and the HU Board no longer leaks descriptors for each kj command it launches. Each card is now a state machine (ADR 0087): kj accepts only the step that comes next.
+
+### v5.56.0: kj edits code on Windows again, and the line budget binds each commit
 
 On Windows the Sentinel's hooks no longer block every Edit and Write, as they did on 5.55.0. The line budget (200 net lines of code, 400 of tests) now binds each commit, while a whole PR is one purpose judged against its own ceiling that only warns. kj recommends Linear as the board, with the HU Board as the fallback.
 

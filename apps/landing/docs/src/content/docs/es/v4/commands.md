@@ -58,7 +58,7 @@ Un **acto humano** lo teclea una persona en su propia terminal; kj lo rechaza si
 | `kj solomon` | Una tercera IA arbitra un veredicto de revisión rechazado (`--position`, `--finding`, `--range`). Cerebro, revisor y Solomon son tres IAs distintas. |
 | `kj agent run <agente> <tarea>` | Delega una tarea a otro agente de IA e imprime su salida. Exit 0/1. |
 | `kj scan` | Ejecuta un análisis de SonarQube. |
-| `kj tournament` | Reparte la misma tarea entre N coders (`--coders`) en carriles aislados y recoge el diff, la suite y el log de cada carril. `--score`, `--judge` y `--crown` puntúan, ordenan y commitean al ganador a través del gate de revisión. |
+| `kj tournament` | Reparte la misma tarea entre N coders (`--coders`) en carriles aislados y recoge el diff, la suite y el log de cada carril. `--score`, `--judge` y `--crown` puntúan, ordenan y commitean al ganador a través del gate de revisión. `--design --card <id>`, en cambio, pide a dos diseñadores de solo lectura que propongan a ciegas y a un evaluador limpio que las compare; no se implementa nada. |
 
 ## Análisis
 
