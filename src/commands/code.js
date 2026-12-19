@@ -5,6 +5,7 @@ import { assertAgentsAvailable } from "../agents/availability.js";
 import { buildCoderPrompt } from "../prompts/coder.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { takeCard } from "../hu/take-card.js";
+import { syncStep } from "../hu/board-sync.js";
 import { assertStep } from "../hu/step-gate.js";
 import { composeTask, ragQueryText, resolveMailContext, resolveRagContext } from "../prompts/session-context.js";
 import { resolveRole } from "../config.js";
@@ -133,6 +134,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // DIFFERENT AI runs it. Saying so here is what keeps the panel honest.
     logger.info(`The work is in the tree. Review it before committing: kj review --staged (a different AI than ${coderRole.provider}).`);
     runLog.logText(`[coder] finished (exit=${result.exitCode})`);
+    if (card) await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     const route = routed.route ? { model: routed.route.model, effort: routed.route.effort } : null;
     return { ok: true, provider: coderRole.provider, card: card?.huId ?? null, route, ragSources: rag?.sources ?? [] };
   });
