@@ -94,7 +94,7 @@ async function renderBoard() {
           <button class="control-btn project-rename-btn"
                   style="background:transparent;border:none;color:var(--text-muted);cursor:pointer;font-size:0.9rem;padding:2px 6px;"
                   title="Renombrar este proyecto"
-                  onclick="event.stopPropagation(); window.renameProjectModal('${esc(selectedProject)}', '${esc(projectDisplayName.replace(/'/g, '&#39;'))}');">✎</button>
+                  onclick="event.stopPropagation(); window.renameProjectModal(${jsArg(selectedProject)}, ${jsArg(projectDisplayName)});">✎</button>
         ` : ''}
         <span class="section-header__count" title="stories">${stories.length} ${maggleText('board.stories', 'stories')}</span>
         ${costSummary ? `<span class="section-header__cost" title="${esc(costSummary.tooltip)}">💵 ${esc(costSummary.label)}</span>` : ''}
@@ -264,7 +264,7 @@ function renderStoryCard(story) {
 
   // KJC-TSK-1319: the per-HU ▶ launched kj run, retired in 5.0.
   return `
-    <div class="story-card" data-story-id="${esc(story.id)}" data-status="${esc(story.status || 'pending')}" onclick="showStoryDetail('${esc(story.id)}')">
+    <div class="story-card" data-story-id="${esc(story.id)}" data-status="${esc(story.status || 'pending')}" onclick="showStoryDetail(${jsArg(story.id)})">
       <div class="story-card__id" title="${esc(story.id)}">
         ${esc(shortId)}
       </div>
@@ -322,7 +322,7 @@ function renderStoryCard(story) {
 function renderPlayButton(story) {
   if (story.status !== 'pending' || (lanesByStory[story.id] || []).length > 0) return '';
   const hint = 'Start: open its lane and have your coder write it';
-  return `<button type="button" class="story-card__play" title="${hint}" aria-label="${esc(`${hint} (${story.id})`)}" onclick="startCardLane('${esc(story.id)}', event)">▶</button>`;
+  return `<button type="button" class="story-card__play" title="${hint}" aria-label="${esc(`${hint} (${story.id})`)}" onclick="startCardLane(${jsArg(story.id)}, event)">▶</button>`;
 }
 
 /**
@@ -373,7 +373,7 @@ function renderOutcomeChip(outcome) {
     <span class="story-card__outcome-chip"
           style="margin-left:auto;padding:2px 8px;font-size:0.7rem;background:var(--bg-primary);border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer;color:var(--text-muted);"
           title="${esc(summary)}"
-          onclick="event.stopPropagation(); showOutcomeModal('${esc(JSON.stringify(parsed).replace(/'/g, '&#39;'))}');">
+          onclick="event.stopPropagation(); showOutcomeModal(${jsArg(JSON.stringify(parsed))});">
       📄 resumen
     </span>
   `;

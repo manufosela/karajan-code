@@ -13,6 +13,7 @@ function board({ confirm = true, response = { status: 200, body: { commandId: 'c
     window: {},
     console,
     esc: (s) => String(s),
+    jsArg: (s) => JSON.stringify(String(s)).replaceAll('"', '&quot;'),
     showConfirm: async () => confirm,
     showError: async (msg, opts) => { calls.errors.push({ msg, title: opts?.title }); },
     openCommandLogViewer: (label, id) => calls.logs.push([label, id]),
@@ -30,7 +31,7 @@ function board({ confirm = true, response = { status: 200, body: { commandId: 'c
 describe('renderPlayButton — KJC-TSK-1324', () => {
   it('shows ▶ only on a pending card without a lane', () => {
     const { ctx } = board();
-    expect(ctx.renderPlayButton({ id: 'p::HU-1', status: 'pending' })).toMatch(/story-card__play.*startCardLane\('p::HU-1', event\)/s);
+    expect(ctx.renderPlayButton({ id: 'p::HU-1', status: 'pending' })).toMatch(/story-card__play.*startCardLane\(&quot;p::HU-1&quot;, event\)/s);
     expect(ctx.renderPlayButton({ id: 'p::HU-1', status: 'running' })).toBe('');
     vm.runInContext("lanesByStory = { 'p::HU-1': [{ slug: 'HU-1-x' }] }", ctx);
     expect(ctx.renderPlayButton({ id: 'p::HU-1', status: 'pending' })).toBe('');

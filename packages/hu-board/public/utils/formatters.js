@@ -190,11 +190,18 @@ function qualityBar(score, max = 60) {
   return html;
 }
 
+const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+// Pure string escape, safe for text nodes and for quoted attribute values.
 function esc(str) {
   if (!str) return '';
-  const el = document.createElement('span');
-  el.textContent = str;
-  return el.innerHTML;
+  return String(str).replace(/[&<>"']/g, (ch) => ESC_MAP[ch]);
+}
+
+// A value passed as a JS string literal inside an inline handler: the attribute
+// decodes back to a closed, valid string literal, e.g. onclick="f(${jsArg(v)})".
+function jsArg(value) {
+  return esc(JSON.stringify(String(value ?? '')));
 }
 
 const EPHEMERAL_HEURISTIC_RE = /^(auto-)?(tmp_|test_|demo_|kj-test-|private_tmp_|private_var_folders_)/i;

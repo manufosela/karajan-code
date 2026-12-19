@@ -136,7 +136,7 @@ function govGates(g) {
     ? `<input id="gov-gate-${esc(r.id)}" type="number" min="1" value="${esc(String(r.value))}" aria-label="${esc(r.id)} value">`
     : `<select id="gov-gate-${esc(r.id)}" aria-label="${esc(r.id)} level">${(r.levels || []).map((l) => `<option${l === r.value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`);
   const rows = (g.adjustable || []).map((r) => `<tr><td><code>${esc(r.id)}</code></td><td>${esc(String(r.value))}</td><td class="gov-small">${esc(r.origin)}</td>
-    <td>${control(r)} <button class="gov-btn" onclick="govGate('${esc(r.id)}')">Set</button></td></tr>`).join('');
+    <td>${control(r)} <button class="gov-btn" onclick="govGate(${jsArg(r.id)})">Set</button></td></tr>`).join('');
   const warns = [
     ...(g.conflicts || []).map((c) => `<li class="gov-red">⚠ ${esc(c.rule)} is fixed and ${esc(c.file)} says "${esc(c.quote)}": the rule stays; decide whether to use Karajan here</li>`),
     ...(g.stale || []).map((s) => `<li>⚠ ${esc(s.rule)} → ${esc(String(s.value))} no longer applies: ${esc(s.reason)}</li>`),

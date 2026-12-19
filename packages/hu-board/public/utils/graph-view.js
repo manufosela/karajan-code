@@ -175,7 +175,7 @@ async function renderGraph() {
             <g transform="translate(${p.x},${p.y})"
                class="dag-node status--${s.status}"
                style="cursor:pointer"
-               onclick="showStoryDetail('${esc(s.id)}')">
+               onclick="showStoryDetail(${jsArg(s.id)})">
               <title>${esc(s.id)}</title>
               <rect width="${DAG_NODE_W}" height="${DAG_NODE_H}" rx="6"
                     fill="var(--bg-secondary)" stroke="var(--border)" stroke-width="1.2"/>
