@@ -75,4 +75,15 @@ describe("assertStep resolves the card's base", () => {
     expect(gate.legal).toBe(false);
     expect(gate.reason).toMatch(/base branch MARKER_NO_SUCH_BRANCH not found/);
   });
+
+  it("reads the PR first: merged refuses over a verified contract; an unread PR warns in red_checked, refuses when committed", async () => {
+    repoOn("main"); git("remote", "add", "origin", "https://example.invalid/r.git");
+    fs.mkdirSync(path.join(dir, ".karajan/harness/test-contract"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".karajan/harness/test-contract/HU-9.json"), '{"files":[],"red":"verified"}');
+    const code = (pr, warning = null) => step({ step: "code", readPr: async () => ({ pr, warning }) });
+    expect(await code({ state: "merged", number: 1 })).toMatchObject({ legal: false, state: "merged", reason: expect.stringContaining("the card is merged") });
+    expect(await code(null, "MARKER_NET")).toMatchObject({ legal: true, state: "red_checked", warning: "MARKER_NET" });
+    git("checkout", "-qb", "feat/HU-9"); git("commit", "--allow-empty", "-qm", "feat: a");
+    expect(await code(null, "MARKER_NET")).toMatchObject({ legal: false, state: "committed", reason: expect.stringContaining("MARKER_NET") });
+  });
 });

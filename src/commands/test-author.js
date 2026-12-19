@@ -43,6 +43,7 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   // HU-5830 (ADR 0087): only a step legal from the card's state runs; a refusal names the next one.
   const gate = await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "test_retry" : "test", base: flags.base, config });
   if (!gate.legal) return refuse(logger, gate.reason);
+  if (gate.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
   if (!flags.retry && !treeIsClean(projectDir)) return refuse(logger, "kj test needs a clean tree: commit or set aside your changes first"); // HU-5466: a retry works on the coder's dirty tree
   if (!card.acceptanceTests?.length) return refuse(logger, "the card has no acceptance criteria: write them first");
   const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile }) : null;

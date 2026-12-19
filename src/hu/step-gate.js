@@ -38,31 +38,27 @@ async function prOf(projectDir, readPr) {
 }
 
 /** The command kj next prints for the state, with what goes first and the condition it waits for. */
-async function nextOf(projectDir, cardId, state, { pr, base }) {
+async function nextOf(projectDir, cardId, state, { pr, base, warning }) {
   const tester = state === "tests_written" ? await testerContract(projectDir, cardId) : null;
   const outside = state === "code_written" ? unstagedPaths(projectDir) : [];
-  const { command, before, when } = describeNext(state, cardId, { pr, base, tester, outside });
+  const { command, before, when } = describeNext(state, cardId, { pr, base, tester, outside, prUnknown: Boolean(warning) });
   const run = command && (when ? `${command} (${when})` : command);
-  return [before && `first: ${before}`, run && `next: ${run}`].filter(Boolean);
+  return [before && `first: ${before}`, run && `next: ${run}`, warning && `warning: ${warning}`].filter(Boolean);
 }
 
 /**
- * Whether `step` is legal for the card now. The PR is read only for a committed card, the one state whose legal steps
- * depend on it; a read that fails refuses with its error, it never guesses. Base: see gateBase; one not here refuses.
+ * Whether `step` is legal for the card now. The PR is read first, as kj next does: a merged one leaves no step. A read
+ * that fails refuses with its error on a committed card, whose legal steps depend on the PR; on any other card the
+ * step goes on and the result carries the warning, for the caller to print. Base: see gateBase; one not here refuses.
  */
 export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState }) {
   const { ref: resolvedBase, name } = gateBase({ projectDir, base, config });
   if (!resolvedBase) return baseRefusal(cardId, step, name);
-  let state = await cardState({ projectDir, cardId, base: resolvedBase });
-  let pr = null;
-  if (state === "committed") {
-    const read = await prOf(projectDir, readPr);
-    if (read.warning) return { legal: false, state, step, reason: `${cardId}: cannot tell whether ${step} is legal, ${read.warning}` };
-    pr = read.pr;
-    if (pr) state = await cardState({ projectDir, cardId, base: resolvedBase, pr });
-  }
+  const { pr, warning } = await prOf(projectDir, readPr);
+  const state = await cardState({ projectDir, cardId, base: resolvedBase, pr });
+  if (warning && state === "committed") return { legal: false, state, step, reason: `${cardId}: cannot tell whether ${step} is legal, ${warning}` };
   const check = checkTransition(state, step);
-  if (check.legal) return check;
-  const lines = await nextOf(projectDir, cardId, state, { pr, base: resolvedBase });
+  if (check.legal) return warning ? { ...check, warning } : check;
+  const lines = await nextOf(projectDir, cardId, state, { pr, base: resolvedBase, warning });
   return { ...check, reason: [`${cardId}: ${check.reason}`, ...lines].join("\n") };
 }

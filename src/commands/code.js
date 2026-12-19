@@ -43,6 +43,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
       ? await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "code_retry" : "code", base: flags.base, config })
       : null;
     if (gate && !gate.legal) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: gate.reason });
+    if (gate?.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
     // KJC-TSK-1880 (ADR 0073): the card is in progress before the coder works it; a throw stops here.
     await takeCard({ config: { ...config, projectDir }, card, logger });
     if (card?.external) logger.warn(`card ${card.huId} lives on a board kj cannot read — passing the reference, not its text`);
