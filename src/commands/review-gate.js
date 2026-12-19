@@ -240,14 +240,14 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
     return { ruling: "reject", reasoning: "no position given" };
   }
   const card = await branchCard({ config, projectDir });
-  // HU-5831 (ADR 0087): on a card's branch only an open rejection loop has something to arbitrate; --range works as it did.
-  const refusal = flags.range ? null : await solomonRefusal({ config, projectDir, card, logger });
+  const diff = await rawDiff(flags.range);
+  // HU-5831 (ADR 0087): on a card's branch kj solomon refuses only with nothing to arbitrate; --range works as it did.
+  const refusal = flags.range ? null : await solomonRefusal({ config, projectDir, card, diff, logger });
   if (refusal) {
     console.log(`✗ kj solomon: ${refusal}`);
     process.exitCode = 1;
     return { ruling: "reject", reasoning: refusal };
   }
-  const diff = await rawDiff(flags.range);
   // KJC-TSK-0734 (PL-B): un hallazgo de policy de clase seguridad no es
   // arbitrable — solomon se niega antes de gastar un token. Y una policy
   // inválida cierra el arbitraje en vez de abrirlo (fail closed, catch de
