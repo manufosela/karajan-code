@@ -964,6 +964,19 @@ export function registerMeta(program, { pkgVersion }) {
       });
     });
 
+  // HU-5829: the one command that comes next for a card; reads only.
+  program.command("next")
+    .description("The card's state and the one command that comes next (reads only: starts no agent, changes nothing)")
+    .requiredOption("--card <ref>", "Card/HU to read")
+    .option("--base <branch>", "Base branch the card's commits are counted from (default: the configured base_branch)")
+    .option("--json", "Machine-readable result")
+    .action(async (flags) => {
+      await withConfig(pkgVersion, "next", flags, async ({ config }) => {
+        const { nextCommand } = await import("../commands/next.js");
+        await nextCommand({ config, flags });
+      });
+    });
+
   // HU-5415 (ADR 0074): the model radar; HU-5437: accept|dismiss <agent> <role> <model> answers a proposal.
   program.command("models [action] [agent] [role] [model]")
     .description("Models each agent's CLI offers today, newer ones kj's tables could use (proposals) and table models no longer offered (retired); accept|dismiss <agent> <coder|reviewer> <model> answers a proposal")
