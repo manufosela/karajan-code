@@ -54,6 +54,7 @@ describe("renderPlaybook", () => {
       expect(text).toMatch(/proposed ADR/);
       // KJC-TSK-0695: sensitive-surface tasks self-invoke the security pass.
       expect(text).toMatch(/kj audit --security/);
+      expect(text).not.toMatch(/kj audit --security`?\s*\(zero tokens\)/); // HU-5869: it runs the AI pass
       // KJC-TSK-0696: the alternatives clause — legacy-following is a choice.
       expect(text).toMatch(/as if the\s+codebase didn'?t exist/i);
       // KJC-TSK-0706: the outbound privacy boundary before publishing.

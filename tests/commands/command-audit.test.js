@@ -128,6 +128,35 @@ describe("commands/audit (post KJC-TSK-0357 — uses AuditRole)", () => {
     );
   });
 
+  // HU-5869 (ADR 0088): --security always runs the AI pass, restricted to the security dimension, never asking.
+  it("--security runs the AI pass on the security dimension only, without prompting", async () => {
+    const promptFn = vi.fn(async () => false);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    await auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger, dimensions: "all", security: true, promptFn });
+
+    expect(promptFn).not.toHaveBeenCalled();
+    expect(collectMock).toHaveBeenCalledWith(expect.objectContaining({ securityOnly: true, noAiSlop: true, dimensions: "security" }));
+    expect(executeWithDetMock).toHaveBeenCalledWith(expect.objectContaining({ dimensions: "security", securityOnly: true }), expect.any(Object));
+  });
+
+  it("--security still runs the AI pass when --deterministic-only is also given", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    await auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger, security: true, deterministicOnly: true });
+
+    expect(executeWithDetMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("--security fails loudly when no audit agent is installed", async () => {
+    filterAvailableAgents.mockResolvedValue([]);
+    const avail = await import("../../src/agents/availability.js");
+    avail.assertAgentsAvailable.mockRejectedValue(new Error("Missing required AI agent CLI: claude"));
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    await expect(auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger, security: true })).rejects.toThrow("Missing required AI agent CLI");
+    expect(executeWithDetMock).not.toHaveBeenCalled();
+  });
+
   it("falls back to a default task when none is provided", async () => {
     const { auditCommand } = await import("../../src/commands/audit.js");
     await auditCommand({ config: makeConfig(), logger: noopLogger });

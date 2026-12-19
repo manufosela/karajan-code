@@ -52,6 +52,9 @@ describe("renderBrief", () => {
     expect(text).toMatch(/secret/i);
     expect(text).toMatch(/injection|sanitiz/i);
     expect(text).toMatch(/never overridable|cannot be overridden/i);
+    // HU-5869 (ADR 0088): --security runs the AI pass, so it is neither zero tokens nor deterministic.
+    expect(text).toMatch(/kj audit --security/);
+    expect(text).not.toMatch(/zero tokens|deterministic/i);
   });
 
   // KJC-TSK-1378 (#3206): a plain line, never a gate: it does not depend on any method_gates.

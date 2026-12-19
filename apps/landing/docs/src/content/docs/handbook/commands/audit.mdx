@@ -39,6 +39,7 @@ The output is a markdown (or `--json`) health report: per-dimension scores and f
 | `--dimensions <list>` | `all` | Narrow scope: `--dimensions security,testing`. Valid: `security,quality,performance,architecture,testing,accessibility`. | An explicit list overrides stack-based auto-drop (e.g. forces `accessibility` on a backend project). |
 | `--json` | off | Programmatic consumption / CI dashboards. | Combines with `--report-file` and `--deterministic-only`. |
 | `--deterministic-only` | off | Zero-token CI gate: only collectors, no LLM. | Compatible with `--report-file` / `--json`. Makes `-y` irrelevant. |
+| `--security` | off | Focused security pass when a task touches auth, user input, secrets, network or deps. | Runs the security collectors, then always the AI pass restricted to the security dimension, without asking: it spends tokens and fails loudly when no audit agent is installed. Skips the harness and AI-slop stages. The kept report has `mode: "security"`. |
 | `--agent-readiness` | off | Score repo for AI-agent readability instead of health. LLM-free; uses `--path` or cwd. | Independent of the six dimensions. |
 | `--path <dir>` | cwd | Target directory for `--agent-readiness`. | Only meaningful with `--agent-readiness`. |
 | `--no-sonar` | sonar on | Skip the SonarQube collector (faster, less context). | Auto-skipped anyway when SonarQube is unreachable. |
