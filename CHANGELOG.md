@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.58.0] - 2026-12-19
+
+`kj audit --security` always adds an AI pass with a fixed security checklist, and the full audit uses that checklist too.
+
+### Changed
+- **`kj audit --security`** (ADR 0088): after the prompt-injection scan, OSV, Semgrep, Sonar and npm signatures, it always runs the audit role on the security dimension, without asking. It now spends tokens and needs an installed audit agent; without one it fails. Its report keeps the collector findings next to the AI pass, in Markdown and in `--json` (#5875).
+
+### Added
+- **A fixed security checklist** for the audit, `--security` and full: every input traced to every sink (process execution, file paths, HTML and inline handlers), GET routes with side effects and their origin check, escaping in each output context, and ids that build a file path (#5875).
+
 ## [5.57.1] - 2026-12-19
 
 The HU Board answers only its own pages and runs nothing through a shell. Update as soon as you can.
