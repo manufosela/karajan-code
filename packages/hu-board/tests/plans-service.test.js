@@ -47,6 +47,14 @@ describe('plans-service', () => {
     }
   });
 
+  it('yields the plans of a project id that merely starts with two dots', async () => {
+    await fs.mkdir(path.join(root, '..workspace_repo'), { recursive: true });
+    await fs.writeFile(path.join(root, '..workspace_repo', 'plan-d.json'), JSON.stringify({ planId: 'd' }));
+    const plans = [];
+    for await (const plan of projectPlans('..workspace_repo')) plans.push(plan.planId);
+    expect(plans).toEqual(['d']);
+  });
+
   it('yields nothing for a project without a plans directory', async () => {
     const plans = [];
     for await (const plan of projectPlans('missing')) plans.push(plan);

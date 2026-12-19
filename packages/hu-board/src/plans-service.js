@@ -35,7 +35,8 @@ export async function* projectPlans(projectId) {
   for (const root of getHuBoardPlansDirs()) {
     const plansDir = path.join(root, projectId);
     const rel = path.relative(root, plansDir);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) continue; // stays inside its root
+    // stays inside its root; a name that merely starts with two dots is fine
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) continue;
     if (!(await pathExists(plansDir))) continue;
     for (const f of (await fsp.readdir(plansDir)).filter((n) => n.endsWith('.json'))) {
       let plan;
