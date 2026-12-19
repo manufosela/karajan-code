@@ -10,6 +10,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 
 // HU-5885: make/docker/other runners count too. The new names must end the word
 // (no `make test-data`). `pytest-cov` still matches: that is the original `\b` behaviour.
@@ -41,9 +42,31 @@ const lineRunsTests = (line) => line.replace(COMMENT, "").split(SHELL_SEPARATOR)
 // is one install): the shell drops the pair. Trailing blanks and CRLF are tolerated.
 const LINE_CONTINUATION = /\\[ \t]*\r?\n/g;
 
-/** Whether a workflow's text runs the tests: per shell command, install commands do not count. */
-export const runsTests = (body) => typeof body === "string"
-  && body.replaceAll(LINE_CONTINUATION, "").split("\n").some(lineRunsTests);
+const isMapping = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// Only the `run` of a job step is a shell command: `with: path: .tox` or `name: run pytest` are not.
+const stepCommands = (workflow) => Object.values(isMapping(workflow.jobs) ? workflow.jobs : {})
+  .flatMap((job) => (Array.isArray(job?.steps) ? job.steps : []))
+  .map((step) => step?.run)
+  .filter((run) => typeof run === "string");
+
+const textRunsTests = (text) => text.replaceAll(LINE_CONTINUATION, "").split("\n").some(lineRunsTests);
+
+/**
+ * Whether a workflow's text runs the tests: per shell command, install commands do not count.
+ * A workflow mapping is read through its jobs' `run` steps; plain shell text (no mapping) as is;
+ * a text that does not parse never counts, so kj keeps its own safety nets.
+ */
+export const runsTests = (body) => {
+  if (typeof body !== "string") return false;
+  let doc;
+  try {
+    doc = parseYaml(body);
+  } catch {
+    return false;
+  }
+  return isMapping(doc) ? stepCommands(doc).some(textRunsTests) : textRunsTests(body);
+};
 
 export function ciRunsTests(projectDir) {
   const dir = join(projectDir, ".github", "workflows");

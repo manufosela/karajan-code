@@ -102,7 +102,7 @@ describe("runsTests: make, docker and other runners (HU-5885)", () => {
   });
 
   it("recognises a workflow that installs nox on one line and runs it on the next", () => {
-    writeWorkflow("steps:\n  - run: pip install nox\n  - run: nox -s tests\n");
+    writeWorkflow("jobs:\n  t:\n    steps:\n      - run: pip install nox\n      - run: nox -s tests\n");
     expect(ciRunsTests(dir)).toBe(true);
     expect(ownTestWorkflow(dir)).toBe("ci.yml");
   });
@@ -122,6 +122,29 @@ describe("runsTests: make, docker and other runners (HU-5885)", () => {
 
   it.each(["pytest \\\n  --cov", "make \\\ntest"])("recognises the continued test command %j", (body) => {
     expect(runsTests(body)).toBe(true);
+  });
+});
+
+describe("runsTests: only the run of a job step is a command (HU-5885)", () => {
+  const wf = (step) => `jobs:\n  t:\n    steps:\n${step}`;
+
+  it.each([
+    "      - uses: actions/cache@v4\n        with:\n          path: .tox\n",
+    "      - name: run pytest later\n        run: echo hi\n",
+  ])("does not count a runner named outside a run: %j", (step) => {
+    writeWorkflow(wf(step));
+    expect(runsTests(wf(step))).toBe(false);
+    expect(ciRunsTests(dir)).toBe(false);
+    expect(ownTestWorkflow(dir)).toBeNull();
+  });
+
+  it("recognises a tox run and a block run with install then test", () => {
+    expect(runsTests(wf("      - run: tox -e py312\n"))).toBe(true);
+    expect(runsTests(wf("      - run: |\n          npm ci\n          npm test\n"))).toBe(true);
+  });
+
+  it("does not count a workflow that does not parse", () => {
+    expect(runsTests("jobs:\n  t: [\n  - run: npm test\n")).toBe(false);
   });
 });
 
