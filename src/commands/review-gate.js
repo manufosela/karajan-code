@@ -41,7 +41,8 @@ import { traceMethod } from "../review/method-trace.js";
 import { loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
 import { policyFileHash, recordGateDecision } from "../policy/decisions.js";
 import { evaluatePolicyGate } from "../review/policy-gate.js";
-import { correctionNote, loopOfBranch, reviewCorrectionRounds, SOLOMON_AFTER_REJECTIONS, solomonDue } from "../review/correction-rounds.js";
+import { correctionNote, loopOfBranch, reviewCorrectionRounds, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
+import { reviewRefusal, solomonRefusal } from "../review/card-step.js";
 import { cooldownAdvisories, cooldownGate, DEFAULT_COOLDOWN_HOURS, formatCooldown } from "../review/dep-cooldown.js";
 import { branchOverlaps, formatOverlaps } from "../review/branch-overlap.js";
 import { gateHookStatus } from "../review/gate-hook.js";
@@ -238,6 +239,14 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
     process.exitCode = 1;
     return { ruling: "reject", reasoning: "no position given" };
   }
+  const card = await branchCard({ config, projectDir });
+  // HU-5831 (ADR 0087): on a card's branch only an open rejection loop has something to arbitrate; --range works as it did.
+  const refusal = flags.range ? null : await solomonRefusal({ config, projectDir, card, logger });
+  if (refusal) {
+    console.log(`✗ kj solomon: ${refusal}`);
+    process.exitCode = 1;
+    return { ruling: "reject", reasoning: refusal };
+  }
   const diff = await rawDiff(flags.range);
   // KJC-TSK-0734 (PL-B): un hallazgo de policy de clase seguridad no es
   // arbitrable — solomon se niega antes de gastar un token. Y una policy
@@ -261,7 +270,7 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
     process.exitCode = 1;
     return { ruling: "reject", reasoning: "security-class policy denial — not arbitrable" };
   }
-  const res = await arbitrateDiff({ config, logger, projectDir, flags, diff, files, position });
+  const res = await arbitrateDiff({ config, logger, projectDir, flags, diff, files, position, card });
   printRuling(res, { finding: flags.finding, stagedHash: diffHash(diff) });
   process.exitCode = res.ruling === "approve" ? 0 : 1;
   return res;
@@ -271,13 +280,12 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
  * HU-5497: Solomon never sits in the reviewer's seat. A ruling that can open the gate for this diff (its own
  * rejection) first passes the deterministic gates no ruling skips; one without a review gets no ruling at all.
  */
-async function arbitrateDiff({ config, logger, projectDir, flags, diff, files, position }) {
+async function arbitrateDiff({ config, logger, projectDir, flags, diff, files, position, card }) {
   const own = await loadVerdict(projectDir, diffHash(diff));
   const gate = own?.verdict === "rejected"
     ? await bindingGates({ config, projectDir, range: flags.range, changedFiles: files })
     : null;
   if (gate) return refuseByGate({ projectDir, own, gate, position });
-  const card = await branchCard({ config, projectDir });
   return runSolomonArbitration({ diff, position, config, logger, projectDir, findingId: flags.finding || null, card });
 }
 
@@ -994,11 +1002,12 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   const stored = flags.staged && !flags.range && !flags.check ? await loadVerdict(projectDir, diffHash(diff)) : null;
   const ruling = heldSolomonRuling(stored);
 
-  // HU-5492: 3 rejections on the branch since its last approval or Solomon ruling: Solomon before another review.
-  const solomon = flags.staged && !flags.range && !flags.check ? await solomonDue(projectDir) : null;
-  if (solomon) {
-    console.log(`✗ ${solomon}`);
-    return rejected("solomon-due", [{ severity: "high", description: solomon }]);
+  // HU-5831 (ADR 0087): the card's table says whether a review is legal (rejected_3: kj solomon; settled_by_solomon: git
+  // commit); a branch without a card keeps HU-5492's gate, 3 rejections since its last approval or ruling call Solomon.
+  const refusal = flags.staged && !flags.range && !flags.check ? await reviewRefusal({ config, projectDir, card, logger }) : null;
+  if (refusal) {
+    console.log(`✗ ${refusal.reason}`);
+    return rejected(refusal.reviewer, [{ severity: "high", description: refusal.reason }]);
   }
 
   // KJC-TSK-1086: the Steward's block at commit too, not only where Edit starts work.

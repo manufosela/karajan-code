@@ -30,9 +30,6 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
   const projectDir = config?.projectDir || process.cwd();
   return withCliRunLog("code", { projectDir, logger }, async ({ runLog }) => {
     const coderRole = resolveRole(config, "coder");
-    // HU-5492: 3 rejections on the branch since its last approval or Solomon ruling: Solomon before another retry.
-    const solomon = flags.retry ? await solomonDue(projectDir) : null;
-    if (solomon) return failCoder({ logger, runLog, provider: coderRole.provider, card: null, message: solomon });
     // KJC-TSK-0864: no quota, not authenticated or simply absent? This THROWS
     // with the agent named. The one thing it never does is quietly fall back
     // to whoever happens to be reachable.
@@ -42,6 +39,9 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     const gate = flags.card && card && !card.external
       ? await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "code_retry" : "code", base: flags.base, config })
       : null;
+    // HU-5492: without the card's table (HU-5831 absorbs it there), 3 rejections since the branch's last approval or ruling call Solomon first.
+    const solomon = flags.retry && !gate ? await solomonDue(projectDir) : null;
+    if (solomon) return failCoder({ logger, runLog, provider: coderRole.provider, card: null, message: solomon });
     if (gate && !gate.legal) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: gate.reason });
     if (gate?.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
     // KJC-TSK-1880 (ADR 0073): the card is in progress before the coder works it; a throw stops here.
