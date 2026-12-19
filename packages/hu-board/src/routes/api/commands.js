@@ -6,10 +6,11 @@ import path from 'node:path';
 
 import { getHuBoardRunsDir } from '../../db.js';
 import { runKjCommand, listSupportedCommands, startCardInLane } from '../../command-runner.js';
-import { pathExists } from '../../plans-service.js';
+import { pathExists, isInside, requirePlainId } from '../../plans-service.js';
 import { requestProjectDir } from '../../project-dir.js';
 
 const router = Router();
+router.param('commandId', requirePlainId);
 
 /**
  * KJC-TSK-1319: the board launched `kj run` for a plan, an HU or a whole
@@ -95,6 +96,7 @@ router.get('/runs/:commandId/log', async (req, res) => {
   try {
     const runsDir = getHuBoardRunsDir(); // KJC-TSK-0421
     const logPath = path.join(runsDir, `${req.params.commandId}.log`);
+    if (!isInside(runsDir, logPath)) return res.status(400).json({ error: 'invalid id' });
     if (!(await pathExists(logPath))) {
       return res.json({ exists: false, size: 0, content: '' });
     }

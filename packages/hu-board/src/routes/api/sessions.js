@@ -11,6 +11,7 @@ import {
   getKjHome,
   addTombstone,
 } from '../../db.js';
+import { isPlainId } from '../../plans-service.js';
 
 const router = Router();
 
@@ -80,6 +81,7 @@ router.get('/sessions', (_req, res) => {
 router.delete('/sessions/:id', async (req, res) => {
   try {
     const id = req.params.id;
+    if (!isPlainId(id)) return res.status(400).json({ error: 'invalid id' });
     const dir = path.join(getKjHome(), 'sessions', id);
     const ok = deleteSession(id);
     if (!ok) return res.status(404).json({ error: 'Session not found' });

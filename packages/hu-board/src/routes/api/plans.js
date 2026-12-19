@@ -4,9 +4,10 @@ import fsp from 'node:fs/promises';
 
 import { addTombstone } from '../../db.js';
 import { markPlanReady } from '../../plan-mutations.js';
-import { findPlanFile } from '../../plans-service.js';
+import { findPlanFile, requirePlainId } from '../../plans-service.js';
 
 const router = Router();
+router.param('planId', requirePlainId);
 
 /**
  * DELETE /api/plans/:planId - Delete a single plan file.
