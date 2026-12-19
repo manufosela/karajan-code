@@ -57,11 +57,12 @@ describe("verdict store", () => {
 
   // HU-5497: at the 3-rejection gate Solomon reads the diff the loop's last review rejected.
   it("a rejected verdict keeps the diff it was given, generated files summarized; an approved one keeps none", async () => {
-    const lock = "diff --git a/package-lock.json b/package-lock.json\n+{\n+}\n";
+    // HU-5881: a lockfile section is summarized only over 200 changed lines, so this one has 250
+    const lock = `diff --git a/package-lock.json b/package-lock.json\n${Array.from({ length: 250 }, () => "+{").join("\n")}\n`;
     const rejected = await saveVerdict(dir, `${DIFF}${lock}`, { verdict: "rejected", reviewer: "codex", issues: [] });
     const approved = await saveVerdict(dir, DIFF, { verdict: "approved", reviewer: "codex", issues: [] });
     expect(rejected.diff).toContain("+const x = 1;");
-    expect(rejected.diff).toContain("package-lock.json: generated file, +2 -0 lines");
+    expect(rejected.diff).toContain("package-lock.json: generated file, +250 -0 lines");
     expect(rejected.diff).not.toContain("+{");
     expect(approved.diff).toBeUndefined();
   });
