@@ -219,6 +219,27 @@ describe("runsTests: kj reads only plain commands (HU-5885)", () => {
   });
 });
 
+describe("runsTests: a runner in a mode that runs no tests never counts (HU-5896)", () => {
+  const wf = (cmd) => `jobs:\n  t:\n    steps:\n      - run: ${cmd}\n`;
+
+  it.each([
+    "tox --notest", "nox --list-sessions", "nox -l", "pytest --collect-only",
+    "jest --listTests", "go test -list .", "vitest --help", "pytest -q --co",
+  ])("does not recognise %j", (cmd) => {
+    expect(runsTests(wf(cmd))).toBe(false);
+  });
+
+  it.each(["go test -list=Test ./...", "pytest --co=x"])("does not recognise the option with its value after = (%j)", (cmd) => {
+    expect(runsTests(wf(cmd))).toBe(false);
+  });
+
+  it.each([
+    "tox -e py312", "nox -s tests", "pytest -q", "go test ./...", "go test -run=TestX ./...",
+  ])("still recognises %j", (cmd) => {
+    expect(runsTests(wf(cmd))).toBe(true);
+  });
+});
+
 describe("resolveTestOnPush", () => {
   it("CI runs tests → pre-push drops the test command (with reason)", () => {
     writeWorkflow("jobs:\n  t:\n    steps:\n      - run: vitest run\n");
