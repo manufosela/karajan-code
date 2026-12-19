@@ -431,8 +431,11 @@ async function llmAudit(ctx) {
     runLog.logText(`[audit] usage tokens=${usage.total_tokens} duration=${(usage.durationMs / 1000).toFixed(1)}s`);
   }
   const { harnessJson, history, historyMd } = harnessReport(ctx);
-  const payloadJson = JSON.stringify({ ...(parsed || roleResult), harnessScore: harnessJson, harnessScoreDiff: history.diff, usage: usage || undefined }, null, 2);
-  const markdown = llmStdout({ parsed, usage, roleResult, harnessMd, historyMd });
+  // HU-5869: --security keeps the collector findings in the report, the AI pass may report none of them.
+  const deterministic = ctx.security ? ctx.deterministicCtx : undefined;
+  const payloadJson = JSON.stringify({ ...(parsed || roleResult), deterministic, harnessScore: harnessJson, harnessScoreDiff: history.diff, usage: usage || undefined }, null, 2);
+  const aiMarkdown = llmStdout({ parsed, usage, roleResult, harnessMd, historyMd });
+  const markdown = ctx.security ? `${ctx.deterministicMd}\n\n${aiMarkdown}` : aiMarkdown;
   console.log(json ? payloadJson : markdown);
   const structured = { mode: ctx.security ? "security" : "full", parsed: parsed?.dimensions ? parsed : null, deterministic: ctx.deterministicCtx };
   await writeReport({ ctx, payloadJson, markdownBody: `${markdown}\n`, note: "", structured });
