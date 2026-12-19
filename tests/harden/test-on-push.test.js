@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ciRunsTests, resolveTestOnPush } from "../../src/harden/test-on-push.js";
+import { ciRunsTests, resolveTestOnPush, runsTests } from "../../src/harden/test-on-push.js";
 
 let dir;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-top-")); });
@@ -28,6 +28,33 @@ describe("ciRunsTests", () => {
     expect(ciRunsTests(dir)).toBe(false);
     writeWorkflow("jobs:\n  lint:\n    steps:\n      - run: npm run lint\n");
     expect(ciRunsTests(dir)).toBe(false);
+  });
+});
+
+describe("runsTests: make, docker and other runners (HU-5885)", () => {
+  it.each([
+    "make test",
+    "make check",
+    "docker compose run --rm app make test",
+    "composer test",
+    "./gradlew test",
+    "bundle exec rspec",
+    "mvn verify",
+    "dotnet test",
+    "ctest",
+    "tox",
+  ])("recognises %s", (cmd) => {
+    writeWorkflow(`jobs:\n  t:\n    steps:\n      - run: ${cmd}\n`);
+    expect(ciRunsTests(dir)).toBe(true);
+    expect(runsTests(cmd)).toBe(true);
+  });
+
+  it.each(["make test-data", "make latest", "run contest", "latest"])("does not recognise %s", (cmd) => {
+    expect(runsTests(cmd)).toBe(false);
+  });
+
+  it("keeps matching pytest-cov (original behaviour: word boundary at the dash)", () => {
+    expect(runsTests("pip install pytest-cov")).toBe(true);
   });
 });
 

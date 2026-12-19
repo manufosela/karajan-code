@@ -11,7 +11,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const TEST_STEP = /\b(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b/;
+// HU-5885: make/docker/other runners count too. The new names must end the word
+// (no `make test-data`). `pytest-cov` still matches: that is the original `\b` behaviour.
+const TEST_STEP = new RegExp(
+  String.raw`\b(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b`
+  + String.raw`|\b(make (tests?|check)|(composer|pnpm|yarn|bun|mix|swift|dotnet) test|mvn (test|verify)`
+  + String.raw`|gradle test|gradlew test|pest|rspec|ctest|tox|nox)(?![\w-])`,
+);
 
 /** Whether a workflow's text runs the tests. */
 export const runsTests = (body) => typeof body === "string" && TEST_STEP.test(body);
