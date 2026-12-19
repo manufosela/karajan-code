@@ -1,14 +1,36 @@
 // HU-5830 (ADR 0087): kj test and kj code take only a step that is legal from the card's state. A refusal names the
 // command kj next would print for that state (describeNext), so the two never disagree. Reads only, starts no agent.
 import { execFileSync } from "node:child_process";
-import { baseBranchFrom } from "../config/base-branch.js";
+import { baseBranchSource } from "../config/base-branch.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
 import { cardState, checkTransition } from "./card-flow.js";
 import { describeNext, readPrState, testerContract } from "./next-command.js";
 
+const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const tryGit = (projectDir, args) => { try { return git(projectDir, args); } catch { return null; } };
+const refExists = (projectDir, ref) => tryGit(projectDir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) !== null;
+
 // No remote, no PR: there is nothing gh could find, so the card's PR is known to be none.
-const hasRemote = (projectDir) =>
-  execFileSync("git", ["remote"], { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim() !== "";
+const hasRemote = (projectDir) => git(projectDir, ["remote"]) !== "";
+
+/**
+ * The branch the card's commits count from: --base, else as kj resolves it (lane base, base_branch, origin/HEAD). Only
+ * a base nobody chose, in a repo without remotes, falls back to the repo's default branch (master on a runner without
+ * init.defaultBranch): a chosen one that is not here refuses. `ref` is null when the branch is not here; `name` is the
+ * branch the refusal names.
+ */
+export function gateBase({ projectDir, base, config = null }) {
+  if (base) return { ref: refExists(projectDir, base) ? base : null, name: base };
+  const { branch, source } = baseBranchSource({ config, projectDir });
+  const ownDefault = source === "default" && !hasRemote(projectDir);
+  const candidates = ownDefault ? [branch, tryGit(projectDir, ["var", "GIT_DEFAULT_BRANCH"]), "master"] : [branch];
+  return { ref: candidates.find((c) => c && refExists(projectDir, c)) ?? null, name: branch };
+}
+
+const baseRefusal = (cardId, step, name) => ({
+  legal: false, state: null, step,
+  reason: `${cardId}: cannot tell whether ${step} is legal, base branch ${name} not found: pass --base <branch> or set base_branch in the kj config`,
+});
 
 async function prOf(projectDir, readPr) {
   if (!hasRemote(projectDir)) return { pr: null, warning: null };
@@ -26,10 +48,11 @@ async function nextOf(projectDir, cardId, state, { pr, base }) {
 
 /**
  * Whether `step` is legal for the card now. The PR is read only for a committed card, the one state whose legal steps
- * depend on it; a read that fails refuses with its error, it never guesses. Base: the given one, else as kj next does.
+ * depend on it; a read that fails refuses with its error, it never guesses. Base: see gateBase; one not here refuses.
  */
 export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState }) {
-  const resolvedBase = base || baseBranchFrom({ config, projectDir });
+  const { ref: resolvedBase, name } = gateBase({ projectDir, base, config });
+  if (!resolvedBase) return baseRefusal(cardId, step, name);
   let state = await cardState({ projectDir, cardId, base: resolvedBase });
   let pr = null;
   if (state === "committed") {
