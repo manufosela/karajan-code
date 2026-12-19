@@ -128,6 +128,75 @@ describe("commands/audit (post KJC-TSK-0357 — uses AuditRole)", () => {
     );
   });
 
+  // HU-5869 (ADR 0088): --security always runs the AI pass, restricted to the security dimension, never asking.
+  it("--security runs the AI pass on the security dimension only, without prompting", async () => {
+    const promptFn = vi.fn(async () => false);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    await auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger, dimensions: "all", security: true, promptFn });
+
+    expect(promptFn).not.toHaveBeenCalled();
+    expect(collectMock).toHaveBeenCalledWith(expect.objectContaining({ securityOnly: true, noAiSlop: true, dimensions: "security" }));
+    expect(executeWithDetMock).toHaveBeenCalledWith(expect.objectContaining({ dimensions: "security", securityOnly: true }), expect.any(Object));
+  });
+
+  it("--security still runs the AI pass when --deterministic-only is also given", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    await auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger, security: true, deterministicOnly: true });
+
+    expect(executeWithDetMock).toHaveBeenCalledTimes(1);
+  });
+
+  // HU-5869: the collector findings must reach the --security report, not only the kept structured JSON.
+  const runSecurityReport = async (flags) => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-audit-sec-"));
+    const reportFile = path.join(dir, flags.json ? "out.json" : "out.md");
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    await auditCommand({ task: "audit", config: makeConfig({ projectDir: dir }), logger: noopLogger, reportFile, ...flags });
+    const stdout = spy.mock.calls.map((c) => c[0]).join("\n");
+    const reportsDir = path.join(dir, ".karajan", "audit-reports");
+    const keptMd = fs.readFileSync(path.join(reportsDir, fs.readdirSync(reportsDir).find((f) => f.endsWith(".md"))), "utf8");
+    const written = fs.readFileSync(reportFile, "utf8");
+    spy.mockRestore();
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { stdout, keptMd, written };
+  };
+
+  it("--security prints and writes the deterministic summary followed by the AI report", async () => {
+    const { stdout, keptMd, written } = await runSecurityReport({ security: true });
+    for (const md of [stdout, keptMd, written]) expect(md).toMatch(/## Deterministic Findings[\s\S]*## Codebase Health Report/);
+  });
+
+  it("--security --json carries the collector findings under deterministic next to the AI result", async () => {
+    const detCtx = { projectDir: "/tmp", injectionFindings: { available: true, findings: [{ file: "a.md", severity: "high" }] } };
+    collectMock.mockResolvedValue(detCtx);
+    const { stdout, written } = await runSecurityReport({ security: true, json: true });
+    for (const raw of [stdout, written]) {
+      const payload = JSON.parse(raw);
+      expect(payload.deterministic).toEqual(detCtx);
+      expect(payload.summary).toEqual(expect.objectContaining({ overallHealth: "fair" }));
+    }
+  });
+
+  it("a plain audit keeps its output without the deterministic summary or field", async () => {
+    const { stdout, written } = await runSecurityReport({ yes: true });
+    expect(stdout).not.toContain("## Deterministic Findings");
+    expect(written).not.toContain("## Deterministic Findings");
+    const { stdout: jsonOut } = await runSecurityReport({ json: true });
+    expect(JSON.parse(jsonOut)).not.toHaveProperty("deterministic");
+  });
+
+  it("--security fails loudly when no audit agent is installed", async () => {
+    filterAvailableAgents.mockResolvedValue([]);
+    const avail = await import("../../src/agents/availability.js");
+    avail.assertAgentsAvailable.mockRejectedValue(new Error("Missing required AI agent CLI: claude"));
+    const { auditCommand } = await import("../../src/commands/audit.js");
+    await expect(auditCommand({ task: "audit", config: makeConfig(), logger: noopLogger, security: true })).rejects.toThrow("Missing required AI agent CLI");
+    expect(executeWithDetMock).not.toHaveBeenCalled();
+  });
+
   it("falls back to a default task when none is provided", async () => {
     const { auditCommand } = await import("../../src/commands/audit.js");
     await auditCommand({ config: makeConfig(), logger: noopLogger });

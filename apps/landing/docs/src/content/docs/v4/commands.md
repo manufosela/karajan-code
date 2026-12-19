@@ -85,7 +85,7 @@ See [Gates](/docs/v4/gates/) for how the gates use these and [Governance](/docs/
 
 | Command | Does |
 |---|---|
-| `kj audit [task]` | Codebase health analysis; it never changes your code (each run is kept in `.karajan/audit-history.db`). `--deterministic-only` spends no tokens; `--security` is a zero-token security pass; `--sbom <file>` writes the CycloneDX SBOM. |
+| `kj audit [task]` | Codebase health analysis; it never changes your code (each run is kept in `.karajan/audit-history.db`). `--deterministic-only` spends no tokens; `--security` is a focused security pass that always runs the AI pass on the security dimension (it spends tokens and needs an installed audit agent); `--sbom <file>` writes the CycloneDX SBOM. |
 | `kj check` | Verifies the quality harness installed by `kj harden` (drift gate). |
 | `kj mutate [path]` | Mutation testing scoped to your diff (`--since`, `--max-survivors`): do your tests catch the mutants of your change? |
 | `kj webperf <url>` | Lighthouse scan of a URL: Core Web Vitals and opportunities (`--mobile`). |

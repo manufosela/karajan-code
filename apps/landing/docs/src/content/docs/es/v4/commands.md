@@ -85,7 +85,7 @@ Para ver cómo usan esto los gates, [Gates](/docs/es/v4/gates/); para el modelo 
 
 | Comando | Hace |
 |---|---|
-| `kj audit [tarea]` | Análisis de salud del código; nunca cambia tu código (cada ejecución se guarda en `.karajan/audit-history.db`). `--deterministic-only` no gasta tokens; `--security` es una pasada de seguridad sin tokens; `--sbom <fichero>` escribe el SBOM CycloneDX. |
+| `kj audit [tarea]` | Análisis de salud del código; nunca cambia tu código (cada ejecución se guarda en `.karajan/audit-history.db`). `--deterministic-only` no gasta tokens; `--security` es una pasada de seguridad que siempre ejecuta la pasada de IA sobre la dimensión de seguridad (gasta tokens y necesita un agente de auditoría instalado); `--sbom <fichero>` escribe el SBOM CycloneDX. |
 | `kj check` | Verifica el harness de calidad que instaló `kj harden` (gate de deriva). |
 | `kj mutate [ruta]` | Mutation testing acotado a tu diff (`--since`, `--max-survivors`): ¿cazan tus tests los mutantes de tu cambio? |
 | `kj webperf <url>` | Análisis Lighthouse de una URL: Core Web Vitals y oportunidades (`--mobile`). |

@@ -23,6 +23,10 @@ This project is backend-only. SKIP findings about bundle size, lazy loading, ren
 - Insecure dependencies (check package.json for known vulnerable packages)
 - Missing input validation at system boundaries
 - Authentication/authorization gaps
+- Trace every input (route params, query strings, headers, request bodies, and text from outside such as issue or card titles) to every sink: process execution (exec, execSync, spawn with a shell), file paths, HTML (innerHTML, template strings, inline event handlers). Report each path that reaches a sink unsanitized.
+- Routes that change state or launch processes on GET, and whether the server checks the request origin (Origin / Sec-Fetch-Site) so another website cannot call them from the user's browser.
+- Escaping functions: does each escape the characters of the context it writes into (quotes in attributes and inline handlers, not only \`<\` and \`>\`)?
+- Ids or names that build a file path: are \`..\`, \`/\`, \`\\\` and their encoded forms (\`%2F\`) rejected?
 
 ## Code Quality Analysis (SOLID, DRY, KISS, YAGNI)
 
@@ -127,6 +131,10 @@ DO NOT modify any files. This is a READ-ONLY analysis.
 - Insecure dependencies (check package.json for known vulnerable packages)
 - Missing input validation at system boundaries
 - Authentication/authorization gaps
+- Trace every input (route params, query strings, headers, request bodies, and text from outside such as issue or card titles) to every sink: process execution (exec, execSync, spawn with a shell), file paths, HTML (innerHTML, template strings, inline event handlers). Report each path that reaches a sink unsanitized.
+- Routes that change state or launch processes on GET, and whether the server checks the request origin (Origin / Sec-Fetch-Site) so another website cannot call them from the user's browser.
+- Escaping functions: does each escape the characters of the context it writes into (quotes in attributes and inline handlers, not only \`<\` and \`>\`)?
+- Ids or names that build a file path: are \`..\`, \`/\`, \`\\\` and their encoded forms (\`%2F\`) rejected?
 
 ## Code Quality Analysis (SOLID, DRY, KISS, YAGNI)
 
@@ -238,6 +246,10 @@ Apply BOTH backend heuristics (queries, sync I/O, caching) AND frontend heuristi
 - Insecure dependencies (check package.json for known vulnerable packages)
 - Missing input validation at system boundaries
 - Authentication/authorization gaps
+- Trace every input (route params, query strings, headers, request bodies, and text from outside such as issue or card titles) to every sink: process execution (exec, execSync, spawn with a shell), file paths, HTML (innerHTML, template strings, inline event handlers). Report each path that reaches a sink unsanitized.
+- Routes that change state or launch processes on GET, and whether the server checks the request origin (Origin / Sec-Fetch-Site) so another website cannot call them from the user's browser.
+- Escaping functions: does each escape the characters of the context it writes into (quotes in attributes and inline handlers, not only \`<\` and \`>\`)?
+- Ids or names that build a file path: are \`..\`, \`/\`, \`\\\` and their encoded forms (\`%2F\`) rejected?
 
 ## Code Quality Analysis (SOLID, DRY, KISS, YAGNI)
 
@@ -627,6 +639,10 @@ This project is backend-only. SKIP findings about bundle size, lazy loading, ren
 - Insecure dependencies (check package.json for known vulnerable packages)
 - Missing input validation at system boundaries
 - Authentication/authorization gaps
+- Trace every input (route params, query strings, headers, request bodies, and text from outside such as issue or card titles) to every sink: process execution (exec, execSync, spawn with a shell), file paths, HTML (innerHTML, template strings, inline event handlers). Report each path that reaches a sink unsanitized.
+- Routes that change state or launch processes on GET, and whether the server checks the request origin (Origin / Sec-Fetch-Site) so another website cannot call them from the user's browser.
+- Escaping functions: does each escape the characters of the context it writes into (quotes in attributes and inline handlers, not only \`<\` and \`>\`)?
+- Ids or names that build a file path: are \`..\`, \`/\`, \`\\\` and their encoded forms (\`%2F\`) rejected?
 
 ## Accessibility Analysis (WCAG 2.x)
 
@@ -678,6 +694,10 @@ This project is frontend-only. SKIP findings about N+1 queries, sync file I/O in
 - Insecure dependencies (check package.json for known vulnerable packages)
 - Missing input validation at system boundaries
 - Authentication/authorization gaps
+- Trace every input (route params, query strings, headers, request bodies, and text from outside such as issue or card titles) to every sink: process execution (exec, execSync, spawn with a shell), file paths, HTML (innerHTML, template strings, inline event handlers). Report each path that reaches a sink unsanitized.
+- Routes that change state or launch processes on GET, and whether the server checks the request origin (Origin / Sec-Fetch-Site) so another website cannot call them from the user's browser.
+- Escaping functions: does each escape the characters of the context it writes into (quotes in attributes and inline handlers, not only \`<\` and \`>\`)?
+- Ids or names that build a file path: are \`..\`, \`/\`, \`\\\` and their encoded forms (\`%2F\`) rejected?
 
 ## Code Quality Analysis (SOLID, DRY, KISS, YAGNI)
 
@@ -780,6 +800,10 @@ DO NOT modify any files. This is a READ-ONLY analysis.
 - Insecure dependencies (check package.json for known vulnerable packages)
 - Missing input validation at system boundaries
 - Authentication/authorization gaps
+- Trace every input (route params, query strings, headers, request bodies, and text from outside such as issue or card titles) to every sink: process execution (exec, execSync, spawn with a shell), file paths, HTML (innerHTML, template strings, inline event handlers). Report each path that reaches a sink unsanitized.
+- Routes that change state or launch processes on GET, and whether the server checks the request origin (Origin / Sec-Fetch-Site) so another website cannot call them from the user's browser.
+- Escaping functions: does each escape the characters of the context it writes into (quotes in attributes and inline handlers, not only \`<\` and \`>\`)?
+- Ids or names that build a file path: are \`..\`, \`/\`, \`\\\` and their encoded forms (\`%2F\`) rejected?
 
 ## Code Quality Analysis (SOLID, DRY, KISS, YAGNI)
 

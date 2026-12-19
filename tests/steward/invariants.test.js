@@ -110,6 +110,7 @@ describe("security-audit freshness — AC5", () => {
     expect(r.verdict).toBe(VERDICTS.BROKEN);
     expect(r.evidence).toMatch(/never/i);
     expect(r.remedy).toMatch(/kj audit --security/);
+    expect(r.remedy).not.toMatch(/zero tokens/); // HU-5869: it runs the AI pass
   });
   it("older than the freshness window: BROKEN with the counter", () => {
     const r = evaluateSecurityAudit({ projectDir: marked(20), nowMs: now });

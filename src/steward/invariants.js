@@ -106,7 +106,7 @@ export function evaluateSecurityAudit({ projectDir, freshness = DEFAULT_FRESHNES
   let marker;
   try { marker = JSON.parse(fs.readFileSync(securityAuditMarkerPath(projectDir), "utf8")); } catch { marker = null; }
   if (!marker?.at) {
-    return { verdict: VERDICTS.BROKEN, evidence: "no security audit on record — never run, or run before recording existed", remedy: "run kj audit --security (zero tokens) and remediate what it finds" };
+    return { verdict: VERDICTS.BROKEN, evidence: "no security audit on record — never run, or run before recording existed", remedy: "run kj audit --security and remediate what it finds" };
   }
   const age = days(nowMs - Date.parse(marker.at));
   if (age > freshness.security_audit_days) {

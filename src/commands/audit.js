@@ -251,9 +251,9 @@ function describeInvocation({ task, dimensions, noSonar, noOsv, noSemgrep, noHar
 }
 
 export async function auditCommand({ task, config, logger, dimensions, json, agentReadiness, path: pathArg, noSonar = false, noOsv = false, noSemgrep = false, noHarness = false, noAiSlop = false, reportFile = null, deterministicOnly = false, yes = false, trend = false, promptFn = null, security = false }) {
-  // KJC-TSK-0695: --security = the focused pass an agent self-invokes.
-  // Deterministic by definition (zero tokens) and skips non-security stages.
-  if (security) { deterministicOnly = true; noHarness = true; noAiSlop = true; }
+  // KJC-TSK-0695: --security = the focused pass an agent self-invokes; it skips non-security stages.
+  // HU-5869 (ADR 0088): after the collectors it always runs the AI pass on the security dimension, never asking.
+  if (security) { deterministicOnly = false; noHarness = true; noAiSlop = true; dimensions = "security"; }
   // --agent-readiness is a STANDALONE, deterministic, LLM-free audit
   // dimension. It scores any third-party repo for AI-agent readability
   // (llms.txt presence, page token budgets, robots allowlist, etc.).
@@ -309,7 +309,7 @@ export async function auditCommand({ task, config, logger, dimensions, json, age
     // a script's stdout. JSON consumers always get the full audit unless
     // they explicitly pass deterministicOnly.
     const reportPath = await resolveReportFilePath(reportFile, json);
-    const runLlm = await chooseLlm({ deterministicOnly, json, yes, deterministicMd, promptFn, logger });
+    const runLlm = await chooseLlm({ deterministicOnly, json, yes: yes || security, deterministicMd, promptFn, logger });
     const invocation = { task, dimensions, noSonar, noOsv, noSemgrep, noHarness, noAiSlop, json, deterministicOnly, yes };
     const ctx = { at: new Date().toISOString(), security, config, logger, runLog, json, trend, invocation, deterministicCtx, deterministicMd, harnessSummary, harnessMd, reportPath };
     if (!runLlm) return deterministicOnlyAudit(ctx);
@@ -431,10 +431,13 @@ async function llmAudit(ctx) {
     runLog.logText(`[audit] usage tokens=${usage.total_tokens} duration=${(usage.durationMs / 1000).toFixed(1)}s`);
   }
   const { harnessJson, history, historyMd } = harnessReport(ctx);
-  const payloadJson = JSON.stringify({ ...(parsed || roleResult), harnessScore: harnessJson, harnessScoreDiff: history.diff, usage: usage || undefined }, null, 2);
-  const markdown = llmStdout({ parsed, usage, roleResult, harnessMd, historyMd });
+  // HU-5869: --security keeps the collector findings in the report, the AI pass may report none of them.
+  const deterministic = ctx.security ? ctx.deterministicCtx : undefined;
+  const payloadJson = JSON.stringify({ ...(parsed || roleResult), deterministic, harnessScore: harnessJson, harnessScoreDiff: history.diff, usage: usage || undefined }, null, 2);
+  const aiMarkdown = llmStdout({ parsed, usage, roleResult, harnessMd, historyMd });
+  const markdown = ctx.security ? `${ctx.deterministicMd}\n\n${aiMarkdown}` : aiMarkdown;
   console.log(json ? payloadJson : markdown);
-  const structured = { mode: "full", parsed: parsed?.dimensions ? parsed : null, deterministic: ctx.deterministicCtx };
+  const structured = { mode: ctx.security ? "security" : "full", parsed: parsed?.dimensions ? parsed : null, deterministic: ctx.deterministicCtx };
   await writeReport({ ctx, payloadJson, markdownBody: `${markdown}\n`, note: "", structured });
   logger.info("Audit completed.");
   return { ok: true, reportPath: reportPath || undefined };

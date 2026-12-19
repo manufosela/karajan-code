@@ -73,7 +73,7 @@ Invariants (the git gates enforce these — they are not suggestions):
 ${panel ? `${panel}\n` : ""}- Security findings are never overridable — not even by arbitration. You
   absorb the security role: \`kj brief security\` states what must be true.
   Task touches auth, user input, secrets, network or deps? Run
-  \`kj audit --security\` (zero tokens) and remediate BEFORE the review.
+  \`kj audit --security\` (collectors + AI pass) and remediate BEFORE the review.
 - A design decision the card's AC don't cover belongs to the USER: record
   it as a proposed ADR (\`kj adr add\`) and ask — never bury it in a PR
   bullet. Diff size: ~${ideal} net lines of code is the ideal, up to ${max} is

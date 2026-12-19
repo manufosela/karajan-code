@@ -107,6 +107,10 @@ const DIMENSION_CHECKS = {
     "- Insecure dependencies (check package.json for known vulnerable packages)",
     "- Missing input validation at system boundaries",
     "- Authentication/authorization gaps",
+    "- Trace every input (route params, query strings, headers, request bodies, and text from outside such as issue or card titles) to every sink: process execution (exec, execSync, spawn with a shell), file paths, HTML (innerHTML, template strings, inline event handlers). Report each path that reaches a sink unsanitized.",
+    "- Routes that change state or launch processes on GET, and whether the server checks the request origin (Origin / Sec-Fetch-Site) so another website cannot call them from the user's browser.",
+    "- Escaping functions: does each escape the characters of the context it writes into (quotes in attributes and inline handlers, not only `<` and `>`)?",
+    "- Ids or names that build a file path: are `..`, `/`, `\\` and their encoded forms (`%2F`) rejected?",
   ] },
   codeQuality: { title: "## Code Quality Analysis (SOLID, DRY, KISS, YAGNI)", checks: [
     "- Functions/methods longer than 50 lines",
