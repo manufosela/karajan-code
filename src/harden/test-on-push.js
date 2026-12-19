@@ -11,10 +11,39 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const TEST_STEP = /\b(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b/;
+// HU-5885: make/docker/other runners count too. The new names must end the word
+// (no `make test-data`). `pytest-cov` still matches: that is the original `\b` behaviour.
+const TEST_STEP = new RegExp(
+  String.raw`\b(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b`
+  + String.raw`|\b(make (tests?|check)|(composer|pnpm|yarn|bun|mix|swift|dotnet) test|mvn (test|verify)`
+  + String.raw`|gradle test|gradlew test|pest|rspec|ctest|tox|nox)(?![\w-])`,
+);
 
-/** Whether a workflow's text runs the tests. */
-export const runsTests = (body) => typeof body === "string" && TEST_STEP.test(body);
+// A package install line names a runner without running it (`pip install nox`).
+const INSTALL_LINE = new RegExp(
+  String.raw`\b(pip3? install|pipx install|uv (pip|tool) install|poetry add|npm (install|i|ci)|pnpm (add|install)`
+  + String.raw`|yarn add|gem install|bundle add|composer (require|install)|go install|cargo install`
+  + String.raw`|dotnet tool install|apt-get install|brew install)\b`,
+);
+
+// A line is several shell commands: only the install segments are ignored.
+const SHELL_SEPARATOR = /&&|\|\||[;|]/;
+
+// A comment runs nothing (`pip install pytest # then; run pytest`): it goes before the split. As in
+// YAML and sh it opens at a `#` that starts the line or follows a blank or a shell metacharacter
+// (`|&;()<>`), up to the end of the line; a `#` inside a word (`issue#3`, a URL) stays. No quotes.
+const COMMENT = /(?:^|[\s|&;()<>])#.*/;
+
+const lineRunsTests = (line) => line.replace(COMMENT, "").split(SHELL_SEPARATOR)
+  .some((segment) => !INSTALL_LINE.test(segment) && TEST_STEP.test(segment));
+
+// A trailing backslash continues the command on the next line (`pip install \` + `pytest`
+// is one install): the shell drops the pair. Trailing blanks and CRLF are tolerated.
+const LINE_CONTINUATION = /\\[ \t]*\r?\n/g;
+
+/** Whether a workflow's text runs the tests: per shell command, install commands do not count. */
+export const runsTests = (body) => typeof body === "string"
+  && body.replaceAll(LINE_CONTINUATION, "").split("\n").some(lineRunsTests);
 
 export function ciRunsTests(projectDir) {
   const dir = join(projectDir, ".github", "workflows");
@@ -22,7 +51,7 @@ export function ciRunsTests(projectDir) {
   try {
     return readdirSync(dir)
       .filter((f) => /\.ya?ml$/.test(f))
-      .some((f) => TEST_STEP.test(readFileSync(join(dir, f), "utf8")));
+      .some((f) => runsTests(readFileSync(join(dir, f), "utf8")));
   } catch {
     return false;
   }
@@ -35,7 +64,7 @@ export function ownTestWorkflow(projectDir) {
   const own = readdirSync(dir)
     .filter((f) => /\.ya?ml$/.test(f) && !f.startsWith("kj-"))
     .toSorted();
-  return own.find((f) => TEST_STEP.test(readFileSync(join(dir, f), "utf8"))) ?? null;
+  return own.find((f) => runsTests(readFileSync(join(dir, f), "utf8"))) ?? null;
 }
 
 // KJC-BUG-0611: `installsCiTests`, the CI the same kj harden run installs runs the tests.

@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ciRunsTests, resolveTestOnPush } from "../../src/harden/test-on-push.js";
+import { ciRunsTests, ownTestWorkflow, resolveTestOnPush, runsTests } from "../../src/harden/test-on-push.js";
 
 let dir;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-top-")); });
@@ -28,6 +28,100 @@ describe("ciRunsTests", () => {
     expect(ciRunsTests(dir)).toBe(false);
     writeWorkflow("jobs:\n  lint:\n    steps:\n      - run: npm run lint\n");
     expect(ciRunsTests(dir)).toBe(false);
+  });
+});
+
+describe("runsTests: make, docker and other runners (HU-5885)", () => {
+  it.each([
+    "make test",
+    "make check",
+    "docker compose run --rm app make test",
+    "composer test",
+    "./gradlew test",
+    "bundle exec rspec",
+    "mvn verify",
+    "dotnet test",
+    "ctest",
+    "tox",
+  ])("recognises %s", (cmd) => {
+    writeWorkflow(`jobs:\n  t:\n    steps:\n      - run: ${cmd}\n`);
+    expect(ciRunsTests(dir)).toBe(true);
+    expect(runsTests(cmd)).toBe(true);
+  });
+
+  it.each(["make test-data", "make latest", "run contest", "latest"])("does not recognise %s", (cmd) => {
+    expect(runsTests(cmd)).toBe(false);
+  });
+
+  it("still matches pytest-cov when it is run (word boundary at the dash)", () => {
+    expect(runsTests("pytest-cov")).toBe(true);
+  });
+
+  it.each([
+    "pip install nox",
+    "pip install tox pytest",
+    "pip install pytest",
+    "gem install rspec",
+    "composer require --dev pestphp/pest",
+    "dotnet tool install -g nox",
+    "pip install pytest # install; run pytest later",
+    "pip install pytest;# install; run pytest later",
+  ])("does not treat the install line %s as running tests", (cmd) => {
+    writeWorkflow(`jobs:\n  t:\n    steps:\n      - run: ${cmd}\n`);
+    expect(runsTests(cmd)).toBe(false);
+    expect(ciRunsTests(dir)).toBe(false);
+    expect(ownTestWorkflow(dir)).toBeNull();
+  });
+
+  it.each(["nox -s tests", "tox -e py312", "bundle exec rspec", "vendor/bin/pest"])("still recognises %s", (cmd) => {
+    expect(runsTests(cmd)).toBe(true);
+  });
+
+  it.each(["npm ci && npm test", "pip install -e . && pytest", "pip install nox; nox -s tests"])(
+    "recognises the one-liner %s", (cmd) => {
+      expect(runsTests(`- run: ${cmd}`)).toBe(true);
+    },
+  );
+
+  it.each(["# run: npm test", "steps:\n  # - run: npm test\n  - run: npm run lint\n"])(
+    "does not count the commented-out step %j", (body) => {
+      writeWorkflow(body);
+      expect(runsTests(body)).toBe(false);
+      expect(ciRunsTests(dir)).toBe(false);
+    },
+  );
+
+  it.each(["npm test # run the suite", "echo issue#3 && npm test", "curl -fsS https://example.com/#top && npm test"])(
+    "recognises %s: only a comment is dropped, never a # inside a word", (cmd) => {
+      expect(runsTests(cmd)).toBe(true);
+    },
+  );
+
+  it("does not count an install chained with a non-test command", () => {
+    expect(runsTests("- run: pip install nox && echo done")).toBe(false);
+  });
+
+  it("recognises a workflow that installs nox on one line and runs it on the next", () => {
+    writeWorkflow("steps:\n  - run: pip install nox\n  - run: nox -s tests\n");
+    expect(ciRunsTests(dir)).toBe(true);
+    expect(ownTestWorkflow(dir)).toBe("ci.yml");
+  });
+
+  it("does not count a multiline install whose continuation line names a runner", () => {
+    writeWorkflow("steps:\n  - run: |\n      pip install \\\n        pytest pytest-cov\n");
+    expect(runsTests("pip install \\\n  pytest pytest-cov")).toBe(false);
+    expect(ciRunsTests(dir)).toBe(false);
+    expect(ownTestWorkflow(dir)).toBeNull();
+  });
+
+  it.each(["pip install \\  \t\n  pytest", "pip install \\\r\n  pytest"])(
+    "joins the continuation in %j (trailing blanks, CRLF)", (body) => {
+      expect(runsTests(body)).toBe(false);
+    },
+  );
+
+  it.each(["pytest \\\n  --cov", "make \\\ntest"])("recognises the continued test command %j", (body) => {
+    expect(runsTests(body)).toBe(true);
   });
 });
 
