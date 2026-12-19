@@ -293,6 +293,13 @@ describe("pair notebook 5: loop-stop brief reports (HU-5722)", () => {
     expect((await checkVerdict(repo, d2)).ok).toBe(true);
   });
 
+  it.each([["an untracked file", "b.js"], ["an unstaged edit", "a.js"]])("HU-5831: arbitrates the staged diff's one rejection with %s beside it, which the card's table reads as code_written", async (_work, file) => {
+    const [d1] = await seedRejections(await seedCard(), 1, "MARKER_BESIDE");
+    put(file, "export const b = 0;\n");
+    const run = await runSolomon({ replies: { ...DEFAULT_REPORTS, agy: { ok: true, exitCode: 0, output: JSON.stringify({ ruling: "approve", reasoning: "MARKER_ARBITER" }) } } });
+    expect([run.result?.ruling, run.exitCode, await loadVerdict(repo, diffHash(d1))]).toMatchObject(["approve", 0, { verdict: "approved", reviewer: "solomon:agy", arbitration: { reasoning: "MARKER_ARBITER" } }]);
+  });
+
   it.each([
     ["no notebook file", null],
     ["unsigned debate without Contract", "# Notebook HU-7\n\n## Round 1\n\n- Use cases: MARKER_UNSIGNED_ITEM\n\nStopped without a contract\n"],

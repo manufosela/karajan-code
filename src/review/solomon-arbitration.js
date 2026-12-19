@@ -52,6 +52,12 @@ async function disputeOf(projectDir, diff, loop) {
   return { verdict: last, hash: last.diffHash, shown: read ? last.diff : NOT_KEPT, read };
 }
 
+/** HU-5831 (codex on #5898): whether kj solomon has a reviewed rejection to rule on for this diff, as disputeOf finds it. */
+export async function hasDispute(projectDir, diff) {
+  const { loop } = await loopOfBranch(projectDir);
+  return (await disputeOf(projectDir, diff, loop)) !== null;
+}
+
 /**
  * HU-5497: why no ruling can open the gate, or null: a kj gate's rejection binds the whole verdict, a security
  * finding binds when it is disputed. An undisputed one is not arbitrated: it stays among the findings that block.

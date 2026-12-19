@@ -3,6 +3,7 @@
 // A branch without a local card keeps the 3-rejection gate as it was (solomonDue). Reads only, starts no agent.
 import { assertStep } from "../hu/step-gate.js";
 import { solomonDue } from "./correction-rounds.js";
+import { hasDispute } from "./solomon-arbitration.js";
 
 /** The review rules the table absorbs: HU-5492's gate (rejected_3) and HU-5826's settled diff. Other states review as before. */
 const REVIEW_RULES = new Set(["rejected_3", "settled_by_solomon"]);
@@ -36,8 +37,12 @@ export async function reviewRefusal({ config, projectDir, card, logger }) {
     : { reviewer: "card-flow", reason: gate.reason, settled: true };
 }
 
-/** Why kj solomon may not run now, or null: on a card's branch only an open rejection loop has something to arbitrate. */
-export async function solomonRefusal({ config, projectDir, card, logger }) {
+/**
+ * Why kj solomon may not run now on `diff`, or null: on a card's branch the table refuses only with nothing to arbitrate.
+ * Its state reads the whole tree, so a reviewed rejection with other work beside it is still disputed (codex on #5898).
+ */
+export async function solomonRefusal({ config, projectDir, card, diff, logger }) {
   const gate = await cardStep({ config, projectDir, card, step: "solomon", logger });
-  return gate && !gate.legal ? `nothing to arbitrate: ${gate.reason}` : null;
+  if (!gate || gate.legal || (await hasDispute(projectDir, diff))) return null;
+  return `nothing to arbitrate: ${gate.reason}`;
 }
