@@ -19,11 +19,13 @@ const OLD = { test: "npm run old-suite" }; // another pre-push: what the base's 
 const NEW = { test: "npm test" }; // the project's current settings
 const OLDER_JUDGE = [5, 40, 0];
 const PY = { lint: "ruff check .", format: "ruff format --check .", test: "pytest" };
-// The pre-commit bodies tests/harden/root-steps pins for PY on main: kj 5.53.0's, 5.54.0's (5.55.0's too) and the current one.
+// The pre-commit bodies tests/harden/root-steps pins for PY on main: kj 5.53.0's, 5.54.0's (5.55.0's too),
+// 5.56.0's (to 5.58.0) and the current one.
 const PRE_COMMIT = {
   "5.54.0": "94fecb977232c6edafcbeb9ae83abee6d98a17caad0f273d2e7858fa9ac0103b",
   "5.56.0": "7373ef449fab0d2141ff810fc3f36f89f2ea95c24377003eb1b83c26f6291fea",
-  current: "74eb39c26a04eaa0a20bbbb60761223c42b2f2c15a42ce9ad00990ac4293bdd2",
+  "5.59.0": "74eb39c26a04eaa0a20bbbb60761223c42b2f2c15a42ce9ad00990ac4293bdd2",
+  current: "36229c36d2bcc949dec2e3cea8747263d88c327791a13827d703d3c928d04315",
 };
 const V540 = {
   "{}": "4778d6f623cf2c7f26f6254053bb839b8bfb080caeaddc97f83140f28abbede6",
@@ -49,12 +51,12 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 // the hash pinned here: a judge older than that release cannot render the new template.
 describe("TEMPLATE_SINCE", () => {
   it("is the last release of each hook's TEMPLATE_HISTORY, oldest first", () => {
-    expect(TEMPLATE_HISTORY).toEqual({ "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0"] });
-    expect(TEMPLATE_SINCE).toEqual({ "pre-push": "5.41.0", "pre-commit": "5.56.0" });
+    expect(TEMPLATE_HISTORY).toEqual({ "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0"] });
+    expect(TEMPLATE_SINCE).toEqual({ "pre-push": "5.41.0", "pre-commit": "5.59.0" });
   });
 
   it.each([["pre-push", "5.41.0", "d1a79ab508d60d38098fe2f01c8efce51d1586ed63f5d3fea97fbfa08d51fd12"],
-    ["pre-commit", "5.56.0","4d9b4eb3ff156b7629b6e969cba0d9951f7b7c8ea738f8817d6e9ba02193bab3"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
+    ["pre-commit", "5.59.0","4d9b4eb3ff156b7629b6e969cba0d9951f7b7c8ea738f8817d6e9ba02193bab3"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
     expect(sha256(renderCanonicalHook(hook, {}))).toBe(hash);
   });
@@ -69,6 +71,7 @@ describe("TEMPLATE_SINCE", () => {
   it.each([
     ["pre-commit", "5.54.0", "5.54.0"],
     ["pre-commit", "5.56.0", "5.56.0"],
+    ["pre-commit", "5.59.0", "5.59.0"],
     ["pre-commit", true, "5.54.0"],
     ["pre-push", true, "5.41.0"],
     ["pre-push", "5.41.0", "5.41.0"],
@@ -100,7 +103,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
   });
 
   it.each([
-    ["the judges run the kj that ships it", [5, 56, 0]],
+    ["the judges run the kj that ships it", [5, 59, 0]],
     ["the base has no judge workflows", null],
   ])("writes the new template when %s", async (_, judgeVersion) => {
     await installHooks({ projectDir: repo, cmds: OLD });
@@ -116,7 +119,9 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     [[5, 53, 0], "5.54.0"],
     [[5, 54, 0], "5.56.0"],
     [[5, 55, 0], "5.56.0"],
-    [[5, 56, 0], undefined],
+    [[5, 56, 0], "5.59.0"],
+    [[5, 58, 0], "5.59.0"],
+    [[5, 59, 0], undefined],
   ])("with the judges on kj %j, writes the pre-commit they render and records %s", async (judgeVersion, predates) => {
     const res = await installHooks({ projectDir: repo, cmds: PY, baseBranch: "main", judgeVersion });
     expect(res.generation.previousTemplate).toEqual(predates && { "pre-commit": predates });

@@ -21,14 +21,16 @@ const TWO_ROOTS = {
 describe("HU-4036: a single root renders the hooks of today", () => {
   const py = { lint: "ruff check .", format: "ruff format --check .", test: "pytest" };
   it.each([
-    ["pre-commit", py, "74eb39c26a04eaa0a20bbbb60761223c42b2f2c15a42ce9ad00990ac4293bdd2"],
+    ["pre-commit", py, "36229c36d2bcc949dec2e3cea8747263d88c327791a13827d703d3c928d04315"],
     ["pre-push", py, "68d6c91e015c7a0495deb3959bc9995afa38b281b9bf6a035ce52227183d95b0"],
     ["pre-push", { testSkippedByCi: true }, "e00817240d78e9d98f2077ccbd6456f54e85179d65c53779c762246efece374a"],
   ])("%s %j is byte-identical", (hook, cmds, golden) => expect(sha(hookBody(hook, cmds, { baseBranch: "main" }))).toBe(golden));
-  // HU-5296 (ADR 0069): each older pre-commit as that kj renders it (git show v5.53.0 / v5.54.0; 5.55.0 kept 5.54.0's).
+  // HU-5296 (ADR 0069): each older pre-commit as that kj renders it (git show v5.53.0 / v5.54.0 / v5.58.0;
+  // 5.55.0 kept 5.54.0's).
   it.each([
     ["5.54.0", "5.53.0", "94fecb977232c6edafcbeb9ae83abee6d98a17caad0f273d2e7858fa9ac0103b"],
     ["5.56.0", "5.54.0", "7373ef449fab0d2141ff810fc3f36f89f2ea95c24377003eb1b83c26f6291fea"],
+    ["5.59.0", "5.58.0", "74eb39c26a04eaa0a20bbbb60761223c42b2f2c15a42ce9ad00990ac4293bdd2"],
   ])("the pre-commit that predates kj %s is kj %s's", (predates, _, golden) => expect(sha(hookBody("pre-commit", py, { baseBranch: "main", predates }))).toBe(golden));
 });
 
