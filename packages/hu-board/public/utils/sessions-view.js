@@ -65,7 +65,7 @@ function renderSessionCard(session) {
   const label = formatSessionLabel(session);
 
   return `
-    <div class="session-card" onclick="showSessionDetail('${esc(session.id)}')">
+    <div class="session-card" onclick="showSessionDetail(${jsArg(session.id)})">
       <div class="session-card__header">
         <span class="session-card__title" title="${esc(session.id)}">${esc(label.title)}</span>
         <span class="session-card__status session-status--${session.status || 'unknown'}">${esc(session.status || 'unknown')}</span>

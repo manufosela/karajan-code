@@ -78,7 +78,7 @@ async function showStoryDetail(storyId) {
               <select id="hu-status-select"
                       title="Cambiar manualmente el status de esta HU"
                       style="padding:3px 6px;font-size:0.75rem;background:var(--bg-primary);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer"
-                      onchange="changeHuStatusFromModal('${esc(story.id)}', this.value, '${esc(story.status)}')">
+                      onchange="changeHuStatusFromModal(${jsArg(story.id)}, this.value, ${jsArg(story.status)})">
                 <option value="">Cambiar a…</option>
                 ${userSettableStatuses
                   .filter((s) => s !== story.status)
@@ -100,7 +100,7 @@ async function showStoryDetail(storyId) {
             <button id="reset-hu-btn" class="control-btn"
                     style="padding:6px 12px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text);border-radius:var(--radius-sm);cursor:pointer;font-size:0.85rem"
                     title="Devolver esta HU a pending (sin tocar el result anterior)"
-                    onclick="resetHuToPending('${esc(story.id)}')">
+                    onclick="resetHuToPending(${jsArg(story.id)})">
               ↺ Reset
             </button>
           ` : ''}
@@ -145,7 +145,7 @@ async function showStoryDetail(storyId) {
           </div>
           ${canEdit ? `
             <div style="margin-top:8px;display:flex;gap:6px;align-items:center">
-              <button onclick="saveHuModels('${esc(story.id)}')" class="control-btn"
+              <button onclick="saveHuModels(${jsArg(story.id)})" class="control-btn"
                       style="padding:4px 10px;background:var(--bg-primary);color:var(--text);border:1px solid var(--border);border-radius:4px;cursor:pointer;font-size:0.8rem">
                 💾 Save models
               </button>
@@ -166,7 +166,7 @@ async function showStoryDetail(storyId) {
               <input id="hu-assignee" type="text" placeholder="@manu, dev_016, becaria…"
                      value="${esc(story.assignee || '')}"
                      style="flex:1;padding:4px;background:var(--bg-primary);color:var(--text);border:1px solid var(--border);border-radius:4px;font-family:monospace;font-size:0.8rem">
-              <button onclick="saveHuAssignee('${esc(story.id)}')" class="control-btn"
+              <button onclick="saveHuAssignee(${jsArg(story.id)})" class="control-btn"
                       style="padding:4px 10px;background:var(--bg-primary);color:var(--text);border:1px solid var(--border);border-radius:4px;cursor:pointer;font-size:0.8rem">
                 💾 Save
               </button>
