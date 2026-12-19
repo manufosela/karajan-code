@@ -17,6 +17,8 @@ import { CHALLENGE } from "../_fixtures/passkey.js";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const { version: CURRENT } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+// HU-5891: the kj subprocesses read one fixed registry answer, so the two harden passes pin the same version.
+const REGISTRY = fileURLToPath(new URL("../_fixtures/fixed-npm-registry.mjs", import.meta.url));
 const phoneKey = generateKeyPairSync("ed25519"); // a TEST key, as the seal tests use
 const KEY = phoneKey.publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
 const keySigned = (files) => ({ ...CHALLENGE, signer: KEY, signature: sign(null, Buffer.from(canonicalPayload({ ...CHALLENGE, files }), "utf8"), phoneKey.privateKey).toString("base64") });
@@ -49,7 +51,7 @@ function makeRepo(name, ownCi) {
   mkdirSync(join(repo, ".github", "workflows"), { recursive: true });
   const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
   const kj = (args, protection) => {
-    const r = spawnSync(process.execPath, [join(ROOT, "bin", "kj.js"), ...args], { cwd: repo, encoding: "utf8", timeout: 240000,
+    const r = spawnSync(process.execPath, ["--import", REGISTRY, join(ROOT, "bin", "kj.js"), ...args], { cwd: repo, encoding: "utf8", timeout: 240000,
       env: { ...process.env, CLAUDECODE: undefined, HOME: join(work, "home"), KARAJAN_HOME: join(work, "home", ".karajan"), CI: "1",
         PATH: `${bin}:${process.env.PATH}`, KJ_FAKE_PROTECTION: protection } });
     return { ok: r.status === 0, output: `exit ${r.status}\n${r.stdout}${r.stderr}` };
