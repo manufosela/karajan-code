@@ -194,6 +194,31 @@ describe("runsTests: a run step with a heredoc never counts (HU-5885)", () => {
   });
 });
 
+describe("runsTests: kj reads only plain commands (HU-5885)", () => {
+  const wf = (cmd) => `jobs:\n  t:\n    steps:\n      - run: |\n          ${cmd}\n`;
+
+  it.each([
+    'echo "Available runners; tox or nox"',
+    "echo 'a; pytest'",
+    'bash -c "npm test"',
+    "npm test > out.log",
+    "$(which tox)",
+    "npm test \\$X",
+    "(npm test)",
+    "npm test && echo `date`",
+  ])("does not recognise %j", (cmd) => {
+    expect(runsTests(wf(cmd))).toBe(false);
+  });
+
+  it.each([
+    "npm test", "npm ci && npm test", "CI=1 npm test", "bundle exec rspec", "./vendor/bin/pest",
+    "python -m pytest", "tox -e py312", "make test", "go test ./...", "npm run test:unit",
+    "pytest --cov=src", "pytest tests/unit/a.py",
+  ])("recognises the plain command %j", (cmd) => {
+    expect(runsTests(wf(cmd))).toBe(true);
+  });
+});
+
 describe("resolveTestOnPush", () => {
   it("CI runs tests → pre-push drops the test command (with reason)", () => {
     writeWorkflow("jobs:\n  t:\n    steps:\n      - run: vitest run\n");

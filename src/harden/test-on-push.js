@@ -71,10 +71,16 @@ const stepCommands = (workflow) => Object.values(isMapping(workflow.jobs) ? work
   .map((step) => step?.run)
   .filter((run) => typeof run === "string");
 
-// A step holding a heredoc operator (any `<<`) never counts: kj does not parse heredocs (safe direction).
+// kj reads only PLAIN commands: letters, digits, blanks, `_ . / = : @ % + , -` and the separators
+// `& | ;`. Any other character (quotes, `$`, backslash, `<`, `>`, brackets, globs, `!`, `~`, `^`)
+// means quoting, substitution, redirection, a heredoc or a subshell that kj does not parse, so the
+// step does not count. Missing a real test step keeps kj's pre-push tests and quality workflow (safe).
+// A `#` left after the comments are dropped sits inside a word (`issue#3`), so it is plain too.
+const PLAIN_LINE = /^[\w\s./=:@%+,&|;#-]*$/;
+
 const textRunsTests = (text) => {
-  const joined = text.replaceAll(LINE_CONTINUATION, "");
-  return !joined.includes("<<") && joined.split("\n").some(lineRunsTests);
+  const lines = text.replaceAll(LINE_CONTINUATION, "").split("\n").map((line) => line.replace(COMMENT, ""));
+  return lines.every((line) => PLAIN_LINE.test(line)) && lines.some(lineRunsTests);
 };
 
 /**
