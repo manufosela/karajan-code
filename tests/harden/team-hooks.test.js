@@ -59,6 +59,15 @@ describe("kj harden chains the team's hooks folder", () => {
     expect([await harden(), existsSync(shim())]).toEqual([{ folder: null, hooks: [], notes: [] }, false]);
     expect([commit(), read(".git/ran")]).toEqual([0, "team\n"]);
   });
+  it("HU-5887: a .githooks folder nobody pointed at is chained; without it nothing changes; a configured folder wins", async () => {
+    expect([await harden(), existsSync(shim())]).toEqual([{ folder: null, hooks: [], notes: [] }, false]);
+    put(".githooks/pre-commit", "#!/bin/sh\necho team >> .git/ran\n");
+    expect(await harden()).toMatchObject({ folder: ".githooks", hooks: ["pre-commit"] });
+    expect([commit(), read(".git/ran")]).toEqual([0, "team\n"]);
+    husky();
+    pointAt(".husky/_");
+    expect(await harden()).toMatchObject({ folder: ".husky/_" });
+  });
   it("a refusing hook stops the commit with its own exit code, pre-push gets its arguments and stdin, and a hook added later runs", async () => {
     put(".githooks/pre-commit", "#!/bin/sh\n[ ! -f .git/refuse ] || exit 7\n");
     put(".githooks/pre-push", '#!/bin/sh\necho "$1" > .git/pushed; cat >> .git/pushed\n');
@@ -112,7 +121,7 @@ describe("kj harden chains the team's hooks folder", () => {
     expect([await harden(), existsSync(shim())]).toEqual([{ folder: null, hooks: [], notes: [] }, false]);
   });
   it("a clone hardened before without husky: nothing is guessed", async () => {
-    put(".githooks/pre-commit", "#!/bin/sh\n");
+    put("scripts/hooks/pre-commit", "#!/bin/sh\n");
     pointAt(".karajan/hooks");
     expect([await harden(), existsSync(shim())]).toEqual([{ folder: null, hooks: [], notes: [] }, false]);
   });
