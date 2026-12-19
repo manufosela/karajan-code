@@ -7,8 +7,10 @@
 
 import { Router } from "express";
 import { listSessions, readJournal } from "../journal-parser.js";
+import { requirePlainId } from "../plans-service.js";
 
 const router = Router();
+router.param("id", requirePlainId);
 
 /**
  * GET /api/pipeline/sessions

@@ -6,9 +6,10 @@ import path from 'node:path';
 
 import { getKjHome, addTombstone, isTombstoned as isTombstonedFn } from '../../db.js';
 import { publish as publishEvent } from '../../event-bus.js';
-import { pathExists } from '../../plans-service.js';
+import { pathExists, isInside, requirePlainId } from '../../plans-service.js';
 
 const router = Router();
+router.param('promptId', requirePlainId);
 
 /**
  * DELETE /api/prompts/:promptId - Discard a pending prompt the runner left
@@ -22,6 +23,7 @@ router.delete('/prompts/:promptId', async (req, res) => {
     const dir = promptsDir();
     const main = path.join(dir, `${promptId}.json`);
     const answer = path.join(dir, `${promptId}.answer.json`);
+    if (![main, answer].every((p) => isInside(dir, p))) return res.status(400).json({ error: 'invalid id' });
     let removed = 0;
     for (const p of [main, answer]) {
       try { await fsp.unlink(p); removed++; } catch { /* missing is fine */ }
@@ -117,6 +119,7 @@ router.post('/prompts/:promptId/answer', async (req, res) => {
     const dir = promptsDir();
     await fsp.mkdir(dir, { recursive: true });
     const promptPath = path.join(dir, `${req.params.promptId}.json`);
+    if (!isInside(dir, promptPath)) return res.status(400).json({ error: 'invalid id' });
     if (!(await pathExists(promptPath))) {
       return res.status(404).json({ error: `Prompt not found: ${req.params.promptId}` });
     }
