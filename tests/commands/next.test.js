@@ -1,6 +1,7 @@
 // HU-5829: kj next end to end on a real git tree: it reads the card, the PR and the handoffs, prints the one next
 // command (or why there is none) in text and JSON, and writes nothing.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,7 +10,7 @@ import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 import { nextCommand } from "../../src/commands/next.js";
 import { addHandoff } from "../../src/harden/handoff.js";
 
-describe("kj next on a committed card", () => {
+describe("kj next on a real tree", () => {
   let dir;
   const git = (...args) =>
     execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { env: isolatedGitEnv(), encoding: "utf8" });
@@ -18,13 +19,19 @@ describe("kj next on a committed card", () => {
   };
   const NO_PR = ghFails('no pull requests found for branch "feat/x"\n');
   const RULES = "kj rules approve";
-  const PR_NEXT = "next: gh pr create --fill\nthen: kj review --publish-pr <n>";
+  const PR_NEXT = "next: gh pr create --fill --base trunk\nthen: kj review --publish-pr <n>";
   const snapshot = () => [git("status", "--porcelain", "--ignored"),
     fs.readdirSync(dir, { recursive: true }).filter((p) => !p.startsWith(".git")).sort()];
-  const kjNext = async (runGh, json = false) => {
+  const kjNext = async (runGh, json = false, base = "trunk") => {
     const out = [];
-    await nextCommand({ config: { projectDir: dir }, flags: { card: "HU-7", base: "trunk", json }, log: (line) => out.push(line), runGh });
+    await nextCommand({ config: { projectDir: dir }, flags: { card: "HU-7", base, json }, log: (line) => out.push(line), runGh });
     return out.join("\n");
+  };
+  const TASK_RETRY = "next: kj test --card HU-7 --retry --task-file <file>";
+  const writeContract = (red, sha256) => {
+    fs.mkdirSync(path.join(dir, ".karajan", "harness", "test-contract"), { recursive: true });
+    const contract = { card: "HU-7", red, files: [{ path: "tests/a.test.js", sha256 }] };
+    fs.writeFileSync(path.join(dir, ".karajan", "harness", "test-contract", "HU-7.json"), JSON.stringify(contract));
   };
 
   beforeEach(() => {
@@ -53,7 +60,7 @@ describe("kj next on a committed card", () => {
 
   it("no PR for the branch proposes the pr step, with no warning", async () => {
     expect(await kjNext(NO_PR)).toBe(`HU-7: committed\n${PR_NEXT}`);
-    expect(JSON.parse(await kjNext(NO_PR, true))).toMatchObject({ next: "pr", command: "gh pr create --fill", warning: null });
+    expect(JSON.parse(await kjNext(NO_PR, true))).toMatchObject({ next: "pr", command: "gh pr create --fill --base trunk", warning: null });
   });
 
   it("a handoff that does not block this worktree is listed apart and leaves the command", async () => {
@@ -66,6 +73,23 @@ describe("kj next on a committed card", () => {
     addHandoff({ projectDir: dir, command: RULES, why: "approve the rules", blocking: true });
     const before = snapshot();
     expect(await kjNext(ghFails("HTTP 401\n"))).toContain(`next: yours, not the agent's (handoff ${RULES}): approve the rules`);
+    expect(snapshot()).toEqual(before);
+  });
+
+  // Counted from feat/x the card has no commit: its tester contract decides the step.
+  it("a contract whose tests drifted from it: restore them first, then the retry with a task file", async () => {
+    writeContract("verified", "0".repeat(64));
+    expect(await kjNext(NO_PR, false, "feat/x"))
+      .toBe(`HU-7: tests_written\nfirst: restore the tester's tests as kj recorded them: tests/a.test.js\n${TASK_RETRY}`);
+  });
+
+  it("an unverified red with no rejected review: the retry with a task file saying why, and nothing changes", async () => {
+    fs.mkdirSync(path.join(dir, "tests"));
+    fs.writeFileSync(path.join(dir, "tests", "a.test.js"), "MARKER_TEST\n");
+    writeContract("unverified", createHash("sha256").update("MARKER_TEST\n").digest("hex"));
+    const before = snapshot();
+    expect(await kjNext(NO_PR, false, "feat/x"))
+      .toBe(`HU-7: tests_written\nfirst: write in <file> why the red check could not be verified, for the tester\n${TASK_RETRY}`);
     expect(snapshot()).toEqual(before);
   });
 });

@@ -3,14 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CARD_STATES, TRANSITIONS } from "../../src/hu/card-flow.js";
-import { STEP_COMMANDS, describeNext, formatNext, nextJson, readPrState, userTurn } from "../../src/hu/next-command.js";
+import { STEP_COMMANDS, describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../../src/hu/next-command.js";
 
 const PR = { state: "open", number: 42 };
 const PR_401 = "could not read the PR state (HTTP 401: Bad credentials)";
+const TASK_RETRY = "kj test --card HU-7 --retry --task-file <file>";
+const UNVERIFIED_NOTE = "write in <file> why the red check could not be verified, for the tester";
 
 describe("describeNext", () => {
   it.each(CARD_STATES.filter((s) => TRANSITIONS[s].next))("gives a literal command for %s", (state) => {
-    const next = describeNext(state, "HU-1", { pr: PR });
+    const next = describeNext(state, "HU-1", { pr: PR, base: "main" });
     expect(next).toMatchObject({ state, step: TRANSITIONS[state].next, actor: "agent", user: null });
     expect(next.command).toMatch(/^(kj|git|gh) /);
     expect(next.command).not.toContain("$(");
@@ -27,11 +29,34 @@ describe("describeNext", () => {
     expect(describeNext("code_written", "HU-7").command).toBe("kj review --staged");
   });
 
+  it("a contract whose tests drifted: restore them first, then the retry with a task file, findings or not", () => {
+    const tester = { drifted: ["tests/a.test.js", "tests/b.test.js"], findings: null };
+    expect(describeNext("tests_written", "HU-7", { tester })).toMatchObject({ step: "test_retry", command: TASK_RETRY,
+      before: "restore the tester's tests as kj recorded them: tests/a.test.js, tests/b.test.js" });
+  });
+
+  it("an unverified red: a task file saying why, or the plain retry on the rejected review's findings", () => {
+    expect(describeNext("tests_written", "HU-7", { tester: { drifted: [], findings: 0 } }))
+      .toMatchObject({ step: "test_retry", command: TASK_RETRY, before: UNVERIFIED_NOTE });
+    const plain = describeNext("tests_written", "HU-7", { tester: { drifted: [], findings: 1 } });
+    expect(plain).toMatchObject({ step: "test_retry", command: "kj test --card HU-7 --retry" });
+    expect(plain.before).toBeUndefined();
+  });
+
+  it("no contract is kj test, and a contract changes no other state's step", () => {
+    expect(describeNext("tests_written", "HU-7").command).toBe("kj test --card HU-7");
+    expect(describeNext("red_checked", "HU-7", { tester: { drifted: [], findings: 0 } }).command).toBe("kj code --card HU-7 --brief");
+  });
+
+  it("refuses the pr step without a resolved base", () => {
+    expect(() => describeNext("committed", "HU-7")).toThrow(/base/);
+  });
+
   it("follows the card for commit, pr and merge", () => {
     expect(describeNext("approved", "HU-7").command).toBe("git commit");
     expect(describeNext("approved", "HU-7").before).toBe("npx commitlint --edit <file>");
-    const pr = describeNext("committed", "HU-7");
-    expect(pr.command).toBe("gh pr create --fill");
+    const pr = describeNext("committed", "HU-7", { base: "develop" });
+    expect(pr.command).toBe("gh pr create --fill --base develop");
     expect(pr.command).not.toContain("$(");
     expect(pr.after).toBe("kj review --publish-pr <n>");
     const merge = describeNext("pr_open", "HU-7", { pr: PR });
@@ -66,6 +91,36 @@ describe("describeNext", () => {
       const step = TRANSITIONS[state].next;
       if (step) expect(STEP_COMMANDS[step]).toBeDefined();
     }
+  });
+});
+
+describe("testerContract", () => {
+  const CONTRACT = { red: "unverified", files: [{ path: "tests/a.test.js", sha256: "ab" }] };
+  const readWith = ({ contract = CONTRACT, drifted = [], rejected = null } = {}) => {
+    const reviews = [];
+    const readers = {
+      read: (dir, id) => (dir === "/p" && id === "HU-7" ? contract : undefined),
+      drift: (dir, recorded) => (dir === "/p" && recorded === contract ? drifted : undefined),
+      review: async (opts) => { reviews.push(opts); return rejected; },
+    };
+    return { reviews, read: () => testerContract("/p", "HU-7", readers) };
+  };
+
+  it("is null without a contract", async () => {
+    expect(await readWith({ contract: null }).read()).toBeNull();
+  });
+
+  it("names the drifted files and reads no review: kj test --retry refuses drifted tests before any finding", async () => {
+    const { reviews, read } = readWith({ drifted: ["tests/a.test.js"], rejected: { count: 3 } });
+    expect(await read()).toEqual({ drifted: ["tests/a.test.js"], findings: null });
+    expect(reviews).toEqual([]);
+  });
+
+  it("counts the findings the rejected review left on the tester's files, none without a rejection", async () => {
+    const found = readWith({ rejected: { count: 2 } });
+    expect(await found.read()).toEqual({ drifted: [], findings: 2 });
+    expect(found.reviews).toEqual([{ projectDir: "/p", files: ["tests/a.test.js"], optional: true }]);
+    expect(await readWith().read()).toEqual({ drifted: [], findings: 0 });
   });
 });
 
@@ -159,7 +214,7 @@ describe("formatNext", () => {
   it("prints the before and when notes", () => {
     expect(formatNext({ card: "HU-7", ...describeNext("pr_open", "HU-7", { pr: PR }) })).toBe("HU-7: pr_open\nnext: gh pr merge 42 --merge (once CI is green)");
     expect(formatNext({ card: "HU-7", ...describeNext("approved", "HU-7") })).toContain("first: npx commitlint --edit <file>");
-    expect(formatNext({ card: "HU-7", ...describeNext("committed", "HU-7") })).toContain("then: kj review --publish-pr <n>");
+    expect(formatNext({ card: "HU-7", ...describeNext("committed", "HU-7", { base: "main" }) })).toContain("then: kj review --publish-pr <n>");
   });
 
   it("prints the user's turn with no command", () => {
@@ -192,12 +247,19 @@ describe("nextJson", () => {
   it("carries the warning and the handoffs that wait apart", () => {
     const pendingHandoffs = [{ id: "ab12cd34", command: "kj harden --commit" }];
     const next = { card: "HU-7", ...describeNext("committed", "HU-7", { prUnknown: true }), pendingHandoffs, warning: PR_401 };
-    expect(nextJson(next))
-      .toEqual({ card: "HU-7", state: "committed", next: null, command: null, user: null, pendingHandoffs, warning: PR_401 });
+    expect(nextJson(next)).toEqual({ card: "HU-7", state: "committed", next: null, command: null,
+      before: null, after: null, when: null, user: null, pendingHandoffs, warning: PR_401 });
   });
 
   it("states no warning as null and no handoff waiting apart as an empty list", () => {
-    expect(nextJson({ card: "HU-7", ...describeNext("new", "HU-7") }))
-      .toEqual({ card: "HU-7", state: "new", next: "test", command: "kj test --card HU-7", user: null, pendingHandoffs: [], warning: null });
+    expect(nextJson({ card: "HU-7", ...describeNext("new", "HU-7") })).toEqual({ card: "HU-7", state: "new", next: "test",
+      command: "kj test --card HU-7", before: null, after: null, when: null, user: null, pendingHandoffs: [], warning: null });
+  });
+
+  it("carries what goes with the command, as the text does: what to do first, after it and when", () => {
+    const retry = nextJson({ card: "HU-7", ...describeNext("tests_written", "HU-7", { tester: { drifted: [], findings: 0 } }) });
+    expect(retry).toMatchObject({ next: "test_retry", command: TASK_RETRY, before: UNVERIFIED_NOTE, after: null, when: null });
+    expect(nextJson({ card: "HU-7", ...describeNext("committed", "HU-7", { base: "main" }) }).after).toBe("kj review --publish-pr <n>");
+    expect(nextJson({ card: "HU-7", ...describeNext("pr_open", "HU-7", { pr: PR }) }).when).toBe("once CI is green");
   });
 });

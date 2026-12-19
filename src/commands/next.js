@@ -4,7 +4,7 @@
  */
 import { baseBranchFrom } from "../config/base-branch.js";
 import { cardState } from "../hu/card-flow.js";
-import { describeNext, formatNext, nextJson, readPrState, userTurn } from "../hu/next-command.js";
+import { describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../hu/next-command.js";
 
 /** `runGh` runs gh with the given args and resolves its stdout; left out, the real gh in projectDir. */
 export async function nextCommand({ config, flags = {}, log = console.log, runGh } = {}) {
@@ -14,7 +14,10 @@ export async function nextCommand({ config, flags = {}, log = console.log, runGh
   const { pr, warning } = await readPrState(projectDir, runGh);
   const state = await cardState({ projectDir, cardId: flags.card, base, pr });
   const { user, pendingHandoffs } = await userTurn(projectDir);
-  const next = { card: flags.card, ...describeNext(state, flags.card, { pr, user, prUnknown: warning !== null }), pendingHandoffs, warning };
+  // Only a tests_written card is retried on its tester contract: what the retry needs is read for it alone.
+  const tester = state === "tests_written" ? await testerContract(projectDir, flags.card) : null;
+  const described = describeNext(state, flags.card, { pr, user, prUnknown: warning !== null, base, tester });
+  const next = { card: flags.card, ...described, pendingHandoffs, warning };
   log(flags.json ? JSON.stringify(nextJson(next)) : formatNext(next));
   return next;
 }

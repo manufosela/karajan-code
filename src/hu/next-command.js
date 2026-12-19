@@ -4,6 +4,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { listAdrs as readAdrs } from "../environment/adr.js";
 import { listHandoffs as readHandoffs } from "../harden/handoff.js";
+import { rejectedReview } from "../review/retry-findings.js";
+import { contractDrift, readContract } from "../test/contract.js";
 import { samePath } from "../utils/main-checkout.js";
 import { nextStep } from "./card-flow.js";
 
@@ -12,7 +14,12 @@ const needPr = (pr) => {
   return pr.number;
 };
 
-/** Per step: the literal command for the card (and the PR, when the step is about it). */
+const needBase = (base) => {
+  if (!base) throw new Error("the pr step needs the base branch kj next resolved");
+  return base;
+};
+
+/** Per step: the literal command for the card (the PR and the resolved base, when the step is about them). */
 export const STEP_COMMANDS = Object.freeze({
   test: (id) => `kj test --card ${id}`,
   test_retry: (id) => `kj test --card ${id} --retry`,
@@ -21,7 +28,7 @@ export const STEP_COMMANDS = Object.freeze({
   review: () => "kj review --staged",
   solomon: () => "kj solomon --position-file <file>",
   commit: () => "git commit",
-  pr: () => "gh pr create --fill",
+  pr: (id, pr, base) => `gh pr create --fill --base ${needBase(base)}`,
   merge: (id, pr) => `gh pr merge ${needPr(pr)} --merge`,
 });
 
@@ -36,17 +43,44 @@ export const STEP_NOTES = Object.freeze({
 });
 
 /**
+ * The retry kj test --retry accepts: on the tests as kj recorded them, so drifted ones are restored first and it takes a task
+ * file; an unverified red takes the rejected review's findings on the tester's files or, with none, a task file saying why.
+ */
+function testRetry(cardId, { drifted, findings }) {
+  const retry = STEP_COMMANDS.test_retry(cardId);
+  const withTask = (before) => ({ command: `${retry} --task-file <file>`, before });
+  if (drifted.length) return withTask(`restore the tester's tests as kj recorded them: ${drifted.join(", ")}`);
+  return findings > 0 ? { command: retry } : withTask("write in <file> why the red check could not be verified, for the tester");
+}
+
+/**
  * The next step from a state with its command. When the user has a turn pending: the turn and no command. When the
  * step rests on a PR whose state could not be read (prUnknown): no step and no command, the PR could be open or merged.
  */
-export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false } = {}) {
-  const step = nextStep(state);
+export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null } = {}) {
+  // tests_written with a tester contract (its red unverified or its tests drifted): kj test --retry works on that contract.
+  const retrying = state === "tests_written" && tester !== null;
+  const step = retrying ? "test_retry" : nextStep(state);
   if (!step) return { state, step: null, actor: null, command: null, user: null };
   if (user) return { state, step, actor: "user", command: null, user };
   if (prUnknown && PR_STEPS.has(step)) return { state, step: null, actor: null, command: null, user: null, prUnknown: true };
   const build = STEP_COMMANDS[step];
   if (!build) throw new Error(`no command is defined for the step ${step}`);
-  return { state, step, actor: "agent", command: build(cardId, pr), user: null, ...STEP_NOTES[step] };
+  const built = retrying ? testRetry(cardId, tester) : { command: build(cardId, pr, base), ...STEP_NOTES[step] };
+  return { state, step, actor: "agent", user: null, ...built };
+}
+
+/**
+ * What kj test --retry finds in the card's tester contract: null with none; else the files that drifted from it and,
+ * when none did, how many findings the last rejected review left on its tests (null: not read). Reads only.
+ */
+export async function testerContract(projectDir, cardId, { read = readContract, drift = contractDrift, review = rejectedReview } = {}) {
+  const contract = read(projectDir, cardId);
+  if (!contract) return null;
+  const drifted = drift(projectDir, contract);
+  if (drifted.length) return { drifted, findings: null };
+  const rejected = await review({ projectDir, files: contract.files.map((f) => f.path), optional: true });
+  return { drifted, findings: rejected ? rejected.count : 0 };
 }
 
 // The store is shared by every worktree: only a blocking handoff registered from this one stops the card.
@@ -108,6 +142,6 @@ export function formatNext({ card, state, before, after, pendingHandoffs = [], w
   return lines.join("\n");
 }
 
-/** The --json result: the state, the step and its command, the user's turn, the handoffs that wait apart, the warning. */
-export const nextJson = ({ card, state, step, command, user, pendingHandoffs = [], warning = null }) =>
-  ({ card, state, next: step, command, user, pendingHandoffs, warning });
+/** The --json result: the state, the step, its command and notes, the user's turn, the handoffs apart, the warning. */
+export const nextJson = ({ card, state, step, command, before = null, after = null, when = null, user, pendingHandoffs = [], warning = null }) =>
+  ({ card, state, next: step, command, before, after, when, user, pendingHandoffs, warning });
