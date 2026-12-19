@@ -288,7 +288,7 @@ export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention 
   switch (hook) {
     case "pre-commit": {
       const lines = [...baseBranchGuard(baseBranch, has("5.59.0")), ...identityGuard("pre-commit"), "# Lint + format the working tree with the project's native tools."];
-      const checks = { warnOnUnstaged: has("5.56.0") };
+      const checks = { warnOnUnstaged: has("5.56.0"), refuseMissing: has("5.59.0") };
       if (checks.warnOnUnstaged) lines.push(...UNSTAGED_GUARD);
       if (cmds.lint) lines.push(...toolStep("lint", cmds.lint, "lint failed", checks));
       if (cmds.format) lines.push(...toolStep("format", cmds.format, "format check failed", checks));

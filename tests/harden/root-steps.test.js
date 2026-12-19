@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { hookBody } from "../../src/harden/hook-templates.js";
-import { rootLintSteps, rootTestSteps } from "../../src/harden/root-steps.js";
+import { rootLintSteps, rootTestSteps, toolStep } from "../../src/harden/root-steps.js";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const log = (who) => `echo ${who} >> "$KJ_LOG"`;
@@ -21,7 +21,7 @@ const TWO_ROOTS = {
 describe("HU-4036: a single root renders the hooks of today", () => {
   const py = { lint: "ruff check .", format: "ruff format --check .", test: "pytest" };
   it.each([
-    ["pre-commit", py, "d138d5bd2a93f54993ae84fa28cd04cf9e36b252b1734c441425c7d76720145b"],
+    ["pre-commit", py, "aa5ceded06b39f92be379dfcd613452b5275d2eb35c11ab812ded7c1451386bf"],
     ["pre-push", py, "68d6c91e015c7a0495deb3959bc9995afa38b281b9bf6a035ce52227183d95b0"],
     ["pre-push", { testSkippedByCi: true }, "e00817240d78e9d98f2077ccbd6456f54e85179d65c53779c762246efece374a"],
   ])("%s %j is byte-identical", (hook, cmds, golden) => expect(sha(hookBody(hook, cmds, { baseBranch: "main" }))).toBe(golden));
@@ -96,5 +96,12 @@ describe("HU-4036: the generated steps against a real repo", () => {
     git("commit", "-qm", "mobile");
     const refs = `refs/heads/main ${git("rev-parse", "HEAD")} refs/heads/main ${git("rev-parse", "HEAD~1")}`;
     expect(run(['kj_push_refs="$REFS"', ...rootTestSteps(TWO_ROOTS)], { REFS: refs })).toEqual(["mobile-test"]);
+  });
+});
+
+describe("toolStep refuseMissing text", () => {
+  it("HU-5886: escapes the apostrophe of the refusal for single-quoted shell", () => {
+    const lines = toolStep("lint", "go vet ./...", "lint failed", { refuseMissing: true });
+    expect(lines[3]).toContain(String.raw`the project'\''s dependency install`);
   });
 });
