@@ -1,5 +1,6 @@
 // HU-5204: loopback is trusted without a token, so the board answers only requests addressed
 // to it. A page that rebinds its domain to 127.0.0.1 still sends its own name in Host.
+// Under /api a browser-marked foreign request is refused on any method; elsewhere only unsafe ones.
 import { hostname } from 'node:os';
 import { isTailscalePeer } from './tailscale-peer.js';
 
@@ -46,11 +47,19 @@ function isSameOrigin(origin, host) {
   return Boolean(from?.host) && from.host === parseUrl(`${from.protocol}//${host}`)?.host;
 }
 
+// Case-insensitive like Express routing (the app sets neither `case sensitive routing` nor `strict routing`).
+const isApiPath = (req) => /^\/api(?:[/?]|$)/i.test(req.originalUrl ?? req.url ?? '');
+
 function refusalFor(req) {
   if (!requestHostAllowed(req)) {
     return [421, 'Misdirected request: this host is not the HU Board. Add it to HU_BOARD_ALLOWED_HOSTS to allow it.'];
   }
   const { origin, host, 'sec-fetch-site': site } = req.headers;
+  if (isApiPath(req)) {
+    const marked = site !== undefined && site !== 'same-origin' && site !== 'none';
+    const foreignOrigin = origin !== undefined && !isSameOrigin(origin, host);
+    return marked || foreignOrigin ? [403, 'Forbidden: cross-origin request.'] : null;
+  }
   const foreign = site === 'cross-site' || (origin !== undefined && !isSameOrigin(origin, host));
   return foreign && !SAFE_METHODS.has(req.method) ? [403, 'Forbidden: cross-origin request.'] : null;
 }

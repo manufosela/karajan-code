@@ -12,7 +12,7 @@ let port;
 beforeAll(async () => {
   const app = express();
   app.use(hostGuard());
-  app.all('/x', (_req, res) => res.send('ok'));
+  app.all(['/x', '/api/x', '/'], (_req, res) => res.send('ok'));
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   port = server.address().port;
@@ -21,8 +21,8 @@ beforeAll(async () => {
 afterAll(() => server.close());
 afterEach(() => { delete process.env.HU_BOARD_ALLOWED_HOSTS; });
 
-const call = (headers = {}, method = 'GET') => new Promise((resolve, reject) => {
-  request({ host: '127.0.0.1', port, path: '/x', method, headers }, (res) => {
+const call = (headers = {}, method = 'GET', path = '/x') => new Promise((resolve, reject) => {
+  request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
     let body = '';
     res.on('data', (chunk) => { body += chunk; });
     res.on('end', () => resolve({ status: res.statusCode, body }));
@@ -90,6 +90,37 @@ describe('Origin rule on state-changing methods', () => {
   it('refuses a cross-site POST and leaves a cross-site GET alone', async () => {
     expect((await call({ host, 'sec-fetch-site': 'cross-site' }, 'POST')).status).toBe(403);
     expect((await call({ host, 'sec-fetch-site': 'cross-site' })).status).toBe(200);
+  });
+});
+
+describe('Origin rule on /api, whatever the method', () => {
+  const host = 'localhost:4000';
+  const api = (headers, method = 'GET') => call({ host, ...headers }, method, '/api/x');
+
+  it.each(['cross-site', 'same-site'])('refuses a GET with Sec-Fetch-Site %s', async (site) => {
+    expect((await api({ 'sec-fetch-site': site })).status).toBe(403);
+  });
+
+  it.each(['same-origin', 'none'])('passes a GET with Sec-Fetch-Site %s', async (site) => {
+    expect((await api({ 'sec-fetch-site': site })).status).toBe(200);
+  });
+
+  it('refuses a GET with a foreign Origin and passes the board own one', async () => {
+    expect((await api({ origin: 'http://evil.example' })).status).toBe(403);
+    expect((await api({ origin: `http://${host}` })).status).toBe(200);
+  });
+
+  it('passes a GET with neither header', async () => {
+    expect((await api({})).status).toBe(200);
+  });
+
+  it.each(['/API/x', '/Api/x'])('treats %s as /api, as Express routes it', async (path) => {
+    const headers = { host, 'sec-fetch-site': 'cross-site' };
+    expect((await call(headers, 'GET', path)).status).toBe(403);
+  });
+
+  it('leaves a cross-site GET of a page alone', async () => {
+    expect((await call({ host, 'sec-fetch-site': 'cross-site' }, 'GET', '/')).status).toBe(200);
   });
 });
 
