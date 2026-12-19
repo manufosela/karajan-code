@@ -42,7 +42,7 @@ export const PROFILE_HOOKS = {
  * writes the hook with the template that judge renders (hookBody's `predates`) and the current settings.
  * Changing a hook template means appending its release here (and the hashes tests/harden/template-since pins).
  */
-export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0"] };
+export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0"] };
 
 /** The release since which each hook's CURRENT template exists: the last of its history. */
 export const TEMPLATE_SINCE = Object.fromEntries(Object.entries(TEMPLATE_HISTORY).map(([hook, releases]) => [hook, releases.at(-1)]));
@@ -106,7 +106,9 @@ function chainToGlobal(hook) {
 // KJC-TSK-0648: branch-first, enforced. The first external session of the
 // v4 environment committed on local main following literal instructions —
 // the playbook now orders "branch first" and this guard backs it up.
-function baseBranchGuard(baseBranch) {
+// HU-5853 (#5853): `releaseBranches` also guards main, master and the remote's default branch, read
+// when the hook runs (no origin/HEAD = nothing extra), so a git-flow base `develop` keeps `master` protected.
+function baseBranchGuard(baseBranch, releaseBranches) {
   if (!baseBranch) return [];
   return [
     "# Branch-first guard — the base branch only moves via PR. KJC-BUG-0186:",
@@ -114,10 +116,29 @@ function baseBranchGuard(baseBranch) {
     "# No escape (ADR 0015): an env prefix on git commit was one the agent could raise.",
     "if git rev-parse --verify HEAD >/dev/null 2>&1; then",
     '  current_branch=$(git symbolic-ref --short HEAD 2>/dev/null || echo "")',
-    `  if [ "$current_branch" = "${baseBranch}" ]; then`,
-    `    echo 'kj harden: direct commits on ${baseBranch} are not allowed — create a branch and open a PR'; exit 1`,
-    "  fi",
+    ...(releaseBranches ? releaseBranchRefusal(baseBranch) : [
+      `  if [ "$current_branch" = "${baseBranch}" ]; then`,
+      `    echo 'kj harden: direct commits on ${baseBranch} are not allowed — create a branch and open a PR'; exit 1`,
+      "  fi",
+    ]),
     "fi",
+  ];
+}
+
+/** HU-5853: refuse the base branch, main, master and origin's default branch, naming the one refused. */
+function releaseBranchRefusal(baseBranch) {
+  const quotedBase = baseBranch.replaceAll("'", String.raw`'\''`);
+  return [
+    "  # HU-5853: the release branches too: main, master and the remote's default branch.",
+    // The full ref: --short turns it into remotes/origin/<b> when a local origin/<b> exists.
+    '  kj_default=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null || echo "")',
+    "  kj_default=${kj_default#refs/remotes/origin/}",
+    // Single-quoted: a ref name may hold `$`, `"` or a backtick.
+    `  for kj_protected in '${quotedBase}' main master "$kj_default"; do`,
+    '    if [ -n "$kj_protected" ] && [ "$current_branch" = "$kj_protected" ]; then',
+    '      echo "kj harden: direct commits on $current_branch are not allowed — create a branch and open a PR"; exit 1',
+    "    fi",
+    "  done",
   ];
 }
 
@@ -266,7 +287,7 @@ export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention 
   const conv = bakedConvention(commitConvention);
   switch (hook) {
     case "pre-commit": {
-      const lines = [...baseBranchGuard(baseBranch), ...identityGuard("pre-commit"), "# Lint + format the working tree with the project's native tools."];
+      const lines = [...baseBranchGuard(baseBranch, has("5.59.0")), ...identityGuard("pre-commit"), "# Lint + format the working tree with the project's native tools."];
       const checks = { warnOnUnstaged: has("5.56.0") };
       if (checks.warnOnUnstaged) lines.push(...UNSTAGED_GUARD);
       if (cmds.lint) lines.push(...toolStep("lint", cmds.lint, "lint failed", checks));
