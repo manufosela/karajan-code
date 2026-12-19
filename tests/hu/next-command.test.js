@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,6 +28,36 @@ describe("describeNext", () => {
     expect(describeNext("red_checked", "HU-7").command).toBe("kj code --card HU-7 --brief");
     expect(describeNext("rejected_1", "HU-7").command).toBe("kj code --card HU-7 --brief --retry");
     expect(describeNext("code_written", "HU-7").command).toBe("kj review --staged");
+  });
+
+  it("review with work outside the index: stage those paths by name first, never everything", () => {
+    const next = describeNext("code_written", "HU-7", { outside: ["src/a.js", "src/new file.js"] });
+    expect(next).toMatchObject({ command: "kj review --staged", before: "git --literal-pathspecs add -- 'src/a.js' 'src/new file.js'" });
+    expect(next.before).not.toMatch(/-A|add \.|--all/);
+    expect(nextJson({ card: "HU-7", ...next }).before).toBe(next.before);
+    expect(formatNext({ card: "HU-7", ...next })).toContain("first: git --literal-pathspecs add -- 'src/a.js' 'src/new file.js'");
+  });
+
+  it("review with pathspec magic or a quote in the names: the note stages each path literally, nothing else", () => {
+    const repo = mkdtempSync(join(tmpdir(), "kj-next-stage-"));
+    // Only the temp repo's git: a GIT_* left by a hook running the suite (GIT_INDEX_FILE) would aim at another index.
+    const run = { cwd: repo, encoding: "utf8", env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_"))) };
+    try {
+      execFileSync("git", ["init", "-q"], run);
+      for (const name of ["a[1].js", "a1.js", ":(glob)b.js", "b.js", "it's.js"]) writeFileSync(join(repo, name), "x\n");
+      const { before } = describeNext("code_written", "HU-7", { outside: ["a[1].js", ":(glob)b.js", "it's.js"] });
+      expect(before).toBe(String.raw`git --literal-pathspecs add -- 'a[1].js' ':(glob)b.js' 'it'\''s.js'`);
+      execFileSync("sh", ["-c", before], run);
+      expect(execFileSync("git", ["ls-files", "-z"], run).split("\0").filter(Boolean)).toEqual([":(glob)b.js", "a[1].js", "it's.js"]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("review with nothing outside the index, or another step: no note", () => {
+    expect(describeNext("code_written", "HU-7", { outside: [] }).before).toBeUndefined();
+    expect(describeNext("approved", "HU-7", { outside: ["src/a.js"] }).before).toBe("npx commitlint --edit <file>");
+    expect(describeNext("red_checked", "HU-7", { outside: ["src/a.js"] }).before).toBeUndefined();
   });
 
   it("a contract whose tests drifted: restore them first, then the retry with a task file, findings or not", () => {

@@ -42,6 +42,12 @@ export const STEP_NOTES = Object.freeze({
   merge: { when: "once CI is green" },
 });
 
+const ESCAPED_QUOTE = String.raw`'\''`;
+const quote = (path) => `'${path.replaceAll("'", ESCAPED_QUOTE)}'`;
+
+/** kj review --staged reads only the index: the paths outside it are staged by name first, literally (no glob, no :(magic)), never all at once. */
+const stageNote = (step, outside) => (step === "review" && outside.length ? { before: `git --literal-pathspecs add -- ${outside.map(quote).join(" ")}` } : {});
+
 /**
  * The retry kj test --retry accepts: on the tests as kj recorded them, so drifted ones are restored first and it takes a task
  * file; an unverified red takes the rejected review's findings on the tester's files or, with none, a task file saying why.
@@ -57,7 +63,7 @@ function testRetry(cardId, { drifted, findings }) {
  * The next step from a state with its command. When the user has a turn pending: the turn and no command. When the
  * step rests on a PR whose state could not be read (prUnknown): no step and no command, the PR could be open or merged.
  */
-export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null } = {}) {
+export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [] } = {}) {
   // tests_written with a tester contract (its red unverified or its tests drifted): kj test --retry works on that contract.
   const retrying = state === "tests_written" && tester !== null;
   const step = retrying ? "test_retry" : nextStep(state);
@@ -66,7 +72,7 @@ export function describeNext(state, cardId, { pr = null, user = null, prUnknown 
   if (prUnknown && PR_STEPS.has(step)) return { state, step: null, actor: null, command: null, user: null, prUnknown: true };
   const build = STEP_COMMANDS[step];
   if (!build) throw new Error(`no command is defined for the step ${step}`);
-  const built = retrying ? testRetry(cardId, tester) : { command: build(cardId, pr, base), ...STEP_NOTES[step] };
+  const built = retrying ? testRetry(cardId, tester) : { command: build(cardId, pr, base), ...STEP_NOTES[step], ...stageNote(step, outside) };
   return { state, step, actor: "agent", user: null, ...built };
 }
 

@@ -4,6 +4,7 @@
  */
 import { baseBranchFrom } from "../config/base-branch.js";
 import { cardState } from "../hu/card-flow.js";
+import { unstagedPaths } from "../usage/tree-lines.js";
 import { describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../hu/next-command.js";
 
 /** `runGh` runs gh with the given args and resolves its stdout; left out, the real gh in projectDir. */
@@ -16,7 +17,8 @@ export async function nextCommand({ config, flags = {}, log = console.log, runGh
   const { user, pendingHandoffs } = await userTurn(projectDir);
   // Only a tests_written card is retried on its tester contract: what the retry needs is read for it alone.
   const tester = state === "tests_written" ? await testerContract(projectDir, flags.card) : null;
-  const described = describeNext(state, flags.card, { pr, user, prUnknown: warning !== null, base, tester });
+  const outside = state === "code_written" ? unstagedPaths(projectDir) : [];
+  const described = describeNext(state, flags.card, { pr, user, prUnknown: warning !== null, base, tester, outside });
   const next = { card: flags.card, ...described, pendingHandoffs, warning };
   log(flags.json ? JSON.stringify(nextJson(next)) : formatNext(next));
   return next;
