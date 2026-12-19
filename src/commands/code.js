@@ -9,7 +9,7 @@ import { assertStep } from "../hu/step-gate.js";
 import { composeTask, ragQueryText, resolveMailContext, resolveRagContext } from "../prompts/session-context.js";
 import { resolveRole } from "../config.js";
 import { routedCoderConfig } from "../hu/coder-routing.js";
-import { rejectedReview } from "../review/retry-findings.js";
+import { retryBrief } from "../review/retry-brief.js";
 import { solomonDue } from "../review/correction-rounds.js";
 // KJC-TSK-0859: the agents no longer substitute a dead model behind your back,
 // so the command needs the declared chain, with the one-shot policy a command
@@ -50,9 +50,11 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     else if (card) logger.info(`Card ${card.huId}: ${card.title}`);
     // HU-3533: a retry carries the review's findings and climbs to the most capable model.
     // HU-5521: a --task-file is a review of its own (a pair design review), so no rejected verdict is needed.
-    const review = flags.retry ? await rejectedReview({ projectDir, optional: Boolean(flags.taskFile) }) : null;
+    // HU-5832: the findings come from the recorded rejection and the PR; a --task-file only adds the agent's note.
+    const brief = flags.retry ? await retryBrief({ projectDir, note: flags.agentNote ?? null, logger }) : null;
+    const review = brief?.review ?? null;
     // HU-5497: Solomon's new approach is the retry's task, over a written task or the card's title; card and findings stay context.
-    const effectiveTask = review?.approach ?? taskOrCardTitle(task, card);
+    const effectiveTask = review?.approach ?? taskOrCardTitle(task, card) ?? (brief ? RETRY_TASK : null);
     if (!effectiveTask) throw new Error("No task provided. Pass a task argument or --task-file <path>.");
     const contract = card && !card.external ? testerContract(projectDir, card.huId, logger) : null;
     if (contract?.error) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: contract.error, extra: { contractDrift: contract.drift } });
@@ -73,7 +75,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // rule and the skills section) and the provider. `kj code` did not, so the
     // declared coder got a weaker prompt from the session than from `kj run`.
     const prompt = await buildCoderPrompt({
-      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, rag?.section, mail]),
+      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, mail]),
       coderRules,
       methodology: config.development?.methodology || "tdd",
       projectDir,
@@ -229,6 +231,7 @@ function newSince(before, after) {
 }
 
 /** A written task wins; with --card and none, the card's title says what to do. */
+const RETRY_TASK = "Answer the findings above and keep the rest of the work.";
 function taskOrCardTitle(task, card) {
   const written = typeof task === "string" ? task.trim() : "";
   return written || card?.title || null;

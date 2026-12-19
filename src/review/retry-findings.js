@@ -9,7 +9,7 @@ import { diffHash, loadVerdict } from "./verdict-store.js";
 import { projectFileReader, splitFindings } from "./unanchored-findings.js";
 import { latestOfBranch } from "./correction-rounds.js";
 
-const NO_REJECTION = "kj code --retry needs the review that rejected the staged work: stage it and run kj review --staged first";
+export const NO_REJECTION ="kj code --retry needs the review that rejected the staged work: stage it and run kj review --staged first";
 
 const findingLine = (i) => {
   const where = i.line ? `${i.file}:${i.line}` : i.file;

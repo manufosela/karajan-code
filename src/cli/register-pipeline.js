@@ -96,7 +96,10 @@ export function registerPipeline(program, { pkgVersion }) {
           : null;
         // HU-5521: a positional task wins over --task-file, so an ignored file is no review for --retry.
         if (task) delete flags.taskFile;
-        await codeCommand({ task: resolvedTask, config, logger, flags });
+        // HU-5832: on --retry the file is the agent's note, never the task nor the findings.
+        const asNote = Boolean(flags.retry && flags.taskFile);
+        if (asNote) flags.agentNote = resolvedTask;
+        await codeCommand({ task: asNote ? null : resolvedTask, config, logger, flags });
       });
     });
 
