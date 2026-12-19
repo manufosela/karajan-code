@@ -23,12 +23,17 @@ async function cardlessDue(projectDir) {
   return due && { reviewer: "solomon-due", reason: due };
 }
 
-/** Why kj review --staged may not run now, as { reviewer, reason }, or null. */
+/**
+ * Why kj review --staged may not run now, as { reviewer, reason }, or null. A settled diff's refusal carries `settled`:
+ * the caller gives it only when the ruling's evidence still opens the commit; else that evidence is refreshed (HU-5835).
+ */
 export async function reviewRefusal({ config, projectDir, card, logger }) {
   const gate = await cardStep({ config, projectDir, card, step: "review", logger });
   if (!gate) return cardlessDue(projectDir);
   if (gate.legal || !REVIEW_RULES.has(gate.state)) return null;
-  return { reviewer: gate.state === "rejected_3" ? "solomon-due" : "card-flow", reason: gate.reason };
+  return gate.state === "rejected_3"
+    ? { reviewer: "solomon-due", reason: gate.reason }
+    : { reviewer: "card-flow", reason: gate.reason, settled: true };
 }
 
 /** Why kj solomon may not run now, or null: on a card's branch only an open rejection loop has something to arbitrate. */
