@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../src/hu/step-gate.js", async () => (await import("../_helpers/legal-step-gate.js")).legalStepGate());
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
 import { MAX_CHAIN_LINKS } from "../../src/brain/role-fallback-chain.js";

@@ -1,0 +1,45 @@
+// HU-5830 (ADR 0087): kj test and kj code take only a step that is legal from the card's state. A refusal names the
+// command kj next would print for that state (describeNext), so the two never disagree. Reads only, starts no agent.
+import { execFileSync } from "node:child_process";
+import { baseBranchFrom } from "../config/base-branch.js";
+import { unstagedPaths } from "../usage/tree-lines.js";
+import { cardState, checkTransition } from "./card-flow.js";
+import { describeNext, readPrState, testerContract } from "./next-command.js";
+
+// No remote, no PR: there is nothing gh could find, so the card's PR is known to be none.
+const hasRemote = (projectDir) =>
+  execFileSync("git", ["remote"], { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim() !== "";
+
+async function prOf(projectDir, readPr) {
+  if (!hasRemote(projectDir)) return { pr: null, warning: null };
+  return readPr(projectDir);
+}
+
+/** The command kj next prints for the state, with what goes first and the condition it waits for. */
+async function nextOf(projectDir, cardId, state, { pr, base }) {
+  const tester = state === "tests_written" ? await testerContract(projectDir, cardId) : null;
+  const outside = state === "code_written" ? unstagedPaths(projectDir) : [];
+  const { command, before, when } = describeNext(state, cardId, { pr, base, tester, outside });
+  const run = command && (when ? `${command} (${when})` : command);
+  return [before && `first: ${before}`, run && `next: ${run}`].filter(Boolean);
+}
+
+/**
+ * Whether `step` is legal for the card now. The PR is read only for a committed card, the one state whose legal steps
+ * depend on it; a read that fails refuses with its error, it never guesses. Base: the given one, else as kj next does.
+ */
+export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState }) {
+  const resolvedBase = base || baseBranchFrom({ config, projectDir });
+  let state = await cardState({ projectDir, cardId, base: resolvedBase });
+  let pr = null;
+  if (state === "committed") {
+    const read = await prOf(projectDir, readPr);
+    if (read.warning) return { legal: false, state, step, reason: `${cardId}: cannot tell whether ${step} is legal, ${read.warning}` };
+    pr = read.pr;
+    if (pr) state = await cardState({ projectDir, cardId, base: resolvedBase, pr });
+  }
+  const check = checkTransition(state, step);
+  if (check.legal) return check;
+  const lines = await nextOf(projectDir, cardId, state, { pr, base: resolvedBase });
+  return { ...check, reason: [`${cardId}: ${check.reason}`, ...lines].join("\n") };
+}

@@ -27,13 +27,19 @@ const runKj = (args, { cwd = projectDir, home = kjHome, noUpdateCheck = true } =
 const modelsJson = (opts) => { const r = runKj(["models", "--json"], opts); expect(r.code, r.stderr).toBe(0); return JSON.parse(r.stdout); };
 const hasProposal = (list, agent, role, proposed) => list.some((p) => p.agent === agent && p.role === role && p.proposed === proposed);
 const basePersonal = (coder, reviewer, marker) => ({ coder, reviewer, base_branch: "main", hu_language: marker, model_routing: { by_provider: { claude: { trivial: "haiku" } } }, reviewer_model_by_tier: { agy: { deep: "gemini-4-neon-high" } } });
-const initRepoWithCard = (tier) => {
+const initRepoWithCard = (tier, { redChecked = false } = {}) => {
   const git = (...a) => execFileSync("git", ["-C", projectDir, ...a]);
   for (const c of [["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]]) git(...c);
   writeText(path.join(projectDir, "README.md"), "base\n");
   for (const c of [["add", "README.md"], ["commit", "-qm", "base"]]) git(...c);
   const cardId = runKj(["hu", "add", "Test card", "--tier", tier]).stdout.match(/HU-\d+/)?.[0];
   git("checkout", "-qB", `feat/${cardId}-test`);
+  // HU-5830: kj code --card runs once the tester's red is checked and nothing is written yet (state red_checked).
+  const contract = path.join(projectDir, ".karajan", "harness", "test-contract", `${cardId}.json`);
+  if (redChecked) {
+    writeText(contract, JSON.stringify({ card: cardId, files: [], red: "verified" }));
+    return cardId;
+  }
   writeText(path.join(projectDir, "README.md"), `change ${cardId}\n`);
   git("add", "README.md");
   return cardId;
@@ -90,7 +96,7 @@ describe("kj models accept, dismiss and daily pending notice (HU-5437)", () => {
     expect(readYaml(personalConfig)).toEqual({ ...base, model_routing: { by_provider: { ...base.model_routing.by_provider, codex: { trivial: "gpt-6.1-luna", simple: "gpt-6.1-luna" } } } });
     expect(fs.readFileSync(projectConfig, "utf8")).toBe(PROJECT_YAML);
     expect(hasProposal(modelsJson().proposals, "codex", "coder", "gpt-6.1-luna")).toBe(false);
-    const coded = runKj(["code", "--card", initRepoWithCard("trivial"), "--brief", "apply change"]);
+    const coded = runKj(["code", "--card", initRepoWithCard("trivial", { redChecked: true }), "--brief", "apply change"]);
     expect([coded.code, fs.readFileSync(codexLog, "utf8")]).toEqual([0, expect.stringContaining("--model gpt-6.1-luna")]);
   });
 

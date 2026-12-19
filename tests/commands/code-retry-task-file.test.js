@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../src/hu/step-gate.js", async () => (await import("../_helpers/legal-step-gate.js")).legalStepGate());
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 

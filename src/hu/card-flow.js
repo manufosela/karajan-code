@@ -20,9 +20,11 @@ const OPEN_REJECTION = row("code_retry", ["code_retry", "test_retry", "solomon"]
 /** Per state: the step kj expects next and every step that is legal from it. */
 export const TRANSITIONS = Object.freeze({
   new: row("test"),
-  tests_written: row("test"),
+  // HU-5830: kj next proposes test_retry for a card with a tester contract (its red unverified or its tests drifted).
+  tests_written: row("test", ["test", "test_retry"]),
   red_checked: row("code"),
-  code_written: row("review"),
+  // HU-5830: retries over the coder's tree (HU-5466) and a pair design review (HU-5521) keep their own preconditions.
+  code_written: row("review", ["review", "code_retry", "test_retry"]),
   rejected_1: OPEN_REJECTION,
   rejected_2: OPEN_REJECTION,
   rejected_3: row("solomon"),
