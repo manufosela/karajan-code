@@ -29,10 +29,37 @@ describe("summarizeGeneratedFiles", () => {
   // HU-4976 (#4947): data the repo marks linguist-generated is summarized too.
   it("summarizes a file the caller passes as generated and leaves the others whole", () => {
     const code = section("src/a.js", 2, 0);
-    const out = summarizeGeneratedFiles([section("data/big.json", 40, 1), code].join("\n"), new Set(["data/big.json"]));
-    expect(out).toContain("data/big.json: generated file, +40 -1 lines, contents left out of this prompt");
-    expect(out).not.toContain("+added 39");
+    // fixture grown from 40 to 300 lines: HU-5881 keeps small generated sections whole
+    const out = summarizeGeneratedFiles([section("data/big.json", 300, 1), code].join("\n"), new Set(["data/big.json"]));
+    expect(out).toContain("data/big.json: generated file, +300 -1 lines, contents left out of this prompt");
+    expect(out).not.toContain("+added 299");
     expect(out.endsWith(code)).toBe(true);
+  });
+
+  // HU-5881: a Dependabot PR touching only uv.lock reached the reviewer as an empty
+  // diff and could never be approved. A small generated section enters whole.
+  it("keeps a small lockfile section whole", () => {
+    const diff = section("packages/radar/backend/uv.lock", 4, 4);
+    expect(summarizeGeneratedFiles(diff)).toBe(diff);
+  });
+
+  it("summarizes a lockfile section of 300 changed lines", () => {
+    const out = summarizeGeneratedFiles(section("package-lock.json", 150, 150));
+    expect(out).toContain("package-lock.json: generated file, +150 -150 lines, contents left out of this prompt");
+  });
+
+  // HU-5881: one minified line can hold 100 KB; kept whole, it would bring back
+  // KJC-BUG-0347's E2BIG. A section stays whole only when it is few bytes too.
+  it("summarizes a lockfile section whose one changed line is 100 KB", () => {
+    const diff = section("package-lock.json", 1, 0).replace("+added 0", `+${"x".repeat(100 * 1024)}`);
+    const out = summarizeGeneratedFiles(diff);
+    expect(out.length).toBeLessThan(200); // fails short, without printing the 100 KB line
+    expect(out).toBe("diff --git a/package-lock.json b/package-lock.json\n# package-lock.json: generated file, +1 -0 lines, contents left out of this prompt\n");
+  });
+
+  it("keeps a small lockfile and a source file whole", () => {
+    const diff = [section("uv.lock", 4, 4), section("src/a.js", 2, 0)].join("\n");
+    expect(summarizeGeneratedFiles(diff)).toBe(diff);
   });
 
   it("leaves a diff with no generated file exactly as it was", () => {
