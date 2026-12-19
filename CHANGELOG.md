@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.57.1] - 2026-12-19
+
+The HU Board answers only its own pages and runs nothing through a shell. Update as soon as you can.
+
+### Security
+- **HU Board**: its API answers with 403 any request the browser marks as coming from another site, reads included (#5858).
+- **HU Board**: the preflight runs git with an argument list, without a shell, and accepts only plain project ids (#5856).
+- **HU Board**: the front end escapes quotes and passes values to inline handlers as closed string literals (#5860).
+- **HU Board**: the routes that build a file path (run logs, prompts, plans, pipeline journal, session removal) accept only plain ids (#5862).
+
 ## [5.57.0] - 2026-12-19
 
 `kj tournament --design` compares two blind design proposals for a card, a Solomon ruling holds when the same diff is reviewed again, and vitest tests pass only on this run's report.

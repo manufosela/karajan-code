@@ -80,7 +80,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.57.0: kj compara dos propuestas de diseño a ciegas para una card, y la decisión de Solomon se mantiene (actual)
+### v5.57.1: el HU Board solo responde a sus propias páginas (actual)
+
+Una release de seguridad del HU Board. Su API rechaza cualquier petición que el navegador marca como de otro sitio, también las de lectura, y su preflight ejecuta git sin shell. El front escapa las comillas y toda ruta que construye una ruta de fichero solo acepta ids simples. Actualiza en cuanto puedas.
+
+### v5.57.0: kj compara dos propuestas de diseño a ciegas para una card, y la decisión de Solomon se mantiene
 
 `kj tournament --design --card <id>` pide a dos diseñadores de solo lectura que propongan a ciegas y a un evaluador limpio que las compare, así eliges un diseño antes de escribir código. Una aprobación de Solomon se mantiene cuando se revisa otra vez el mismo diff, los tests de vitest solo pasan con el informe de esta ejecución y el HU Board ya no deja descriptores abiertos por cada comando kj que lanza. Cada card es ahora una máquina de estados (ADR 0087): kj solo acepta el paso que toca.
 
