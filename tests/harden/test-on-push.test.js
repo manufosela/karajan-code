@@ -171,6 +171,29 @@ describe("runsTests: only the run of a job step is a command (HU-5885)", () => {
   });
 });
 
+describe("runsTests: a run step with a heredoc never counts (HU-5885)", () => {
+  const step = (lines) => `      - run: |\n${lines.map((l) => `          ${l}`).join("\n")}\n`;
+  const wf = (...steps) => `jobs:\n  t:\n    steps:\n${steps.join("")}`;
+  const heredocStep = step(["cat > req.txt <<'EOF'", "tox", "EOF"]);
+
+  it.each([
+    ["a heredoc payload that names a runner", ["cat > req.txt <<'EOF'", "tox", "EOF"]],
+    ["several heredocs on one line", ["cat <<A <<B", "tox", "A", "tox", "B"]],
+    ["a delimiter with a dash", ["cat <<EOF-END", "EOF", "tox", "EOF-END"]],
+  ])("does not recognise a run step with %s", (_, lines) => {
+    writeWorkflow(wf(step(lines)));
+    expect(runsTests(wf(step(lines)))).toBe(false);
+    expect(ciRunsTests(dir)).toBe(false);
+  });
+
+  it("recognises the workflow by its other step, run: tox -e py", () => {
+    const body = wf(heredocStep, "      - run: tox -e py\n");
+    writeWorkflow(body);
+    expect(runsTests(body)).toBe(true);
+    expect(ownTestWorkflow(dir)).toBe("ci.yml");
+  });
+});
+
 describe("resolveTestOnPush", () => {
   it("CI runs tests → pre-push drops the test command (with reason)", () => {
     writeWorkflow("jobs:\n  t:\n    steps:\n      - run: vitest run\n");

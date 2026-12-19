@@ -71,7 +71,11 @@ const stepCommands = (workflow) => Object.values(isMapping(workflow.jobs) ? work
   .map((step) => step?.run)
   .filter((run) => typeof run === "string");
 
-const textRunsTests = (text) => text.replaceAll(LINE_CONTINUATION, "").split("\n").some(lineRunsTests);
+// A step holding a heredoc operator (any `<<`) never counts: kj does not parse heredocs (safe direction).
+const textRunsTests = (text) => {
+  const joined = text.replaceAll(LINE_CONTINUATION, "");
+  return !joined.includes("<<") && joined.split("\n").some(lineRunsTests);
+};
 
 /**
  * Whether a workflow's text runs the tests: per shell command, install commands do not count.
