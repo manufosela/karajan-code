@@ -45,6 +45,11 @@ describe('project routes', () => {
     expect((await request(app).put('/api/projects/proj-r/name').send({ name: '  ' })).status).toBe(400);
   });
 
+  it('GET /projects/:id/preflight and plans-outcome answer 400 for an id that is not plain', async () => {
+    expect((await request(app).get('/api/projects/..%2Fx/preflight')).status).toBe(400);
+    expect((await request(app).get('/api/projects/a%2Fb/plans-outcome')).status).toBe(400);
+  });
+
   it('GET /projects/:id/preflight answers the checks even without plans on disk', async () => {
     const res = await request(app).get('/api/projects/proj-r/preflight');
     expect(res.status).toBe(200);

@@ -27,15 +27,17 @@
  * the board UI.
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getHuBoardPlansDirs } from './db.js';
+import { isPlainProjectId } from './plans-service.js';
 
-function runQuiet(cmd, opts = {}) {
+// No shell: the file and its arguments reach the process as they are.
+function runQuiet(file, args = [], opts = {}) {
   try {
-    const out = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', timeout: 3000, ...opts });
+    const out = execFileSync(file, args, { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', timeout: 3000, ...opts });
     return { ok: true, out: out.trim() };
   } catch (err) {
     return { ok: false, err };
@@ -55,7 +57,7 @@ function checkGitInit(projectDir) {
 }
 
 function checkGitRemote(projectDir) {
-  const r = runQuiet(`git -C "${projectDir}" remote -v`);
+  const r = runQuiet('git', ['-C', projectDir, 'remote', '-v']);
   if (!r.ok) {
     return {
       id: 'git_remote', label: 'Repositorio remoto', status: 'fail',
@@ -93,13 +95,13 @@ function checkGitRemote(projectDir) {
 }
 
 function checkGitBranch(projectDir) {
-  const r = runQuiet(`git -C "${projectDir}" rev-parse --abbrev-ref HEAD`);
+  const r = runQuiet('git', ['-C', projectDir, 'rev-parse', '--abbrev-ref', 'HEAD']);
   if (!r.ok) return { id: 'git_branch', label: 'Rama actual', status: 'info', detail: '(no disponible)', blocking: false };
   return { id: 'git_branch', label: 'Rama actual', status: 'info', detail: r.out, blocking: false };
 }
 
 function checkGitClean(projectDir) {
-  const r = runQuiet(`git -C "${projectDir}" status --porcelain`);
+  const r = runQuiet('git', ['-C', projectDir, 'status', '--porcelain']);
   if (!r.ok) return { id: 'git_clean', label: 'Estado del working tree', status: 'info', detail: '(no disponible)', blocking: false };
   if (!r.out) return { id: 'git_clean', label: 'Working tree limpio', status: 'ok', detail: 'sin cambios pendientes', blocking: false };
   const count = r.out.split('\n').length;
@@ -199,7 +201,7 @@ function detectDeclaredAgents() {
  * when the kj.config.yml expects it.
  */
 function checkAgent({ id, bin, label, versionFlag }, declaredAgents) {
-  const which = runQuiet(`command -v ${bin}`);
+  const which = runQuiet('sh', ['-c', 'command -v "$1"', 'sh', bin]);
   if (!which.ok) {
     if (declaredAgents.has(bin)) {
       return {
@@ -215,7 +217,7 @@ function checkAgent({ id, bin, label, versionFlag }, declaredAgents) {
       blocking: false
     };
   }
-  const ver = runQuiet(`${bin} ${versionFlag}`);
+  const ver = runQuiet(bin, [versionFlag]);
   const vStr = ver.ok ? ver.out.split('\n')[0].trim() : '(versión desconocida)';
   return { id, label, status: 'ok', detail: vStr, blocking: false };
 }
@@ -241,7 +243,7 @@ function checkPlans(projectId) {
   // the preflight route. Pre-fix this hard-coded `~/.kj/plans/`
   // missed every plan post-v2.19.0 → preflight reported "sin plans
   // aún" even when the user had a valid plan on disk.
-  const dirs = getHuBoardPlansDirs().map((root) => join(root, projectId));
+  const dirs = isPlainProjectId(projectId) ? getHuBoardPlansDirs().map((root) => join(root, projectId)) : [];
   const dir = dirs.find((d) => existsSync(d));
   if (!dir) {
     return {

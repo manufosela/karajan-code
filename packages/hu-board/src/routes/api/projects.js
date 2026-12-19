@@ -17,9 +17,13 @@ import {
 } from '../../db.js';
 import { markPlanReady, renameProject } from '../../plan-mutations.js';
 import { runPreflight } from '../../preflight.js';
-import { projectPlans } from '../../plans-service.js';
+import { isPlainProjectId, projectPlans } from '../../plans-service.js';
 
 const router = Router();
+
+// Answers 400 before any filesystem access when the :id is not one plain path segment.
+const requirePlainId = (req, res, next) =>
+  isPlainProjectId(req.params.id) ? next() : res.status(400).json({ error: 'invalid project id' });
 
 const isDirectory = (dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory() === true;
 
@@ -120,7 +124,7 @@ router.patch('/projects/:id/is-test', (req, res) => {
  * checks (Node, Karajan, agents, config) so the user gets feedback
  * even before they generate their first plan.
  */
-router.get('/projects/:id/preflight', async (req, res) => {
+router.get('/projects/:id/preflight', requirePlainId, async (req, res) => {
   try {
     const projectId = req.params.id;
     let projectDir = null;
@@ -152,7 +156,7 @@ router.get('/projects/:id/preflight', async (req, res) => {
  * failed · 15 min" banner. Plans that haven't finished yet have a
  * null outcome — the front handles that by hiding the banner.
  */
-router.get('/projects/:id/plans-outcome', async (req, res) => {
+router.get('/projects/:id/plans-outcome', requirePlainId, async (req, res) => {
   try {
     const projectId = req.params.id;
     // KJC-BUG-0059 (v2.19.3): scan canonical + legacy roots so users

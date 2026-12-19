@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -26,6 +26,16 @@ afterEach(() => {
 });
 
 describe('runPreflight', () => {
+  it('never runs a shell for a projectDir holding command substitution', async () => {
+    const marker = join(tmpdir(), `kj-preflight-marker-${process.pid}-${Date.now()}`);
+    for (const name of [`x$(touch ${marker})`, `x\`touch ${marker}\``]) {
+      const dir = join(tmpProject, name);
+      mkdirSync(dir, { recursive: true });
+      await runPreflight({ projectId: 'fake', projectDir: dir });
+    }
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it('returns the consistent shape regardless of project state', async () => {
     const result = await runPreflight({ projectId: 'fake', projectDir: tmpProject });
     expect(result).toHaveProperty('checks');
