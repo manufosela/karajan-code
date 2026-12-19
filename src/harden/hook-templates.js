@@ -130,8 +130,9 @@ function releaseBranchRefusal(baseBranch) {
   const quotedBase = baseBranch.replaceAll("'", String.raw`'\''`);
   return [
     "  # HU-5853: the release branches too: main, master and the remote's default branch.",
-    '  kj_default=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo "")',
-    "  kj_default=${kj_default#origin/}",
+    // The full ref: --short turns it into remotes/origin/<b> when a local origin/<b> exists.
+    '  kj_default=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null || echo "")',
+    "  kj_default=${kj_default#refs/remotes/origin/}",
     // Single-quoted: a ref name may hold `$`, `"` or a backtick.
     `  for kj_protected in '${quotedBase}' main master "$kj_default"; do`,
     '    if [ -n "$kj_protected" ] && [ "$current_branch" = "$kj_protected" ]; then',

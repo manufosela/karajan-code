@@ -64,6 +64,17 @@ describe("pre-commit release-branch guard (real sh + git)", () => {
     expect(res.status).not.toBe(0);
     expect(output(res)).toContain("direct commits on trunk are not allowed");
   });
+
+  it("refuses the remote's default branch when a local branch is literally named origin/<it>", () => {
+    onBranch("trunk");
+    expect(tryCommit("feat: before origin/HEAD").status).toBe(0);
+    git("update-ref", "refs/remotes/origin/trunk", "HEAD");
+    git("branch", "origin/trunk");
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    const res = tryCommit("feat: on trunk");
+    expect(res.status).not.toBe(0);
+    expect(output(res)).toContain("direct commits on trunk are not allowed");
+  });
 });
 
 describe("pre-commit release-branch guard: bootstrap and older seals", () => {
