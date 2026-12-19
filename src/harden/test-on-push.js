@@ -10,11 +10,94 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 
-const TEST_STEP = /\b(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b/;
+// HU-5885: make/docker/other runners count too. The new names must end the word
+// (no `make test-data`). `pytest-cov` still matches: that is the original `\b` behaviour.
+const TEST_STEP = new RegExp(
+  String.raw`^(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b`
+  + String.raw`|^(make (tests?|check)|(composer|pnpm|yarn|bun|mix|swift|dotnet) test|mvn (test|verify)`
+  + String.raw`|gradle test|gradlew test|pest|rspec|ctest|tox|nox)(?![\w-])`,
+);
 
-/** Whether a workflow's text runs the tests. */
-export const runsTests = (body) => typeof body === "string" && TEST_STEP.test(body);
+// A package install line names a runner without running it (`pip install nox`).
+const INSTALL_LINE = new RegExp(
+  String.raw`\b(pip3? install|pipx install|uv (pip|tool) install|poetry add|npm (install|i|ci)|pnpm (add|install)`
+  + String.raw`|yarn add|gem install|bundle add|composer (require|install)|go install|cargo install`
+  + String.raw`|dotnet tool install|apt-get install|brew install)\b`,
+);
+
+// A line is several shell commands: only the install segments are ignored.
+const SHELL_SEPARATOR = /&&|\|\||[;|]/;
+
+// A comment runs nothing (`pip install pytest # then; run pytest`): it goes before the split. As in
+// YAML and sh it opens at a `#` that starts the line or follows a blank or a shell metacharacter
+// (`|&;()<>`), up to the end of the line; a `#` inside a word (`issue#3`, a URL) stays. No quotes.
+const COMMENT = /(?:^|[\s|&;()<>])#.*/;
+
+// A runner counts only in COMMAND POSITION: `rm -rf .tox` or `echo pytest` name one as an argument.
+// Each pass strips env assignments, then known wrappers, then the command's path prefix
+// (`./vendor/bin/pest`, by its basename). Missing a real test step is the safe direction (kj keeps
+// its pre-push tests and quality workflow); counting a non-test command is the unsafe one.
+const ENV_ASSIGNMENT = /^\w+=\S*\s+/;
+const WRAPPER = new RegExp(
+  String.raw`^(sudo|env|time|npx|bunx|php|python3?\s+-m|pnpm\s+(exec|dlx)|yarn\s+dlx|bundle\s+exec`
+  + String.raw`|poetry\s+run|uv\s+run|pipenv\s+run|hatch\s+run|docker\s+compose\s+(run|exec)\s+(-\S+\s+)*\S+)\s+`,
+);
+// Only a first token without `=` is a command path: `FOO=/tmp/pytest` is an assignment, not `pytest`.
+const COMMAND_DIRS = /^(?!\S*=)\S*\//;
+
+const commandPosition = (segment) => {
+  let rest = segment.trim();
+  for (let previous = ""; previous !== rest;) {
+    previous = rest;
+    rest = rest.replace(ENV_ASSIGNMENT, "").replace(WRAPPER, "").replace(COMMAND_DIRS, "");
+  }
+  return rest;
+};
+
+const lineRunsTests = (line) => line.replace(COMMENT, "").split(SHELL_SEPARATOR)
+  .some((segment) => !INSTALL_LINE.test(segment) && TEST_STEP.test(commandPosition(segment)));
+
+// A trailing backslash continues the command on the next line (`pip install \` + `pytest`
+// is one install): the shell drops the pair. Trailing blanks and CRLF are tolerated.
+const LINE_CONTINUATION = /\\[ \t]*\r?\n/g;
+
+const isMapping = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// Only the `run` of a job step is a shell command: `with: path: .tox` or `name: run pytest` are not.
+const stepCommands = (workflow) => Object.values(isMapping(workflow.jobs) ? workflow.jobs : {})
+  .flatMap((job) => (Array.isArray(job?.steps) ? job.steps : []))
+  .map((step) => step?.run)
+  .filter((run) => typeof run === "string");
+
+// kj reads only PLAIN commands: letters, digits, blanks, `_ . / = : @ % + , -` and the separators
+// `& | ;`. Any other character (quotes, `$`, backslash, `<`, `>`, brackets, globs, `!`, `~`, `^`)
+// means quoting, substitution, redirection, a heredoc or a subshell that kj does not parse, so the
+// step does not count. Missing a real test step keeps kj's pre-push tests and quality workflow (safe).
+// A `#` left after the comments are dropped sits inside a word (`issue#3`), so it is plain too.
+const PLAIN_LINE = /^[\w\s./=:@%+,&|;#-]*$/;
+
+const textRunsTests = (text) => {
+  const lines = text.replaceAll(LINE_CONTINUATION, "").split("\n").map((line) => line.replace(COMMENT, ""));
+  return lines.every((line) => PLAIN_LINE.test(line)) && lines.some(lineRunsTests);
+};
+
+/**
+ * Whether a workflow's text runs the tests: per shell command, install commands do not count.
+ * A workflow mapping is read through its jobs' `run` steps; plain shell text (no mapping) as is;
+ * a text that does not parse never counts, so kj keeps its own safety nets.
+ */
+export const runsTests = (body) => {
+  if (typeof body !== "string") return false;
+  let doc;
+  try {
+    doc = parseYaml(body);
+  } catch {
+    return false;
+  }
+  return isMapping(doc) ? stepCommands(doc).some(textRunsTests) : textRunsTests(body);
+};
 
 export function ciRunsTests(projectDir) {
   const dir = join(projectDir, ".github", "workflows");
@@ -22,7 +105,7 @@ export function ciRunsTests(projectDir) {
   try {
     return readdirSync(dir)
       .filter((f) => /\.ya?ml$/.test(f))
-      .some((f) => TEST_STEP.test(readFileSync(join(dir, f), "utf8")));
+      .some((f) => runsTests(readFileSync(join(dir, f), "utf8")));
   } catch {
     return false;
   }
@@ -35,7 +118,7 @@ export function ownTestWorkflow(projectDir) {
   const own = readdirSync(dir)
     .filter((f) => /\.ya?ml$/.test(f) && !f.startsWith("kj-"))
     .toSorted();
-  return own.find((f) => TEST_STEP.test(readFileSync(join(dir, f), "utf8"))) ?? null;
+  return own.find((f) => runsTests(readFileSync(join(dir, f), "utf8"))) ?? null;
 }
 
 // KJC-BUG-0611: `installsCiTests`, the CI the same kj harden run installs runs the tests.
