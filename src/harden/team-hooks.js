@@ -52,7 +52,8 @@ const kjShim = (file) => (lstatSync(file, { throwIfNoEntry: false }) && !isForei
 /** Hardened before HU-5180 the previous value is lost: kj's shims recorded it, else an installed husky (.husky/_) left a trace. */
 function remembered({ hooksDir, roots }) {
   const recorded = [...GIT_HOOKS].map((hook) => /^kj_folder='(.+)'$/m.exec(kjShim(join(hooksDir, hook)) ?? "")?.[1]).find(Boolean);
-  return [recorded, ".husky/_"].find((folder) => folder && roots.some((root) => isDir(join(root, folder)))) ?? null;
+  // HU-5887 (ADR 0089): a versioned .githooks folder is where the team's own checks live; it is the last resort.
+  return [recorded, ".husky/_", ".githooks"].find((folder) => folder && roots.some((root) => isDir(join(root, folder)))) ?? null;
 }
 
 /** No team folder any more: kj's own shims go; any other file in .git/hooks stays. */
