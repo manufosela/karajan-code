@@ -32,6 +32,29 @@ describe('plans-service', () => {
     expect(plans).toEqual(['a']);
   });
 
+  it('yields nothing for an id that is not one plain path segment', async () => {
+    const outside = `${root}-out`;
+    await fs.mkdir(outside, { recursive: true });
+    await fs.writeFile(path.join(outside, 'plan-x.json'), JSON.stringify({ planId: 'x' }));
+    try {
+      for (const id of [`../${path.basename(outside)}`, 'proj/../proj', '..', '.', 'a\\b', 'proj\0']) {
+        const plans = [];
+        for await (const plan of projectPlans(id)) plans.push(plan);
+        expect(plans, id).toEqual([]);
+      }
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('yields the plans of a project id that merely starts with two dots', async () => {
+    await fs.mkdir(path.join(root, '..workspace_repo'), { recursive: true });
+    await fs.writeFile(path.join(root, '..workspace_repo', 'plan-d.json'), JSON.stringify({ planId: 'd' }));
+    const plans = [];
+    for await (const plan of projectPlans('..workspace_repo')) plans.push(plan.planId);
+    expect(plans).toEqual(['d']);
+  });
+
   it('yields nothing for a project without a plans directory', async () => {
     const plans = [];
     for await (const plan of projectPlans('missing')) plans.push(plan);
