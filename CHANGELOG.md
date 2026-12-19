@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.57.0] - 2026-12-19
+
+`kj tournament --design` compares two blind design proposals for a card, a Solomon ruling holds when the same diff is reviewed again, and vitest tests pass only on this run's report.
+
+### Added
+- **Design tournament**: `kj tournament --design --card <id>` has two read-only designers propose blind, a clean evaluator compares A and B, and kj decides; nothing is implemented (#5820).
+- **Each card is a state machine** (ADR 0087): kj accepts only the step that comes next, and the card's flow is one table of states and legal steps read from kj's own records, the base `kj next` will use (#5837, #5839).
+
+### Fixed
+- **Reviews**: a Solomon approval is kept when the same diff is reviewed again, and the gates' evidence is refreshed (#5835); a diff's vitest tests pass only on this run's report, not on exit 0 (#5813).
+- **HU Board**: it no longer leaks two descriptors for each kj command it launches, and a spawn that fails is written to the run log instead of stopping the board (#5850).
+- `kj doctor` says why a binary it found failed its version probe (#5825).
+
+### Performance
+- **kj stage**: a host's hologram, a wall drone, the atril, and the rigged agent figure with what hangs on its bones draw fewer meshes (#5815, #5817, #5819, #5822, #5824).
+
+### Infrastructure
+- Each vitest run has its own temp dir and removes it at the end (#5827).
+
 ## [5.56.0] - 2026-12-16
 
 kj can edit code on Windows again, the line budget binds each commit while a whole PR gets its own ceiling, and kj recommends Linear as the board.

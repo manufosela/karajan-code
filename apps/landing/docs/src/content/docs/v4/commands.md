@@ -58,7 +58,7 @@ A **human act** is typed by a person in their own terminal; kj refuses it from a
 | `kj solomon` | A third AI arbitrates a rejected review verdict (`--position`, `--finding`, `--range`). Brain, reviewer and Solomon are three different AIs. |
 | `kj agent run <agent> <task>` | Delegates a task to another AI agent and prints its output. Exit 0/1. |
 | `kj scan` | Runs a SonarQube scan. |
-| `kj tournament` | Fans the same task out to N coders (`--coders`) in isolated lanes and collects each lane's diff, suite and log. `--score`, `--judge` and `--crown` score, rank and commit the winner through the review gate. |
+| `kj tournament` | Fans the same task out to N coders (`--coders`) in isolated lanes and collects each lane's diff, suite and log. `--score`, `--judge` and `--crown` score, rank and commit the winner through the review gate. `--design --card <id>` instead has two read-only designers propose blind and a clean evaluator compare them; nothing is implemented. |
 
 ## Analysis
 
