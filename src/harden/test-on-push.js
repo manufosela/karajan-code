@@ -56,8 +56,17 @@ const commandPosition = (segment) => {
   return rest;
 };
 
-const lineRunsTests = (line) => line.replace(COMMENT, "").split(SHELL_SEPARATOR)
-  .some((segment) => !INSTALL_LINE.test(segment) && TEST_STEP.test(commandPosition(segment)));
+// A runner in a mode that runs no tests never counts. `-l` is also pytest's --showlocals: excluding
+// it only misses a real run, the safe direction. The option ends at a blank, the end or an `=` that
+// attaches its value (`go test -list=Test`, `pytest --co=x`).
+const NON_EXECUTION_OPTION = /(?:^|\s)(?:--notest|--collect-only|--co|--listTests|--list-tests|-list|--help|-h|--version|-l|--list\S*)(?=[\s=]|$)/;
+
+const countsAsTestStep = (segment) => {
+  const command = commandPosition(segment);
+  return !INSTALL_LINE.test(segment) && TEST_STEP.test(command) && !NON_EXECUTION_OPTION.test(command);
+};
+
+const lineRunsTests = (line) => line.replace(COMMENT, "").split(SHELL_SEPARATOR).some(countsAsTestStep);
 
 // A trailing backslash continues the command on the next line (`pip install \` + `pytest`
 // is one install): the shell drops the pair. Trailing blanks and CRLF are tolerated.
