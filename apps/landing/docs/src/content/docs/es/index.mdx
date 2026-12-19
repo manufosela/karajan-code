@@ -80,7 +80,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.57.1: el HU Board solo responde a sus propias páginas (actual)
+### v5.58.0: kj audit --security añade una revisión con IA y una lista fija de seguridad (actual)
+
+Tras sus analizadores automáticos, `kj audit --security` pide siempre al agente de auditoría que siga cada entrada hasta donde ejecuta un comando, construye una ruta de fichero o escribe HTML. También revisa las rutas GET con efectos, el escapado en cada contexto y los ids que construyen rutas de fichero. Es la lista que encontró los cuatro fallos del HU Board arreglados en la 5.57.1, y la auditoría completa también la usa. La revisión gasta tokens y necesita un agente de auditoría instalado.
+
+### v5.57.1: el HU Board solo responde a sus propias páginas
 
 Una release de seguridad del HU Board. Su API rechaza cualquier petición que el navegador marca como de otro sitio, también las de lectura, y su preflight ejecuta git sin shell. El front escapa las comillas y toda ruta que construye una ruta de fichero solo acepta ids simples. Actualiza en cuanto puedas.
 

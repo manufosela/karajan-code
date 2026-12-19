@@ -60,7 +60,7 @@ npm install -g @karajan-family/code
 
 Verifica:
 ```bash
-kj --version    # 5.57.1
+kj --version    # 5.58.0
 kj doctor       # Comprobar entorno
 ```
 

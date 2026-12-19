@@ -80,7 +80,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.57.1: the HU Board answers only its own pages (current)
+### v5.58.0: kj audit --security adds an AI pass with a fixed security checklist (current)
+
+After its automatic scanners, `kj audit --security` always has the audit agent trace every input to where it runs a command, builds a file path or writes HTML. It also checks GET routes with side effects, escaping in each context and ids that build file paths. The checklist is the one that found the four HU Board flaws fixed in 5.57.1, and the full audit uses it too. The pass now spends tokens and needs an installed audit agent.
+
+### v5.57.1: the HU Board answers only its own pages
 
 A security release for the HU Board. Its API refuses any request the browser marks as coming from another site, reads included, and its preflight runs git without a shell. The front end escapes quotes, and every route that builds a file path accepts only plain ids. Update as soon as you can.
 
