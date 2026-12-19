@@ -15,8 +15,8 @@ import { parse as parseYaml } from "yaml";
 // HU-5885: make/docker/other runners count too. The new names must end the word
 // (no `make test-data`). `pytest-cov` still matches: that is the original `\b` behaviour.
 const TEST_STEP = new RegExp(
-  String.raw`\b(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b`
-  + String.raw`|\b(make (tests?|check)|(composer|pnpm|yarn|bun|mix|swift|dotnet) test|mvn (test|verify)`
+  String.raw`^(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b`
+  + String.raw`|^(make (tests?|check)|(composer|pnpm|yarn|bun|mix|swift|dotnet) test|mvn (test|verify)`
   + String.raw`|gradle test|gradlew test|pest|rspec|ctest|tox|nox)(?![\w-])`,
 );
 
@@ -35,8 +35,29 @@ const SHELL_SEPARATOR = /&&|\|\||[;|]/;
 // (`|&;()<>`), up to the end of the line; a `#` inside a word (`issue#3`, a URL) stays. No quotes.
 const COMMENT = /(?:^|[\s|&;()<>])#.*/;
 
+// A runner counts only in COMMAND POSITION: `rm -rf .tox` or `echo pytest` name one as an argument.
+// Each pass strips env assignments, then known wrappers, then the command's path prefix
+// (`./vendor/bin/pest`, by its basename). Missing a real test step is the safe direction (kj keeps
+// its pre-push tests and quality workflow); counting a non-test command is the unsafe one.
+const ENV_ASSIGNMENT = /^\w+=\S*\s+/;
+const WRAPPER = new RegExp(
+  String.raw`^(sudo|env|time|npx|bunx|php|python3?\s+-m|pnpm\s+(exec|dlx)|yarn\s+dlx|bundle\s+exec`
+  + String.raw`|poetry\s+run|uv\s+run|pipenv\s+run|hatch\s+run|docker\s+compose\s+(run|exec)\s+(-\S+\s+)*\S+)\s+`,
+);
+// Only a first token without `=` is a command path: `FOO=/tmp/pytest` is an assignment, not `pytest`.
+const COMMAND_DIRS = /^(?!\S*=)\S*\//;
+
+const commandPosition = (segment) => {
+  let rest = segment.trim();
+  for (let previous = ""; previous !== rest;) {
+    previous = rest;
+    rest = rest.replace(ENV_ASSIGNMENT, "").replace(WRAPPER, "").replace(COMMAND_DIRS, "");
+  }
+  return rest;
+};
+
 const lineRunsTests = (line) => line.replace(COMMENT, "").split(SHELL_SEPARATOR)
-  .some((segment) => !INSTALL_LINE.test(segment) && TEST_STEP.test(segment));
+  .some((segment) => !INSTALL_LINE.test(segment) && TEST_STEP.test(commandPosition(segment)));
 
 // A trailing backslash continues the command on the next line (`pip install \` + `pytest`
 // is one install): the shell drops the pair. Trailing blanks and CRLF are tolerated.

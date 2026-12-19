@@ -73,6 +73,29 @@ describe("runsTests: make, docker and other runners (HU-5885)", () => {
     expect(ownTestWorkflow(dir)).toBeNull();
   });
 
+  it.each(["rm -rf .tox", "echo pytest", "cat rspec.log", "ls vendor/bin/pest"])(
+    "does not count a runner name used as an argument: %s", (cmd) => {
+      expect(runsTests(cmd)).toBe(false);
+    },
+  );
+
+  it.each([
+    "./vendor/bin/phpunit", "npx vitest run", "CI=1 npm test", "python -m pytest", "poetry run pytest",
+    "make test", "./gradlew test", "go test ./...", "cargo test", "sudo env FOO=1 bin/rspec",
+  ])("recognises %s in command position", (cmd) => {
+    expect(runsTests(cmd)).toBe(true);
+  });
+
+  it.each(["FOO=/tmp/pytest npm install", "CACHE=./tox ls", "env FOO=/tmp/pytest ls", "PYTEST_BIN=./venv/bin/pytest"])(
+    "does not read an assignment's value as the command: %s", (cmd) => {
+      expect(runsTests(cmd)).toBe(false);
+    },
+  );
+
+  it.each(["CI=1 ./vendor/bin/pest", "FOO=bar bundle exec rspec"])("recognises %s after an assignment", (cmd) => {
+    expect(runsTests(cmd)).toBe(true);
+  });
+
   it.each(["nox -s tests", "tox -e py312", "bundle exec rspec", "vendor/bin/pest"])("still recognises %s", (cmd) => {
     expect(runsTests(cmd)).toBe(true);
   });
