@@ -16,7 +16,7 @@ const write = (rel, text = "") => {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), text);
 };
-const preCommit = (cmds, bin = BARE_PATH) => spawnSync("sh", ["-c", hookBody("pre-commit", cmds)], {
+const preCommit = (cmds, bin = BARE_PATH, opts = {}) => spawnSync("sh", ["-c", hookBody("pre-commit", cmds, opts)], {
   cwd: repo, encoding: "utf8", env: { PATH: bin, HOME: repo, GIT_CONFIG_GLOBAL: "/dev/null" },
 });
 const fakeTool = (name, exitCode) => {
@@ -51,8 +51,14 @@ describe("resolveCmds honours the scope of the run", () => {
 describe("pre-commit with a lint/format tool that is not installed", () => {
   const goCmds = commandsForLanguage("go");
 
-  it("names the skipped step and its tool, and exits 0", () => {
+  it("HU-5886: refuses the commit and says how to fix it", () => {
     const res = preCommit(goCmds);
+    expect(res.status).toBe(1);
+    expect(out(res)).toContain("kj harden: lint cannot run: go not found. Install it (or run the project's dependency install) and commit again; CI runs the same check.");
+  });
+
+  it("a hook rendered as the kj before 5.59.0 keeps naming the skipped step and exits 0", () => {
+    const res = preCommit(goCmds, BARE_PATH, { predates: "5.59.0" });
     expect(res.status).toBe(0);
     expect(out(res)).toMatch(/lint skipped: go not found/);
     expect(out(res)).toMatch(/format skipped: gofmt not found/);
