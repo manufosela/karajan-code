@@ -1,0 +1,64 @@
+// HU-5830 (ADR 0087): kj test and kj code take only a step that is legal from the card's state. A refusal names the
+// command kj next would print for that state (describeNext), so the two never disagree. Reads only, starts no agent.
+import { execFileSync } from "node:child_process";
+import { baseBranchSource } from "../config/base-branch.js";
+import { unstagedPaths } from "../usage/tree-lines.js";
+import { cardState, checkTransition } from "./card-flow.js";
+import { describeNext, readPrState, testerContract } from "./next-command.js";
+
+const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const tryGit = (projectDir, args) => { try { return git(projectDir, args); } catch { return null; } };
+const refExists = (projectDir, ref) => tryGit(projectDir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) !== null;
+
+// No remote, no PR: there is nothing gh could find, so the card's PR is known to be none.
+const hasRemote = (projectDir) => git(projectDir, ["remote"]) !== "";
+
+/**
+ * The branch the card's commits count from: --base, else as kj resolves it (lane base, base_branch, origin/HEAD). Only
+ * a base nobody chose, in a repo without remotes, falls back to the repo's default branch (master on a runner without
+ * init.defaultBranch): a chosen one that is not here refuses. `ref` is null when the branch is not here; `name` is the
+ * branch the refusal names.
+ */
+export function gateBase({ projectDir, base, config = null }) {
+  if (base) return { ref: refExists(projectDir, base) ? base : null, name: base };
+  const { branch, source } = baseBranchSource({ config, projectDir });
+  const ownDefault = source === "default" && !hasRemote(projectDir);
+  const candidates = ownDefault ? [branch, tryGit(projectDir, ["var", "GIT_DEFAULT_BRANCH"]), "master"] : [branch];
+  return { ref: candidates.find((c) => c && refExists(projectDir, c)) ?? null, name: branch };
+}
+
+const baseRefusal = (cardId, step, name) => ({
+  legal: false, state: null, step,
+  reason: `${cardId}: cannot tell whether ${step} is legal, base branch ${name} not found: pass --base <branch> or set base_branch in the kj config`,
+});
+
+async function prOf(projectDir, readPr) {
+  if (!hasRemote(projectDir)) return { pr: null, warning: null };
+  return readPr(projectDir);
+}
+
+/** The command kj next prints for the state, with what goes first and the condition it waits for. */
+async function nextOf(projectDir, cardId, state, { pr, base, warning }) {
+  const tester = state === "tests_written" ? await testerContract(projectDir, cardId) : null;
+  const outside = state === "code_written" ? unstagedPaths(projectDir) : [];
+  const { command, before, when } = describeNext(state, cardId, { pr, base, tester, outside, prUnknown: Boolean(warning) });
+  const run = command && (when ? `${command} (${when})` : command);
+  return [before && `first: ${before}`, run && `next: ${run}`, warning && `warning: ${warning}`].filter(Boolean);
+}
+
+/**
+ * Whether `step` is legal for the card now. The PR is read first, as kj next does: a merged one leaves no step. A read
+ * that fails refuses with its error on a committed card, whose legal steps depend on the PR; on any other card the
+ * step goes on and the result carries the warning, for the caller to print. Base: see gateBase; one not here refuses.
+ */
+export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState }) {
+  const { ref: resolvedBase, name } = gateBase({ projectDir, base, config });
+  if (!resolvedBase) return baseRefusal(cardId, step, name);
+  const { pr, warning } = await prOf(projectDir, readPr);
+  const state = await cardState({ projectDir, cardId, base: resolvedBase, pr });
+  if (warning && state === "committed") return { legal: false, state, step, reason: `${cardId}: cannot tell whether ${step} is legal, ${warning}` };
+  const check = checkTransition(state, step);
+  if (check.legal) return warning ? { ...check, warning } : check;
+  const lines = await nextOf(projectDir, cardId, state, { pr, base: resolvedBase, warning });
+  return { ...check, reason: [`${cardId}: ${check.reason}`, ...lines].join("\n") };
+}

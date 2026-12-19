@@ -22,6 +22,9 @@ import { thirdPartyReviewCommand } from "../review/third-party-review.js";
 import { panelOverrideNotice } from "../review/reviewer-fallback.js";
 import { pinnedRoleNotice } from "../checks/panel-pin.js";
 
+// HU-5830: the step gate's refusal names --base when the default base cannot be resolved.
+const BASE_HELP = "The branch the card is counted against (default: the configured base, else the repo's default)";
+
 /**
  * Register the "core pipeline" commands: everything the user runs day-to-day
  * to drive the agent loop or inspect its output. Kept together so the
@@ -78,6 +81,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--coder-model <name>")
     .option("--brief", "For the agent that orchestrates: no live stream, only the end of the coder's answer")
     .option("--retry", "After a rejected kj review --staged (or with a review as --task-file): the coder gets the findings, on the most capable model")
+    .option("--base <branch>", BASE_HELP)
     .action(async (task, flags) => {
       if (flags.agent && flags.coder && flags.agent !== flags.coder) {
         console.error(`kj code: --agent ${flags.agent} and --coder ${flags.coder} name different agents — pick one`);
@@ -102,6 +106,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--retry", "Dirty tree: send the last rejected review's findings on the tester's files back to the tester")
     .option("--task-file <path>", "With --retry: a file with the findings, instead of the last review's")
     .option("--brief", "For the agent that orchestrates: no live stream")
+    .option("--base <branch>", BASE_HELP)
     .action(async (flags) => withConfig(pkgVersion, "test", flags, ({ config, logger }) => testAuthorCommand({ config, logger, flags })));
 
   // HU-5699: the pair notebook, the card's contract agreed by the panel before the tests.

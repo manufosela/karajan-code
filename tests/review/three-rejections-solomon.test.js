@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../src/hu/step-gate.js", async () => (await import("../_helpers/legal-step-gate.js")).legalStepGate());
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 import { seedRagLedger } from "./_seed-rag-ledger.js";

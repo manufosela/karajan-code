@@ -44,21 +44,28 @@ export function laneBase(projectDir) {
   }
 }
 
-/** Synchronous: for callers that already hold a loaded config. `explicit` overrides the flag the config carries. */
-export function baseBranchFrom({ config = null, explicit, projectDir = process.cwd(), logger = stderrOnce, announce = true, label = "kj" } = {}) {
+/**
+ * HU-5830: the base and where it came from: "lane" (the lane's --base), "config" (a layer set base_branch), "origin"
+ * (origin/HEAD) or "default" (none of them: DEFAULT_BASE_BRANCH, a branch nobody chose).
+ */
+export function baseBranchSource({ config = null, explicit, projectDir = process.cwd() } = {}) {
   // HU-4424: a lane started with --base keeps it, before any project setting: the lane is that base's work.
   const lane = laneBase(projectDir);
-  if (lane) return lane;
+  if (lane) return { branch: lane, source: "lane" };
   // A config not made by loadConfig carries no flag: a value other than the default can only be somebody's choice.
   const isExplicit = explicit ?? config?.[BASE_EXPLICIT] ?? (!!config?.base_branch && config.base_branch !== DEFAULT_BASE_BRANCH);
-  if (isExplicit && config?.base_branch) return config.base_branch;
+  if (isExplicit && config?.base_branch) return { branch: config.base_branch, source: "config" };
   const branch = remoteDefaultBranch(projectDir);
-  if (branch) {
-    if (announce) logger.info?.(`kj: base branch ${branch} (from origin/HEAD)`);
-    return branch;
-  }
-  logger.info?.(`${label}: could not read the default branch (no origin/HEAD); using ${DEFAULT_BASE_BRANCH}. Set base_branch in the kj config or run \`git remote set-head origin -a\`.`);
-  return DEFAULT_BASE_BRANCH;
+  if (branch) return { branch, source: "origin" };
+  return { branch: DEFAULT_BASE_BRANCH, source: "default" };
+}
+
+/** Synchronous: for callers that already hold a loaded config. `explicit` overrides the flag the config carries. */
+export function baseBranchFrom({ config = null, explicit, projectDir = process.cwd(), logger = stderrOnce, announce = true, label = "kj" } = {}) {
+  const { branch, source } = baseBranchSource({ config, explicit, projectDir });
+  if (source === "origin" && announce) logger.info?.(`kj: base branch ${branch} (from origin/HEAD)`);
+  if (source === "default") logger.info?.(`${label}: could not read the default branch (no origin/HEAD); using ${DEFAULT_BASE_BRANCH}. Set base_branch in the kj config or run \`git remote set-head origin -a\`.`);
+  return branch;
 }
 
 /** KJC-BUG-0233: loadConfig returns `{ config, ... }`; only a layer that set base_branch counts. */

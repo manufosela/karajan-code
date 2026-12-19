@@ -5,6 +5,7 @@ import { assertAgentsAvailable } from "../agents/availability.js";
 import { buildCoderPrompt } from "../prompts/coder.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { takeCard } from "../hu/take-card.js";
+import { assertStep } from "../hu/step-gate.js";
 import { composeTask, ragQueryText, resolveMailContext, resolveRagContext } from "../prompts/session-context.js";
 import { resolveRole } from "../config.js";
 import { routedCoderConfig } from "../hu/coder-routing.js";
@@ -37,6 +38,12 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // to whoever happens to be reachable.
     await assertAgentsAvailable([coderRole.provider]);
     const card = await resolveCardContext({ projectDir, ref: flags.card || null });
+    // HU-5830 (ADR 0087): with --card, only a step legal from the card's state runs; a refusal names the next one.
+    const gate = flags.card && card && !card.external
+      ? await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "code_retry" : "code", base: flags.base, config })
+      : null;
+    if (gate && !gate.legal) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: gate.reason });
+    if (gate?.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
     // KJC-TSK-1880 (ADR 0073): the card is in progress before the coder works it; a throw stops here.
     await takeCard({ config: { ...config, projectDir }, card, logger });
     if (card?.external) logger.warn(`card ${card.huId} lives on a board kj cannot read — passing the reference, not its text`);
