@@ -57,11 +57,12 @@ export async function latestOfBranch(projectDir) {
 
 /**
  * HU-5492: the refusal kj review --staged and kj code --retry give when the branch has 3 rejections
- * since its last approval or Solomon ruling, or null. Every project and agent, not configurable off.
+ * since its last approval or Solomon ruling, or null. Every project and agent, not configurable off. HU-5831: only
+ * where the branch has no card; on a card's branch the card's table refuses the same steps (rejected_3).
  */
 export async function solomonDue(projectDir) {
   const { branch, loop } = await loopOfBranch(projectDir);
   return loop.length >= SOLOMON_AFTER_REJECTIONS
-    ? `${SOLOMON_DUE}: ${loop.length} rejected reviews on ${branch} since its last approval or Solomon ruling`
+    ? `${SOLOMON_DUE}: the branch is rejected_3, ${loop.length} rejected reviews on ${branch} since its last approval or Solomon ruling`
     : null;
 }

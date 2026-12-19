@@ -41,7 +41,8 @@ import { traceMethod } from "../review/method-trace.js";
 import { loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
 import { policyFileHash, recordGateDecision } from "../policy/decisions.js";
 import { evaluatePolicyGate } from "../review/policy-gate.js";
-import { correctionNote, loopOfBranch, reviewCorrectionRounds, SOLOMON_AFTER_REJECTIONS, solomonDue } from "../review/correction-rounds.js";
+import { correctionNote, loopOfBranch, reviewCorrectionRounds, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
+import { reviewRefusal, solomonRefusal } from "../review/card-step.js";
 import { cooldownAdvisories, cooldownGate, DEFAULT_COOLDOWN_HOURS, formatCooldown } from "../review/dep-cooldown.js";
 import { branchOverlaps, formatOverlaps } from "../review/branch-overlap.js";
 import { gateHookStatus } from "../review/gate-hook.js";
@@ -238,6 +239,14 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
     process.exitCode = 1;
     return { ruling: "reject", reasoning: "no position given" };
   }
+  const card = await branchCard({ config, projectDir });
+  // HU-5831 (ADR 0087): on a card's branch only an open rejection loop has something to arbitrate; --range works as it did.
+  const refusal = flags.range ? null : await solomonRefusal({ config, projectDir, card, logger });
+  if (refusal) {
+    console.log(`✗ kj solomon: ${refusal}`);
+    process.exitCode = 1;
+    return { ruling: "reject", reasoning: refusal };
+  }
   const diff = await rawDiff(flags.range);
   // KJC-TSK-0734 (PL-B): un hallazgo de policy de clase seguridad no es
   // arbitrable — solomon se niega antes de gastar un token. Y una policy
@@ -261,7 +270,7 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
     process.exitCode = 1;
     return { ruling: "reject", reasoning: "security-class policy denial — not arbitrable" };
   }
-  const res = await arbitrateDiff({ config, logger, projectDir, flags, diff, files, position });
+  const res = await arbitrateDiff({ config, logger, projectDir, flags, diff, files, position, card });
   printRuling(res, { finding: flags.finding, stagedHash: diffHash(diff) });
   process.exitCode = res.ruling === "approve" ? 0 : 1;
   return res;
@@ -271,13 +280,12 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
  * HU-5497: Solomon never sits in the reviewer's seat. A ruling that can open the gate for this diff (its own
  * rejection) first passes the deterministic gates no ruling skips; one without a review gets no ruling at all.
  */
-async function arbitrateDiff({ config, logger, projectDir, flags, diff, files, position }) {
+async function arbitrateDiff({ config, logger, projectDir, flags, diff, files, position, card }) {
   const own = await loadVerdict(projectDir, diffHash(diff));
   const gate = own?.verdict === "rejected"
     ? await bindingGates({ config, projectDir, range: flags.range, changedFiles: files })
     : null;
   if (gate) return refuseByGate({ projectDir, own, gate, position });
-  const card = await branchCard({ config, projectDir });
   return runSolomonArbitration({ diff, position, config, logger, projectDir, findingId: flags.finding || null, card });
 }
 
@@ -421,6 +429,12 @@ async function bindingGates({ config, projectDir, range, changedFiles }) {
 function rejected(reviewer, issues) {
   process.exitCode = 1;
   return { verdict: "rejected", reviewer, issues };
+}
+
+/** HU-5831: a refusal of kj review --staged (the card's table or HU-5492's gate), said; the store never records it. */
+function refuseReview({ reviewer, reason }) {
+  console.log(`✗ ${reason}`);
+  return rejected(reviewer, [{ severity: "high", description: reason }]);
 }
 
 /**
@@ -640,14 +654,24 @@ async function isPureMerge({ projectDir, diff, range }) {
   return Boolean(gitDir && existsSync(join(gitDir, "MERGE_HEAD")));
 }
 
+/** The verdict's sonar block as kj review --check reads it (KJC-TSK-0838); says nothing. */
+const sonarProofOf = (verdict, { config, liveFiles, std, generated, layout }) =>
+  verdictSonarProof({ verdict, config, files: liveFiles, standingExceptions: std.standing, generated, layout });
+
+/** The verdict's rag block against the session's ledger, as kj review --check reads it (KJC-TSK-0849); says nothing. */
+function ragProofOf(verdict, { config, liveFiles, std, projectDir, generated }) {
+  const { harness, verified, mismatched, drift } = readRagLedger(projectDir);
+  return checkRagVerdict({ config, stagedFiles: liveFiles, rag: verdict.rag, harness, verified, mismatched, drift, standingExceptions: std.standing, generated });
+}
+
 /**
  * KJC-TSK-0838: a reviewed diff with code enters only if the verdict's
  * sonar block proves the analysis ran and covered every staged source.
  * The headless pipeline stamps its verdict after its own sonar stage and
  * carries no block yet (step 3 of the card) — said, never assumed silent.
  */
-function withSonarProof(res, { config, liveFiles, std, generated, layout }) {
-  const req = verdictSonarProof({ verdict: res.verdict, config, files: liveFiles, standingExceptions: std.standing, generated, layout });
+function withSonarProof(res, ctx) {
+  const req = sonarProofOf(res.verdict, ctx);
   if (!req.ok) return { ok: false, verdict: res.verdict, reason: req.reason };
   if (req.mode === "granted") console.log(formatSonarGrant(req.grant));
   return res;
@@ -661,18 +685,23 @@ function withSonarProof(res, { config, liveFiles, std, generated, layout }) {
  * warn under the rule id, so the exception is auditable (kj policy report)
  * and gains teeth with data — never accepted in silence.
  */
-function withRagProof(res, { config, liveFiles, std, projectDir, warnIds, generated }) {
+function withRagProof(res, { warnIds, ...ctx }) {
   if (res.verdict.host === "kj-pipeline") {
     console.log(`⚠ rag [${RAG_RULE_ID}]: the pipeline verdict carries no session ledger — the headless pipeline does not consult the RAG yet; sealed as a warn`);
     if (!warnIds.includes(RAG_RULE_ID)) warnIds.push(RAG_RULE_ID);
     return res;
   }
-  const { harness, verified, mismatched, drift } = readRagLedger(projectDir);
-  const rreq = checkRagVerdict({ config, stagedFiles: liveFiles, rag: res.verdict.rag, harness, verified, mismatched, drift, standingExceptions: std.standing, generated });
+  const rreq = ragProofOf(res.verdict, ctx);
   if (!rreq.ok) return { ok: false, verdict: res.verdict, reason: rreq.reason };
   if (rreq.mode === "granted" && rreq.grant) console.log(formatRagGrant(rreq.grant));
   return res;
 }
+
+/**
+ * HU-5831: whether a ruling's own evidence still opens the commit, as kj review --check reads it. A lapsed Sonar or RAG
+ * grant's does not: that ruling still has its evidence to refresh (HU-5835), so the table's refusal waits for it.
+ */
+const evidenceOpens = (ruling, ctx) => sonarProofOf(ruling, ctx).ok && ragProofOf(ruling, ctx).ok;
 
 const gitShow = async (spec) => {
   const res = await runCommand("git", ["show", spec]);
@@ -994,12 +1023,11 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   const stored = flags.staged && !flags.range && !flags.check ? await loadVerdict(projectDir, diffHash(diff)) : null;
   const ruling = heldSolomonRuling(stored);
 
-  // HU-5492: 3 rejections on the branch since its last approval or Solomon ruling: Solomon before another review.
-  const solomon = flags.staged && !flags.range && !flags.check ? await solomonDue(projectDir) : null;
-  if (solomon) {
-    console.log(`✗ ${solomon}`);
-    return rejected("solomon-due", [{ severity: "high", description: solomon }]);
-  }
+  // HU-5831 (ADR 0087): the card's table says whether a review is legal (rejected_3: kj solomon; settled_by_solomon: git
+  // commit); a branch without a card keeps HU-5492's gate, 3 rejections since its last approval or ruling call Solomon.
+  // A settled diff (Solomon's ruling in the store) is refused below, where kj review --check would read that ruling.
+  const refusal = flags.staged && !flags.range && !flags.check ? await reviewRefusal({ config, projectDir, card, logger }) : null;
+  if (refusal && !(refusal.settled && ruling)) return refuseReview(refusal);
 
   // KJC-TSK-1086: the Steward's block at commit too, not only where Edit starts work.
   const steward = stewardBlocking({ projectDir, config });
@@ -1038,6 +1066,9 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // HU-4746: the Sonar layout of the BASE branch, read once (never the staged or working copy).
   const layout = await readBaseSonarLayout({ cwd: projectDir, base: baseRef });
   if (flags.check) return checkPath({ projectDir, config, diff, range: flags.range, liveFiles, std, gate, seal, generated, layout });
+  // HU-5831: the ruling's evidence still opens the commit, so there is nothing to refresh: refused naming the commit. Else
+  // the gates below rerun and settledBySolomon gives the ruling back with their evidence, a lapsed grant's replaced (HU-5835).
+  if (refusal && evidenceOpens(ruling, { config, projectDir, liveFiles, std, generated, layout })) return refuseReview(refusal);
 
   // KJC-TSK-1257: the review path's gates in their order; each may reject, and what they found
   // that does not reject travels to the reviewer inside the task. KJC-BUG-0423 (#2665): --check
