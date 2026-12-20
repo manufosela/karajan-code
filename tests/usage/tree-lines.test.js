@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { headCommit, linesSince, treeChanges, treeIsClean, treeLines } from "../../src/usage/tree-lines.js";
+import { headCommit, linesSince, treeChanges, treeDiff, treeIsClean, treeLines } from "../../src/usage/tree-lines.js";
+import { diffFacts } from "../../src/review/diff-facts.js";
 
 let repo;
 const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
@@ -70,4 +71,42 @@ it("treeChanges gives project-relative paths when the project is a subdirectory 
   const app = path.join(repo, "app"); fs.mkdirSync(path.join(app, "tests"), { recursive: true }); fs.writeFileSync(path.join(app, "tests", "a.test.js"), "x\n");
   git("add", "app"); git("commit", "-qm", "app"); fs.writeFileSync(path.join(app, "tests", "a.test.js"), "y\n"); fs.writeFileSync(path.join(repo, "a.js"), "outside\n");
   expect(treeChanges(app, headCommit(app))).toEqual([{ status: "M", path: "tests/a.test.js" }]);
+});
+
+describe("treeDiff (HU-5926)", () => {
+  it("includes new untracked text files as added lines of the diff, including in new subdirectories", () => {
+    fs.writeFileSync(path.join(repo, "a.js"), "one\nTWO\nthree\n");
+    fs.mkdirSync(path.join(repo, "tests", "sub"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "tests", "extra.test.js"), "it(\"adds\", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n");
+    fs.writeFileSync(path.join(repo, "tests", "sub", "nested.test.js"), "expect(1).toBe(1);\n");
+    const diff = treeDiff(repo);
+    const facts = diffFacts(diff, { list: { personal: [], allow: [] } });
+    expect(diff).toContain("+  expect(sum(1, 2)).toBe(3);");
+    expect(diff).toContain("+expect(1).toBe(1);");
+    expect(facts).toContainEqual({ kind: "size", file: "tests/extra.test.js", text: "+3 / -0" });
+    expect(facts).toContainEqual({ kind: "size", file: "tests/sub/nested.test.js", text: "+1 / -0" });
+  });
+
+  it("leaves out untracked git-ignored files, binaries and kj's own state (.kj and .karajan)", () => {
+    fs.writeFileSync(path.join(repo, ".gitignore"), "ignored.txt\n");
+    git("add", ".gitignore");
+    git("commit", "-qm", "ignore");
+    fs.writeFileSync(path.join(repo, "kept.txt"), "MARKER_KEPT_HU5926\n");
+    fs.writeFileSync(path.join(repo, "ignored.txt"), "MARKER_IGNORED_HU5926\n");
+    fs.writeFileSync(path.join(repo, "c.bin"), Buffer.from("\0MARKER_BINARY_HU5926\n"));
+    fs.mkdirSync(path.join(repo, ".kj"));
+    fs.mkdirSync(path.join(repo, ".karajan"));
+    fs.writeFileSync(path.join(repo, ".kj", "run.log"), "MARKER_KJ_STATE_HU5926\n");
+    fs.writeFileSync(path.join(repo, ".karajan", "trace.jsonl"), "MARKER_KARAJAN_STATE_HU5926\n");
+    const diff = treeDiff(repo);
+    expect(diff).toContain("MARKER_KEPT_HU5926");
+    expect(diff).not.toContain("ignored.txt");
+    expect(diff).not.toContain("MARKER_IGNORED_HU5926");
+    expect(diff).not.toContain("c.bin");
+    expect(diff).not.toContain("MARKER_BINARY_HU5926");
+    expect(diff).not.toContain(".kj/run.log");
+    expect(diff).not.toContain("MARKER_KJ_STATE_HU5926");
+    expect(diff).not.toContain(".karajan/trace.jsonl");
+    expect(diff).not.toContain("MARKER_KARAJAN_STATE_HU5926");
+  });
 });

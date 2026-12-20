@@ -4,6 +4,7 @@
  * they inform, they never block on their own.
  */
 import { scanText, loadPrivacyList } from "../privacy/scan.js";
+import { printable } from "../trust/sensitive.js";
 
 const MAX_SIZE_FACTS = 10;
 const TEST_FILE = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
@@ -13,6 +14,33 @@ const STATIC_IMPORT = /^\s*import\s[^;]*?from\s+["']([^"']+)["']/gm;
 const DEP_LINE = /^\s*"([^"]+)":\s*"([^"]*)"\s*,?\s*$/;
 const DEP_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 const NOT_DEPS = new Set(["name", "version", "description", "main", "module", "types", "license", "type", "node", "npm"]);
+const PLAIN_NEW_PATH = / b\/(.+)$/;
+// HU-5926: git C-quotes a path it cannot write plain (quote.c): the b side then ends the header, its quotes escaped.
+const QUOTED_NEW_PATH = / "b\/((?:[^"\\]|\\.)*)"$/;
+const QUOTED_PART = /\\([0-3][0-7]{2})|\\([abfnrtv"\\])|([^"\\]+)/gy;
+const ESCAPED_BYTE = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, '"': 34, "\\": 92 };
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
+
+/**
+ * HU-5926: a C-quoted path back to its name, as git's unquote_c_style reads it: an octal escape is a byte, the bytes are
+ * UTF-8 (one that is not reads as U+FFFD, as Node reads git's own output). Null for an escape git never writes.
+ */
+function unquotePath(body) {
+  const parts = [...body.matchAll(QUOTED_PART)];
+  if (parts.reduce((length, [part]) => length + part.length, 0) !== body.length) return null;
+  const bytes = parts.flatMap(([, octal, letter, text]) => {
+    if (octal) return [Number.parseInt(octal, 8)];
+    return letter ? [ESCAPED_BYTE[letter]] : [...utf8Encoder.encode(text)];
+  });
+  return utf8Decoder.decode(Uint8Array.from(bytes));
+}
+
+/** The file a "diff --git" header names: its b side, plain (b/<path>) or C-quoted ("b/<path>"). */
+function newPath(header) {
+  const quoted = QUOTED_NEW_PATH.exec(header);
+  return quoted ? unquotePath(quoted[1]) : (PLAIN_NEW_PATH.exec(header)?.[1] ?? null);
+}
 
 /** Added lines (with their line in the new file) and removed counts, per file. */
 function parseDiff(diff) {
@@ -23,7 +51,7 @@ function parseDiff(diff) {
   let name;
   for (const raw of String(diff).split("\n")) {
     if (raw.startsWith("diff --git ")) {
-      name = / b\/(.+)$/.exec(raw)?.[1] ?? null;
+      name = newPath(raw);
       current = name ? { added: [], removed: 0, removedLines: [], isNew: false } : null;
       if (current) files.set(name, current);
       line = 1;
@@ -177,12 +205,18 @@ export function diffFacts(diff, { readFile = null, list } = {}) {
   return facts;
 }
 
+/** HU-5926: a fact on one line, its place first; a decoded path may hold a line break, escaped here so it opens none. */
+export function factLine(f) {
+  if (!f.file) return f.text;
+  const line = f.line ? `:${f.line}` : "";
+  return `${printable(f.file)}${line} ${f.text}`;
+}
+
 /** The facts as a prompt block, with an optional note; empty when there is neither. */
 export function formatDiffFacts(facts, note = "") {
   if (!facts?.length) return note;
-  const where = (f) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ""} ` : "");
   return ["## Verified facts (computed without a model)",
     "Checked mechanically on this diff. Start from them; judging what they mean is yours.",
     ...(note ? [note] : []),
-    ...facts.map((f) => `- ${where(f)}${f.text}`)].join("\n");
+    ...facts.map((f) => `- ${factLine(f)}`)].join("\n");
 }

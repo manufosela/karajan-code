@@ -2,11 +2,14 @@
 // so kj code can put its coder's lines in the usage record (a difference of two counts, before and after).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 // kj's own state (run log, traces) is written during the call too; it is never the coder's work.
 const NOT_KJ_STATE = ["--", ".", ":(exclude).kj", ":(exclude).karajan"];
-const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = (projectDir, args, opts = {}) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
+// HU-5926: the tree's diff, its new files included, can outgrow execFileSync's 1 MiB default.
+const DIFF_BUFFER = 64 * 1024 * 1024;
 
 function textLines(file) {
   const content = fs.readFileSync(file, "utf8");
@@ -14,8 +17,35 @@ function textLines(file) {
   return content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
 }
 
-/** HU-4872: the unified diff of the tracked files in the tree against HEAD. */
-export const treeDiff = (projectDir) => git(projectDir, ["diff", "HEAD", ...NOT_KJ_STATE]);
+/**
+ * HU-5926: the untracked files as git diffs them once added with --intent-to-add, through a throwaway index and object
+ * directory (git add writes the empty blob there), so the person's index and repository are never written. Git lstats
+ * each path (a symlink shows the path it holds, never the file or directory it points to) and quotes the names; a file
+ * that adds no line (empty or binary) has no hunk and stays out.
+ */
+function untrackedDiff(projectDir, files) {
+  if (!files.length) return "";
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "kj-untracked-index-"));
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, "index"), GIT_LITERAL_PATHSPECS: "1" };
+  try {
+    fs.mkdirSync(path.join(scratch, "objects"));
+    const quarantine = { ...env, GIT_OBJECT_DIRECTORY: path.join(scratch, "objects") };
+    git(projectDir, ["add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"], { env: quarantine, input: files.join("\0"), stdio: "pipe" });
+    const diff = git(projectDir, ["diff", "--no-color"], { env, maxBuffer: DIFF_BUFFER });
+    return diff.split(/^(?=diff --git )/m).filter((file) => /^@@ /m.test(file)).join("");
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
+ * HU-4872, HU-5926: the unified diff of the tree against HEAD, tracked files first, then the untracked ones as new
+ * files. An untracked nested repository ("dir/") is another repository's tree, not a file of this one: it stays out.
+ */
+export const treeDiff = (projectDir) => {
+  const untracked = git(projectDir, ["ls-files", "--others", "--exclude-standard", "-z", ...NOT_KJ_STATE]).split("\0").filter((file) => file && !file.endsWith("/"));
+  return git(projectDir, ["diff", "HEAD", ...NOT_KJ_STATE], { maxBuffer: DIFF_BUFFER }) + untrackedDiff(projectDir, untracked);
+};
 
 // HU-5329: clean = nothing staged, changed or untracked; changes = one {status, path} per path in the tree against `base`, the index against HEAD or untracked ("A"); renames split, the tree's status first, a path gone from disk deleted.
 const gitFields = (projectDir, args) => git(projectDir, [...args, "-z", ...NOT_KJ_STATE]).split("\0").filter(Boolean);
