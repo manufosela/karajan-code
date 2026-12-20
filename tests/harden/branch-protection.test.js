@@ -75,6 +75,7 @@ describe("protectionAdvice", () => {
     const a = await protectionAdvice({ ...repo, checks: ["policy-check"], run: gh({ exitCode: 1, stdout: "", stderr: "gh: Branch not protected (HTTP 404)" }) });
     expect(a.status).toBe("unprotected");
     expect(a.command).toMatch(/gh api -X PUT repos\/acme\/app\/branches\/main\/protection/);
+    expect(a.command).toMatch(/required_status_checks\[strict\]=true/);
     expect(a.command).toMatch(/required_status_checks\[contexts\]\[\]=policy-check/);
     expect(a.command).toMatch(/allow_force_pushes=false/);
     // KJC-BUG-0401: an agent working with an admin's token must be bound too.
@@ -82,15 +83,15 @@ describe("protectionAdvice", () => {
   });
 
   it("KJC-BUG-0401: required checks that admins can skip get the command that binds admins too", async () => {
-    const run = gh({ exitCode: 0, stdout: JSON.stringify({ required_status_checks: { contexts: ["policy-check"] }, enforce_admins: { enabled: false } }) });
+    const run = gh({ exitCode: 0, stdout: JSON.stringify({ required_status_checks: { strict: true, contexts: ["policy-check"] }, enforce_admins: { enabled: false } }) });
     const a = await protectionAdvice({ ...repo, checks: ["policy-check"], run });
     expect(a).toMatchObject({ status: "admins-exempt", command: "gh api -X POST repos/acme/app/branches/main/protection/enforce_admins" });
-    const bound = gh({ exitCode: 0, stdout: JSON.stringify({ required_status_checks: { contexts: ["policy-check"] }, enforce_admins: { enabled: true } }) });
+    const bound = gh({ exitCode: 0, stdout: JSON.stringify({ required_status_checks: { strict: true, contexts: ["policy-check"] }, enforce_admins: { enabled: true } }) });
     expect((await protectionAdvice({ ...repo, checks: ["policy-check"], run: bound })).status).toBe("ok");
   });
 
   it("KJC-BUG-0401: missing checks with admins exempt get both commands, never only the checks", async () => {
-    const run = gh({ exitCode: 0, stdout: JSON.stringify({ required_status_checks: { contexts: [] }, enforce_admins: { enabled: false } }) });
+    const run = gh({ exitCode: 0, stdout: JSON.stringify({ required_status_checks: { strict: true, contexts: [] }, enforce_admins: { enabled: false } }) });
     const a = await protectionAdvice({ ...repo, checks: ["quality"], run });
     expect(a).toMatchObject({ status: "missing", missing: ["quality"] });
     expect(a.command).toBe("gh api -X POST repos/acme/app/branches/main/protection/required_status_checks/contexts -f 'contexts[]=quality' && gh api -X POST repos/acme/app/branches/main/protection/enforce_admins");
@@ -99,7 +100,7 @@ describe("protectionAdvice", () => {
   const protection = (statusChecks) => gh({ exitCode: 0, stdout: JSON.stringify({ required_pull_request_reviews: { required_approving_review_count: 1 }, ...(statusChecks ? { required_status_checks: statusChecks } : {}) }) });
 
   it("missing checks get the additive command, keeping the ones the user has", async () => {
-    const a = await protectionAdvice({ ...repo, checks: ["policy-check", "quality"], run: protection({ contexts: ["policy-check", "user-ci"] }) });
+    const a = await protectionAdvice({ ...repo, checks: ["policy-check", "quality"], run: protection({ strict: true, contexts: ["policy-check", "user-ci"] }) });
     expect(a).toMatchObject({ status: "missing", missing: ["quality"] });
     expect(a.command).toBe("gh api -X POST repos/acme/app/branches/main/protection/required_status_checks/contexts -f 'contexts[]=quality'");
   });
@@ -118,7 +119,7 @@ describe("protectionAdvice", () => {
   });
 
   it("every check already required: nothing to do", async () => {
-    const a = await protectionAdvice({ ...repo, checks: ["policy-check"], run: protection({ contexts: ["policy-check"] }) });
+    const a = await protectionAdvice({ ...repo, checks: ["policy-check"], run: protection({ strict: true, contexts: ["policy-check"] }) });
     expect(a).toEqual({ status: "ok" });
   });
 
@@ -128,7 +129,7 @@ describe("protectionAdvice", () => {
     const NO_CLASSIC = { exitCode: 1, stdout: "", stderr: "gh: Branch not protected (HTTP 404)" };
     const rulesOf = (rules) => ({ exitCode: 0, stdout: JSON.stringify(rules) });
     const byPath = ({ classic, rules }) => async (cmd, args) => (args[1].includes("/rules/branches/") ? rules : classic);
-    const checksRule = (...contexts) => ({ type: "required_status_checks", parameters: { required_status_checks: contexts.map((context) => ({ context })) } });
+    const checksRule = (...contexts) => ({ type: "required_status_checks", parameters: { strict_required_status_checks_policy: true, required_status_checks: contexts.map((context) => ({ context })) } });
 
     it("a branch a ruleset protects with the kj checks is ok, and no classic command is proposed", async () => {
       const run = byPath({ classic: NO_CLASSIC, rules: rulesOf([{ type: "pull_request" }, checksRule("policy-check", "ci")]) });
@@ -145,7 +146,7 @@ describe("protectionAdvice", () => {
     });
 
     it("checks a ruleset requires count with the classic ones", async () => {
-      const classic = { exitCode: 0, stdout: JSON.stringify({ required_status_checks: { contexts: ["policy-check"] }, enforce_admins: { enabled: true } }) };
+      const classic = { exitCode: 0, stdout: JSON.stringify({ required_status_checks: { strict: true, contexts: ["policy-check"] }, enforce_admins: { enabled: true } }) };
       const run = byPath({ classic, rules: rulesOf([checksRule("quality")]) });
       expect((await protectionAdvice({ ...repo, checks: ["policy-check", "quality"], run })).status).toBe("ok");
     });

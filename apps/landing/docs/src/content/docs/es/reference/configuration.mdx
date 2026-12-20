@@ -602,6 +602,25 @@ El item levantado sigue en rojo en el informe, porque el hecho no ha cambiado, y
 
 ---
 
+## harden
+
+Lo que `kj harden` instala y lo que aconseja para la rama base.
+
+```yaml
+harden:
+  personal: false
+  strict_status_checks: true
+```
+
+| Campo | Tipo | Default | Descripción |
+|-------|------|---------|-------------|
+| `personal` | boolean | `false` | Modo personal: kj en un repo compartido con un equipo que no lo usa. `kj harden` no versiona nada: ni workflows de CI, ni guías de agentes, ni configs de lint/format, ni bloque en `.gitignore`; `.karajan/` va a `.git/info/exclude` |
+| `strict_status_checks` | boolean | `true` | La protección de rama que aconseja `kj harden` exige además que la rama de una PR esté al día con su base antes de mergear, para que el resultado de CI se haya calculado contra la base actual. `false` lo desactiva: la protección aconsejada lleva `strict=false`, y una protección o un ruleset sin ello cuenta como completo |
+
+kj nunca aplica la protección de rama: lee lo que tiene la rama base y muestra el comando exacto (o la página de ajustes) que ejecuta un admin. Con `strict_status_checks` activo, una protección clásica sin él recibe el aditivo `gh api -X PATCH .../protection/required_status_checks -F strict=true`, que conserva los checks requeridos, las revisiones y las restricciones; un ruleset sin "Require branches to be up to date before merging" recibe su página de ajustes. A una protección sin status checks se le indica que active ese ajuste en la misma página donde los activa. Cuando la rama base necesita a la vez un comando y una página de ajustes (por ejemplo, admins exentos de una protección clásica mientras su ruleset no exige estar al día), kj muestra los dos, uno tras otro, para que seguir el consejo lo arregle todo.
+
+---
+
 ## Variables de entorno
 
 | Variable | Propósito | Default |
