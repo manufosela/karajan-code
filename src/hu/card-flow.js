@@ -97,10 +97,21 @@ export function deriveCardState({
 
 const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
-function commitsAheadOf(projectDir, base) {
+/**
+ * HU-5895: the ref the card's commits count from. A bare branch name counts from origin/<base> when that exists (a
+ * local base that fell behind would charge the card with commits it never made); otherwise from <base> itself.
+ * Null when neither exists.
+ */
+export function countingRef(projectDir, base) {
   const known = (ref) => { try { git(projectDir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]); return true; } catch { return false; } };
-  if (!known(base)) throw new Error(`base branch ${base} not found: cannot tell what the card committed`);
-  return Number(git(projectDir, ["rev-list", "--count", `${base}..HEAD`]).trim());
+  if (!base.startsWith("origin/") && known(`refs/remotes/origin/${base}`)) return `origin/${base}`;
+  return known(base) ? base : null;
+}
+
+function commitsAheadOf(projectDir, base) {
+  const ref = countingRef(projectDir, base);
+  if (!ref) throw new Error(`base branch ${base} not found: cannot tell what the card committed`);
+  return Number(git(projectDir, ["rev-list", "--count", `${ref}..HEAD`]).trim());
 }
 
 async function stagedVerdict(projectDir) {
