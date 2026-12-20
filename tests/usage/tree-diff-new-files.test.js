@@ -75,6 +75,27 @@ describe("treeDiff new untracked files (HU-5926)", () => {
     expect(diffFacts(diff, { list: { personal: [], allow: [] } })).not.toContainEqual(expect.objectContaining({ file: "a.js" }));
   });
 
+  it("keeps an assertion moved into an untracked test file whose non-ASCII name git quotes", () => {
+    git("config", "core.quotePath", "true");
+    write("tests/sum.test.js", "expect(sum(1, 2)).toBe(3);\n");
+    git("add", "tests/sum.test.js");
+    git("commit", "-qm", "sum");
+    write("tests/sum.test.js", "done();\n");
+    write("tests/añadido.test.js", "expect(sum(1, 2)).toBe(3);\n");
+    const diff = treeDiff(repo);
+    expect(diff).toContain(String.raw`diff --git "a/tests/a\303\261adido.test.js" "b/tests/a\303\261adido.test.js"`);
+    const facts = diffFacts(diff, { list: { personal: [], allow: [] } });
+    expect(facts).toContainEqual({ kind: "size", file: "tests/añadido.test.js", text: "+1 / -0" });
+    expect(facts.filter((f) => f.kind === "test-weakened")).toEqual([]);
+  });
+
+  it("names a file by its quoted path decoded, an escaped quote and a tab included", () => {
+    write("tests/q\"t\tx.test.js", "expect(1).toBe(1);\n");
+    const diff = treeDiff(repo);
+    expect(diff).toContain(String.raw`diff --git "a/tests/q\"t\tx.test.js" "b/tests/q\"t\tx.test.js"`);
+    expect(diffFacts(diff, { list: { personal: [], allow: [] } })).toContainEqual({ kind: "size", file: "tests/q\"t\tx.test.js", text: "+1 / -0" });
+  });
+
   it("takes each name literally, never as pathspec magic", () => {
     write(":/top.test.js", "expect(top()).toBe(1);\n");
     expect(treeDiff(repo)).toContain("+++ b/:/top.test.js\n@@ -0,0 +1 @@\n+expect(top()).toBe(1);\n");

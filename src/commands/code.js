@@ -22,7 +22,7 @@ import { sealPanel } from "../environment/panel.js";
 import { withCliRunLog } from "../utils/cli-run-log.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
-import { diffFacts } from "../review/diff-facts.js";
+import { diffFacts, factLine } from "../review/diff-facts.js";
 import { contractDrift, contractSection, readContract } from "../test/contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 
@@ -118,7 +118,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     }
     const weakened = weakenedByCoder({ projectDir, logger, contract, baseline });
     if (weakened.length > 0) {
-      const listed = weakened.map((f) => `  ${f.file}:${f.line} ${f.text}`).join("\n");
+      const listed = weakened.map((f) => `  ${factLine(f)}`).join("\n");
       const cardFlag = card ? ` --card ${card.huId}` : "";
       logger.error(`The coder failed: it weakened an existing test instead of fixing the code.\n${listed}\nRestore the assertion and run: kj code${cardFlag} --retry`);
       runLog.logText(`[coder] weakened ${weakened.length} assertion(s)`);
