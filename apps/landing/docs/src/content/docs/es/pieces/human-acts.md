@@ -17,6 +17,7 @@ Un acto humano es un comando de kj que cambia quién gobierna el proyecto, o que
 | `kj agents set` | Cambia el panel: quién escribe, quién revisa, quién arbitra. |
 | `kj security normal` | Baja el nivel de seguridad. |
 | `kj gates set` | Afloja un gate (endurecerlo puede hacerlo el agente). |
+| `kj step-except` | Deja pasar una vez un paso que la tabla de la card rechaza, para el diff actual y con el motivo que das. |
 
 ## Por qué existe
 
@@ -29,7 +30,7 @@ Cuando ejecutas uno, kj comprueba, por orden:
 1. Que no corre dentro de una sesión de agente: sin `CLAUDECODE` en el entorno, sin `KJ_NON_INTERACTIVE=1` y con una terminal de verdad.
 2. Que ningún proceso padre es un agente (Claude, Codex, Copilot, Gemini, opencode, agy), subiendo hasta 40 niveles. Si no puede leer el árbol de procesos, se niega: nunca supone.
 3. Que hay una persona delante: muestra un código corto y tú lo tecleas, leído de la propia terminal, no de la entrada que un agente podría inyectar.
-4. En los actos que cambian quién gobierna (dar de alta el móvil, bajar la seguridad, aflojar un gate, una excepción a la protección de main, una excepción de política, cambiar el panel), una firma desde tu móvil o con una passkey en `https://karajancode.com/sign`. En el nivel de seguridad `max` se firman todos.
+4. En los actos que cambian quién gobierna (dar de alta el móvil, bajar la seguridad, aflojar un gate, una excepción a la protección de main, una excepción a un paso de la card, una excepción de política, cambiar el panel), una firma desde tu móvil o con una passkey en `https://karajancode.com/sign`. En el nivel de seguridad `max` se firman todos.
 
 ## Cómo se usa
 

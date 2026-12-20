@@ -1052,6 +1052,19 @@ export function registerMeta(program, { pkgVersion }) {
       const { mainGuardExceptCommand } = await import("../commands/main-guard-except.js");
       await mainGuardExceptCommand({ repo: flags.repo, pr, why: flags.why, kjVersion: pkgVersion });
     });
+  // HU-5833 (ADR 0087): the user's one-time signed exception for a step the card's table refuses (human act).
+  program.command("step-except")
+    .description("HUMAN act: sign on the phone a one-time exception for a step the card's table refuses, for the current diff")
+    .requiredOption("--card <id>", "The card whose step is excepted")
+    .requiredOption("--step <step>", "The step the table refuses, one whose command reads the exception: test, test_retry, code, code_retry or review")
+    .requiredOption("--why <reason>", "Why the table does not cover this case: it is signed and kept in the governance log")
+    .option("--base <branch>", "Base branch the card's commits are counted from (default: the configured base_branch)")
+    .action(async (flags) => {
+      await withConfig(pkgVersion, "step-except", flags, async ({ config }) => {
+        const { stepExceptCommand } = await import("../commands/step-except.js");
+        await stepExceptCommand({ card: flags.card, step: flags.step, why: flags.why, base: flags.base, config, kjVersion: pkgVersion });
+      });
+    });
 
   const rag = program.command("rag").description("Retrieval-augmented search over Karajan plans, onboarding briefs and project code");
   rag.command("index")
