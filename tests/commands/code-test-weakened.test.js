@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../src/hu/step-gate.js", async () => (await import("../_helpers/legal-step-gate.js")).legalStepGate());
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
@@ -285,6 +285,107 @@ describe("kj code and a weakened test (HU-4872)", () => {
       expect(result.weakened).toEqual([expect.objectContaining({ kind: "test-weakened", file: "tests/gh.test.js" })]);
       expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("tests/gh.test.js:2 removes the assertion expect(explainGhError(\"HTTP 401\")).toContain(\"gh auth login\");"));
       expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+    });
+  });
+
+  describe("when the coder moves an assertion to another test file (HU-5926)", () => {
+    const DROPPED = "it(\"adds\", () => {\n  done();\n});\n";
+    const MOVED = "it(\"adds\", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n";
+    const coderRuns = (fn) => createAgent.mockReturnValue({
+      runTask: vi.fn(async () => { fn(); return { ok: true, output: "done", exitCode: 0 }; }),
+    });
+
+    beforeEach(() => {
+      logger.error.mockClear();
+      logger.info.mockClear();
+    });
+
+    it.each([
+      ["tests/sum-extra.test.js"],
+      ["tests/moved/sum-extra.test.js"],
+    ])("does not report a removed assertion moved unchanged into a new untracked test file (%s)", async (target) => {
+      coderRuns(() => {
+        writeFileSync(join(repo, "tests/sum.test.js"), DROPPED);
+        mkdirSync(dirname(join(repo, target)), { recursive: true });
+        writeFileSync(join(repo, target), MOVED);
+      });
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(true);
+      expect(result.weakened).toBeUndefined();
+      expect(process.exitCode).toBe(exitBefore);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+    });
+
+    it("does not report a removed assertion moved unchanged into another existing test file", async () => {
+      writeFileSync(join(repo, "tests/other.test.js"), "it(\"other\", () => {\n  expect(other()).toBe(1);\n});\n");
+      git("add", "tests/other.test.js");
+      git("commit", "-q", "-m", "add other test");
+      coderRuns(() => {
+        writeFileSync(join(repo, "tests/sum.test.js"), DROPPED);
+        writeFileSync(join(repo, "tests/other.test.js"), `it("other", () => {\n  expect(other()).toBe(1);\n});\n${MOVED}`);
+      });
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(true);
+      expect(result.weakened).toBeUndefined();
+      expect(process.exitCode).toBe(exitBefore);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+    });
+
+    it("still refuses an assertion removed and absent from every diff file, including new untracked test files", async () => {
+      coderRuns(() => {
+        writeFileSync(join(repo, "tests/sum.test.js"), DROPPED);
+        writeFileSync(join(repo, "tests/sum-extra.test.js"), "it(\"other\", () => {\n  expect(other()).toBe(99);\n});\n");
+      });
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(false);
+      expect(process.exitCode).toBe(1);
+      expect(result.weakened).toEqual([expect.objectContaining({ kind: "test-weakened", file: "tests/sum.test.js" })]);
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("tests/sum.test.js:2 removes the assertion expect(sum(1, 2)).toBe(3);"));
+      expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+    });
+
+    it.each([
+      ["git-ignored", () => { writeFileSync(join(repo, ".gitignore"), "tests/ignored.test.js\n"); git("add", ".gitignore"); git("commit", "-q", "-m", "ignore"); }, "tests/ignored.test.js", MOVED],
+      ["binary", () => {}, "tests/binary.test.js", Buffer.from(`\0\x01\x02\n${MOVED}`)],
+      [".kj state", () => {}, ".kj/moved.test.js", MOVED],
+      [".karajan state", () => {}, ".karajan/moved.test.js", MOVED],
+    ])("leaves out an untracked %s file when checking weakened tests", async (_label, setup, target, content) => {
+      setup();
+      coderRuns(() => {
+        writeFileSync(join(repo, "tests/sum.test.js"), DROPPED);
+        mkdirSync(dirname(join(repo, target)), { recursive: true });
+        writeFileSync(join(repo, target), content);
+      });
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(false);
+      expect(process.exitCode).toBe(1);
+      expect(result.weakened).toEqual([expect.objectContaining({ kind: "test-weakened", file: "tests/sum.test.js" })]);
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("tests/sum.test.js:2 removes the assertion expect(sum(1, 2)).toBe(3);"));
+      expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
+    });
+
+    it("accepts a move to a new untracked test file while ignored, binary, .kj and .karajan untracked files are present", async () => {
+      writeFileSync(join(repo, ".gitignore"), "ignored.txt\n");
+      git("add", ".gitignore");
+      git("commit", "-q", "-m", "ignore");
+      coderRuns(() => {
+        writeFileSync(join(repo, "tests/sum.test.js"), DROPPED);
+        writeFileSync(join(repo, "tests/sum-extra.test.js"), MOVED);
+        writeFileSync(join(repo, "ignored.txt"), "MARKER_IGNORED_HU5926\n");
+        writeFileSync(join(repo, "fixture.bin"), Buffer.from([0, 1, 2]));
+        mkdirSync(join(repo, ".kj"), { recursive: true });
+        writeFileSync(join(repo, ".kj/scratch.test.js"), "expect(1).toBe(1);\n");
+        mkdirSync(join(repo, ".karajan"), { recursive: true });
+        writeFileSync(join(repo, ".karajan/scratch.test.js"), "expect(1).toBe(1);\n");
+      });
+      const result = await codeCommand({ task: "t", config: config(), logger });
+      expect(result.ok).toBe(true);
+      expect(result.weakened).toBeUndefined();
+      expect(process.exitCode).toBe(exitBefore);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
     });
   });
 });
