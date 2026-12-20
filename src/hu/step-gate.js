@@ -3,12 +3,13 @@
 import { execFileSync } from "node:child_process";
 import { baseBranchSource } from "../config/base-branch.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
-import { cardState, checkTransition } from "./card-flow.js";
+import { cardState, checkTransition, countingRef } from "./card-flow.js";
 import { describeNext, readPrState, testerContract } from "./next-command.js";
 
 const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const tryGit = (projectDir, args) => { try { return git(projectDir, args); } catch { return null; } };
-const refExists = (projectDir, ref) => tryGit(projectDir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) !== null;
+// HU-5895: a base is here when the local branch or origin/<base> is (the card counts from the latter when it exists).
+const refExists = (projectDir, ref) => countingRef(projectDir, ref) !== null;
 
 // No remote, no PR: there is nothing gh could find, so the card's PR is known to be none.
 const hasRemote = (projectDir) => git(projectDir, ["remote"]) !== "";
