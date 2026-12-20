@@ -93,7 +93,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
-const hu = (action, args, deps) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true }, deps });
+const hu = (action, args, deps) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ac: ["it works"] }, deps });
 
 describe("kj hu take", () => {
   it("on the local board the card ends running, reserved, with its trace", async () => {
@@ -110,7 +110,7 @@ describe("kj hu take", () => {
   it("names the replica and its board's MCP from the config", async () => {
     const local = { boardConfig: async () => ({ backend: "local" }), who: "me", skills: async () => ({ skills: [] }) };
     const config = { projectDir: dir, planning_game: { enabled: true } };
-    await huCommand({ config, action: "add", args: ["Login"], flags: { json: true, ref: "KJC-TSK-9" }, deps: local });
+    await huCommand({ config, action: "add", args: ["Login"], flags: { json: true, ac: ["it works"], ref: "KJC-TSK-9" }, deps: local });
     const r = await huCommand({ config, action: "take", args: ["HU-0001"], flags: { json: true }, deps: local });
     expect(r).toMatchObject({ replicaRef: "KJC-TSK-9", replicaMcp: "planning-game" });
   });

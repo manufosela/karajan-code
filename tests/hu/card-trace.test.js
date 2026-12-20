@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const local = { boardConfig: async () => ({ backend: "local" }), who: "dev", skills: async () => ({ skills: [] }) };
-const run = (action, args, deps = local) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true }, deps });
+const run = (action, args, deps = local) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ac: ["it works"] }, deps });
 const trace = () => fs.readFileSync(path.join(dir, CARDS_FILE), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
 describe("the card trace of kj hu", () => {

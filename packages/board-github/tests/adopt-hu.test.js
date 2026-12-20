@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { adoptHu, BoardRejectedError } from "../src/github-board.js";
 
 const REPO = "acme/app";
-const issue = (extra = {}) => ({ number: 187, state: "open", title: "Headings", body: "Fix the headings.\n\nSee docs.", labels: [{ name: "bug" }], ...extra });
+const issue = (extra = {}) => ({ number: 187, state: "open", title: "Headings", body: "Fix the headings.\n\n## Acceptance criteria\n- The headings match the docs\n\nSee docs.", labels: [{ name: "bug" }], ...extra });
 
 function fakeGh(apiAnswer) {
   const calls = [];
@@ -27,7 +27,7 @@ describe("adoptHu", () => {
     expect(await adoptHu({ repo: REPO, number: 187, run })).toMatchObject({ short_id: "HU-187", number: 187, status: "pending" });
     const args = edit();
     expect(args).toEqual(expect.arrayContaining(["187", "--add-label", "kj:hu", "--add-label", "kj:pending"]));
-    expect(args[args.indexOf("--body") + 1]).toBe("Fix the headings.\n\nSee docs.\n\n<!-- kj:hu -->");
+    expect(args[args.indexOf("--body") + 1]).toBe("Fix the headings.\n\n## Acceptance criteria\n- The headings match the docs\n\nSee docs.\n\n<!-- kj:hu -->");
     expect(calls.some((a) => a[0] === "issue" && a[1] === "create")).toBe(false);
   });
 
@@ -35,6 +35,7 @@ describe("adoptHu", () => {
     ["a pull request", issue({ pull_request: { url: "x" } }), /pull request/],
     ["a closed issue", issue({ state: "closed" }), /closed/],
     ["an issue that already is a card", issue({ labels: [{ name: "kj:hu" }] }), /already is a card/],
+    ["an issue with no acceptance criteria (HU-5906)", issue({ body: "Fix the headings.\n\nSee docs." }), /at least one acceptance criterion/],
   ])("refuses %s and touches nothing", async (_name, answer, why) => {
     const { run, edit } = fakeGh(answers(answer));
     await expect(adoptHu({ repo: REPO, number: 187, run })).rejects.toThrow(why);

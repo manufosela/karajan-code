@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-const hu = (action, args, { who, flags = {} } = {}) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ...flags }, deps: { who } });
+const hu = (action, args, { who, flags = {} } = {}) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ac: ["it works"], ...flags }, deps: { who } });
 const card = async () => (await hu("list", [])).find((h) => h.short_id === "TK-1");
 
 // KJC-TSK-1372 (#2853): kj hu start on the local board finds the card, opens its lane and claims it.

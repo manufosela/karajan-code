@@ -40,7 +40,7 @@ const moveSettled = (id, status, opts) =>
   move(id, status, opts).then((result) => ({ threw: false, result }), (err) => ({ threw: true, error: err.message }));
 
 async function seedLocalCard(id = "HU-7", status = "running") {
-  await huCommand({ config: { projectDir: repo }, action: "add", args: [`MARKER_CARD_${id}`], flags: { id, json: true }, deps: localDeps() });
+  await huCommand({ config: { projectDir: repo }, action: "add", args: [`MARKER_CARD_${id}`], flags: { id, json: true, ac: ["it works"] }, deps: localDeps() });
   if (status !== "pending") await move(id, status, { flags: { json: true } });
   clearOutput();
 }

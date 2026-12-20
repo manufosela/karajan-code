@@ -32,7 +32,7 @@ const initRepoWithCard = (tier, { redChecked = false } = {}) => {
   for (const c of [["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]]) git(...c);
   writeText(path.join(projectDir, "README.md"), "base\n");
   for (const c of [["add", "README.md"], ["commit", "-qm", "base"]]) git(...c);
-  const cardId = runKj(["hu", "add", "Test card", "--tier", tier]).stdout.match(/HU-\d+/)?.[0];
+  const cardId = runKj(["hu", "add", "Test card", "--ac", "it works", "--tier", tier]).stdout.match(/HU-\d+/)?.[0];
   git("checkout", "-qB", `feat/${cardId}-test`);
   // HU-5830: kj code --card runs once the tester's red is checked and nothing is written yet (state red_checked).
   const contract = path.join(projectDir, ".karajan", "harness", "test-contract", `${cardId}.json`);

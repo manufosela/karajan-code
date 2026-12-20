@@ -60,7 +60,7 @@ describe("governance flow on a real-shaped repo (KJC-TSK-1645)", () => {
   beforeAll(() => {
     r = makeGovernedRepo();
     // Card first, as a person adopting kj does: card-first judges every branch below.
-    card = /HU-\d+/.exec(r.kj("hu", "add", "Adopt kj in this repo").output)?.[0];
+    card = /HU-\d+/.exec(r.kj("hu", "add", "Adopt kj in this repo", "--ac", "kj governs this repo").output)?.[0];
   });
   afterAll(() => r?.cleanup());
 

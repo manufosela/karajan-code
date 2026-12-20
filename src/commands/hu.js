@@ -78,8 +78,15 @@ function linesOf(v) {
   return values.filter((s) => s != null && s !== "").flatMap((s) => String(s).split("\n")).map((s) => s.trim()).filter(Boolean);
 }
 
+// HU-5906: a card with no acceptance criterion is never created; checked before any board write.
+function assertHasCriteria(flags) {
+  if (linesOf(flags.ac).length + linesOf(flags.criteria).length > 0) return;
+  throw new Error("a card needs at least one acceptance criterion: kj hu add \"<story>\" --ac \"<criterion>\" (repeatable)");
+}
+
 /** KJC-TSK-1163: kj hu add on the shared board; the same no-duplicates rule, checked against the issues. */
 async function addToTeamBoard({ projectDir, key, title, flags, deps, emit }) {
+  assertHasCriteria(flags);
   if (flags.id) throw new Error(`--id is not used with the shared board: ${key.service} gives each HU its id`);
   let hu;
   let existing;
@@ -336,10 +343,10 @@ function dropNotebookOnDone(projectDir, id, status) {
 const workerOf = (projectDir) => readIdentity(projectDir)?.gh_user || effectiveGitEmail(projectDir) || null;
 
 /** HU-4285 (#4166): an existing GitHub issue becomes a card, not a twin; the gates see it at once through the mirror. */
-async function adoptAction({ projectDir, board, key, args, deps, emit }) {
+async function adoptAction({ projectDir, board, key, args, flags = {}, deps, emit }) {
   if (board.backend !== "github") throw new Error("kj hu adopt is for GitHub Issues boards: turn it on first with kj hu backend github");
   if (!/^[1-9]\d*$/.test(String(args[0] ?? ""))) throw new Error("usage: kj hu adopt <issue number>");
-  const card = await deps.manager.adopt(Number(args[0]));
+  const card = await deps.manager.adopt(Number(args[0]), { acceptanceCriteria: linesOf(flags.ac) });
   await (deps.writeMirror ?? writeTeamMirror)(projectDir, await deps.manager.list(), { repo: key.place, key });
   return emit({ ...card, board: key.name, repo: key.place }, `✓ HU adopted: ${card.short_id} (${card.status}) from ${key.describe(card)}`);
 }
@@ -423,7 +430,7 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
   // that account (GH_TOKEN pinned before the first one), whatever another session switches to.
   if (board.backend === "github") (deps.pinGhIdentity ?? pinGhIdentity)({ projectDir });
   const who = deps.who === undefined ? workerOf(projectDir) : deps.who;
-  if (action === "adopt") return adoptAction({ projectDir, board, key, args, deps, emit });
+  if (action === "adopt") return adoptAction({ projectDir, board, key, args, flags, deps, emit });
   if (action === "migrate") return migrateAction({ projectDir, board, flags, deps, emit, who });
   // KJC-TSK-1165 (TEAM-GH-D): moves made without network go first, once the manager answers.
   if (shared) await applyQueuedMoves({ projectDir, key, deps });
@@ -551,6 +558,7 @@ async function addAction({ projectDir, board, args, flags, deps, emit, externalB
   if (!title || !title.trim()) throw new Error("kj hu add requires a title: kj hu add \"<story>\"");
   // KJC-TSK-1163 (ADR 0025): with the shared board on, the HU is an issue and GitHub gives its id.
   if (board.backend !== "local") return addToTeamBoard({ projectDir, key: boardKey(board), title, flags, deps, emit });
+  assertHasCriteria(flags);
   await refuseDuplicateTitle(projectDir, title);
   const plan = await backlogPlan(projectDir);
   assertAddFlags(plan, flags);
@@ -578,7 +586,6 @@ async function addAction({ projectDir, board, args, flags, deps, emit, externalB
     console.log(`→ replicate it in ${externalBoard} through your agent's MCP/tools and link both: kj hu add ... --ref <id in ${externalBoard}>`);
   }
   const missing = [];
-  if (hu.acceptance_criteria.length === 0) missing.push("acceptance criteria (--ac \"...\")");
   if (hu.acceptance_tests.length === 0) missing.push("tests (--tests \"...\")");
   if (missing.length > 0) {
     console.warn(`⚠ incomplete spec — kj run's spec review will flag it. Missing: ${missing.join(", ")}`);

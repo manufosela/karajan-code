@@ -12,7 +12,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
-const hu = (action, args, deps) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true }, deps });
+const hu = (action, args, deps) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ac: ["it works"] }, deps });
 const traced = () => fs.readFileSync(path.join(dir, ".karajan/traces/cards.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l))
   .filter((t) => t.action === "move").map((t) => t.status);
 

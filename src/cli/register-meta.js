@@ -378,6 +378,7 @@ export function registerMeta(program, { pkgVersion }) {
     });
   hu.command("adopt <number>")
     .description("Turn an existing GitHub issue into a card (shared GitHub board only), without creating a twin")
+    .option("--ac <criterion>", "Acceptance criterion, added to those in the issue's body (repeatable; required when it has none)", (v, acc) => [...acc, v], [])
     .option("--json", "Machine-readable output")
     .action(async (number, flags) => {
       await withConfig(pkgVersion, "hu", flags, async ({ config }) => {

@@ -16,7 +16,7 @@ const cfg = () => ({ projectDir: dir });
 
 describe("kj hu", () => {
   it("add creates the brain-backlog plan and a pending HU visible in list", async () => {
-    const added = await huCommand({ config: cfg(), action: "add", args: ["Login with magic link"], flags: { json: true, id: "AUTH-1" } });
+    const added = await huCommand({ config: cfg(), action: "add", args: ["Login with magic link"], flags: { json: true, ac: ["it works"], id: "AUTH-1" } });
     expect(added.status).toBe("pending");
     const rows = await huCommand({ config: cfg(), action: "list", flags: { json: true } });
     expect(rows).toHaveLength(1);
@@ -24,7 +24,7 @@ describe("kj hu", () => {
   });
 
   it("move accepts short_id and validates statuses", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["Thing"], flags: { json: true, id: "TK-1" } });
+    await huCommand({ config: cfg(), action: "add", args: ["Thing"], flags: { json: true, ac: ["it works"], id: "TK-1" } });
     const moved = await huCommand({ config: cfg(), action: "move", args: ["TK-1", "running"], flags: { json: true } });
     expect(moved.status).toBe("running");
     await expect(huCommand({ config: cfg(), action: "move", args: ["TK-1", "flying"], flags: {} }))
@@ -37,8 +37,8 @@ describe("kj hu", () => {
   // fires at the moment of the deviation: a SECOND concurrent task should
   // live in its own lane.
   it("moving a second HU to running nudges towards kj worktree start", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["Primera"], flags: { json: true, id: "TK-3" } });
-    await huCommand({ config: cfg(), action: "add", args: ["Segunda"], flags: { json: true, id: "TK-4" } });
+    await huCommand({ config: cfg(), action: "add", args: ["Primera"], flags: { json: true, ac: ["it works"], id: "TK-3" } });
+    await huCommand({ config: cfg(), action: "add", args: ["Segunda"], flags: { json: true, ac: ["it works"], id: "TK-4" } });
     await huCommand({ config: cfg(), action: "move", args: ["TK-3", "running"], flags: { json: true } });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -58,7 +58,7 @@ describe("kj hu", () => {
   it("move with an ambiguous ref across plans errors instead of guessing", async () => {
     const { savePlan } = await import("../../src/plan/plan-store.js");
     const { generatePlanId } = await import("../../src/plan/plan-id.js");
-    await huCommand({ config: cfg(), action: "add", args: ["A"], flags: { json: true, id: "DUP-1" } });
+    await huCommand({ config: cfg(), action: "add", args: ["A"], flags: { json: true, ac: ["it works"], id: "DUP-1" } });
     await savePlan(dir, {
       version: 2, planId: generatePlanId(), name: "other", task: "t", status: "ready",
       hus: [{ id: "hu_other_001", short_id: "DUP-1", title: "B", status: "pending" }],
@@ -74,7 +74,7 @@ describe("kj hu", () => {
   // KJC-TSK-0661 (Jorge's friction): every HU carries provenance — who
   // created it, when, from which plan — and the list surfaces it.
   it("add stamps created_by and list exposes provenance + next-action hint", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["Traced"], flags: { json: true, id: "TR-1" } });
+    await huCommand({ config: cfg(), action: "add", args: ["Traced"], flags: { json: true, ac: ["it works"], id: "TR-1" } });
     const rows = await huCommand({ config: cfg(), action: "list", flags: { json: true } });
     expect(rows[0].plan).toBe("brain-backlog");
     expect(typeof rows[0].created_by).toBe("string");
@@ -93,8 +93,8 @@ describe("kj hu", () => {
   // KJC-TSK-0669 (Jorge's dashboard fights): cards are permanent — the
   // delete-and-recreate "fix" is refused with the norm spelled out.
   it("add with an existing short_id refuses and teaches the norm", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["First"], flags: { json: true, id: "DUP-9" } });
-    await expect(huCommand({ config: cfg(), action: "add", args: ["Again"], flags: { json: true, id: "DUP-9" } }))
+    await huCommand({ config: cfg(), action: "add", args: ["First"], flags: { json: true, ac: ["it works"], id: "DUP-9" } });
+    await expect(huCommand({ config: cfg(), action: "add", args: ["Again"], flags: { json: true, ac: ["it works"], id: "DUP-9" } }))
       .rejects.toThrow(/never deleted or recreated[\s\S]*kj hu move DUP-9/);
     const rows = await huCommand({ config: cfg(), action: "list", flags: { json: true } });
     expect(rows.filter((r) => r.short_id === "DUP-9")).toHaveLength(1);
@@ -111,15 +111,15 @@ describe("kj hu", () => {
       hus: [{ id: "hu_plan_002", short_id: "BB-002", title: "Wire the toolgate monorepo scanner", status: "pending" }],
       createdAt: new Date().toISOString(),
     });
-    await expect(huCommand({ config: cfg(), action: "add", args: ["Wire the toolgate: monorepo scanner!"], flags: {} }))
+    await expect(huCommand({ config: cfg(), action: "add", args: ["Wire the toolgate: monorepo scanner!"], flags: { ac: ["it works"] } }))
       .rejects.toThrow(/already exists.*toolgate-phase-1|toolgate-phase-1.*already exists/s);
   });
 
   it("add warns (but creates) on a very similar title, listing the candidates", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["Add retry logic to the webhook dispatcher"], flags: { json: true, id: "WH-1" } });
+    await huCommand({ config: cfg(), action: "add", args: ["Add retry logic to the webhook dispatcher"], flags: { json: true, ac: ["it works"], id: "WH-1" } });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const added = await huCommand({ config: cfg(), action: "add", args: ["Add retry logic to webhook dispatcher queue"], flags: { json: true } });
+      const added = await huCommand({ config: cfg(), action: "add", args: ["Add retry logic to webhook dispatcher queue"], flags: { json: true, ac: ["it works"] } });
       expect(added.status).toBe("pending");
       expect(warn.mock.calls.flat().join("\n")).toMatch(/WH-1/);
     } finally {
@@ -128,9 +128,9 @@ describe("kj hu", () => {
   });
 
   it("a skipped HU does not block reusing its title", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["Rebuild the login form"], flags: { json: true, id: "LF-1" } });
+    await huCommand({ config: cfg(), action: "add", args: ["Rebuild the login form"], flags: { json: true, ac: ["it works"], id: "LF-1" } });
     await huCommand({ config: cfg(), action: "move", args: ["LF-1", "skipped"], flags: { json: true } });
-    const added = await huCommand({ config: cfg(), action: "add", args: ["Rebuild the login form"], flags: { json: true } });
+    const added = await huCommand({ config: cfg(), action: "add", args: ["Rebuild the login form"], flags: { json: true, ac: ["it works"] } });
     expect(added.status).toBe("pending");
   });
 
@@ -147,20 +147,21 @@ describe("kj hu", () => {
     expect(added.task_type).toBe("sw");
   });
 
+  // HU-5906: a card without criteria is refused (tests/hu/hu-ac-required.test.js); its tests can still be missing.
   it("add warns about what is missing for a complete spec", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      await huCommand({ config: cfg(), action: "add", args: ["Bare title"], flags: { json: true } });
+      await huCommand({ config: cfg(), action: "add", args: ["Bare title"], flags: { json: true, ac: ["it works"] } });
       const out = warn.mock.calls.flat().join("\n");
-      expect(out).toMatch(/acceptance criteria/i);
-      expect(out).toMatch(/--ac/);
+      expect(out).toMatch(/incomplete spec/);
+      expect(out).toMatch(/Missing: tests \(--tests/);
     } finally {
       warn.mockRestore();
     }
   });
 
   it("add rejects an unknown --task-type", async () => {
-    await expect(huCommand({ config: cfg(), action: "add", args: ["X"], flags: { taskType: "banana" } }))
+    await expect(huCommand({ config: cfg(), action: "add", args: ["X"], flags: { ac: ["it works"], taskType: "banana" } }))
       .rejects.toThrow(/task-type/);
   });
 
@@ -168,7 +169,7 @@ describe("kj hu", () => {
   // external tracker it coexists, each card pointing at its replica there.
   it("add and move work with an external board, and --ref links the replica", async () => {
     const external = { projectDir: dir, state_backend: "external", board: { name: "Linear" } };
-    const added = await huCommand({ config: external, action: "add", args: ["X"], flags: { json: true, ref: "LIN-42" } });
+    const added = await huCommand({ config: external, action: "add", args: ["X"], flags: { json: true, ac: ["it works"], ref: "LIN-42" } });
     expect(added.external_ref).toBe("LIN-42");
     await huCommand({ config: external, action: "move", args: [added.id, "running"], flags: { json: true } });
     const rows = await huCommand({ config: external, action: "list", flags: { json: true } });
@@ -179,14 +180,14 @@ describe("kj hu", () => {
     const external = { projectDir: dir, state_backend: "external", board: { name: "Linear" } };
     const logs = [];
     const spy = vi.spyOn(console, "log").mockImplementation((m) => logs.push(String(m)));
-    try { await huCommand({ config: external, action: "add", args: ["Y"], flags: {} }); }
+    try { await huCommand({ config: external, action: "add", args: ["Y"], flags: { ac: ["it works"] } }); }
     finally { spy.mockRestore(); }
     expect(logs.join("\n")).toMatch(/Linear[\s\S]*--ref/);
   });
 
   it("second add reuses the same backlog plan", async () => {
-    await huCommand({ config: cfg(), action: "add", args: ["A"], flags: { json: true } });
-    await huCommand({ config: cfg(), action: "add", args: ["B"], flags: { json: true } });
+    await huCommand({ config: cfg(), action: "add", args: ["A"], flags: { json: true, ac: ["it works"] } });
+    await huCommand({ config: cfg(), action: "add", args: ["B"], flags: { json: true, ac: ["it works"] } });
     const rows = await huCommand({ config: cfg(), action: "list", flags: { json: true } });
     expect(new Set(rows.map((r) => r.plan)).size).toBe(1);
   });

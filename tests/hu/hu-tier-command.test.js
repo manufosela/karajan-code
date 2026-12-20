@@ -16,7 +16,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const local = { boardConfig: async () => ({ backend: "local" }) };
-const hu = (action, args, deps = local) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true }, deps });
+const hu = (action, args, deps = local) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ac: ["it works"] }, deps });
 
 describe("tierOfHu", () => {
   it("reads the tier as the local board keeps it, as a manager gives it, or none", () => {
@@ -31,7 +31,7 @@ describe("kj hu tier", () => {
   it("says the tier of a local card, and null for one planned without it", async () => {
     const tiered = await hu("add", ["Fix the footer"], local).then(() => null);
     expect(tiered).toBeNull();
-    await huCommand({ config: { projectDir: dir }, action: "add", args: ["Add a page"], flags: { json: true, tier: "standard" }, deps: local });
+    await huCommand({ config: { projectDir: dir }, action: "add", args: ["Add a page"], flags: { json: true, ac: ["it works"], tier: "standard" }, deps: local });
     expect(await hu("tier", ["HU-0002"])).toMatchObject({ id: "HU-0002", tier: "standard" });
     expect(await hu("tier", ["HU-0001"])).toMatchObject({ id: "HU-0001", tier: null });
   });
