@@ -1,10 +1,12 @@
 // HU-5834 (ADR 0087): each transition of the card's table moves the card on the boards the project uses (its configured
 // board, the Planning Game when chosen, the HU Board only when there is no other); what fails is a warning naming the board.
 import { execFileSync } from "node:child_process";
-import { listPlans, loadPlan, savePlan } from "../plan/plan-store.js";
+import { findHuToMove } from "../commands/hu.js";
+import { savePlan } from "../plan/plan-store.js";
 import { refInBranch } from "../review/card-first.js";
 import { BOARD_FILE, isLegacyLocal, readBoardConfig } from "./board-config.js";
 import { CARD_STATES, cardState } from "./card-flow.js";
+import { pinGhIdentity } from "./gh-identity.js";
 import { loadManager } from "./managers/index.js";
 import { ghRun } from "./next-command.js";
 import { gateBase } from "./step-gate.js";
@@ -59,16 +61,16 @@ function missedOn(board, meta, gaps) {
   return board.statusOnly ? ["its commits and PR (its manager takes only the status)"] : gaps;
 }
 
+/** HU-5904: the card kj hu move picks (its canonical id before a short id that repeats it); false when no plan holds it. */
 async function moveOnHuBoard(projectDir, id, status, meta) {
-  for (const { planId } of await listPlans(projectDir)) {
-    const plan = await loadPlan(projectDir, planId);
-    const hu = (plan.hus ?? []).find((h) => h.short_id === id || h.id === id);
-    if (!hu) continue;
-    Object.assign(hu, { status, card_state: meta.state }, meta.pr && { pr: meta.pr }, meta.commits && { commits: meta.commits });
-    await savePlan(projectDir, plan);
-    return true;
-  }
-  return false;
+  const found = await findHuToMove(projectDir, id).catch((err) => {
+    if (/not found/.test(err.message)) { return null; }
+    throw err;
+  });
+  if (!found) return false;
+  Object.assign(found.hu, { status, card_state: meta.state }, meta.pr && { pr: meta.pr }, meta.commits && { commits: meta.commits });
+  await savePlan(projectDir, found.plan);
+  return true;
 }
 
 /** The Planning Game moves through its manager, which kj does not have yet (KJC-TSK-1417, ADR 0029): until then, by hand. */
@@ -79,12 +81,23 @@ export async function resolveActiveBoards({ projectDir, cardId = null, config = 
   const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);
   const huBoard = { kind: "hu-board", move: (id, status, meta) => moveOnHuBoard(projectDir, id, status, meta) };
   // statusOnly: a manager of the story contract takes move(id, status), a merged card's commits and PR do not reach it.
-  const shared = { kind: board.backend, statusOnly: true, move: async (...args) => (await (deps.loadManager ?? loadManager)(board, { projectDir })).move(...args) };
+  const shared = { kind: board.backend, statusOnly: true, move: async (...args) => {
+    // HU-5904: the write goes out as the clone's declared GitHub account, not the active one; a failed pin throws, a warning.
+    if (board.backend === "github") (deps.pinGhIdentity ?? pinGhIdentity)({ projectDir });
+    return (await (deps.loadManager ?? loadManager)(board, { projectDir })).move(...args);
+  } };
   const active = [];
   // A legacy local card (HU-0104) stays on the HU Board as kj hu routes it: the shared board would read it as issue #104.
   if (board.backend !== "local") active.push(isLegacyLocal(cardId) ? huBoard : shared);
   if (planningGameChosen(config)) active.push(planningGameBoard(deps.planningGame));
   return active.length ? active : [huBoard];
+}
+
+/** HU-5904: a local card id that several plans hold moves nothing, as kj hu move refuses it; the message names the candidates. */
+async function ambiguityOf(projectDir, cardId, boards) {
+  if (!boards.some((b) => b.kind === "hu-board")) return null;
+  try { await findHuToMove(projectDir, cardId); } catch (err) { return /ambiguous/.test(err.message) ? err.message : null; }
+  return null;
 }
 
 /** Moves the card on each board: a board that fails, or what it misses of a merged card, is a warning naming it. */
@@ -120,6 +133,8 @@ export async function syncCardBoard({ projectDir, cardId, state, base, pr = null
     warn(`${names} did not move ${cardId}: ${reason(err)}`);
     return { status: null, warnings, blocked: false };
   }
+  const ambiguous = await ambiguityOf(projectDir, cardId, boards);
+  if (ambiguous) { warn(`${names} did not move ${cardId}: ${ambiguous}`); return { status: null, warnings, blocked: false }; }
   const status = boardStatusFor(card.state);
   const { meta, gaps: unread } = recordOf({ projectDir, config, ...card });
   await moveOnBoards(boards, { cardId, status, meta, gaps: [...gaps, ...unread], logger, warn });
