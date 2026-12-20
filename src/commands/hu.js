@@ -595,7 +595,7 @@ async function addAction({ projectDir, board, args, flags, deps, emit, externalB
  * fall back to short_id matches — which can repeat between plans, so
  * silently moving the first hit could move the wrong card.
  */
-async function findHuToMove(projectDir, ref) {
+export async function findHuToMove(projectDir, ref) {
   const byId = [];
   const byShort = [];
   const running = [];
