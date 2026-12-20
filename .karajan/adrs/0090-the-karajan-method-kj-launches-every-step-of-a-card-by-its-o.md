@@ -1,6 +1,6 @@
 # The Karajan method: kj launches every step of a card by its outcome; the host only passes context and watches
 
-Status: proposed
+Status: accepted
 Date: 2026-12-20
 
 ## Context
