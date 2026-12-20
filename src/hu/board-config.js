@@ -13,6 +13,8 @@ import { isPersonalMode } from "../harden/personal-mode.js";
 import { parseAllow } from "./managers/allowlist.js";
 
 export const BOARD_FILE = ".karajan/board.yml";
+// KJC-BUG-0392: a zero-padded id (HU-0104) is a local HU from before the shared board: it stays local.
+export const isLegacyLocal = (ref) => /^HU-0\d+$/i.test(String(ref ?? ""));
 const BACKENDS = ["github", "linear", "local"];
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 // board.yml is versioned: a key that looks like a credential never belongs in it (ADR 0032).

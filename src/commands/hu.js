@@ -13,7 +13,7 @@ import { detectHostAgent } from "../utils/agent-detect.js";
 import { readIdentity } from "../identity/store.js";
 import { effectiveGitEmail } from "../identity/detect.js";
 import { roleSkills } from "../skills/role-skills.js";
-import { readBoardConfig, setBoardBackend } from "../hu/board-config.js";
+import { isLegacyLocal, readBoardConfig, setBoardBackend } from "../hu/board-config.js";
 import { ensureLinearClientId } from "../hu/linear-client-id.js";
 import { isOffline } from "../hu/board-errors.js";
 import { loadManager } from "../hu/managers/index.js";
@@ -343,9 +343,6 @@ async function adoptAction({ projectDir, board, key, args, deps, emit }) {
   await (deps.writeMirror ?? writeTeamMirror)(projectDir, await deps.manager.list(), { repo: key.place, key });
   return emit({ ...card, board: key.name, repo: key.place }, `✓ HU adopted: ${card.short_id} (${card.status}) from ${key.describe(card)}`);
 }
-
-// KJC-BUG-0392: a zero-padded id (HU-0104) is a local HU from before the shared board: it stays local.
-const isLegacyLocal = (ref) => /^HU-0\d+$/i.test(String(ref ?? ""));
 
 // HU-5428: a ref stays on the local board, even with the shared one on, when it is a legacy id or one
 // the shared board's manager does not recognize as its own (a local card's canonical id).

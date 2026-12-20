@@ -2,7 +2,8 @@
 // board, the Planning Game when chosen, the HU Board only when there is no other); what fails is a warning naming the board.
 import { execFileSync } from "node:child_process";
 import { listPlans, loadPlan, savePlan } from "../plan/plan-store.js";
-import { BOARD_FILE, readBoardConfig } from "./board-config.js";
+import { refInBranch } from "../review/card-first.js";
+import { BOARD_FILE, isLegacyLocal, readBoardConfig } from "./board-config.js";
 import { CARD_STATES, cardState } from "./card-flow.js";
 import { loadManager } from "./managers/index.js";
 import { ghRun } from "./next-command.js";
@@ -74,15 +75,16 @@ async function moveOnHuBoard(projectDir, id, status, meta) {
 const planningGameBoard = (manager) => (manager ? { kind: "planning-game", move: (...args) => manager.move(...args) } : { kind: "planning-game", byHand: true });
 
 /** The boards a transition moves: the configured one, Planning Game when chosen, the HU Board only when none of them. */
-export async function resolveActiveBoards({ projectDir, config = {}, deps = {} }) {
+export async function resolveActiveBoards({ projectDir, cardId = null, config = {}, deps = {} }) {
   const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);
+  const huBoard = { kind: "hu-board", move: (id, status, meta) => moveOnHuBoard(projectDir, id, status, meta) };
+  // statusOnly: a manager of the story contract takes move(id, status), a merged card's commits and PR do not reach it.
+  const shared = { kind: board.backend, statusOnly: true, move: async (...args) => (await (deps.loadManager ?? loadManager)(board, { projectDir })).move(...args) };
   const active = [];
-  if (board.backend !== "local") {
-    // statusOnly: a manager of the story contract takes move(id, status), a merged card's commits and PR do not reach it.
-    active.push({ kind: board.backend, statusOnly: true, move: async (...args) => (await (deps.loadManager ?? loadManager)(board, { projectDir })).move(...args) });
-  }
+  // A legacy local card (HU-0104) stays on the HU Board as kj hu routes it: the shared board would read it as issue #104.
+  if (board.backend !== "local") active.push(isLegacyLocal(cardId) ? huBoard : shared);
   if (planningGameChosen(config)) active.push(planningGameBoard(deps.planningGame));
-  return active.length ? active : [{ kind: "hu-board", move: (id, status, meta) => moveOnHuBoard(projectDir, id, status, meta) }];
+  return active.length ? active : [huBoard];
 }
 
 /** Moves the card on each board: a board that fails, or what it misses of a merged card, is a warning naming it. */
@@ -101,7 +103,7 @@ async function moveOnBoards(boards, { cardId, status, meta, gaps, logger, warn }
 
 /**
  * Moves the card to its state's status on every active board, a merged one with its commits and PR where the board keeps
- * them. `read` gives the card ({ state, base, pr, commits }) when the caller has not read it; `gaps`, what the caller could not
+ * them. `read(boards)` gives the card ({ state, base, pr, commits }) when the caller has not read it; `gaps`, what the caller could not
  * read. Nothing fails the step: a board, its board.yml or a card kj cannot read is a warning naming the board.
  */
 export async function syncCardBoard({ projectDir, cardId, state, base, pr = null, commits = null, config = {}, logger, deps = {}, gaps = [], read = () => ({ state, base, pr, commits }) }) {
@@ -111,9 +113,9 @@ export async function syncCardBoard({ projectDir, cardId, state, base, pr = null
   let boards;
   let card;
   try {
-    boards = await resolveActiveBoards({ projectDir, config, deps });
+    boards = await resolveActiveBoards({ projectDir, cardId, config, deps });
     names = boards.map(nameOf).join(" and ");
-    card = await read();
+    card = await read(boards);
   } catch (err) {
     warn(`${names} did not move ${cardId}: ${reason(err)}`);
     return { status: null, warnings, blocked: false };
@@ -127,25 +129,39 @@ export async function syncCardBoard({ projectDir, cardId, state, base, pr = null
 // GitHub cuts a long headline with "…" and carries the rest at the start of the body: the subject is both halves.
 const subjectOf = ({ messageHeadline: head = "", messageBody: body = "" }) => (head.endsWith("…") && body.startsWith("…") ? head.slice(0, -1) + body.slice(1).split("\n")[0] : head);
 
-/** The merged PR as gh gives it: its url, when it merged and its own commits, which hold even once the base pulled them. */
+/** The merged PR as gh gives it: its url, when it merged, its own commits (they hold once the base pulled them) and its text. */
 async function readMergedPr({ projectDir, pr, runGh }) {
-  const view = JSON.parse(await (runGh ?? ghRun(projectDir))(["pr", "view", String(pr.number), "--json", "url,mergedAt,commits"]));
+  const view = JSON.parse(await (runGh ?? ghRun(projectDir))(["pr", "view", String(pr.number), "--json", "url,mergedAt,commits,title,body"]));
   if (!view.url) throw new Error("gh pr view gave no url");
   const commits = (view.commits ?? []).map((c) => ({ hash: c.oid, message: subjectOf(c), date: c.authoredDate, author: c.authors?.[0]?.name }));
-  return { pr: { ...pr, url: view.url, mergedAt: view.mergedAt }, commits };
+  return { pr: { ...pr, url: view.url, mergedAt: view.mergedAt }, commits, text: [view.title, view.body] };
 }
 
-/** kj next found the card's PR merged: the card is done with its commits and PR, whoever merged it. Returns the warnings. */
+// The refs a body closes with a GitHub closing keyword ("Closes ENG-42", "fixed: #104"): a card it only mentions, it does not close.
+const closedIn = (body) => [...String(body ?? "").matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(#?[\w-]+)/gi)].map((m) => m[1].toLowerCase());
+
+/** The PR kj next reads is the branch's: the card is its own when the branch or the PR's title names it, or its body closes it. */
+function assertNamesCard({ projectDir, cardId, pr, text: [title, body], onGithub }) {
+  const branch = git(projectDir, ["rev-parse", "--abbrev-ref", "HEAD"]).trim();
+  const issue = onGithub && /^HU-([1-9]\d*)$/i.exec(cardId)?.[1]; // its GitHub issue: "Closes #104" closes HU-104
+  const closes = (ref) => ref === String(cardId).toLowerCase() || (issue && ref === `#${issue}`);
+  if ([branch, title].some((t) => refInBranch(cardId, String(t ?? "").toLowerCase())) || closedIn(body).some(closes)) return;
+  throw new Error(`kj could not tie it to the branch ${branch} or to its merged PR #${pr.number}`);
+}
+
+/** kj next found the branch's PR merged: the card it names is done with its commits and PR, whoever merged it; another one stays. Returns the warnings. */
 export async function syncMerged({ projectDir, cardId, base, pr, config, runGh }) {
   const gaps = [];
-  let merged = { pr, commits: null };
+  let merged = { pr, commits: null, text: [] };
   try {
     merged = await readMergedPr({ projectDir, pr, runGh });
     if (!merged.commits.length) gaps.push("the commits of its PR (gh pr view gave none)");
   } catch (err) {
     gaps.push(`the url and commits of its PR (${reason(err)})`);
   }
-  return (await syncCardBoard({ projectDir, cardId, state: "merged", base, ...merged, config, logger: { warn: () => {} }, gaps })).warnings;
+  const { text, ...card } = merged;
+  const read = (boards) => { assertNamesCard({ projectDir, cardId, pr, text, onGithub: boards.some((b) => b.kind === "github") }); return { state: "merged", base, ...card }; };
+  return (await syncCardBoard({ projectDir, cardId, config, logger: { warn: () => {} }, gaps, read })).warnings;
 }
 
 /** After a step: the card's state on the base the step gate counts from, read from the config as loaded (its explicit base kept). */

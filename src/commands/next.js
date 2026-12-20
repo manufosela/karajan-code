@@ -1,6 +1,6 @@
 /**
- * HU-5829: `kj next --card <id>`: the card's state and the one command that comes next. It only reads what kj
- * recorded (card-flow.js) and the PR of the branch (gh pr view): it starts no agent and changes nothing.
+ * HU-5829: `kj next --card <id>`: the card's state and the one command that comes next. It reads what kj recorded
+ * (card-flow.js) and the PR of the branch (gh pr view) and starts no agent; it writes only a merged card's boards (HU-5834).
  */
 import { baseBranchFrom } from "../config/base-branch.js";
 import { cardState } from "../hu/card-flow.js";
