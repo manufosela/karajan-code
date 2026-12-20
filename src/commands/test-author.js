@@ -22,7 +22,7 @@ import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines, testHome, vitestRunner } from "../test/red-check.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
-import { contractDrift, readContract } from "../test/contract.js";
+import { contractDrift, insideProject, readContract } from "../test/contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
@@ -77,6 +77,8 @@ async function retryInput({ projectDir, cardId, taskFile, drop = [] }) { // HU-5
   const recorded = contract.files.map((f) => f.path);
   const unknown = drop.filter((p) => !recorded.includes(p));
   if (unknown.length) return { error: `--drop names files that are not in the tester's contract: ${unknown.join(", ")}` };
+  const outside = drop.filter((p) => !insideProject(p)); // kj deletes the dropped files from its red-check copy too: never a path out of it
+  if (outside.length) return { error: `--drop names paths outside the project: ${outside.join(", ")}` };
   if (drop.length && drop.length >= recorded.length) return { error: "--drop would leave no file in the tester's contract: nothing to record" };
   const drift = contractDrift(projectDir, { ...contract, files: contract.files.filter((f) => !drop.includes(f.path)) });
   if (drift.length) return { error: `the tester's tests changed since kj test recorded them: ${drift.join(", ")}. Restore them, then run kj test --card ${cardId} --retry` };
@@ -95,7 +97,7 @@ async function retryRun({ projectDir, base, changed, contract, drop = [], logger
   const refused = paths.filter((p) => !isTestFile(p) || !fs.existsSync(join(projectDir, p)));
   if (refused.length) return { error: `the tester touched non-test files or deleted tests, nothing recorded: ${refused.join(", ")}` };
   const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
-  return worked ? redAndUnchanged({ projectDir, base, paths, logger, deps, inHeadCopy: true }) : { error: "the tester changed no test, nothing recorded" };
+  return worked ? redAndUnchanged({ projectDir, base, paths, drop, logger, deps, inHeadCopy: true }) : { error: "the tester changed no test, nothing recorded" };
 }
 async function firstRun({ projectDir, base, logger, deps }) { // the tree was clean: every change since base is the tester's
   const changes = treeChanges(projectDir, base);
@@ -105,18 +107,19 @@ async function firstRun({ projectDir, base, logger, deps }) { // the tree was cl
   if (deleted.length) return { error: `the tester deleted test files, nothing recorded: ${deleted.join(", ")}` };
   return changes.length ? redAndUnchanged({ projectDir, base, paths: changes.map((c) => c.path), logger, deps }) : { error: "the tester wrote no test, nothing recorded" };
 }
-async function redAndUnchanged({ projectDir, base, paths, logger, deps, inHeadCopy = false }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing
+async function redAndUnchanged({ projectDir, base, paths, drop = [], logger, deps, inHeadCopy = false }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing
   const files = paths.map((path) => ({ path, sha256: sha256Of(join(projectDir, path)) })); // each file as it is on disk now, never an old hash
-  const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base, paths, logger, deps }) : checkRed({ projectDir, paths, logger, deps })));
+  const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base, paths, drop, logger, deps }) : checkRed({ projectDir, paths, logger, deps })));
   if (red.error) return red;
   const all = [...new Set([...(red.copyChanged ?? []), ...changed])].toSorted();
   return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files };
 }
-async function redInHeadCopy({ projectDir, base, paths, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made), with only its files copied over, always removed
+async function redInHeadCopy({ projectDir, base, paths, drop, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made), with only its files copied over, always removed
   const [wt, git] = [fs.mkdtempSync(join(os.tmpdir(), "kj-red-head-")), (args) => spawnSync("git", args, { cwd: projectDir, encoding: "utf8" })];
   try {
     const added = git(["worktree", "add", "--detach", wt, base]);
     if (added.status !== 0) return { error: `could not make the temporary copy of ${base}: ${added.stderr}` };
+    for (const p of drop) fs.rmSync(join(wt, p), { force: true }); // HU-5916: the copy matches the tree, so a dropped file the commit has is gone from it too
     for (const p of paths) { fs.mkdirSync(dirname(join(wt, p)), { recursive: true }); fs.copyFileSync(join(projectDir, p), join(wt, p)); }
     const why = linkModules({ projectDir, wt, homes: Object.keys(byTestHome(projectDir, paths)) });
     if (why) return unverified(logger, why);

@@ -4,7 +4,8 @@ import fs from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
 
 const contractFile = (projectDir, cardId) => join(projectDir, ".karajan", "harness", "test-contract", `${cardId}.json`);
-const insideProject = (path) => typeof path === "string" && path !== "" && !isAbsolute(path) && !normalize(path).startsWith("..");
+/** A contract path kj can trust: a non-empty relative path that stays inside the project. */
+export const insideProject = (path) => typeof path === "string" && path !== "" && !isAbsolute(path) && !normalize(path).startsWith("..");
 
 /** The card's contract as kj test wrote it; null when there is none. A contract kj cannot read throws. */
 export function readContract(projectDir, cardId) {
