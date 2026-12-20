@@ -108,6 +108,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .requiredOption("--card <ref>", "Card/HU whose acceptance criteria the tests encode")
     .option("--retry", "Dirty tree: send the last rejected review's findings on the tester's files back to the tester")
     .option("--task-file <path>", "With --retry: a file with the findings, instead of the last review's")
+    .option("--drop <path>", "With --retry: a contract file that moves to another card; the tester deletes it and kj records the contract without it", (v, prev = []) => [...prev, v])
     .option("--brief", "For the agent that orchestrates: no live stream")
     .option("--base <branch>", BASE_HELP)
     .action(async (flags) => withConfig(pkgVersion, "test", flags, ({ config, logger }) => testAuthorCommand({ config, logger, flags })));

@@ -41,13 +41,15 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   const projectDir = config?.projectDir || process.cwd();
   const card = await d.resolveCardContext({ projectDir, ref: flags.card || null });
   if (!/^[\w-]+$/.test(card?.huId ?? "")) return refuse(logger, `not a card id kj can name a file after: ${card?.huId}`);
+  const drop = [flags.drop ?? []].flat(); // HU-5916: one path, or the several of a repeated --drop
+  if (drop.length && !flags.retry) return refuse(logger, "--drop only works with --retry: it drops a contract file that moves to another card");
   // HU-5830 (ADR 0087): only a step legal from the card's state runs; a refusal names the next one.
   const gate = await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "test_retry" : "test", base: flags.base, config });
   if (!gate.legal) return refuse(logger, gate.reason);
   if (gate.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
   if (!flags.retry && !treeIsClean(projectDir)) return refuse(logger, "kj test needs a clean tree: commit or set aside your changes first"); // HU-5466: a retry works on the coder's dirty tree
   if (!card.acceptanceTests?.length) return refuse(logger, "the card has no acceptance criteria: write them first");
-  const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile }) : null;
+  const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile, drop }) : null;
   if (prior?.error) return refuse(logger, prior.error);
   const tester = resolveTester(config);
   if (tester.refused) return refuse(logger, `${tester.refused}: set roles.tester.provider (and model) to an agent other than the coder`);
@@ -62,24 +64,34 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
     if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`);
     const ranBy = result.provider ?? tester.provider;
     if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`);
-    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, logger, deps: d }) : await firstRun({ projectDir, base, logger, deps: d });
+    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drop, logger, deps: d }) : await firstRun({ projectDir, base, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error);
     recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString() } });
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     return recorded;
   } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
 }
-async function retryInput({ projectDir, cardId, taskFile }) { // HU-5466: the contract as kj recorded it, with the last rejected review's findings on its files or the --task-file text
+async function retryInput({ projectDir, cardId, taskFile, drop = [] }) { // HU-5466: the contract as kj recorded it, with the last rejected review's findings on its files or the --task-file text; HU-5916: --drop paths leave the contract
   const contract = readContract(projectDir, cardId);
   if (!contract) return { error: `no tester contract for ${cardId}: run kj test --card ${cardId} first` };
-  const drift = contractDrift(projectDir, contract);
+  const recorded = contract.files.map((f) => f.path);
+  const unknown = drop.filter((p) => !recorded.includes(p));
+  if (unknown.length) return { error: `--drop names files that are not in the tester's contract: ${unknown.join(", ")}` };
+  if (drop.length && drop.length >= recorded.length) return { error: "--drop would leave no file in the tester's contract: nothing to record" };
+  const drift = contractDrift(projectDir, { ...contract, files: contract.files.filter((f) => !drop.includes(f.path)) });
   if (drift.length) return { error: `the tester's tests changed since kj test recorded them: ${drift.join(", ")}. Restore them, then run kj test --card ${cardId} --retry` };
-  if (taskFile) return { contract, findings: fs.readFileSync(taskFile, "utf8") };
-  const review = await rejectedReview({ projectDir, files: contract.files.map((f) => f.path) }).catch((err) => ({ count: 0, error: err.message }));
-  return review.count ? { contract, findings: review.section } : { error: review.error ?? "the last rejected review has no findings on the tester's files: nothing to send back (or pass --task-file)" };
+  const instruction = drop.length ? `These contract files move to another card: delete ${drop.join(", ")}.` : null;
+  const withDrop = (text) => [text, instruction].filter(Boolean).join("\n\n");
+  if (taskFile) return { contract, findings: withDrop(fs.readFileSync(taskFile, "utf8")) };
+  const review = await rejectedReview({ projectDir, files: recorded }).catch((err) => ({ count: 0, error: err.message }));
+  if (review.count) return { contract, findings: withDrop(review.section) };
+  if (instruction) return { contract, findings: instruction };
+  return { error: review.error ?? "the last rejected review has no findings on the tester's files: nothing to send back (or pass --task-file)" };
 }
-async function retryRun({ projectDir, base, changed, contract, logger, deps }) { // only test files change; the red check runs in a throwaway copy of the commit the tester started from, never in the coder's tree
-  const paths = [...new Set(contract.files.map((f) => f.path)).union(new Set(changed))].toSorted();
+async function retryRun({ projectDir, base, changed, contract, drop = [], logger, deps }) { // only test files change; the red check runs in a throwaway copy of the commit the tester started from, never in the coder's tree
+  const left = drop.filter((p) => fs.existsSync(join(projectDir, p)));
+  if (left.length) return { error: `the tester did not delete the dropped files, nothing recorded: ${left.join(", ")}` };
+  const paths = [...new Set(contract.files.map((f) => f.path)).union(new Set(changed))].filter((p) => !drop.includes(p)).toSorted();
   const refused = paths.filter((p) => !isTestFile(p) || !fs.existsSync(join(projectDir, p)));
   if (refused.length) return { error: `the tester touched non-test files or deleted tests, nothing recorded: ${refused.join(", ")}` };
   return changed.length ? redAndUnchanged({ projectDir, base, paths, logger, deps, inHeadCopy: true }) : { error: "the tester changed no test, nothing recorded" };
