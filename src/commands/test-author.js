@@ -94,7 +94,8 @@ async function retryRun({ projectDir, base, changed, contract, drop = [], logger
   const paths = [...new Set(contract.files.map((f) => f.path)).union(new Set(changed))].filter((p) => !drop.includes(p)).toSorted();
   const refused = paths.filter((p) => !isTestFile(p) || !fs.existsSync(join(projectDir, p)));
   if (refused.length) return { error: `the tester touched non-test files or deleted tests, nothing recorded: ${refused.join(", ")}` };
-  return changed.length ? redAndUnchanged({ projectDir, base, paths, logger, deps, inHeadCopy: true }) : { error: "the tester changed no test, nothing recorded" };
+  const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
+  return worked ? redAndUnchanged({ projectDir, base, paths, logger, deps, inHeadCopy: true }) : { error: "the tester changed no test, nothing recorded" };
 }
 async function firstRun({ projectDir, base, logger, deps }) { // the tree was clean: every change since base is the tester's
   const changes = treeChanges(projectDir, base);
