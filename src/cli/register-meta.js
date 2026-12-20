@@ -964,9 +964,9 @@ export function registerMeta(program, { pkgVersion }) {
       });
     });
 
-  // HU-5829: the one command that comes next for a card; reads only.
+  // HU-5829: the one command that comes next for a card; it writes only a merged card's boards (HU-5834).
   program.command("next")
-    .description("The card's state and the one command that comes next (reads only: starts no agent, changes nothing)")
+    .description("The card's state and the one command that comes next (starts no agent; a merged card becomes done on its boards)")
     .requiredOption("--card <ref>", "Card/HU to read")
     .option("--base <branch>", "Base branch the card's commits are counted from (default: the configured base_branch)")
     .option("--json", "Machine-readable result")

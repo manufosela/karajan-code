@@ -43,6 +43,7 @@ import { policyFileHash, recordGateDecision } from "../policy/decisions.js";
 import { evaluatePolicyGate } from "../review/policy-gate.js";
 import { correctionNote, loopOfBranch, reviewCorrectionRounds, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
 import { reviewRefusal, solomonRefusal } from "../review/card-step.js";
+import { syncStep } from "../hu/board-sync.js";
 import { cooldownAdvisories, cooldownGate, DEFAULT_COOLDOWN_HOURS, formatCooldown } from "../review/dep-cooldown.js";
 import { branchOverlaps, formatOverlaps } from "../review/branch-overlap.js";
 import { gateHookStatus } from "../review/gate-hook.js";
@@ -58,6 +59,18 @@ import { contractMark, proposeOutsideFindings, reviewContractNote } from "../rev
 async function branchCard({ config, projectDir }) {
   const branchRes = await runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
   return checkCardFirst({ config, projectDir, branch: branchRes.stdout?.trim() || "HEAD" });
+}
+
+/** HU-5834 (ADR 0087): after a review or a ruling, the branch's card follows its table on its board, never failing the command. */
+async function syncBranchCard({ config, logger, projectDir, resolved = null }) {
+  const log = logger ?? console;
+  try {
+    const card = resolved ?? await branchCard({ config, projectDir });
+    const cardId = card.huId ?? card.ref;
+    if (card.ok && cardId) await syncStep({ config, projectDir, logger: log, cardId });
+  } catch (err) {
+    log.warn(`the branch's card was not moved on its board: kj could not read it (${err.message})`);
+  }
 }
 
 // KJC-TSK-0686 (MG-A): card-first is a gate, not a habit. Runs on --staged
@@ -273,6 +286,7 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
   const res = await arbitrateDiff({ config, logger, projectDir, flags, diff, files, position, card });
   printRuling(res, { finding: flags.finding, stagedHash: diffHash(diff) });
   process.exitCode = res.ruling === "approve" ? 0 : 1;
+  await syncBranchCard({ config, logger, projectDir, resolved: card });
   return res;
 }
 
@@ -998,7 +1012,11 @@ async function settledBySolomon({ projectDir, stored, ruling, evidence }) {
 
 /** --check exits 1 when a gate refuses the diff (each one says why) and 2 when it could not finish (the cause on stderr). */
 export async function reviewGateCommand(args) {
-  if (!args.flags?.check) return runReviewGate(args);
+  if (!args.flags?.check) {
+    const record = await runReviewGate(args);
+    if (args.flags?.staged) await syncBranchCard({ config: args.config, logger: args.logger, projectDir: args.config?.projectDir || process.cwd() });
+    return record;
+  }
   try {
     return await runReviewGate(args);
   } catch (err) {

@@ -10,6 +10,7 @@ import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { takeCard } from "../hu/take-card.js";
 import { assertStep } from "../hu/step-gate.js";
+import { syncStep } from "../hu/board-sync.js";
 import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
@@ -64,6 +65,7 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, logger, deps: d }) : await firstRun({ projectDir, base, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error);
     recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString() } });
+    await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     return recorded;
   } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
 }

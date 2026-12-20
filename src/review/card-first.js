@@ -28,7 +28,7 @@ const DEFAULT_EXEMPT_PREFIXES = ["chore/release-"];
 // Token-boundary match: BB-002 must not satisfy a branch that actually
 // references BB-0022 (reviewer catch — substring matching allowed work
 // onto the wrong card).
-function refInBranch(ref, branchLower) {
+export function refInBranch(ref, branchLower) {
   return new RegExp(`(^|[^a-z0-9])${escapeRegExp(String(ref).toLowerCase())}([^a-z0-9]|$)`).test(branchLower);
 }
 
