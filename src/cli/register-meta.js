@@ -971,6 +971,8 @@ export function registerMeta(program, { pkgVersion }) {
     .requiredOption("--card <ref>", "Card/HU to read")
     .option("--base <branch>", "Base branch the card's commits are counted from (default: the configured base_branch)")
     .option("--json", "Machine-readable result")
+    .option("--blocked-why <case>", "The card is stopped by a case its table does not cover: propose the user's kj step-except")
+    .option("--blocked-step <step>", "The step that case stops, for the proposed kj step-except: test, test_retry, code, code_retry or review")
     .action(async (flags) => {
       await withConfig(pkgVersion, "next", flags, async ({ config }) => {
         const { nextCommand } = await import("../commands/next.js");

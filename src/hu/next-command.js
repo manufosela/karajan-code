@@ -2,6 +2,7 @@
 // card-flow.js derives, starts no agent and changes nothing.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { shellQuote } from "../docs/index-first.js";
 import { listAdrs as readAdrs } from "../environment/adr.js";
 import { listHandoffs as readHandoffs } from "../harden/handoff.js";
 import { rejectedReview } from "../review/retry-findings.js";
@@ -59,11 +60,20 @@ function testRetry(cardId, { drifted, findings }) {
   return findings > 0 ? { command: retry } : withTask("write in <file> why the red check could not be verified, for the tester");
 }
 
+const baseArg = (base) => (base ? ` --base ${shellQuote(base)}` : "");
+/** HU-5833: the user's exception for a step the table refuses in a case it does not cover; never the agent's command. With kj next's
+ * explicit --base, read against that branch; typed in the person's own terminal, so a value the shell would split goes quoted. */
+export const stepExceptTurn = (cardId, { step = null, why, base = null }) => ({ kind: "exception",
+  ref: `kj step-except --card ${shellQuote(cardId)} --step ${step ?? "<step>"} --why "<reason>"${baseArg(base)}`,
+  why: `the card's table does not cover this case (${why}): only you can let the step run once, signed on your phone` });
+
 /**
  * The next step from a state with its command. When the user has a turn pending: the turn and no command. When the
  * step rests on a PR whose state could not be read (prUnknown): no step and no command, the PR could be open or merged.
+ * `blocked` ({step?, why, base?}): the card is stopped by a case the table does not cover, the user's kj step-except comes next.
  */
-export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [] } = {}) {
+export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [], blocked = null } = {}) {
+  if (blocked) return { state, step: blocked.step ?? null, actor: "user", command: null, user: stepExceptTurn(cardId, blocked) };
   // tests_written with a tester contract (its red unverified or its tests drifted): kj test --retry works on that contract.
   const retrying = state === "tests_written" && tester !== null;
   const step = retrying ? "test_retry" : nextStep(state);
