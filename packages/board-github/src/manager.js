@@ -35,7 +35,7 @@ export function createGithubManager({ repo, run, board = {} }) {
     write,
     list: () => fn.listHus(base),
     create: async (args) => ({ claimed_by: null, ref: args.ref ?? null, ...(await fn.createHu({ ...base, ...args })) }),
-    adopt: (number) => fn.adoptHu({ ...base, number }),
+    adopt: (number, { acceptanceCriteria = [] } = {}) => fn.adoptHu({ ...base, number, acceptanceCriteria }),
     move: async (id, status) => { await write.move(id, status); return find(id); },
     claim: async (id, who, opts) => { await write.claim(id, who, opts); return find(id); },
     /** Not part of the contract: a running HU held by someone else is theirs (the core decides what to do). */

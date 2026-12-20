@@ -42,7 +42,7 @@ describe("kj hu add on the shared board", () => {
   // KJC-BUG-0443: the gates read the mirror, so the new HU and its ref are in it at once.
   it("refreshes the board's mirror with the new HU and its ref", async () => {
     const { mirrored, deps } = team([{ short_id: "HU-7", number: 7, title: "Other", status: "running", ref: null }]);
-    await add("Login with SSO", { ref: "KJC-TSK-9" }, deps);
+    await add("Login with SSO", { ac: ["it works"], ref: "KJC-TSK-9" }, deps);
     expect(mirrored).toHaveLength(1);
     expect(mirrored[0]).toMatchObject({ projectDir: dir, opts: { repo: "acme/app" } });
     expect(mirrored[0].rows.map((r) => [r.short_id, r.ref])).toEqual([["HU-7", null], ["HU-42", "KJC-TSK-9"]]);
@@ -50,8 +50,8 @@ describe("kj hu add on the shared board", () => {
 
   it("refuses a title the team board already has, and an id GitHub did not give", async () => {
     const { created, deps } = team([{ short_id: "HU-7", title: "Login with SSO", status: "running" }]);
-    await expect(add("login with sso", {}, deps)).rejects.toThrow(/already exists: HU-7/);
-    await expect(add("Other work", { id: "HU-0001" }, team().deps)).rejects.toThrow(/--id.*GitHub/);
+    await expect(add("login with sso", { ac: ["it works"] }, deps)).rejects.toThrow(/already exists: HU-7/);
+    await expect(add("Other work", { ac: ["it works"], id: "HU-0001" }, team().deps)).rejects.toThrow(/--id.*GitHub/);
     expect(created).toHaveLength(0);
   });
 });
@@ -64,7 +64,7 @@ describe("kj hu without network on the shared board", () => {
   const base = () => ({ ...team().deps, who: "manufosela", listTeamHus: offline, claimTeamHu: offline, setTeamStatus: offline, assertNotHeld: offline, createTeamHu: offline });
 
   it("add is refused, a move is queued and said so, and list serves the copy once there is one", async () => {
-    await expect(hu("add", ["New work"], {}, base())).rejects.toThrow(/needs the network/);
+    await expect(hu("add", ["New work"], { ac: ["it works"] }, base())).rejects.toThrow(/needs the network/);
     const r = await hu("move", ["HU-7", "running"], {}, base());
     expect(r).toMatchObject({ id: "HU-7", status: "running", queued: true });
     expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/queued.*applied when GitHub answers/));

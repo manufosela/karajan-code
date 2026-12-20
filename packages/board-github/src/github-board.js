@@ -49,6 +49,7 @@ async function ensureLabels(repo, run) {
 }
 
 const section = (title, items) => (items.length ? [`## ${title}`, ...items.map((i) => `- ${i}`), ""] : []);
+const CRITERIA_TITLE = "Acceptance criteria";
 
 /** Create the HU as an issue; returns its id, never one made up when GitHub did not answer. */
 export async function createHu({ repo, title, acceptanceCriteria = [], tests = [], ref = null, tier = null, run = runCommand }) {
@@ -56,7 +57,7 @@ export async function createHu({ repo, title, acceptanceCriteria = [], tests = [
   await ensureLabels(repo, run);
   const because = tier?.reason ? " - " + tier.reason : "";
   const tierLines = tier ? [`Tier: ${tier.level}${because}`, ""] : [];
-  const body = [...section("Acceptance criteria", acceptanceCriteria), ...section("Tests", tests), ...(ref ? [`Ref: ${ref}`, ""] : []), ...tierLines, "<!-- kj:hu -->"].join("\n");
+  const body = [...section(CRITERIA_TITLE, acceptanceCriteria), ...section("Tests", tests), ...(ref ? [`Ref: ${ref}`, ""] : []), ...tierLines, "<!-- kj:hu -->"].join("\n");
   const wanted = [HU_LABEL, statusLabel("pending"), ...(tier ? [tierLabel(tier.level)] : [])];
   const url = (await gh(run, ["issue", "create", "-R", repo, "--title", title, "--body", body, ...wanted.flatMap((l) => ["--label", l])])).trim();
   const number = Number(/\/issues\/(\d+)$/.exec(url)?.[1]);
@@ -78,8 +79,9 @@ export async function createHu({ repo, title, acceptanceCriteria = [], tests = [
 /**
  * HU-4285 (#4166): an issue that already exists becomes a card, nothing is created: the kj:hu and
  * kj:pending labels plus the body marker createHu writes, the body kept as it was above it.
+ * HU-5906: the --ac criteria join that body's own Acceptance criteria section (withCriteria).
  */
-export async function adoptHu({ repo, number, run = runCommand }) {
+export async function adoptHu({ repo, number, acceptanceCriteria = [], run = runCommand }) {
   const raw = await gh(run, ["api", `repos/${repo}/issues/${number}`]).catch((err) => {
     if (/not found|404/i.test(err.message)) throw new BoardRejectedError(`issue #${number} does not exist in ${repo}`, { cause: err });
     throw err;
@@ -88,8 +90,13 @@ export async function adoptHu({ repo, number, run = runCommand }) {
   if (issue.pull_request) throw new BoardRejectedError(`#${number} is a pull request, not an issue: only issues become cards`);
   if (issue.state !== "open") throw new BoardRejectedError(`issue #${number} is closed: reopen it before adopting it`);
   if (issue.labels.some((l) => l.name === HU_LABEL)) throw new BoardRejectedError(`issue #${number} already is a card (HU-${number}): work it, do not adopt it again`);
+  // HU-5906: a card needs at least one criterion the board reads, from the issue's body or from --ac; checked before any write.
+  const merged = withCriteria(issue.body, acceptanceCriteria);
+  if (bulletsOf(merged, CRITERIA_TITLE).length === 0) {
+    throw new BoardRejectedError(`a card needs at least one acceptance criterion (issue #${number} has none): give it with --ac "<criterion>" (repeatable)`);
+  }
   await ensureLabels(repo, run);
-  const body = [(issue.body ?? "").trimEnd(), "", "<!-- kj:hu -->"].join("\n").trimStart();
+  const body = [merged, "", "<!-- kj:hu -->"].join("\n").trimStart();
   await gh(run, ["issue", "edit", String(number), "-R", repo, "--body", body, "--add-label", HU_LABEL, "--add-label", statusLabel("pending")]);
   const card = (await listHus({ repo, run })).find((h) => h.number === number);
   if (!card) throw new BoardRejectedError(`issue #${number} was labelled but the board does not list it: check its labels by hand`);
@@ -109,7 +116,7 @@ export async function listHus({ repo, run = runCommand }) {
     claimed_by: i.assignees[0]?.login ?? null,
     ref: refOf(i.body),
     tier: tierOf(i),
-    acceptance_criteria: bulletsOf(i.body, "Acceptance criteria"),
+    acceptance_criteria: bulletsOf(i.body, CRITERIA_TITLE),
     // HU-5531: the Tests section kj hu add --tests wrote, as the card's acceptance tests.
     acceptance_tests: bulletsOf(i.body, "Tests"),
   }));
@@ -117,16 +124,34 @@ export async function listHus({ repo, run = runCommand }) {
 
 // HU-5419: the "- " bullets of a section createHu wrote (Acceptance criteria, Tests), up to its end.
 function bulletsOf(body, title) {
-  const lines = (body ?? "").split("\n");
-  const start = lines.findIndex((l) => l.trim() === `## ${title}`);
-  if (start === -1) return [];
+  return sectionOf((body ?? "").split("\n"), title)?.bullets ?? [];
+}
+
+// The first "## <title>" section of the lines, up to its first line that is neither blank nor a "- "
+// bullet: its bullets and the line of the last one (the heading's when it has none); null if absent.
+function sectionOf(lines, title) {
+  const heading = lines.findIndex((l) => l.trim() === `## ${title}`);
+  if (heading === -1) return null;
   const bullets = [];
-  for (const line of lines.slice(start + 1).map((l) => l.trim())) {
+  let last = heading;
+  for (let i = heading + 1; i < lines.length; i += 1) {
+    const line = lines[i].trim();
     if (line === "") continue;
     if (!line.startsWith("- ")) break;
     bullets.push(line.slice(2).trim());
+    last = i;
   }
-  return bullets;
+  return { bullets, last };
+}
+
+// HU-5906: the body with the --ac criteria right after the bullets of its own Acceptance criteria
+// section, or in a new one at its end: the board reads only the first, a second would go unread.
+function withCriteria(body, criteria) {
+  const kept = (body ?? "").trimEnd();
+  const lines = kept.split("\n");
+  const found = sectionOf(lines, CRITERIA_TITLE);
+  if (!found) return [kept, "", ...section(CRITERIA_TITLE, criteria)].join("\n").trimEnd();
+  return lines.toSpliced(found.last + 1, 0, ...criteria.map((c) => `- ${c}`)).join("\n");
 }
 
 // HU-3533: the label wins; the body's reason only holds while it speaks of the same level.

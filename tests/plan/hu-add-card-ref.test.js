@@ -14,7 +14,7 @@ beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-huref-")); })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
 const cfg = () => ({ projectDir: dir });
-const add = (title, flags = {}) => huCommand({ config: cfg(), action: "add", args: [title], flags: { json: true, ...flags } });
+const add = (title, flags = {}) => huCommand({ config: cfg(), action: "add", args: [title], flags: { json: true, ac: ["it works"], ...flags } });
 
 describe("kj hu add × card-first", () => {
   it("gives every HU a reference the card-first gate accepts", async () => {

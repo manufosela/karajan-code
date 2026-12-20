@@ -28,7 +28,7 @@ const team = ({ keepsTier = true } = {}) => {
   };
   return { created, deps: { boardConfig: async () => ({ backend: "github", repo: "acme/app" }), manager, writeMirror: async () => {} } };
 };
-const add = (title, flags, deps) => huCommand({ config: { projectDir: dir }, action: "add", args: [title], flags: { json: true, ...flags }, deps });
+const add = (title, flags, deps) => huCommand({ config: { projectDir: dir }, action: "add", args: [title], flags: { json: true, ac: ["it works"], ...flags }, deps });
 
 describe("kj hu add --tier", () => {
   it("stores the judged tier with its reason on the shared board", async () => {

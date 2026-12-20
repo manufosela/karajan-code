@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const skills = vi.fn(async ({ task }) => ({ skills: /frontend/i.test(task) ? [{ name: "frontend-ui-engineering", path: "/k/frontend-ui-engineering/SKILL.md", catalog: true }] : [], dropped: [] }));
-const hu = (action, args, flags = {}) => huCommand({ config: { projectDir: dir }, action, args, flags, deps: { who: "ana", skills } });
+const hu = (action, args, flags = {}) => huCommand({ config: { projectDir: dir }, action, args, flags: { ac: ["it works"], ...flags }, deps: { who: "ana", skills } });
 
 // KJC-BUG-0517: the card kj hu start reads carries its `ref`, so the lane named after it is reused.
 it("hu start reuses the lane named after the ref the shared board's row carries", async () => {

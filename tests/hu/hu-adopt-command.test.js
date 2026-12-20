@@ -27,7 +27,7 @@ describe("kj hu adopt", () => {
     const manager = { idHint: "HU-<n>", capabilities: {}, list: async () => [card], adopt: adoptIssue };
     const deps = { boardConfig: async () => ({ backend: "github", repo: "acme/app" }), manager, writeMirror, pinGhIdentity: () => {}, who: "me" };
     expect(await adopt(["187"], deps)).toMatchObject({ short_id: "HU-187", repo: "acme/app" });
-    expect(adoptIssue).toHaveBeenCalledWith(187);
+    expect(adoptIssue).toHaveBeenCalledWith(187, { acceptanceCriteria: [] });
     expect(writeMirror).toHaveBeenCalledWith(dir, [card], expect.objectContaining({ repo: "acme/app" }));
     await expect(adopt(["abc"], deps)).rejects.toThrow(/usage: kj hu adopt/);
   });

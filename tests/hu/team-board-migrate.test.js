@@ -38,9 +38,9 @@ function team() {
 describe("kj hu migrate --to github", () => {
   beforeEach(async () => {
     await hu("add", ["Old pending work"], { id: "HU-0001", ac: ["it works"], ref: "KJC-TSK-1" }, local);
-    await hu("add", ["Old running work"], { id: "HU-0002" }, local);
+    await hu("add", ["Old running work"], { id: "HU-0002", ac: ["it works"] }, local);
     await hu("move", ["HU-0002", "running"], {}, { ...local, who: "manufosela" });
-    await hu("add", ["Old done work"], { id: "HU-0003" }, local);
+    await hu("add", ["Old done work"], { id: "HU-0003", ac: ["it works"] }, local);
     await hu("move", ["HU-0003", "done"], {}, { ...local, who: "manufosela" });
   });
 
@@ -49,7 +49,7 @@ describe("kj hu migrate --to github", () => {
     const r = await hu("migrate", [], { to: "github" }, deps);
     expect(created.map((c) => [c.title, c.ref, c.acceptanceCriteria])).toEqual([
       ["Old pending work", "KJC-TSK-1 · was HU-0001", ["it works"]],
-      ["Old running work", "was HU-0002", []],
+      ["Old running work", "was HU-0002", ["it works"]],
     ]);
     expect(moves).toEqual([["claim", 102], ["running", 102]]);
     expect(r).toMatchObject({ migrated: [{ from: "HU-0001", to: "HU-101" }, { from: "HU-0002", to: "HU-102" }], skipped: ["HU-0003"] });

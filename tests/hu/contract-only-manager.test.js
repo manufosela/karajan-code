@@ -44,7 +44,7 @@ function contractOnly({ online = true, status = "pending", claimedBy = null } = 
   };
 }
 const hu = (action, args, manager, flags = {}, extra = {}) =>
-  huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ...flags }, deps: { boardConfig: async () => board, manager, who: "ana", ...extra } });
+  huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ac: ["it works"], ...flags }, deps: { boardConfig: async () => board, manager, who: "ana", ...extra } });
 
 describe("the core with a contract-only manager", () => {
   it("adds, lists, moves and starts through the contract operations", async () => {

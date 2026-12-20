@@ -11,7 +11,7 @@ let dir;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-idshape-")); });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-const hu = (action, args = [], flags = {}) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ...flags } });
+const hu = (action, args = [], flags = {}) => huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ac: ["it works"], ...flags } });
 
 describe("kj hu add --id shape", () => {
   it("refuses a letter glued to the number, names the split form and writes nothing", async () => {

@@ -46,7 +46,7 @@ function fakeManager({ online = true, heldBy = null } = {}) {
   };
 }
 const hu = (action, args, manager, flags = {}, extra = {}) =>
-  huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ...flags }, deps: { boardConfig: async () => board, manager, who: "ana", ...extra } });
+  huCommand({ config: { projectDir: dir }, action, args, flags: { json: true, ac: ["it works"], ...flags }, deps: { boardConfig: async () => board, manager, who: "ana", ...extra } });
 
 describe("the core drives a manager whose ids are not HU-<n>", () => {
   it("adds, lists, moves and starts through the manager", async () => {
