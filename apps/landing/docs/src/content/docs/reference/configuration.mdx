@@ -602,6 +602,25 @@ The lifted item stays red in the report, because the fact has not changed, and t
 
 ---
 
+## harden
+
+What `kj harden` installs and what it advises for the base branch.
+
+```yaml
+harden:
+  personal: false
+  strict_status_checks: true
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `personal` | boolean | `false` | Personal mode: kj in a repo shared with a team that does not use it. `kj harden` versions nothing: no CI workflows, no agent guidelines, no lint/format configs, no `.gitignore` block; `.karajan/` goes to `.git/info/exclude` |
+| `strict_status_checks` | boolean | `true` | The branch protection `kj harden` advises also requires a PR branch to be up to date with its base before it merges, so the CI result was computed against the current base. `false` is the opt-out: the advised protection carries `strict=false`, and a protection or ruleset without it counts as complete |
+
+kj never applies branch protection: it reads what the base branch has and prints the exact command (or the settings page) an admin runs. With `strict_status_checks` on, a classic protection without it gets the additive `gh api -X PATCH .../protection/required_status_checks -F strict=true`, which keeps the required checks, reviews and restrictions; a ruleset without "Require branches to be up to date before merging" gets its settings page. A protection with no status checks is told to turn that setting on in the same page where it enables them. When the base branch needs a command and a settings page at once (admins exempt from a classic protection while its ruleset lacks strict, for instance), kj prints both, one after the other, so following the advice fixes everything.
+
+---
+
 ## Environment variables
 
 | Variable | Purpose | Default |
