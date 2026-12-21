@@ -25,6 +25,7 @@ import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
 import { diffFacts, factLine } from "../review/diff-facts.js";
 import { contractDrift, contractSection, createdTestFiles, readContract, workingTreeFiles } from "../test/contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
+import { recordGap } from "./export-gap.js";
 
 export async function codeCommand({ task, config, logger, flags = {} }) {
   // KJC-BUG-0512: a config without projectDir is the project kj runs in, as for every other command.
@@ -138,7 +139,8 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     }
     // The work is in the tree, not committed: the gate is the next step and a
     // DIFFERENT AI runs it. Saying so here is what keeps the panel honest.
-    logger.info(`The work is in the tree. Review it before committing: kj review --staged (a different AI than ${coderRole.provider}).`);
+    const gap = contract ? recordGap({ projectDir, contract, logger }) : ""; // HU-5953
+    logger.info(`${gap}The work is in the tree. Review it before committing: kj review --staged (a different AI than ${coderRole.provider}).`);
     runLog.logText(`[coder] finished (exit=${result.exitCode})`);
     if (card) await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     const route = routed.route ? { model: routed.route.model, effort: routed.route.effort } : null;

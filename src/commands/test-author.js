@@ -24,6 +24,7 @@ import { chooseRunner, classify, lastLines, testHome, vitestRunner } from "../te
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, insideProject, readContract } from "../test/contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
+import { gapSection, narrowGap, readGap } from "./export-gap.js";
 import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
 
@@ -67,6 +68,7 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drop, logger, deps: d }) : await firstRun({ projectDir, base, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error);
     recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString() } });
+    if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     return recorded;
   } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
@@ -83,11 +85,12 @@ async function retryInput({ projectDir, cardId, taskFile, drop = [] }) { // HU-5
   const drift = contractDrift(projectDir, { ...contract, files: contract.files.filter((f) => !drop.includes(f.path)) });
   if (drift.length) return { error: `the tester's tests changed since kj test recorded them: ${drift.join(", ")}. Restore them, then run kj test --card ${cardId} --retry` };
   const instruction = drop.length ? `These contract files move to another card: delete ${drop.join(", ")}.` : null;
-  const withDrop = (text) => [text, instruction].filter(Boolean).join("\n\n");
-  if (taskFile) return { contract, findings: withDrop(fs.readFileSync(taskFile, "utf8")) };
+  const gap = gapSection(readGap(projectDir, cardId)); // HU-5953: exports no test names are findings of their own
+  const withExtra = (text) => [text, gap, instruction].filter(Boolean).join("\n\n");
+  if (taskFile) return { contract, findings: withExtra(fs.readFileSync(taskFile, "utf8")) };
   const review = await rejectedReview({ projectDir, files: recorded }).catch((err) => ({ count: 0, error: err.message }));
-  if (review.count) return { contract, findings: withDrop(review.section) };
-  if (instruction) return { contract, findings: instruction };
+  if (review.count) return { contract, findings: withExtra(review.section) };
+  if (gap || instruction) return { contract, findings: withExtra(null) };
   return { error: review.error ?? "the last rejected review has no findings on the tester's files: nothing to send back (or pass --task-file)" };
 }
 async function retryRun({ projectDir, base, changed, contract, drop = [], logger, deps }) { // only test files change; the red check runs in a throwaway copy of the commit the tester started from, never in the coder's tree
