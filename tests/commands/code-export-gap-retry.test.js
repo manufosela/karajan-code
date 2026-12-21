@@ -328,4 +328,20 @@ describe("kj code export gap handoff to kj test --retry (HU-5953)", () => {
     expect(prompts[0]).toContain("formatGap");
     expect(prompts[0]).toContain("namedDefaultFn");
   });
+
+  it("records a named export aliased to default in the gap like export default", async () => {
+    const codeResult = await runCode(() => {
+      put("src/gap-alias.js", "const formatGap = () => 1;\nexport { formatGap as default };\n");
+    });
+    const notice = noticeText();
+    expect(codeResult.ok).toBe(true);
+    expect(notice).toContain(`kj test --card ${CARD_ID} --retry`);
+    expect(notice).toContain("formatGap");
+    expect(notice).not.toMatch(/\bdefault\b/);
+
+    const prompts = [];
+    const retryResult = await retryTester(makeTesterDeps(() => put("tests/gap-alias.test.js", "import { expect, it } from \"vitest\";\nimport formatGap from \"../src/gap-alias.js\";\nit(\"alias\", () => { expect(formatGap()).toBe(1); });\n"), prompts));
+    expect(retryResult).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });
+    expect(prompts[0]).toContain("formatGap");
+  });
 });

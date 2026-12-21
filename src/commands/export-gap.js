@@ -29,10 +29,16 @@ const declared = (node) => {
 /** A default export's names: its declaration's, or the local binding an identifier names. */
 const defaulted = (node) => (node.type === "Identifier" ? [node.name] : declared(node));
 
+/** A specifier's names: a local binding exported as default keeps its own, a default re-exported from another module is no binding of this file. */
+const specified = (s, source) => {
+  const name = s.exported.name ?? s.exported.value;
+  if (name !== "default") return [name];
+  return source ? [] : [s.local.name];
+};
+
 const listed = (node) => node.specifiers
   .filter((s) => node.exportKind !== "type" && s.exportKind !== "type")
-  .map((s) => s.exported.name ?? s.exported.value)
-  .filter((name) => name !== "default");
+  .flatMap((s) => specified(s, node.source));
 
 // Only the module's top level exports: inside a TS namespace or an ambient block, `export` names a member.
 function exportsOf(source, file) {
