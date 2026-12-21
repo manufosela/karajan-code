@@ -112,6 +112,7 @@ Para ver cómo usan esto los gates, [Gates](/docs/es/v4/gates/); para el modelo 
 | `kj report` | Muestra el último informe de sesión (`--list`, `--session-id`, `--trace`, `--format`). |
 | `kj board start\|stop\|status\|open\|cleanup` | El [HU Board](/docs/es/guides/hu-board/). Sin acción arranca un servidor persistente en segundo plano. |
 | `kj hu add\|adopt\|tier\|move\|start\|list\|migrate\|backend` | Cards desde cualquier agente anfitrión. `start <id>` abre el carril y mueve la card a running; `adopt <número>` convierte una issue de GitHub en card; `backend github\|linear\|local` enciende el tablero. |
+| `kj login linear\|logout linear` | Conecta esta máquina con Linear por el navegador con la app OAuth del equipo (`--client-id <client id>` guarda el id), o la desconecta. El token se queda en el home de Karajan. Mira [Linear como board de kj](/docs/es/guides/linear-board/). |
 | `kj stage` | Abre el escenario 3D en vivo del proyecto: lo que hacen el Sentinel, `kj review` y el Ledger, mientras ocurre. |
 | `kj adr add\|list` | Registros de decisiones de arquitectura en `.karajan/adrs/`, versionados en git. |
 | `kj worktree start\|list\|note\|done\|prune` | Carriles de tarea aislados. `note` deja una nota breve en un carril; `prune` retira los carriles demostrablemente abandonados (`--dry-run`). |

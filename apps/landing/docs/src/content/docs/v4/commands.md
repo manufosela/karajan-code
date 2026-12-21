@@ -112,6 +112,7 @@ See [Gates](/docs/v4/gates/) for how the gates use these and [Governance](/docs/
 | `kj report` | Shows the latest session report (`--list`, `--session-id`, `--trace`, `--format`). |
 | `kj board start\|stop\|status\|open\|cleanup` | The [HU Board](/docs/guides/hu-board/). With no action it starts a persistent server in the background. |
 | `kj hu add\|adopt\|tier\|move\|start\|list\|migrate\|backend` | Cards from any host agent. `start <id>` opens the lane and moves the card to running; `adopt <number>` turns a GitHub issue into a card; `backend github\|linear\|local` turns the board on. |
+| `kj login linear\|logout linear` | Signs this machine in to Linear through the browser with the team's OAuth app (`--client-id <client id>` keeps the id), or signs it out. The token stays in the Karajan home. See [Linear as the kj board](/docs/guides/linear-board/). |
 | `kj stage` | Opens the live 3D stage of the project: what the Sentinel, `kj review` and the Ledger do, as it happens. |
 | `kj adr add\|list` | Architecture decision records in `.karajan/adrs/`, tracked by git. |
 | `kj worktree start\|list\|note\|done\|prune` | Isolated task lanes. `note` leaves a short note on a lane; `prune` retires lanes that are provably abandoned (`--dry-run`). |
