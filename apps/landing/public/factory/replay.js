@@ -12,8 +12,12 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const utc = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 const loaded = () => requestAnimationFrame(() => { loading.hidden = true; });
+// KJL-BUG-0020 (KJC-TSK-1608): a line is a text, or a status entry with its tone and whether it is the newest.
+const itemOf = (line) => (typeof line === 'string'
+  ? { textContent: line }
+  : { textContent: line.text, className: `stage-tone-${line.tone}${line.newest ? ' stage-newest' : ''}` });
 const tell = (lines) => {
-  status.replaceChildren(...lines.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
+  status.replaceChildren(...lines.map((line) => Object.assign(document.createElement('li'), itemOf(line))));
   loaded();
 };
 const showTime = (at) => {
