@@ -34,14 +34,20 @@ const evidenceTestDirs = (files, contract) => {
 const isCreatedTest = (path, evidence) => isTestName(path.split("/").at(-1)) || dirsOf(path).some(isTestOnlyDir)
   || JVM_TEST_SOURCES.test(path) || TEST_DIRS.has(dirsOf(path)[0]) || prefixesOf(path).some((prefix) => evidence.has(prefix));
 
+/** HU-5953: which of the tree's files are test files, by the same rule as the created ones. */
+export function testFiles(files, contract) {
+  const evidence = evidenceTestDirs(files, contract);
+  return files.filter((path) => isCreatedTest(path, evidence));
+}
+
 /** HU-5949: the test files the coder created: on disk now, absent from filesBefore. A file that was there is never one, and a
  * test/ inside src/ counts only when the tree proves it holds tests, so kj's own src/test/ stays production code. */
 export function createdTestFiles(projectDir, filesBefore, contract) {
   const filesAfter = workingTreeFiles(projectDir);
   const created = filesAfter.filter((path) => !filesBefore.has(path));
   if (created.length === 0) return [];
-  const evidence = evidenceTestDirs(filesAfter, contract);
-  return created.filter((path) => isCreatedTest(path, evidence));
+  const tests = new Set(testFiles(filesAfter, contract));
+  return created.filter((path) => tests.has(path));
 }
 
 /** The card's contract as kj test wrote it; null when there is none. A contract kj cannot read throws. */
