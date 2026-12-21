@@ -44,5 +44,5 @@ describe("contractDrift", () => {
 });
 
 it("contractSection names the tester and every contract file", () => {
-  expect(contractSection(contract())).toBe("## Tester's tests\nThe tester (codex) wrote these tests; they are the contract: make them pass; never edit, move or delete them.\n- tests/a.test.js");
+  expect(contractSection(contract())).toBe("## Tester's tests\nThe tester (codex) wrote these tests; they are the contract: make them pass; never edit, move or delete them.\nTests are the tester's: write no new test file; a behaviour they leave uncovered reaches the tester with kj test --card HU-1 --retry.\n- tests/a.test.js");
 });

@@ -23,7 +23,7 @@ import { withCliRunLog } from "../utils/cli-run-log.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
 import { diffFacts, factLine } from "../review/diff-facts.js";
-import { contractDrift, contractSection, readContract } from "../test/contract.js";
+import { contractDrift, contractSection, createdTestFiles, readContract, workingTreeFiles } from "../test/contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 
 export async function codeCommand({ task, config, logger, flags = {} }) {
@@ -91,6 +91,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     let result;
     // HU-5768: what the tree had already lost before the coder ran is not the coder's.
     const baseline = weakenedBaseline(projectDir, contract);
+    const filesBefore = contract ? new Set(workingTreeFiles(projectDir)) : null; // HU-5949
     try {
       result = await withBrainRecovery({
         agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: routed.route?.model ?? coderRole.model },
@@ -129,6 +130,11 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     if (changedTests.length > 0) {
       const message = `The coder failed: the coder changed the tester's tests: ${changedTests.join(", ")}. Restore them and run: kj code --card ${card.huId} --retry. For review findings on them run: kj test --card ${card.huId} --retry`;
       return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { contractDrift: changedTests } });
+    }
+    const created = contract ? createdTestFiles(projectDir, filesBefore, contract) : [];
+    if (created.length > 0) {
+      const message = `The coder failed: it created test files, and tests are the tester's: ${created.join(", ")}. Remove them, have the tester write what they covered (kj test --card ${card.huId} --retry --task-file <what to cover>) and then run kj code --card ${card.huId} --retry`;
+      return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { createdTests: created } });
     }
     // The work is in the tree, not committed: the gate is the next step and a
     // DIFFERENT AI runs it. Saying so here is what keeps the panel honest.

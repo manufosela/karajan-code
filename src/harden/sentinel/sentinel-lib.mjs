@@ -378,6 +378,12 @@ export const notIgnored = (files, top, ignoredOf = gitIgnored) => {
   const ignored = new Set(ignoredOf(files, top));
   return files.filter((f) => !ignored.has(f));
 };
+// HU-5949 (ADR 0090): kj code's coder on a card with a tester contract never writes tests; the tester does.
+const contractCard = (top, branch) => {
+  const card = boardCardOf(branch) ?? cardOf(branch);
+  const owned = process.env.KJ_POLICY_ROLE === "coder" && card && existsSync(join(top, ".karajan", "harness", "test-contract", card + ".json"));
+  return owned ? card : null;
+};
 export const violations = (rec, branch, pending = pendingMoves(rec), top = laneTop()) => {
   const v = pending.map(pendingText);
   // KJC-BUG-0523: a state from an older harness may still hold paths outside; only the inside ones are judged.
@@ -388,7 +394,7 @@ export const violations = (rec, branch, pending = pendingMoves(rec), top = laneT
   if (!holdsPendingSource(s.edited_sources, top, bases)) return v;
   if (BASE_BRANCHES.has(branch)) { if (baseHoldsWork(s.edited_sources, top)) v.push("Fuentes editadas en la rama base '" + branch + "' — crea una rama: git checkout -b feat/<CARD-ID>-descripcion"); }
   else if (branch && !CARD.test(branch)) v.push("La rama '" + branch + "' no referencia ninguna card — usa feat/<CARD-ID>-descripcion (y una card VIVA en el board)");
-  if (!s.edited_tests.length && sessionAddsCode(s, top, bases)) v.push("Fuentes editadas sin tocar un solo test (" + s.edited_sources.join(", ") + ") — escribe o actualiza el test que prueba el cambio");
+  if (!s.edited_tests.length && !contractCard(top, branch) && sessionAddsCode(s, top, bases)) v.push("Fuentes editadas sin tocar un solo test (" + s.edited_sources.join(", ") + ") — escribe o actualiza el test que prueba el cambio");
   return v;
 };
 // HU-5669 (#5666): the tree the session's own record is relative to. It is fixed by the first
