@@ -67,6 +67,18 @@ describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS }) =
     expect(tagged.map((s) => s.id)).toEqual([]);
   });
 
+  // KJL-TSK-0187: what 5.52 and 5.53 changed in the life of a card.
+  it("tells that the board can be Linear, signed in once per person", () => {
+    const { body } = steps.find((s) => s.id === "card");
+    expect(body).toMatch(/Linear/);
+    expect(body).toContain("kj login linear");
+  });
+
+  it("counts the pull request's code and tests in separate budgets", () => {
+    const { body } = steps.find((s) => s.id === "commit");
+    expect(body).toMatch(/150[\s\S]*200[\s\S]*400/);
+  });
+
   it("writes no em dash", () => {
     expect(html).not.toMatch(/—|&mdash;/);
   });
