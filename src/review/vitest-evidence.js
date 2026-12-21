@@ -9,7 +9,7 @@ import path from "node:path";
 const MAX_REPORT_BYTES = 8 * 1024 * 1024;
 
 export const PASSED = "passed";
-const FAILED = "failed";
+export const FAILED = "failed";
 const HOLLOW = "insufficient evidence: no test ran (all skipped or todo)";
 const BAD_ENTRY = "insufficient evidence: kj cannot read its report entry";
 const UNREADABLE = "insufficient evidence (unreadable report)";

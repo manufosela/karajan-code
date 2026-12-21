@@ -2,9 +2,10 @@
 // a red one ends the review in a rejection without calling the model.
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { runCommand } from "../utils/process.js";
 import { playwrightMatcher } from "./playwright-specs.js";
-import { canonical, PASSED, runWithEvidence } from "./vitest-evidence.js";
+import { canonical, FAILED, PASSED, runWithEvidence } from "./vitest-evidence.js";
 import { detectTestFramework, TEST_PATTERNS_BY_LANGUAGE } from "../utils/project-detect.js";
 
 const TAIL_LINES = 40;
@@ -55,8 +56,19 @@ function listingFailureNote(runnerName, output) {
   return `could not ask ${runnerName} which files its config includes (${firstLine.trim() || "no output"}): ran them all`;
 }
 
-function outputTail(output) {
-  const tail = joinedOutput(output).split("\n").slice(-TAIL_LINES).join("\n");
+// vitest's line for a test file that passed, colors stripped: " ✓ [|project| ]<path> (3 tests) 5ms".
+const PASS_LINE = /^ ?✓ (.+?) {1,2}\(\d+ tests?\b/;
+
+/** Whether the line is vitest's pass line of one of these files: failure messages and stack traces never are. */
+function isPassLineOf(line, files) {
+  const named = PASS_LINE.exec(stripVTControlCharacters(line))?.[1];
+  return named !== undefined && files.some((file) => named === file || named.endsWith(` ${file}`));
+}
+
+/** The last lines of the output, minus vitest's pass lines of the files the report proves passed. */
+function outputTail(output, passed = []) {
+  const lines = joinedOutput(output).split("\n").filter((line) => !isPassLineOf(line, passed));
+  const tail = lines.slice(-TAIL_LINES).join("\n");
   return tail.length > MAX_OUTPUT_CHARS ? tail.slice(-MAX_OUTPUT_CHARS) : tail;
 }
 
@@ -139,12 +151,25 @@ const unproven = ({ group, evidence }) =>
 
 const stateLines = (outcomes) => outcomes.flatMap(unproven).map(({ file, state }) => `${file}: ${state}`);
 
+/** Whether a red run's report proves that a file failed: only then can the run name fewer files than it ran. */
+const reportNamesFailure = ({ evidence }) => Boolean(evidence?.hasReport) && evidence.states.includes(FAILED);
+
+/** The files a red run names: those its report does not prove passed, or every file when it proves no failure. */
+function namedFiles(red) {
+  if (!reportNamesFailure(red)) return red.group.repoFiles;
+  return red.group.repoFiles.filter((_, i) => red.evidence.states[i] !== PASSED);
+}
+
+/** The package-relative files that the report of a red run proves passed: their pass lines leave its output. */
+const provenPassed = (red) =>
+  reportNamesFailure(red) ? red.group.files.filter((_, i) => red.evidence.states[i] === PASSED) : [];
+
 function redLines(reds) {
   if (reds.length === 0) return [];
-  const files = reds.flatMap((red) => red.group.repoFiles);
+  const files = reds.flatMap(namedFiles);
   const summary = `${files.length} test file(s) of the diff fail with ${runnerNames(reds)}: ${files.join(", ")}`;
   const states = stateLines(reds.filter((red) => red.evidence?.hasReport));
-  return [summary, ...states, ...reds.map((red) => outputTail(red.result))];
+  return [summary, ...states, ...reds.map((red) => outputTail(red.result, provenPassed(red)))];
 }
 
 /** Exit 0 without evidence: the files and their states, on the one line kj prints; the console output proves nothing. */
