@@ -674,8 +674,8 @@ const sonarProofOf = (verdict, { config, liveFiles, std, generated, layout }) =>
 
 /** The verdict's rag block against the session's ledger, as kj review --check reads it (KJC-TSK-0849); says nothing. */
 function ragProofOf(verdict, { config, liveFiles, std, projectDir, generated }) {
-  const { harness, verified, mismatched, drift } = readRagLedger(projectDir);
-  return checkRagVerdict({ config, stagedFiles: liveFiles, rag: verdict.rag, harness, verified, mismatched, drift, standingExceptions: std.standing, generated });
+  const { harness, verified, notInstalled, mismatched, drift } = readRagLedger(projectDir);
+  return checkRagVerdict({ config, stagedFiles: liveFiles, rag: verdict.rag, harness, verified, notInstalled, mismatched, drift, standingExceptions: std.standing, generated });
 }
 
 /**

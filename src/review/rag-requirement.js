@@ -21,6 +21,8 @@ export const RAG_RULE_ID = "method.rag.code";
 
 const GRANT_HINT = `Only a human grant lifts this: kj policy grant --rule ${RAG_RULE_ID} --until <iso> --reason "<why>"`;
 const dirOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+// HU-5920: no harness, or no settings file wiring it, is a Sentinel never installed here, not a tampered one.
+const NOT_INSTALLED_NOTE = "The Sentinel is not installed in this checkout, so no session ledger can exist: install it with `kj sentinel install` (only git-ignored local files) or `kj harden`";
 
 /** HU-3981: a source the project keeps out of the index can never be returned; recomputed from the config, never from a stored claim. */
 function splitExcluded(config, allSources) {
@@ -72,8 +74,8 @@ export function checkRagRequirement({ config = {}, stagedFiles = [], newFiles = 
   // is a reason to install the harness, or to ask for a grant, never a silent
   // exemption: the proof of the method cannot depend on the project choosing
   // to install whoever records it.
-  if (ledger?.harness === false) {
-    return { ok: false, mode: "block", sources, reason: `${head} — no Sentinel harness in this tree, so no session ledger can exist: install it with \`kj harden\`. ${GRANT_HINT}` };
+  if (ledger?.harness === false || ledger?.notInstalled) {
+    return { ok: false, mode: "block", sources, reason: `${head}. ${NOT_INSTALLED_NOTE}. ${GRANT_HINT}` };
   }
   // A harness that does not match the installed kj (edited, emptied, or older
   // than the ledger) cannot vouch for anything: fail closed, like the tamper
@@ -108,7 +110,7 @@ export function checkRagRequirement({ config = {}, stagedFiles = [], newFiles = 
  * block — the diff hash pins the file set, so a source missing from
  * `covered` was never answered about, whatever the block claims.
  */
-export function checkRagVerdict({ config = {}, stagedFiles = [], rag, harness = true, verified = true, mismatched = [], drift = [], standingExceptions = [], now = new Date(), generated }) {
+export function checkRagVerdict({ config = {}, stagedFiles = [], rag, harness = true, verified = true, notInstalled = false, mismatched = [], drift = [], standingExceptions = [], now = new Date(), generated }) {
   // KJC-BUG-0624 (#4486): what nobody wrote leaves the commit gate as it left the review (KJC-BUG-0613).
   const all = sourceFilesOf(config, stagedFiles, generated).sources;
   if (all.length === 0) return { ok: true, mode: "docs-only" };
@@ -119,8 +121,8 @@ export function checkRagVerdict({ config = {}, stagedFiles = [], rag, harness = 
   const head = `The RAG must have answered about code before it is committed (${sources.length} staged source${sources.length === 1 ? "" : "s"})`;
   // KJC-BUG-0192: same rule on the --check side, so the commit gate cannot be
   // opened by removing the supervisor either.
-  if (!harness) {
-    return { ok: false, mode: "block", sources, reason: `${head} — no Sentinel harness in this tree, so no session ledger can exist: install it with \`kj harden\`. ${GRANT_HINT}` };
+  if (!harness || notInstalled) {
+    return { ok: false, mode: "block", sources, reason: `${head}. ${NOT_INSTALLED_NOTE}. ${GRANT_HINT}` };
   }
   if (!verified) {
     return { ok: false, mode: "block", sources, reason: `${head} — the installed Sentinel harness does not match the templates of ${kjProvenance().label} (${mismatched.join(", ") || "scripts missing"}): ${harnessRemedy(drift)}. ${GRANT_HINT}` };

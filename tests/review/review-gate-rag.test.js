@@ -88,8 +88,9 @@ describe("review gate × rag requirement", () => {
     fs.mkdirSync(path.join(dir, ".karajan", "harness"), { recursive: true });
     const r = await reviewGateCommand({ config: cfg(), flags: { staged: true } });
     expect(r).toMatchObject({ verdict: "rejected", reviewer: "rag-first" });
-    // KJC-BUG-0222: el aviso nombra las plantillas CONTRA LAS QUE compara.
-    expect(r.issues[0].description).toMatch(/does not match the templates of kj \d+\.\d+\.\d+/);
+    // HU-5920: no settings file wires it, so it is a Sentinel never installed, not a tampered one
+    // (the tampered case, local settings that lost kj's hooks, is in review-sentinel-never-installed).
+    expect(r.issues[0].description).toMatch(/not installed in this checkout.*kj sentinel install/);
   });
 
   it("--check demands the rag block of the verdict for code, and accepts a proved one", async () => {

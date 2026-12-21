@@ -39,11 +39,12 @@ export function readRagLedger(projectDir) {
   // KJC-BUG-0222: `drift` viaja hasta el mensaje. Un guard sellado que se ha
   // quedado atras NO lo arregla `kj harden` (lo deja en paz a proposito), asi
   // que mandar ese comando para ese fichero es un bucle.
-  const base = { root, harness, verified: harness && check.ok === true, mismatched: check.mismatched || [], drift: check.drift || [], queries: [], hits: [] };
+  // HU-5920: never installed is told apart from tampered, so the reason names kj sentinel install.
+  const base = { root, harness, verified: harness && check.ok === true, notInstalled: check.notInstalled === true, mismatched: check.mismatched || [], drift: check.drift || [], queries: [], hits: [] };
   // HU-3474: in a lane the state may live in the main tree; only this lane's sessions count.
   const state = readLaneSentinelState(root);
   if (!state) {
-    return { ...base, available: false, reason: harness ? "no session activity recorded by the Sentinel yet" : "no Sentinel harness in this tree (kj harden installs it)" };
+    return { ...base, available: false, reason: harness ? "no session activity recorded by the Sentinel yet" : "no Sentinel harness in this tree (kj sentinel install installs it)" };
   }
   const sessions = Object.entries(state?.sessions || {});
   if (sessions.length === 0) {
