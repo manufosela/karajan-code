@@ -31,7 +31,8 @@ export const TRANSITIONS = Object.freeze({
   settled_by_solomon: row("commit"),
   approved: row("commit"),
   committed: row("pr", ["code", "pr"]),
-  pr_open: row("merge", ["merge", "code_retry"]),
+  // HU-5956: a review finding on the open PR gets its test from the tester (test_retry), as it gets its code (code_retry).
+  pr_open: row("merge", ["merge", "code_retry", "test_retry"]),
   merged: row(null),
 });
 
