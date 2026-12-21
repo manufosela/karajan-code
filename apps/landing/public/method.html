@@ -58,8 +58,24 @@
       </ul>
     </li>
 
-    <li class="step" id="test">
+    <li class="step" id="notebook">
       <span class="n">02</span>
+      <h2>Three AIs agree the contract</h2>
+      <div>
+        <p class="what">On a card that is not trivial, the coder, the reviewer and Solomon plan it together in a notebook before any test is written: use cases, corner cases, security and the rules that apply, in up to three rounds. What they agree is the card's contract, and all three sign it. The tester and the coder work from it, the reviewer checks every diff against it, and the notebook is removed when the card closes.</p>
+        <p class="cmd"><span class="ps">$</span> kj notebook --card HU-412</p>
+      </div>
+      <ul class="rules">
+        <li><b class="tag hint">Advice</b><span>A standard or deep card without a notebook gets one reminder to open it.</span></li>
+        <li><b class="tag gate">Gate</b><span>The contract counts only once the coder, the reviewer and Solomon have each signed it.</span></li>
+        <li><b class="tag gate">Gate</b><span>Every turn of the debate is read-only: kj refuses an agent that could write.</span></li>
+        <li><b class="tag hint">Advice</b><span>What the review finds outside the contract is proposed for the next notebook.</span></li>
+        <li><b class="tag gate">Gate</b><span>If the review loop stops on a card with a contract, Solomon, the coder and the reviewer each write a brief report instead of a ruling, and a person decides.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="test">
+      <span class="n">03</span>
       <h2>A test that fails, written by someone else</h2>
       <div>
         <p class="what">A tester, never the coder, turns the acceptance criteria into failing tests. Karajan seals those files with their hash: the contract the code will have to meet.</p>
@@ -75,7 +91,7 @@
     </li>
 
     <li class="step" id="code">
-      <span class="n">03</span>
+      <span class="n">04</span>
       <h2>The coder writes, after reading the project</h2>
       <div>
         <p class="what">The panel's coder writes the change in a clean context, on the model the tier asks for. Before touching a file, the agent asks the project memory what the code really does, instead of guessing.</p>
@@ -91,7 +107,7 @@
     </li>
 
     <li class="step" id="review">
-      <span class="n">04</span>
+      <span class="n">05</span>
       <h2>A different AI reviews the exact diff</h2>
       <div>
         <p class="what">Before any model reads it, the diff goes through fixed checks: size, personal data, tests, the project's policy, SonarQube. A check that rejects ends the review there. Then an AI that did not write it reviews it, and the verdict is bound to the diff's sha256: change one byte and it no longer counts.</p>
@@ -106,7 +122,7 @@
     </li>
 
     <li class="step" id="solomon">
-      <span class="n">05</span>
+      <span class="n">06</span>
       <h2>When they disagree, a third AI decides</h2>
       <div>
         <p class="what">If the coder thinks the reviewer is wrong, it states why and Solomon, an AI different from both, rules on that same diff. A rejection is not an insult: it is the method working, and the coder fixes it or retries with the findings.</p>
@@ -121,7 +137,7 @@
     </li>
 
     <li class="step" id="commit">
-      <span class="n">06</span>
+      <span class="n">07</span>
       <h2>The commit and the pull request</h2>
       <div>
         <p class="what">The git hooks check what the session cannot fake: the verdict, the message, who signs. The CI checks again that every commit of the pull request has its verdict, so a skipped hook is still caught.</p>
@@ -137,7 +153,7 @@
     </li>
 
     <li class="step" id="sentinel">
-      <span class="n">07</span>
+      <span class="n">08</span>
       <h2>The Sentinel watches the whole time</h2>
       <div>
         <p class="what">Inside the agent's session, the Sentinel reads every command before it runs and blocks the forbidden one on the spot, with a link to the rule. At the end of a turn it does not let the agent stop with the method red.</p>
@@ -150,7 +166,7 @@
     </li>
 
     <li class="step" id="record">
-      <span class="n">08</span>
+      <span class="n">09</span>
       <h2>Everything decided leaves a trace</h2>
       <div>
         <p class="what">Every policy decision is written to a log where each entry carries the hash of the one before, so a rewritten past shows. And trust expires: the Steward re-checks the project's guarantees, because evidence goes stale.</p>
@@ -163,7 +179,7 @@
     </li>
 
     <li class="step" id="human">
-      <span class="n">09</span>
+      <span class="n">10</span>
       <h2>What only a person can do</h2>
       <div>
         <p class="what">Some acts belong to a person: sealing the rules, approving a release, enrolling the phone that signs. Karajan refuses them when an agent launches them, however it tries.</p>
@@ -177,7 +193,7 @@
     </li>
 
     <li class="step" id="release">
-      <span class="n">10</span>
+      <span class="n">11</span>
       <h2>The release</h2>
       <div>
         <p class="what">An agent proposes the release in an issue, contributors answer, and after four hours silence counts as no objection. A person approves it, which creates the tag, and the CI verifies that tag before anything is published.</p>
@@ -187,20 +203,6 @@
       <ul class="rules">
         <li><b class="tag gate">Gate</b><span>A hold from any contributor blocks it.</span></li>
         <li><b class="tag gate">Gate</b><span>No tag without a person's approval.</span></li>
-      </ul>
-    </li>
-
-    <li class="step next" id="next">
-      <span class="n">+</span>
-      <h2>Coming: <em>three AIs, one notebook.</em></h2>
-      <div>
-        <p class="what">Decided, and being built: on every card that is not trivial, Karajan opens a notebook for that card, deleted when the card closes. Before any test or line of code, the coder, the reviewer and Solomon plan in it together: use cases, edge cases, security and rules, until they agree. That agreement is the card's contract, and all three sign it. The tester writes the first tests from it, the coder writes the code, and the reviewer checks every diff against it with the whole notebook in view. Not a contest: they work together for the best result.</p>
-      </div>
-      <ul class="rules">
-        <li><b class="tag soon">Coming</b><span>Each one answers for its own part, and all three for the result.</span></li>
-        <li><b class="tag soon">Coming</b><span>Solomon writes and reviews no code. If the loop stops, it reports the causes briefly, and the coder and the reviewer each add their view.</span></li>
-        <li><b class="tag soon">Coming</b><span>Stepping out of the contract (reopening what was agreed, weakening a test, ignoring the plan) goes in the report, and a person decides whether a new rule is needed.</span></li>
-        <li><b class="tag soon">Coming</b><span>Trivial cards keep the usual review, without a notebook.</span></li>
       </ul>
     </li>
   </ol>
