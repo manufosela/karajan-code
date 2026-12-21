@@ -15,8 +15,8 @@
   const savedTheme = localStorage.getItem('theme') ?? localStorage.getItem('starlight-theme');
   if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.10">
-<link rel="stylesheet" href="/css/how.css?v=5.0.10">
+<link rel="stylesheet" href="/css/landing.css?v=5.0.11">
+<link rel="stylesheet" href="/css/how.css?v=5.0.11">
 </head>
 <body class="page">
 <a class="skip-link" href="#main">Saltar al contenido</a>
@@ -213,6 +213,17 @@
       <div>
         <p class="what">En construcción (ADR 0087): cada card es una máquina de estados. kj calcula su estado con lo que ya registra, los tests del tester, los veredictos, git y la pull request: nueva, tests escritos, rojo comprobado, código escrito, rechazada hasta tres veces, resuelta por Solomon, aprobada, commiteada, pull request abierta, mergeada. Tu agente sigue lanzando cada paso, y kj solo acepta el que es legal desde ese estado.</p>
         <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
+        <figure class="states">
+          <figcaption class="visually-hidden">Los estados de una card</figcaption>
+          <ol class="states-row">
+            <li>nueva</li><li>tests escritos</li><li>rojo comprobado</li><li>código escrito</li>
+            <li>aprobada</li><li>commiteada</li><li>pull request abierta</li><li>mergeada</li>
+          </ol>
+          <p class="states-from">Desde código escrito:</p>
+          <ol class="states-row states-detour">
+            <li>rechazada 1</li><li>rechazada 2</li><li>rechazada 3</li><li>resuelta por Solomon</li><li>commiteada</li>
+          </ol>
+        </figure>
       </div>
       <ul class="rules">
         <li><b class="tag soon">En camino</b><span><code>kj next --card</code> muestra el estado de la card y el único comando que toca, sin lanzar ningún agente.</span></li>

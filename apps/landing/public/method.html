@@ -15,8 +15,8 @@
   const savedTheme = localStorage.getItem('theme') ?? localStorage.getItem('starlight-theme');
   if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.10">
-<link rel="stylesheet" href="/css/how.css?v=5.0.10">
+<link rel="stylesheet" href="/css/landing.css?v=5.0.11">
+<link rel="stylesheet" href="/css/how.css?v=5.0.11">
 </head>
 <body class="page">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -213,6 +213,17 @@
       <div>
         <p class="what">Being built (ADR 0087): each card is a state machine. kj works out its state from what it already records, the tester's tests, the verdicts, git and the pull request: new, tests written, red checked, code written, rejected up to three times, settled by Solomon, approved, committed, pull request open, merged. Your agent still launches every step, and kj takes only the one that is legal from that state.</p>
         <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
+        <figure class="states">
+          <figcaption class="visually-hidden">The states of one card</figcaption>
+          <ol class="states-row">
+            <li>new</li><li>tests written</li><li>red checked</li><li>code written</li>
+            <li>approved</li><li>committed</li><li>pull request open</li><li>merged</li>
+          </ol>
+          <p class="states-from">From code written:</p>
+          <ol class="states-row states-detour">
+            <li>rejected 1</li><li>rejected 2</li><li>rejected 3</li><li>settled by Solomon</li><li>committed</li>
+          </ol>
+        </figure>
       </div>
       <ul class="rules">
         <li><b class="tag soon">Coming</b><span><code>kj next --card</code> prints the card's state and the one command that comes next, and starts no agent.</span></li>
