@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { dirname, join } from "node:path";
-import { parseLoose, walk } from "../steward/phantom-coverage.js";
+import { parseLoose } from "../steward/phantom-coverage.js";
 import { treeChanges } from "../usage/tree-lines.js";
 import { testFiles, workingTreeFiles } from "../test/contract.js";
 
@@ -17,23 +17,30 @@ const bindings = (node) => {
   return bindings(node.left ?? node.argument);
 };
 
+// Runtime declarations named by their id: TS enums and namespaces are values, type aliases and interfaces are not.
+const NAMED = new Set(["FunctionDeclaration", "ClassDeclaration", "TSEnumDeclaration", "TSModuleDeclaration"]);
+
 const declared = (node) => {
   if (!node || node.declare) return [];
   if (node.type === "VariableDeclaration") return node.declarations.flatMap((d) => bindings(d.id));
-  return ["FunctionDeclaration", "ClassDeclaration"].includes(node.type) ? bindings(node.id) : [];
+  return NAMED.has(node.type) ? bindings(node.id) : [];
 };
+
+/** A default export's names: its declaration's, or the local binding an identifier names. */
+const defaulted = (node) => (node.type === "Identifier" ? [node.name] : declared(node));
 
 const listed = (node) => node.specifiers
   .filter((s) => node.exportKind !== "type" && s.exportKind !== "type")
   .map((s) => s.exported.name ?? s.exported.value)
   .filter((name) => name !== "default");
 
+// Only the module's top level exports: inside a TS namespace or an ambient block, `export` names a member.
 function exportsOf(source, file) {
   const names = new Set();
-  walk(parseLoose(source, file), (n) => {
+  for (const n of parseLoose(source, file).program.body) {
     if (n.type === "ExportNamedDeclaration") [...declared(n.declaration), ...listed(n)].forEach((name) => names.add(name));
-    if (n.type === "ExportDefaultDeclaration") declared(n.declaration).forEach((name) => names.add(name));
-  });
+    if (n.type === "ExportDefaultDeclaration") defaulted(n.declaration).forEach((name) => names.add(name));
+  }
   return names;
 }
 

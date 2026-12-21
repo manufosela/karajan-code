@@ -293,4 +293,39 @@ describe("kj code export gap handoff to kj test --retry (HU-5953)", () => {
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain("formatGap");
   });
+
+  it("records runtime TS enum and namespace exports in the gap while ignoring type-only exports", async () => {
+    const codeResult = await runCode(() => put("src/runtime.ts", "export enum Status { Ready, Done }\nexport namespace Tools { export const x = 1; }\nexport type TypeOnlyAlias = string;\nexport interface TypeOnlyShape {}\nexport declare const ambientOnlyValue: number;\n"));
+    const notice = noticeText();
+    expect(codeResult.ok).toBe(true);
+    expect(notice).toContain(`kj test --card ${CARD_ID} --retry`);
+    expect(notice).toContain("Status");
+    expect(notice).toContain("Tools");
+    expect(notice).not.toMatch(/TypeOnlyAlias|TypeOnlyShape|ambientOnlyValue/);
+
+    const prompts = [];
+    const retryResult = await retryTester(makeTesterDeps(() => put("tests/runtime.test.ts", "import { expect, it } from \"vitest\";\nimport { Status, Tools } from \"../src/runtime.ts\";\nit(\"rt\", () => { expect(Status.Ready + Tools.x).toBe(1); });\n"), prompts));
+    expect(retryResult).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });
+    expect(prompts[0]).toContain("Status");
+    expect(prompts[0]).toContain("Tools");
+    expect(prompts[0]).not.toMatch(/TypeOnlyAlias|TypeOnlyShape|ambientOnlyValue/);
+  });
+
+  it("records a default export referencing a local binding in the gap like a default-exported function", async () => {
+    const codeResult = await runCode(() => {
+      put("src/default-ref.js", "const formatGap = () => 1;\nexport default formatGap;\n");
+      put("src/default-fn.js", "export default function namedDefaultFn() { return 1; }\n");
+    });
+    const notice = noticeText();
+    expect(codeResult.ok).toBe(true);
+    expect(notice).toContain(`kj test --card ${CARD_ID} --retry`);
+    expect(notice).toContain("formatGap");
+    expect(notice).toContain("namedDefaultFn");
+
+    const prompts = [];
+    const retryResult = await retryTester(makeTesterDeps(() => put("tests/default-ref.test.js", "import { expect, it } from \"vitest\";\nimport formatGap from \"../src/default-ref.js\";\nimport namedDefaultFn from \"../src/default-fn.js\";\nit(\"def\", () => { expect(formatGap() + namedDefaultFn()).toBe(2); });\n"), prompts));
+    expect(retryResult).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });
+    expect(prompts[0]).toContain("formatGap");
+    expect(prompts[0]).toContain("namedDefaultFn");
+  });
 });
