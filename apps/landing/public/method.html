@@ -118,6 +118,7 @@
         <li><b class="tag gate">Gate</b><span>No commit without an approved verdict for that exact diff.</span></li>
         <li><b class="tag gate">Gate</b><span>A blocker or critical SonarQube issue on new lines is rejected.</span></li>
         <li><b class="tag gate">Gate</b><span>A verdict expires after 14 days.</span></li>
+        <li><b class="tag hint">Advice</b><span>A change that touches auth, user input, secrets, the network or dependencies runs <code>kj audit --security</code> first: the scanners and an AI pass with a fixed checklist that traces every input to every sink.</span></li>
       </ul>
     </li>
 
