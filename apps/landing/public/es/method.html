@@ -205,6 +205,21 @@
         <li><b class="tag gate">Guarda</b><span>No hay tag sin la aprobación de una persona.</span></li>
       </ul>
     </li>
+
+    <li class="step next" id="next">
+      <span class="n">+</span>
+      <h2>En camino: <em>cada card, un camino.</em></h2>
+      <div>
+        <p class="what">En construcción (ADR 0087): cada card es una máquina de estados. kj calcula su estado con lo que ya registra, los tests del tester, los veredictos, git y la pull request: nueva, tests escritos, rojo comprobado, código escrito, rechazada hasta tres veces, resuelta por Solomon, aprobada, commiteada, pull request abierta, mergeada. Tu agente sigue lanzando cada paso, y kj solo acepta el que es legal desde ese estado.</p>
+        <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
+      </div>
+      <ul class="rules">
+        <li><b class="tag soon">En camino</b><span><code>kj next --card</code> muestra el estado de la card y el único comando que toca, sin lanzar ningún agente.</span></li>
+        <li><b class="tag soon">En camino</b><span>Un paso fuera de orden se rechaza antes de lanzar ningún agente, y se dice cuál toca.</span></li>
+        <li><b class="tag soon">En camino</b><span>Cuando Solomon resuelve un diff, una nueva revisión de ese diff se rechaza: su decisión se mantiene y lo siguiente es el commit.</span></li>
+        <li><b class="tag soon">En camino</b><span>Un paso que la tabla no contempla solo se abre con una excepción que firma el usuario en su propia terminal, para ese paso una vez, con su motivo en el log.</span></li>
+      </ul>
+    </li>
   </ol>
 </main>
 

@@ -7,7 +7,7 @@ const publicDir = new URL("../../apps/landing/public/", import.meta.url);
 const docsDir = new URL("../../apps/landing/docs/src/content/docs/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, publicDir), "utf8");
 // KJL-BUG-0019: the pair notebook came out in 5.54.0, so it is a step after the card, no longer coming.
-const STEPS = ["card", "notebook", "test", "code", "review", "solomon", "commit", "sentinel", "record", "human", "release"];
+const STEPS = ["card", "notebook", "test", "code", "review", "solomon", "commit", "sentinel", "record", "human", "release", "next"];
 const TAGS = ["gate", "hint", "soon"];
 // KJL-TSK-0180: the Spanish page tells the same steps and links the Spanish docs.
 const PAGES = [
@@ -64,9 +64,19 @@ describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS }) =
     expect(new Set(tags)).toEqual(new Set(["gate", "hint"]));
   });
 
-  it("numbers the steps in order, from 01", () => {
+  it("numbers the steps in order, from 01, and the coming block with a plus", () => {
     const numbers = steps.map((s) => s.body.match(/<span class="n">([^<]+)<\/span>/)[1]);
-    expect(numbers).toEqual(steps.map((_, i) => String(i + 1).padStart(2, "0")));
+    expect(numbers).toEqual(steps.map((s, i) => (s.id === "next" ? "+" : String(i + 1).padStart(2, "0"))));
+  });
+
+  // KJL-TSK-0185 (ADR 0087): the card state machine is on main but not released, so it is the coming block.
+  it("tells the card state machine as coming: kj next, the refused step, Solomon's ruling, the signed exception", () => {
+    const { body } = steps.find((s) => s.id === "next");
+    expect(body).toContain("ADR 0087");
+    expect(body).toContain("kj next --card");
+    const tags = [...body.matchAll(/<b class="tag (\w+)">/g)].map(([, tag]) => tag);
+    expect(tags.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(tags)).toEqual(new Set(["soon"]));
   });
 
   it("keeps the coming tag for the coming block: what is released is never coming", () => {

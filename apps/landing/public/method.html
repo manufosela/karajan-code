@@ -205,6 +205,21 @@
         <li><b class="tag gate">Gate</b><span>No tag without a person's approval.</span></li>
       </ul>
     </li>
+
+    <li class="step next" id="next">
+      <span class="n">+</span>
+      <h2>Coming: <em>each card, one path.</em></h2>
+      <div>
+        <p class="what">Being built (ADR 0087): each card is a state machine. kj works out its state from what it already records, the tester's tests, the verdicts, git and the pull request: new, tests written, red checked, code written, rejected up to three times, settled by Solomon, approved, committed, pull request open, merged. Your agent still launches every step, and kj takes only the one that is legal from that state.</p>
+        <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
+      </div>
+      <ul class="rules">
+        <li><b class="tag soon">Coming</b><span><code>kj next --card</code> prints the card's state and the one command that comes next, and starts no agent.</span></li>
+        <li><b class="tag soon">Coming</b><span>A step out of order is refused before any agent starts, naming the step that comes next.</span></li>
+        <li><b class="tag soon">Coming</b><span>Once Solomon settles a diff, a new review of it is refused: the ruling stands and the next step is the commit.</span></li>
+        <li><b class="tag soon">Coming</b><span>A step the table does not cover opens only with an exception the user signs in their own terminal, for that step once, with its reason in the log.</span></li>
+      </ul>
+    </li>
   </ol>
 </main>
 
