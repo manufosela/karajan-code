@@ -74,9 +74,10 @@ describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS }) =
     expect(body).toContain("kj login linear");
   });
 
-  it("counts the pull request's code and tests in separate budgets", () => {
+  // KJL-BUG-0018: since 5.56.0 the 200 and 400 budget binds each commit; the whole PR has its own ceiling.
+  it("counts code and tests apart: a budget per commit and a ceiling per pull request", () => {
     const { body } = steps.find((s) => s.id === "commit");
-    expect(body).toMatch(/150[\s\S]*200[\s\S]*400/);
+    expect(body).toMatch(/150[\s\S]*200[\s\S]*400[\s\S]*2000[\s\S]*4000/);
   });
 
   it("writes no em dash", () => {
