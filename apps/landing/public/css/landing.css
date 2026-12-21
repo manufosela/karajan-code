@@ -52,7 +52,7 @@ a { color: inherit; }
 .ghost-btn:hover { color: var(--text); border-color: var(--steel); }
 
 /* ---------- Hero: the film's stage, always dark ---------- */
-.hero { position: relative; height: 100svh; min-height: 640px; overflow: hidden; background: #05080d; color-scheme: dark;
+.hero { position: relative; display: grid; min-height: max(640px, 100svh); overflow: hidden; background: #05080d; color-scheme: dark;
   --bg-raised: #111925; --line: #2a3a4e; --text: #e2e8f0; --text-muted: #a4aeb6; --gold-ink: #e8b04b; --verdict-ink: #34d399; --steel-ink: #8cb4c9; color: var(--text); }
 .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1; transition: opacity 1.4s var(--ease-out);
@@ -62,7 +62,8 @@ a { color: inherit; }
   background: linear-gradient(#05080d 0%, rgb(5 8 13 / 0.75) 40%, rgb(5 8 13 / 0)); }
 .hero-still { display: none; }
 .no-webgl .hero-still { display: block; position: absolute; right: 9%; top: 50%; translate: 0 -50%; width: min(34vw, 420px); height: auto; }
-.hero-inner { position: relative; z-index: 2; height: 100%; display: flex; align-items: center; }
+/* The hero grows with its copy instead of clipping the prompt on low screens. */
+.hero-inner { position: relative; z-index: 2; display: flex; align-items: center; padding-block: 5.5rem 4rem; }
 .hero-copy { max-width: min(35rem, 44vw); }
 .kicker { font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--steel-ink); }
 .hero h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(2.9rem, 5.6vw, 5.2rem); line-height: 0.97; letter-spacing: -0.015em; margin-block: 0.9rem 1.3rem; }
@@ -76,6 +77,20 @@ a { color: inherit; }
 .prompt code::before { content: '> '; color: var(--gold-ink); }
 .copy-btn { font: 600 0.82rem var(--font); color: #05080d; background: var(--text); border: 0; border-radius: 8px; padding: 0.45rem 0.85rem; cursor: pointer; white-space: nowrap; }
 .copy-btn[data-copied] { background: var(--verdict-ink); }
+/* The one action leads the hero, over the film (KJL-TSK-0186). */
+.hero .prompt { margin-top: 2rem; max-width: 36rem; border: 1px solid var(--gold-ink); background: rgb(11 16 24 / 0.94); padding: 1.15rem 1.3rem 1.05rem;
+  box-shadow: 0 0 0 4px rgb(232 176 75 / 0.12), 0 18px 44px rgb(0 0 0 / 0.5); }
+.prompt-title { font: 500 0.78rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-ink); margin-bottom: 0.3rem; }
+.hero .prompt-label { font-size: 0.98rem; color: var(--text); margin-bottom: 0.6rem; }
+.hero .prompt-row code { font-size: 1rem; color: #f3f6fa; }
+.hero .copy-btn { background: var(--gold-ink); color: #05080d; font-size: 0.92rem; padding: 0.6rem 1.15rem; }
+.hero .copy-btn[data-copied] { background: var(--verdict-ink); }
+.prompt-steps { list-style: none; counter-reset: step; display: grid; gap: 0.3rem; margin-top: 0.95rem; padding-top: 0.85rem; border-top: 1px solid var(--line);
+  font-size: 0.9rem; color: var(--text-muted); }
+.prompt-steps li { counter-increment: step; position: relative; padding-left: 1.5rem; }
+.prompt-steps li::before { content: counter(step); position: absolute; left: 0; font: 600 0.8rem/1.75 var(--mono); color: var(--gold-ink); }
+.prompt-steps code { font: 0.92em var(--mono); color: var(--text); }
+.prompt-steps code::before { content: none; }
 .hero-links { display: flex; gap: 1.3rem; margin-top: 1.2rem; font-size: 0.92rem; flex-wrap: wrap; }
 .hero-links a { color: var(--text-muted); text-underline-offset: 4px; }
 .hero-links a:hover { color: var(--text); }
@@ -89,6 +104,9 @@ a { color: inherit; }
 .film-on.film-outro .top, .film-on.film-outro .hero-copy { opacity: 1; transform: none; }
 .film-on.film-outro .hero::after { opacity: 1; }
 .film-on body { overflow: hidden; }
+/* The film is the welcome: once it ends it stays alive, dimmed behind the copy. */
+.hero canvas { transition: opacity 1.6s var(--ease-out); }
+:root:not(.film-pending):not(.film-on) .hero canvas { opacity: 0.6; }
 .letterbox { position: fixed; left: 0; right: 0; height: 9vh; background: #000; z-index: 6; transform: scaleY(0); transition: transform 1s var(--ease-out); pointer-events: none; }
 .letterbox.upper { top: 0; transform-origin: top; }
 .letterbox.lower { bottom: 0; transform-origin: bottom; }
@@ -188,11 +206,10 @@ footer nav { display: flex; gap: 1.4rem; }
 @media (max-width: 880px) {
   .top nav a:not(.keep) { display: none; }
   .hero h1 { font-size: clamp(2.4rem, 10vw, 3.2rem); }
-  .prompt { display: none; }
+  /* The prompt fills the first screen, so the hero grows to leave the film its room below. */
+  .hero-inner { padding-bottom: max(18rem, 70vw); }
   .refusal, .agents-layout, .start-layout { grid-template-columns: 1fr; }
   .family { grid-template-columns: 1fr; gap: 2.2rem; }
-  /* The hero hides its prompt on small screens; the closing block keeps it. */
-  .start .prompt { display: block; }
   .cast { grid-template-columns: 1fr; gap: 1.6rem; }
   .cast::before { display: none; }
   .cast li { grid-template-columns: 76px minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 1.1rem; }
