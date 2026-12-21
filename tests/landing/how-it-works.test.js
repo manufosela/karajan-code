@@ -97,6 +97,12 @@ describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS }) =
     expect(body).toMatch(/150[\s\S]*200[\s\S]*400[\s\S]*2000[\s\S]*4000/);
   });
 
+  // KJL-TSK-0191: since 5.58.0 kj audit --security always adds an AI pass with a fixed checklist.
+  it("advises the security audit, with its AI pass, before the review", () => {
+    const { body } = steps.find((s) => s.id === "review");
+    expect(body).toMatch(/<b class="tag hint">[^<]+<\/b><span>[^<]*<code>kj audit --security<\/code>[^<]*<\/span>/);
+  });
+
   it("writes no em dash", () => {
     expect(html).not.toMatch(/—|&mdash;/);
   });
