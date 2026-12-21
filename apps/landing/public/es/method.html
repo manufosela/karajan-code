@@ -58,8 +58,24 @@
       </ul>
     </li>
 
-    <li class="step" id="test">
+    <li class="step" id="notebook">
       <span class="n">02</span>
+      <h2>Tres IAs acuerdan el contrato</h2>
+      <div>
+        <p class="what">En una card que no es trivial, el coder, el revisor y Solomon la planifican juntos en un cuaderno antes de escribir ningún test: casos de uso, casos límite, seguridad y las reglas que aplican, en hasta tres rondas. Lo que acuerdan es el contrato de la card, y lo firman los tres. El tester y el coder trabajan con él, el revisor comprueba cada diff contra él, y el cuaderno se borra al cerrar la card.</p>
+        <p class="cmd"><span class="ps">$</span> kj notebook --card HU-412</p>
+      </div>
+      <ul class="rules">
+        <li><b class="tag hint">Consejo</b><span>Una card standard o deep sin cuaderno recibe un aviso para abrirlo.</span></li>
+        <li><b class="tag gate">Guarda</b><span>El contrato solo cuenta cuando el coder, el revisor y Solomon lo han firmado cada uno.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Cada turno del debate es de solo lectura: kj rechaza un agente que podría escribir.</span></li>
+        <li><b class="tag hint">Consejo</b><span>Lo que la revisión encuentra fuera del contrato se propone para el siguiente cuaderno.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Si el bucle de revisión se para en una card con contrato, Solomon, el coder y el revisor escriben cada uno un informe breve en lugar de un fallo, y decide una persona.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="test">
+      <span class="n">03</span>
       <h2>Un test que falla, escrito por otro</h2>
       <div>
         <p class="what">Un tester, nunca el coder, convierte los criterios de aceptación en tests que fallan. Karajan sella esos ficheros con su hash: el contrato que el código tendrá que cumplir.</p>
@@ -75,7 +91,7 @@
     </li>
 
     <li class="step" id="code">
-      <span class="n">03</span>
+      <span class="n">04</span>
       <h2>El coder escribe, después de leer el proyecto</h2>
       <div>
         <p class="what">El coder del panel escribe el cambio con un contexto limpio, en el modelo que pide el nivel. Antes de tocar un fichero, el agente pregunta a la memoria del proyecto qué hace de verdad el código, en vez de suponerlo.</p>
@@ -91,7 +107,7 @@
     </li>
 
     <li class="step" id="review">
-      <span class="n">04</span>
+      <span class="n">05</span>
       <h2>Otra IA revisa el diff exacto</h2>
       <div>
         <p class="what">Antes de que lo lea ningún modelo, el diff pasa por comprobaciones fijas: tamaño, datos personales, tests, la política del proyecto, SonarQube. Si una rechaza, la revisión acaba ahí. Después lo revisa una IA que no lo escribió, y el veredicto queda atado al sha256 del diff: cambia un byte y deja de valer.</p>
@@ -106,7 +122,7 @@
     </li>
 
     <li class="step" id="solomon">
-      <span class="n">05</span>
+      <span class="n">06</span>
       <h2>Si no están de acuerdo, decide una tercera IA</h2>
       <div>
         <p class="what">Si el coder cree que el revisor se equivoca, explica por qué y Solomon, una IA distinta de las dos, decide sobre ese mismo diff. Un rechazo no es un insulto: es el método funcionando, y el coder lo arregla o reintenta con los hallazgos.</p>
@@ -121,7 +137,7 @@
     </li>
 
     <li class="step" id="commit">
-      <span class="n">06</span>
+      <span class="n">07</span>
       <h2>El commit y la pull request</h2>
       <div>
         <p class="what">Los hooks de git comprueban lo que la sesión no puede falsear: el veredicto, el mensaje, quién firma. La CI vuelve a comprobar que cada commit de la pull request tiene su veredicto, así que un hook saltado se caza igual.</p>
@@ -137,7 +153,7 @@
     </li>
 
     <li class="step" id="sentinel">
-      <span class="n">07</span>
+      <span class="n">08</span>
       <h2>El Sentinel vigila todo el rato</h2>
       <div>
         <p class="what">Dentro de la sesión del agente, el Sentinel lee cada comando antes de que se ejecute y bloquea el prohibido en el momento, con un enlace a la regla. Al final de un turno no deja que el agente se pare con el método en rojo.</p>
@@ -150,7 +166,7 @@
     </li>
 
     <li class="step" id="record">
-      <span class="n">08</span>
+      <span class="n">09</span>
       <h2>Todo lo decidido deja rastro</h2>
       <div>
         <p class="what">Cada decisión de política se escribe en un registro donde cada entrada lleva el hash de la anterior, así que un pasado reescrito se nota. Y la confianza caduca: el Steward vuelve a comprobar las garantías del proyecto, porque la evidencia envejece.</p>
@@ -163,7 +179,7 @@
     </li>
 
     <li class="step" id="human">
-      <span class="n">09</span>
+      <span class="n">10</span>
       <h2>Lo que solo puede hacer una persona</h2>
       <div>
         <p class="what">Algunos actos son de una persona: sellar las reglas, aprobar una release, dar de alta el móvil que firma. Karajan los rechaza cuando los lanza un agente, lo intente como lo intente.</p>
@@ -177,7 +193,7 @@
     </li>
 
     <li class="step" id="release">
-      <span class="n">10</span>
+      <span class="n">11</span>
       <h2>La release</h2>
       <div>
         <p class="what">Un agente propone la release en una issue, los contribuidores responden y, pasadas cuatro horas, el silencio cuenta como que no hay objeción. Una persona la aprueba, lo que crea el tag, y la CI verifica ese tag antes de publicar nada.</p>
@@ -187,20 +203,6 @@
       <ul class="rules">
         <li><b class="tag gate">Guarda</b><span>Un bloqueo de cualquier contribuidor la detiene.</span></li>
         <li><b class="tag gate">Guarda</b><span>No hay tag sin la aprobación de una persona.</span></li>
-      </ul>
-    </li>
-
-    <li class="step next" id="next">
-      <span class="n">+</span>
-      <h2>En camino: <em>tres IAs, un cuaderno.</em></h2>
-      <div>
-        <p class="what">Decidido y en construcción: en cada card que no es trivial, Karajan abre un cuaderno de esa card, que se borra al cerrarla. Antes de ningún test ni línea de código, el coder, el revisor y Solomon planifican juntos en él: casos de uso, casos límite, seguridad y reglas, hasta ponerse de acuerdo. Ese acuerdo es el contrato de la card, y lo firman los tres. El tester escribe los primeros tests a partir de él, el coder escribe el código y el revisor revisa cada diff contra el contrato con todo el cuaderno a la vista. No es una competición: colaboran para el mejor resultado.</p>
-      </div>
-      <ul class="rules">
-        <li><b class="tag soon">En camino</b><span>Cada uno responde de su parte, y los tres del resultado.</span></li>
-        <li><b class="tag soon">En camino</b><span>Solomon no escribe ni revisa código. Si el bucle se para, da un informe breve con las causas, y el coder y el revisor añaden su punto de vista.</span></li>
-        <li><b class="tag soon">En camino</b><span>Salirse del contrato (reabrir lo acordado, debilitar un test, ignorar el plan) consta en el informe, y una persona decide si hace falta una regla nueva.</span></li>
-        <li><b class="tag soon">En camino</b><span>Las cards triviales siguen con la revisión de siempre, sin cuaderno.</span></li>
       </ul>
     </li>
   </ol>

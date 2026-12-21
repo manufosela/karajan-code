@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 const publicDir = new URL("../../apps/landing/public/", import.meta.url);
 const docsDir = new URL("../../apps/landing/docs/src/content/docs/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, publicDir), "utf8");
-const STEPS = ["card", "test", "code", "review", "solomon", "commit", "sentinel", "record", "human", "release", "next"];
+// KJL-BUG-0019: the pair notebook came out in 5.54.0, so it is a step after the card, no longer coming.
+const STEPS = ["card", "notebook", "test", "code", "review", "solomon", "commit", "sentinel", "record", "human", "release"];
 const TAGS = ["gate", "hint", "soon"];
 // KJL-TSK-0180: the Spanish page tells the same steps and links the Spanish docs.
 const PAGES = [
@@ -55,11 +56,17 @@ describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS }) =
     expect(html).toContain(`/css/how.css?v=${version}`);
   });
 
-  it.runIf(STEP_IDS.includes("next"))("tells the notebook rule by rule, all under the coming tag", () => {
-    const { body } = steps.find((s) => s.id === "next");
+  it("tells the notebook as released: kj notebook, its gates and its advice", () => {
+    const { body } = steps.find((s) => s.id === "notebook");
+    expect(body).toContain("kj notebook --card");
     const tags = [...body.matchAll(/<b class="tag (\w+)">/g)].map(([, tag]) => tag);
     expect(tags.length).toBeGreaterThanOrEqual(4);
-    expect(new Set(tags)).toEqual(new Set(["soon"]));
+    expect(new Set(tags)).toEqual(new Set(["gate", "hint"]));
+  });
+
+  it("numbers the steps in order, from 01", () => {
+    const numbers = steps.map((s) => s.body.match(/<span class="n">([^<]+)<\/span>/)[1]);
+    expect(numbers).toEqual(steps.map((_, i) => String(i + 1).padStart(2, "0")));
   });
 
   it("keeps the coming tag for the coming block: what is released is never coming", () => {
