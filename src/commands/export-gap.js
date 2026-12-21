@@ -17,17 +17,40 @@ const bindings = (node) => {
   return bindings(node.left ?? node.argument);
 };
 
+/** The names a declaration binds: a variable declaration's patterns, any other declaration's id. */
+const boundBy = (node) => (node.type === "VariableDeclaration" ? node.declarations.flatMap((d) => bindings(d.id)) : bindings(node.id));
+
 // Runtime declarations named by their id: TS enums and namespaces are values, type aliases and interfaces are not.
 const NAMED = new Set(["FunctionDeclaration", "ClassDeclaration", "TSEnumDeclaration", "TSModuleDeclaration"]);
 
 const declared = (node) => {
   if (!node || node.declare) return [];
-  if (node.type === "VariableDeclaration") return node.declarations.flatMap((d) => bindings(d.id));
-  return NAMED.has(node.type) ? bindings(node.id) : [];
+  return node.type === "VariableDeclaration" || NAMED.has(node.type) ? boundBy(node) : [];
 };
 
-/** A default export's names: its declaration's, or the local binding an identifier names. */
-const defaulted = (node) => (node.type === "Identifier" ? [node.name] : declared(node));
+// What compiling TS erases: types, overload signatures, `declare`d declarations and type imports.
+const ERASED = new Set(["TSInterfaceDeclaration", "TSTypeAliasDeclaration", "TSDeclareFunction"]);
+const isErased = (node) => Boolean(node.declare) || ERASED.has(node.type) || node.importKind === "type";
+
+/** The local bindings a top-level statement makes, each marked when the compiled module keeps no value of it. */
+const locals = (node) => {
+  if (node.type === "ImportDeclaration") return node.specifiers.map((s) => ({ name: s.local.name, erased: isErased(node) || isErased(s) }));
+  const decl = node.declaration ?? node;
+  return boundBy(decl).map((name) => ({ name, erased: isErased(decl) }));
+};
+
+/** The module's top-level names only erased bindings make: an interface merged with a same-named value stays a value. */
+function typeOnlyLocals(body) {
+  const [erased, kept] = [new Set(), new Set()];
+  for (const local of body.flatMap(locals)) (local.erased ? erased : kept).add(local.name);
+  return erased.difference(kept);
+}
+
+/** A default export's names: its declaration's, or the local binding an identifier names unless it is type-only. */
+const defaulted = (node, typeOnly) => {
+  if (node.type !== "Identifier") return declared(node);
+  return typeOnly.has(node.name) ? [] : [node.name];
+};
 
 /** A specifier's names: a local binding exported as default keeps its own, a default re-exported from another module is no binding of this file. */
 const specified = (s, source) => {
@@ -36,16 +59,19 @@ const specified = (s, source) => {
   return source ? [] : [s.local.name];
 };
 
-const listed = (node) => node.specifiers
-  .filter((s) => node.exportKind !== "type" && s.exportKind !== "type")
+/** An export list's names but its type exports and its type-only locals; a re-export from another module is not resolved here. */
+const listed = (node, typeOnly) => node.specifiers
+  .filter((s) => node.exportKind !== "type" && s.exportKind !== "type" && (node.source || !typeOnly.has(s.local.name)))
   .flatMap((s) => specified(s, node.source));
 
 // Only the module's top level exports: inside a TS namespace or an ambient block, `export` names a member.
 function exportsOf(source, file) {
+  const { body } = parseLoose(source, file).program;
+  const typeOnly = typeOnlyLocals(body);
   const names = new Set();
-  for (const n of parseLoose(source, file).program.body) {
-    if (n.type === "ExportNamedDeclaration") [...declared(n.declaration), ...listed(n)].forEach((name) => names.add(name));
-    if (n.type === "ExportDefaultDeclaration") defaulted(n.declaration).forEach((name) => names.add(name));
+  for (const n of body) {
+    if (n.type === "ExportNamedDeclaration") [...declared(n.declaration), ...listed(n, typeOnly)].forEach((name) => names.add(name));
+    if (n.type === "ExportDefaultDeclaration") defaulted(n.declaration, typeOnly).forEach((name) => names.add(name));
   }
   return names;
 }

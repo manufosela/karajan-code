@@ -344,4 +344,19 @@ describe("kj code export gap handoff to kj test --retry (HU-5953)", () => {
     expect(retryResult).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });
     expect(prompts[0]).toContain("formatGap");
   });
+
+  it("ignores local TS interface and type alias bindings re-exported via an export list", async () => {
+    const codeResult = await runCode(() => put("src/geom.ts", "interface Shape { x: number }; type Label = string; export const area = 1; export { Shape, Label };\n"));
+    const notice = noticeText();
+    expect(codeResult.ok).toBe(true);
+    expect(notice).toContain(`kj test --card ${CARD_ID} --retry`);
+    expect(notice).toContain("area");
+    expect(notice).not.toMatch(/Shape|Label/);
+
+    const prompts = [];
+    const retryResult = await retryTester(makeTesterDeps(() => put("tests/geom.test.ts", "import { expect, it } from \"vitest\";\nimport { area } from \"../src/geom.ts\";\nit(\"area\", () => { expect(area).toBe(1); });\n"), prompts));
+    expect(retryResult).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });
+    expect(prompts[0]).toContain("area");
+    expect(prompts[0]).not.toMatch(/Shape|Label/);
+  });
 });
