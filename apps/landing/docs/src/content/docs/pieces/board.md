@@ -5,7 +5,7 @@ description: Every piece of work has a card before it starts, and the branch nam
 
 ## What it is
 
-A card is a unit of work: a title, acceptance criteria and a state (`pending`, `running`, `done`, `failed`, `skipped`). The HU Board is where kj keeps them. By default it is local to your machine; with `kj hu backend github` each card is also a GitHub issue of the repository (labelled `kj:hu`), and kj also knows Linear.
+A card is a unit of work: a title, acceptance criteria and a state (`pending`, `running`, `done`, `failed`, `skipped`). The HU Board is where kj keeps them. By default it is local to your machine; with `kj hu backend github` each card is also a GitHub issue of the repository (labelled `kj:hu`), and with `kj hu backend linear` each card is an issue of your Linear team: see [Linear as the kj board](/docs/guides/linear-board/).
 
 The board to use is Linear (recommended), kj's HU Board when there is no Linear, or another board via MCP or API token. A card can point to its copy in another tracker with `--ref` (Linear, Jira, GitHub Issues...), and it can say how much model it needs with `--tier trivial|standard|deep`, which is the model `kj code` uses to write it.
 

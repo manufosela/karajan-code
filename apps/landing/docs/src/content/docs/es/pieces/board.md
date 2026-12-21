@@ -5,7 +5,7 @@ description: Todo trabajo tiene card antes de empezar, y la rama la nombra. Qué
 
 ## Qué es
 
-Una card es una unidad de trabajo: un título, unos criterios de aceptación y un estado (`pending`, `running`, `done`, `failed`, `skipped`). El HU Board es donde kj las guarda. Por defecto es local a tu máquina; con `kj hu backend github` cada card es además una issue de GitHub del repositorio (con la etiqueta `kj:hu`), y kj también sabe trabajar con Linear.
+Una card es una unidad de trabajo: un título, unos criterios de aceptación y un estado (`pending`, `running`, `done`, `failed`, `skipped`). El HU Board es donde kj las guarda. Por defecto es local a tu máquina; con `kj hu backend github` cada card es además una issue de GitHub del repositorio (con la etiqueta `kj:hu`), y con `kj hu backend linear` cada card es una issue de tu equipo de Linear: mira [Linear como board de kj](/docs/es/guides/linear-board/).
 
 El board a usar es Linear (recomendado), el HU Board de kj cuando no hay Linear, u otro board vía MCP o token de API. Una card puede apuntar a su copia en otro gestor con `--ref` (Linear, Jira, GitHub Issues...) y puede decir cuánto modelo necesita con `--tier trivial|standard|deep`, que es el modelo con el que la escribe `kj code`.
 
