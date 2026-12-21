@@ -86,6 +86,7 @@ export default defineConfig({
 									{ label: 'Observability and review truth', slug: 'guides/observability', translations: { es: 'Observabilidad y veracidad de las reviews' } },
 									{ label: 'Hardening against AI', slug: 'guides/hardening-against-ai', translations: { es: 'Blindar frente a IA' } },
 									{ label: 'The HU-Board', slug: 'guides/hu-board', translations: { es: 'El HU-Board' } },
+									{ label: 'Linear as the kj board', slug: 'guides/linear-board', translations: { es: 'Linear como board de kj' } },
 									{ label: 'The coordinated release', slug: 'guides/coordinated-release', translations: { es: 'La release coordinada' } },
 									{ label: 'Move to Node 24', slug: 'guides/node-24', translations: { es: 'Pasar a Node 24' } },
 									{ label: 'Working without kj', slug: 'guides/working-without-kj', translations: { es: 'Trabajar sin kj' } },

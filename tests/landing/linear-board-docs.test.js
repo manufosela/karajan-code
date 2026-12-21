@@ -35,6 +35,13 @@ describe.each(["guides/linear-board.md", "es/guides/linear-board.md"])("the guid
 });
 
 describe("where the guide is linked from", () => {
+  it("the docs sidebar, with its Spanish label", () => {
+    const config = read("apps/landing/docs/astro.config.mjs");
+    expect(config).toContain(
+      "{ label: 'Linear as the kj board', slug: 'guides/linear-board', translations: { es: 'Linear como board de kj' } }",
+    );
+  });
+
   it.each(["", "es/"])("the board piece and the command reference (%s)", (lang) => {
     expect(read(`${docs}${lang}pieces/board.md`)).toContain(`/docs/${lang}guides/linear-board/`);
     const commands = read(`${docs}${lang}v4/commands.md`);
