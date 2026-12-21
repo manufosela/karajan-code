@@ -11,7 +11,8 @@ describe.each(["guides/linear-board.md", "es/guides/linear-board.md"])("the guid
 
   it("tells how to turn it on, sign in and out, with the exact callback", () => {
     for (const term of [
-      "kj hu backend linear",
+      "kj hu backend linear --team ENG",
+      "team: TEAM",
       "kj init",
       ".karajan/board.yml",
       "http://localhost:41917/callback",

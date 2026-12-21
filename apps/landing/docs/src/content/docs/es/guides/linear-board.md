@@ -15,7 +15,7 @@ Con `backend: linear`, cada card de kj es una issue de un equipo de Linear que l
 
 ## Activarlo en un repo
 
-Ejecuta `kj hu backend linear` en el repo, o `kj init`, que ahora pregunta qué board usar (local, github o linear) al activar el HU Board. Los dos escriben `.karajan/board.yml`:
+Ejecuta `kj hu backend linear --team ENG` en el repo, con la clave de tu equipo en lugar de `ENG`, o `kj init`, que ahora pregunta qué board usar (local, github o linear) al activar el HU Board. Los dos escriben `.karajan/board.yml`; sin `--team` el fichero dice `team: TEAM`, así que pon ahí la clave de tu equipo antes de commitearlo:
 
 ```yaml
 backend: linear
@@ -55,7 +55,7 @@ El token nunca va a un yml, al repo ni a la web. Para CI, o si prefieres una cla
 
 | Tú dices | Tu agente ejecuta |
 |---|---|
-| «Usa Linear como board de kj para este repo, equipo ENG.» | `kj hu backend linear`, y abre la pull request con `.karajan/board.yml`. |
+| «Usa Linear como board de kj para este repo, equipo ENG.» | `kj hu backend linear --team ENG`, y abre la pull request con `.karajan/board.yml`. |
 | «Crea la card de esta tarea.» | `kj hu add` |
 | «Coge ENG-123.» | `kj hu take ENG-123`, que la pasa a running. |
 | «¿Qué cards hay en curso?» | `kj hu list` |
