@@ -45,7 +45,7 @@ import { policyAddCommand } from "../policy/add.js";
 import { withConfig } from "./_shared.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { verifyReportLines, verifySentinelScripts, resolveSentinelRoot } from "../harden/sentinel-hooks.js";
+import { installSentinelLocally, verifyReportLines, verifySentinelScripts, resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { runGuard } from "../harden/sentinel-guards.js";
 import { boardGate } from "../review/board-pending.js";
 import { panelDeviation } from "../environment/panel.js";
@@ -900,6 +900,18 @@ export function registerMeta(program, { pkgVersion }) {
       if (flags.json) process.stdout.write(`${JSON.stringify(res)}\n`);
       else console.log(verifyReportLines(res).join("\n"));
       process.exitCode = res.ok ? 0 : 1;
+    });
+  // HU-5920: a checkout never wired is fixed here, without kj harden rewriting tracked files.
+  sentinel.command("install")
+    .description("Wire the Sentinel in this checkout writing only git-ignored local files (.claude/settings.local.json); never edits a tracked file")
+    .action(() => {
+      const res = installSentinelLocally();
+      if (!res.wired) {
+        console.log(`sentinel install: ${res.reason}`);
+        process.exitCode = 1;
+        return;
+      }
+      console.log(`sentinel install: guards wired in .claude/settings.local.json (git ignores it): ${res.guards.join(", ")}`);
     });
   // KJC-TSK-1204 (ADR 0030): the single-file binary has no kj-hook, so its
   // wiring runs the guards through here, from the same closed list.

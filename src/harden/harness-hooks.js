@@ -145,6 +145,31 @@ const danglingCalls = (projectDir) => harnessCalls(projectDir)
 /** A lane's `.git` is a file pointing at the common dir; any other dir has no main checkout to ask. */
 const laneMainCheckout = (dir) => (statSync(join(dir, ".git"), { throwIfNoEntry: false })?.isFile() ? mainCheckout(dir) : null);
 
+/** HU-5920: git tracks this path of the checkout. */
+export const isTracked = (projectDir, rel) => spawnSync("git", ["-C", projectDir, "ls-files", "--error-unmatch", "--", rel], { stdio: "ignore" }).status === 0;
+
+/** HU-5920: git ignores this path of the checkout (a tracked one never is). */
+export const isIgnored = (projectDir, rel) => spawnSync("git", ["-C", projectDir, "check-ignore", "-q", "--", rel], { stdio: "ignore" }).status === 0;
+
+const KJ_HOOK_COMMAND = /kj-hook|kj sentinel hook|\.karajan\/harness\//;
+
+/** HU-5920: a shared settings file that says nothing of kj: absent, or readable with no kj command in its hooks. */
+function sharedSilentOnKj(file) {
+  if (!existsSync(file)) return true;
+  try { return !KJ_HOOK_COMMAND.test(JSON.stringify(JSON.parse(readFileSync(file, "utf8"))?.hooks ?? null)); } catch { return false; }
+}
+
+/**
+ * HU-5920: the Sentinel was never installed here. Narrow on purpose: no local settings file in the
+ * checkout nor in its main checkout, and no kj hook in their shared one. A settings file still
+ * there with the wiring gone is tampering, never this.
+ */
+export function sentinelNeverInstalled(projectDir, mainOf = laneMainCheckout) {
+  const main = mainOf(projectDir);
+  const dirs = main && resolve(main) !== resolve(projectDir) ? [projectDir, main] : [projectDir];
+  return dirs.every((dir) => !existsSync(join(dir, LOCAL_SETTINGS)) && sharedSilentOnKj(join(dir, SHARED_SETTINGS)));
+}
+
 /** The hook commands of an event's entries whose matcher passes the test. */
 const commandsUnder = (list, test) => (Array.isArray(list) ? list : [])
   .filter((e) => test(e?.matcher))
@@ -232,8 +257,8 @@ export function mergeClaudeHooks({ projectDir, logger = console, entries, viaKj 
  * settings.local.json is the developer's: git must ignore it. The clone's own exclude file, never
  * the versioned .gitignore, so wiring a clone leaves no change behind for anyone to commit.
  */
-function ignoreLocalSettings(projectDir) {
-  if (spawnSync("git", ["-C", projectDir, "check-ignore", "-q", LOCAL_SETTINGS]).status === 0) return;
+export function ignoreLocalSettings(projectDir) {
+  if (isIgnored(projectDir, LOCAL_SETTINGS)) return;
   const common = spawnSync("git", ["-C", projectDir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" });
   if (common.status !== 0) return;
   const file = join(common.stdout.trim(), "info", "exclude");
@@ -299,7 +324,7 @@ export const HARNESS_WIRING = [
  * (ADR 0030): the gate runs from the installed kj, so the copy an older kj wrote
  * into the project is retired once the hooks call the package's.
  */
-export function installHarnessHooks({ projectDir = process.cwd(), logger = console, moveShared = true } = {}) {
+export function installHarnessHooks({ projectDir = process.cwd(), logger = console, moveShared = true, keepTracked = false } = {}) {
   // KJC-BUG-0223: el harness es del proyecto y vive en su raiz. Instalado desde
   // un subdirectorio sembraba ahi un segundo `.karajan/harness` que no gobierna
   // nada, y el gate seguia mirando otro sitio.
@@ -310,6 +335,7 @@ export function installHarnessHooks({ projectDir = process.cwd(), logger = conso
   const copy = join(projectDir, ".karajan", "harness", "pretooluse.mjs");
   const caller = harnessCalls(projectDir).find(({ script }) => script === "pretooluse.mjs");
   if (caller) logger?.info?.(`kj harden: ${caller.file} still runs pretooluse.mjs, so the copy stays; run kj harden from the main checkout to move that wiring out`);
-  else if (wired && existsSync(copy)) rmSync(copy);
+  // HU-5920: `kj sentinel install` never deletes a tracked file.
+  else if (wired && existsSync(copy) && !(keepTracked && isTracked(projectDir, ".karajan/harness/pretooluse.mjs"))) rmSync(copy);
   return { wired };
 }

@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { HARNESS_BODIES, harnessCalls, mergeClaudeHooks, wiringState, writeHarnessScript } from "./harness-hooks.js";
+import { HARNESS_BODIES, HARNESS_WIRING, LOCAL_SETTINGS, harnessCalls, ignoreLocalSettings, installHarnessHooks, isIgnored, isTracked, mergeClaudeHooks, sentinelNeverInstalled, wiringState, writeHarnessScript } from "./harness-hooks.js";
 
 /** The harness lives at the PROJECT root — resolve it even from a subdir. */
 export function resolveSentinelRoot(dir = process.cwd()) {
@@ -145,6 +145,9 @@ export function verifySentinelScripts({ projectDir, readFileFn = readFileSync, g
   // HU-5540: a guard kj wired under a matcher its entry now replaces is outdated, never tampered.
   const withOutdated = (res) => (wiring.outdated?.length ? { ...res, outdated: wiring.outdated } : res);
   if (wiring.missing.length > 0) {
+    // HU-5920: never installed is not tampered, and it still fails closed: `mismatched` keeps
+    // what is missing, so the guards reading it (stop, sessionstart) lift no gate.
+    if (sentinelNeverInstalled(root)) return { ok: false, mismatched: wiring.missing, wiring: true, notInstalled: true, reason: SENTINEL_NOT_INSTALLED };
     return withOutdated({ ok: false, mismatched: wiring.missing, wiring: true, reason: "hooks de .claude/settings.json que ya no llaman a su guardia — restaura con kj harden" });
   }
   if (wiring.mode === "wiring") return withOutdated({ ok: true, mismatched: [], wiring: true });
@@ -215,7 +218,8 @@ function verifyHarnessFiles(root, readFileFn, gitShowFn) {
 /** What `kj sentinel verify` prints: tampering and drift read apart (KJC-BUG-0197), outdated wiring on its own line (HU-5540). */
 export function verifyReportLines(res) {
   const lines = [];
-  if (!res.ok) lines.push(`sentinel verify: modificados fuera de kj harden: ${res.mismatched.join(", ")} — restaura con kj harden`);
+  if (res.notInstalled) lines.push(`sentinel verify: ${res.reason}`);
+  else if (!res.ok) lines.push(`sentinel verify: modificados fuera de kj harden: ${res.mismatched.join(", ")} — restaura con kj harden`);
   else if (res.drift?.length) lines.push(`sentinel verify: scripts sellados, con desfase (${res.drift.join(", ")}) — ${res.reason}`);
   else if (res.regenerated?.length) lines.push(`sentinel verify: ${res.reason}`);
   else if (!res.outdated?.length) lines.push("sentinel verify: scripts intactos");
@@ -231,7 +235,7 @@ export function verifyReportLines(res) {
  * and are retired; the session state and the denial log stay. The next seal
  * records them as deleted. Not wired (unreadable settings), nothing is removed.
  */
-export function installSentinelHooks({ projectDir = process.cwd(), logger = console, moveShared = true } = {}) {
+export function installSentinelHooks({ projectDir = process.cwd(), logger = console, moveShared = true, keepTracked = false } = {}) {
   // KJC-BUG-0223: instalado desde un subdirectorio, esto sembraba un segundo
   // `.karajan/harness` ahi, y el gate (que mira otro sitio) pasaba a verlo. El
   // ritual quedaba "arreglado" y el arbol se llenaba de arneses huerfanos que
@@ -241,17 +245,42 @@ export function installSentinelHooks({ projectDir = process.cwd(), logger = cons
   projectDir = root;
   mkdirSync(join(projectDir, ".karajan", "harness"), { recursive: true });
   const { wired } = mergeClaudeHooks({ projectDir, logger, entries: SENTINEL_WIRING, moveShared });
-  const retired = wired ? retireGuardCopies(projectDir, [...Object.keys(SCRIPT_BODIES), INSTALLED_RECORD], logger) : [];
+  const retired = wired ? retireGuardCopies(projectDir, [...Object.keys(SCRIPT_BODIES), INSTALLED_RECORD], logger, { keepTracked }) : [];
   if (retired.length > 0) logger?.info?.(`kj harden: los guardias corren desde el kj instalado; retiradas las copias del proyecto (${retired.join(", ")})`);
   return { wired, retired };
 }
 
+/** HU-5920: what verify says of a checkout where the Sentinel was never wired. */
+export const SENTINEL_NOT_INSTALLED = "el Sentinel no está instalado en este checkout (ningún fichero de ajustes lo cablea); instálalo con kj sentinel install";
+
+const NOT_IGNORED = `git does not ignore ${LOCAL_SETTINGS} here, so kj does not write it: put /.claude/settings.local.json in .git/info/exclude, drop any .gitignore line that re-includes it (!), and run kj sentinel install again`;
+
+/**
+ * HU-5920: `kj sentinel install` wires this checkout as a new lane is wired (lane-setup): only the
+ * git-ignored settings.local.json, never the shared settings, and a tracked guard copy stays.
+ * Nothing is written before git ignores that file (codex on the review): the clone's exclude file
+ * gets it first, and a .gitignore line re-including it (it outranks that file) refuses the install.
+ * @returns {{wired: boolean, guards?: string[], reason?: string}}
+ */
+export function installSentinelLocally({ projectDir = process.cwd(), logger = console } = {}) {
+  // The installers write the root's settings, so the tracked check reads that same file.
+  const root = resolveSentinelRoot(projectDir);
+  if (isTracked(root, LOCAL_SETTINGS)) return { wired: false, reason: `git tracks ${LOCAL_SETTINGS}: kj only writes it when git ignores it` };
+  ignoreLocalSettings(root);
+  if (!isIgnored(root, LOCAL_SETTINGS)) return { wired: false, reason: NOT_IGNORED };
+  const opts = { projectDir: root, logger: { info: () => {}, warn: (m) => logger.warn?.(m) }, moveShared: false, keepTracked: true };
+  const results = [installSentinelHooks(opts), installHarnessHooks(opts)];
+  if (results.some((r) => !r?.wired)) return { wired: false, reason: `the hooks were not wired (unreadable ${LOCAL_SETTINGS}?)` };
+  return { wired: true, guards: [...new Set([...SENTINEL_WIRING, ...HARNESS_WIRING].map((e) => e.script.replace(/\.mjs$/, "")))] };
+}
+
 /** KJC-TSK-1208: remove the named files from .karajan/harness, returning those that were there. */
-export function retireGuardCopies(projectDir, names, logger = null) {
+export function retireGuardCopies(projectDir, names, logger = null, { keepTracked = false } = {}) {
   const dir = join(projectDir, ".karajan", "harness");
   const calls = harnessCalls(projectDir);
   return names.filter((name) => {
     if (!existsSync(join(dir, name))) return false;
+    if (keepTracked && isTracked(projectDir, `.karajan/harness/${name}`)) return false;
     // HU-4768: a settings file that still runs the copy would crash node on every tool call.
     const caller = calls.find(({ script }) => script === name);
     if (caller) {
