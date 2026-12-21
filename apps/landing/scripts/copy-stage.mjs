@@ -23,6 +23,8 @@ export function copyStage({ board, to }) {
   if (!existsSync(stage) || !existsSync(page)) throw new Error(`copy-stage: no kj stage scene in ${board}`);
   const style = readFileSync(page, 'utf8').match(/<style>([\s\S]*?)<\/style>/)?.[1];
   if (!style) throw new Error(`copy-stage: ${page} has no style block for the scene's labels`);
+  const three = join(stage, 'three-stage.min.js');
+  if (!existsSync(three)) throw new Error(`copy-stage: no three-stage.min.js in ${stage}`);
   const files = sceneFiles(stage);
   const hash = createHash('sha256');
   for (const file of files) hash.update(file).update('\0').update(readFileSync(join(stage, file))).update('\0');
@@ -36,7 +38,9 @@ export function copyStage({ board, to }) {
     cpSync(join(stage, file), join(to, dir, file));
   }
   writeFileSync(join(to, dir, 'stage.css'), `${style.trim()}\n`);
-  writeFileSync(join(to, 'stage.json'), `${JSON.stringify({ dir })}\n`);
+  // The page's import map resolves `three` here (ADR 0082), outside the hashed folder.
+  cpSync(three, join(to, 'three-stage.min.js'));
+  writeFileSync(join(to, 'stage.json'),`${JSON.stringify({ dir })}\n`);
   return { dir };
 }
 

@@ -42,6 +42,7 @@ describe("copyStage", () => {
     mkdirSync(join(other, "stage"), { recursive: true });
     writeFileSync(join(other, "stage.html"), "<style>a{}</style>");
     writeFileSync(join(other, "stage", "factory.js"), "export {};\n");
+    writeFileSync(join(other, "stage", "three-stage.min.js"), "export {};\n");
     const changed = copyStage({ board: other, to }).dir;
     expect(changed).not.toBe(first);
     expect(readdirSync(to).filter((f) => f.startsWith("stage-"))).toEqual([changed]);
@@ -56,7 +57,22 @@ describe("copyStage", () => {
     expect(readFileSync(join(board, "stage", "three.min.js"))).toEqual(readFileSync(landingThree));
   });
 
+  it("copies the stage's own three-stage.min.js bundle alongside stage.json", () => {
+    const to = fresh();
+    copyStage({ board, to });
+    expect(existsSync(join(to, "three-stage.min.js"))).toBe(true);
+    expect(readFileSync(join(to, "three-stage.min.js"))).toEqual(readFileSync(join(board, "stage", "three-stage.min.js")));
+  });
+
   it("refuses to run without the board's scene", () => {
     expect(() => copyStage({ board: fresh(), to: fresh() })).toThrow(/stage/);
+  });
+
+  it("refuses to run without the board's three-stage.min.js bundle", () => {
+    const incomplete = fresh();
+    mkdirSync(join(incomplete, "stage"), { recursive: true });
+    writeFileSync(join(incomplete, "stage.html"), "<style>a{}</style>");
+    writeFileSync(join(incomplete, "stage", "factory.js"), "export {};\n");
+    expect(() => copyStage({ board: incomplete, to: fresh() })).toThrow(/three-stage\.min\.js/);
   });
 });
