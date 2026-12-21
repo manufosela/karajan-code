@@ -69,6 +69,7 @@ const LEGAL_TRANSITIONS = [
   ["committed", "pr", "pr"],
   ["pr_open", "merge", "merge"],
   ["pr_open", "code_retry", "merge"],
+  ["pr_open", "test_retry", "merge"],
 ];
 
 const NOTABLE_ILLEGAL_TRANSITIONS = [
@@ -99,6 +100,7 @@ const NOTABLE_ILLEGAL_TRANSITIONS = [
   ["commit again with clean tree", "committed", "commit", "pr"],
   ["review on committed clean tree", "committed", "review", "pr"],
   ["open a second PR when one is open", "pr_open", "pr", "merge"],
+  ["test without --retry when PR is open", "pr_open", "test", "merge"],
   ["solomon with no open conflict on PR", "pr_open", "solomon", "merge"],
   ["any step after merge (test)", "merged", "test", null],
   ["any step after merge (code)", "merged", "code", null],
