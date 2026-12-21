@@ -34,7 +34,7 @@
     if (!reduced && !seen && !frozen) root.classList.add('film-pending');
   })();
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.9">
+<link rel="stylesheet" href="/css/landing.css?v=5.0.10">
 <noscript><style>.reveal { opacity: 1; transform: none; }</style></noscript>
 </head>
 <body>
@@ -78,10 +78,16 @@
         <h1>Tu agente escribe. <em>Karajan gobierna.</em></h1>
         <p class="lede">Programa con cualquier IA y conserva las garantías. El test falla primero, <strong>otra IA revisa cada diff</strong> y las guardas de git rechazan lo que no se ha ganado. <strong>Un falso verde no entra.</strong></p>
         <div class="prompt">
-          <p class="prompt-label">Pega esto en tu agente (Claude Code, Codex, Cursor, VS Code):</p>
+          <p class="prompt-title">Empieza en un paso</p>
+          <p class="prompt-label">Pega esto en tu agente:</p>
           <div class="prompt-row">
             <code id="prompt-text">Instala Karajan y arráncalo: lee karajancode.com/go.md y haz todo lo que diga.</code>
             <button class="copy-btn" type="button" id="copy" data-copy="prompt-text" data-done="Copiado" data-failed="Selecciona y copia">Copiar</button>          </div>
+          <ol class="prompt-steps">
+            <li>Cópialo.</li>
+            <li>Pégalo en Claude Code, Codex, Cursor o VS Code.</li>
+            <li>Instala <code>kj</code> y solo te interrumpe si hace falta un login o sudo.</li>
+          </ol>
         </div>
         <div class="hero-links">
           <a href="#refusal">Míralo rechazar un commit ↓</a>
@@ -188,23 +194,23 @@
 <script type="importmap">
 { "imports": {
   "three": "/lib/three.min.js?v=0.187.0",
-  "/film/timeline.js": "/film/timeline.js?v=5.0.9",
-  "/film/stage.js": "/film/stage.js?v=5.0.9",
-  "/film/stage-characters.js": "/film/stage-characters.js?v=5.0.9",
-  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.9",
-  "/film/robot.js": "/film/robot.js?v=5.0.9",
-  "/film/robot-head.js": "/film/robot-head.js?v=5.0.9",
-  "/film/props.js": "/film/props.js?v=5.0.9",
-  "/film/stand.js": "/film/stand.js?v=5.0.9",
-  "/film/parts.js": "/film/parts.js?v=5.0.9",
-  "/film/cast.js": "/film/cast.js?v=5.0.9",
-  "/film/score.js": "/film/score.js?v=5.0.9",
-  "/film/camera.js": "/film/camera.js?v=5.0.9",
-  "/film/framing.js": "/film/framing.js?v=5.0.9",
-  "/film/piece.js": "/film/piece.js?v=5.0.9"
+  "/film/timeline.js": "/film/timeline.js?v=5.0.10",
+  "/film/stage.js": "/film/stage.js?v=5.0.10",
+  "/film/stage-characters.js": "/film/stage-characters.js?v=5.0.10",
+  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.10",
+  "/film/robot.js": "/film/robot.js?v=5.0.10",
+  "/film/robot-head.js": "/film/robot-head.js?v=5.0.10",
+  "/film/props.js": "/film/props.js?v=5.0.10",
+  "/film/stand.js": "/film/stand.js?v=5.0.10",
+  "/film/parts.js": "/film/parts.js?v=5.0.10",
+  "/film/cast.js": "/film/cast.js?v=5.0.10",
+  "/film/score.js": "/film/score.js?v=5.0.10",
+  "/film/camera.js": "/film/camera.js?v=5.0.10",
+  "/film/framing.js": "/film/framing.js?v=5.0.10",
+  "/film/piece.js": "/film/piece.js?v=5.0.10"
 } }
 </script>
-<script type="module" src="/film/main.js?v=5.0.9"></script>
-<script type="module" src="/js/page.js?v=5.0.9"></script>
+<script type="module" src="/film/main.js?v=5.0.10"></script>
+<script type="module" src="/js/page.js?v=5.0.10"></script>
 </body>
 </html>

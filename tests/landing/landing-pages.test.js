@@ -70,7 +70,23 @@ describe.each(Object.entries(pages))("landing page (%s)", (lang, path) => {
     expect(start).toContain(html.match(/<code id="prompt-text">([^<]+)<\/code>/)[1]);
     for (const [, target] of html.matchAll(/data-copy="([^"]+)"/g)) expect(html).toContain(`<code id="${target}">`);
     expect(start).toContain('data-copy="prompt-text-start"');
-    expect(css).toMatch(/\.start \.prompt \{[^}]*display: block/);
+  });
+
+  it("never hides the hero's prompt, and dims the film once the copy is back", () => {
+    expect(css).not.toMatch(/(^|\n)\s*\.prompt \{ display: none; \}/);
+    expect(css).toMatch(/\.hero \.prompt \{[^}]*border: 1px solid var\(--gold-ink\)/);
+    expect(css).toMatch(/\.hero \.copy-btn \{[^}]*background: var\(--gold-ink\)/);
+    expect(css).toMatch(/:not\(\.film-pending\):not\(\.film-on\) \.hero canvas \{[^}]*opacity: 0\.\d+/);
+  });
+
+  // KJL-TSK-0186: the prompt leads the hero over the film, on every screen.
+  it("leads the hero with the prompt to start: a title, the prompt and three steps", () => {
+    const prompt = html.match(/<div class="hero-copy">[\s\S]*?<div class="hero-links">/)?.[0] ?? "";
+    expect(prompt).toMatch(/<p class="prompt-title">[^<]+<\/p>/);
+    expect(prompt).toContain('<code id="prompt-text">');
+    const steps = prompt.match(/<ol class="prompt-steps">([\s\S]*?)<\/ol>/)?.[1] ?? "";
+    expect(steps.match(/<li>/g)).toHaveLength(3);
+    expect(steps).toMatch(/Claude Code, Codex, Cursor/);
   });
 
   it("says each thing once and does not date itself", () => {

@@ -37,7 +37,7 @@ describe("film pieces", () => {
       const html = read(page);
       expect(html).not.toContain("/film/pieces/");
       expect(html).not.toContain("?v=5.0.8");
-      expect(html).toContain('"/film/piece.js": "/film/piece.js?v=5.0.9"');
+      expect(html).toMatch(/"\/film\/piece\.js": "\/film\/piece\.js\?v=5\.0\.\d+"/);
     }
   });
 });
