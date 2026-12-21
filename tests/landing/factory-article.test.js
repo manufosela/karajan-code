@@ -8,7 +8,7 @@ describe("the factory scene page", () => {
   it("lives at /factory/play/ and loads the starter next to the scene", () => {
     const play = read("play/index.html");
     expect(play).toMatch(/<script type="module" src="\.\.\/replay\.js\?v=[0-9a-f]{10}"><\/script>/);
-    expect(play).toContain('"three": "/lib/three.min.js"');
+    expect(play).toMatch(/"three":\s*"\/factory\/three-stage\.min\.js\?v=[0-9a-f]{10}"/);
   });
 
   it("finds the scene, the trace and their style from the starter's own URL", () => {

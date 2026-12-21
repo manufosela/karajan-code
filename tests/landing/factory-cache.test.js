@@ -17,4 +17,11 @@ describe("the factory scene's module URLs", () => {
   it("map the timeline the starter imports to the hash of its content", () => {
     expect(play).toContain(`"/factory/replay-timeline.js": "/factory/replay-timeline.js?v=${hashOf("replay-timeline.js")}"`);
   });
+
+  it("map three to the board's three-stage.min.js with the hash of its content", () => {
+    const bundle = readFileSync(new URL("../../packages/hu-board/public/stage/three-stage.min.js", import.meta.url));
+    const hash = createHash("sha256").update(bundle).digest("hex").slice(0, 10);
+    const imports = JSON.parse(play.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+    expect(imports.three).toBe(`/factory/three-stage.min.js?v=${hash}`);
+  });
 });

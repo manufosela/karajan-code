@@ -9,6 +9,8 @@ apps/landing/public/docs/
 # KJL-TSK-0158 (ADR 0052): the kj stage scene the predeploy copies from the board.
 apps/landing/public/factory/stage-*/
 apps/landing/public/factory/stage.json
+# KJL-TSK-0184 (ADR 0082): the stage's own three bundle, copied by the same predeploy.
+apps/landing/public/factory/three-stage.min.js
 *.log
 .DS_Store
 
