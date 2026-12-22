@@ -70,6 +70,14 @@ describe('the cast legend', () => {
     expect(cardsIn('es').find((c) => c.id === 'gates').when).toMatch(/borde trasero/);
   });
 
+  it('says the block drone rests on its pad on top of the warehouse in both languages', () => {
+    expect(byId['block-drone'].when.split(';')[0]).toMatch(/(?:on top|roof|atop).*warehouse|warehouse.*(?:roof|top)/i);
+    expect(byId['block-drone'].when).toMatch(/pad/i);
+    const spanish = cardsIn('es').find((card) => card.id === 'block-drone').when;
+    expect(spanish.split(';')[0]).toMatch(/(?:encima|sobre|tejado|techo).*almacén|almacén.*(?:tejado|techo)/i);
+    expect(spanish).toMatch(/plataforma/i);
+  });
+
   it('the host\'s card tells its colour, its hologram, its backpack and its waiting label', () => {
     const marks = byId.host.marks.map((m) => m.mark.toLowerCase()).join(' | ');
     for (const word of ['colour', 'hologram', 'backpack', 'chest', 'label']) expect(marks).toContain(word);

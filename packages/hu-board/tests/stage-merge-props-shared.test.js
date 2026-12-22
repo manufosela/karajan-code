@@ -19,7 +19,11 @@ const meshes = (root) => {
   root.traverse((o) => { if (o.isMesh) found.push(o); });
   return found;
 };
-const SIDE_COLOR = 0x243244;
+const sidesOf = (scene) => meshes(scene).find((mesh) => {
+  if (mesh.material.map) return false;
+  const normals = mesh.geometry.attributes.normal;
+  return new Set(Array.from(mesh.geometry.index.array, (i) => `${normals.getX(i)},${normals.getY(i)},${normals.getZ(i)}`)).size === 4;
+});
 const lanes = (filled) => Array.from({ length: RACK.high * RACK.deep }, (_, i) => (i < filled ? `HU-${100 + i}` : null));
 
 describe('the warehouse side material', () => {
@@ -27,12 +31,12 @@ describe('the warehouse side material', () => {
     const scene = new THREE.Scene();
     const rack = createRack(scene);
     rack.show(lanes(2));
-    const sides = meshes(scene).find((m) => m.material.color?.getHex() === SIDE_COLOR).material;
+    const sides = sidesOf(scene).material;
     const disposed = vi.fn();
     sides.addEventListener('dispose', disposed);
     rack.show(lanes(0));
     expect(disposed).not.toHaveBeenCalled();
-    expect(meshes(scene)).toHaveLength(0);
+    expect(meshes(scene)).toHaveLength(1);
   });
 });
 

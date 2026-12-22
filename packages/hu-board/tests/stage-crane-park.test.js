@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CRANE, CRANE_MS, CRANE_TRIP_MS, DRONE, FETCH_MS, RETURN_MS, craneParkAt, droneOver, hookAt, loadAt } from '../public/stage/crane.js';
 import { SHELF_SIZE, rackSpot, rackX } from '../public/stage/warehouse.js';
+import * as warehouse from '../public/stage/warehouse.js';
 import { DOCK_ABOVE } from '../public/stage/wall-drone.js';
 import { PAD } from '../public/stage/wall-drone-shape.js';
 
@@ -17,13 +18,14 @@ const park = craneParkAt(3);
 const trip = { from: { x: -10, y: 0, z: 2.2, scale: 1 }, to: { x: 20, y: 1, z: 2.2, scale: CRANE.small }, at: 1000 };
 
 describe('the crane always in sight', () => {
-  // KJC-TSK-1894 (the maintainer, 2026-12-06: «puedes poner el dron delante QUE SE VEA???»): right of
-  // the wall the rack hid it; its pad stands in front of the warehouse's wall, centred on it.
-  it('parks the drone on its pad on the floor, in front of the warehouse wall', () => {
+  it('parks the drone on its pad on the roof of the rack', () => {
     const zs = Array.from({ length: SHELF_SIZE }, (_, i) => rackSpot(i).z);
+    const centre = (Math.max(...zs) + Math.min(...zs)) / 2;
     expect(park.x).toBeCloseTo(rackX());
-    expect(park.z - PAD.radius).toBeGreaterThan(Math.max(...zs));
-    expect(park.y).toBeCloseTo(DOCK_ABOVE);
+    expect(park.z).toBeGreaterThanOrEqual(centre);
+    expect(park.z + PAD.radius).toBeLessThanOrEqual(centre + warehouse.rackDepth() / 2);
+    expect(park.z - PAD.radius).toBeGreaterThanOrEqual(centre - warehouse.rackDepth() / 2);
+    expect(park.y).toBeCloseTo(warehouse.rackTop() + DOCK_ABOVE);
   });
 
   it('flies its empty hook out from the park to over the workshop, which waits where it is', () => {
