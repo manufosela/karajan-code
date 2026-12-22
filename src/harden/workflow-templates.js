@@ -220,7 +220,7 @@ export const secretsWorkflowFor = (kjVersion, kjName = "karajan-code") => [
   "  contents: read",
   "jobs:",
   "  secrets:",
-  "    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot'",
+  "    # Forks and bots too, safely: the YAML is the base's, the token only reads, no secrets, the PR is read only as git objects.",
   "    runs-on: ubuntu-latest",
   "    steps:",
   `      - uses: ${PINNED_ACTIONS.checkout}`,

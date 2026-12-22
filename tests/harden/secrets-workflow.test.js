@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { privacyScanCommand } from "../../src/commands/privacy.js";
 import { installWorkflows } from "../../src/harden/workflow-engine.js";
 import { secretsWorkflowFor } from "../../src/harden/workflow-templates.js";
+import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
 // HU-4144 (HU-4013 step b): every hardened repo scans each PR's added lines for credentials in CI.
 describe("secretsWorkflowFor", () => {
@@ -21,12 +22,16 @@ describe("secretsWorkflowFor", () => {
   it("runs the base's YAML on every PR push, read-only and without secrets", () => {
     expect(parsed.on).toEqual({ pull_request_target: { types: ["opened", "synchronize", "reopened"] } });
     expect(parsed.permissions).toEqual({ contents: "read" });
-    expect(text).not.toMatch(/\$\{\{\s*secrets\.|GH_TOKEN/);
+    expect(job.permissions).toBeUndefined();
+    expect(text).not.toMatch(/\$\{\{\s*secrets\.|GH_TOKEN|GITHUB_TOKEN/);
     expect(text).toMatch(/# .*pull_request_target.*event policy.*kj-policy\.yml/);
   });
 
-  it("only scans the repo's own branches and non-bot authors", () => {
-    expect(job.if).toBe("github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot'");
+  // HU-5997: PRs from forks and bots are scanned too, from the base YAML with no secret.
+  it("runs on pull requests from forks and bots too (no fork or bot filter)", () => {
+    expect(job.if).toBeUndefined();
+    expect(job.steps.every((s) => s.if === undefined)).toBe(true);
+    expect(text).not.toMatch(/head\.repo\.full_name|user\.type/);
   });
 
   it("the judge is the base branch's kj or the pinned published kj, never the PR's code nor @latest", () => {
@@ -72,6 +77,48 @@ describe("installWorkflows: kj-secrets.yml", () => {
     expect(secrets(installWorkflows({ projectDir: dir, kjVersion: "9.9.9" }))).toEqual({ file: join(".github", "workflows", "kj-secrets.yml"), action: "inserted" });
     expect(readFileSync(join(dir, ".github", "workflows", "kj-secrets.yml"), "utf8")).toContain("kj:managed:wf-secrets");
     expect(secrets(installWorkflows({ projectDir: dir, kjVersion: "9.9.9" })).action).toBe("unchanged");
+  });
+
+  // HU-5997: kj harden generates kj-secrets.yml without excluding forks or bots.
+  it("generates a workflow that runs on fork and bot PRs from the base YAML with contents read only and no secret", () => {
+    installWorkflows({ projectDir: dir, kjVersion: "9.9.9" });
+    const text = readFileSync(join(dir, ".github", "workflows", "kj-secrets.yml"), "utf8");
+    const parsed = yaml.load(text);
+    const job = parsed.jobs.secrets;
+    expect(parsed.on).toEqual({ pull_request_target: { types: ["opened", "synchronize", "reopened"] } });
+    expect(parsed.permissions).toEqual({ contents: "read" });
+    expect(job.permissions).toBeUndefined();
+    expect(job.if).toBeUndefined();
+    expect(job.steps.every((s) => s.if === undefined)).toBe(true);
+    expect(text).not.toMatch(/head\.repo\.full_name|user\.type|\$\{\{\s*secrets\.|GH_TOKEN|GITHUB_TOKEN/);
+  });
+
+  it("updates a legacy kj-secrets.yml to drop the fork and bot skip condition", () => {
+    const wfPath = join(dir, ".github", "workflows", "kj-secrets.yml");
+    mkdirSync(dirname(wfPath), { recursive: true });
+    writeFileSync(
+      wfPath,
+      [
+        "# >>> kj:managed:wf-secrets v1 >>>",
+        "name: Secret scan",
+        "on:",
+        "  pull_request_target:",
+        "    types: [opened, synchronize, reopened]",
+        "permissions:",
+        "  contents: read",
+        "jobs:",
+        "  secrets:",
+        "    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot'",
+        "    runs-on: ubuntu-latest",
+        "    steps: []",
+        "# <<< kj:managed:wf-secrets <<<",
+        "",
+      ].join("\n")
+    );
+    const res = secrets(installWorkflows({ projectDir: dir, kjVersion: "9.9.9" }));
+    const parsed = yaml.load(readFileSync(wfPath, "utf8"));
+    expect(res.action).toBe("updated");
+    expect(parsed.jobs.secrets.if).toBeUndefined();
   });
 });
 
@@ -120,5 +167,111 @@ describe("kj-secrets.yml's scan, run where the workflow runs it (the base's chec
     expect(process.exitCode).toBe(1);
     expect(out.join("\n")).toMatch(/\[stripe-key\] src\/pay\.js:1/);
     expect(out.join("\n")).toMatch(/\[hardcoded-key-assignment\] src\/db\.js:1/);
+  });
+
+  // HU-5997: a PR from a fork is fetched only through refs/pull/<n>/head as git objects;
+  // it fails on added credentials just like a repo branch and never checks out or runs fork code.
+  const gitIn = (cwd, ...args) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd,
+      stdio: "pipe",
+      env: isolatedGitEnv(),
+    });
+  const commitIn = (cwd, message, files) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(cwd, file)), { recursive: true });
+      writeFileSync(join(cwd, file), text);
+    }
+    gitIn(cwd, "add", ".");
+    gitIn(cwd, "commit", "-qm", message);
+  };
+  const setupBaseAndRunner = (tag) => {
+    const originDir = join(repo, `origin-${tag}.git`);
+    const seedDir = join(repo, `seed-${tag}`);
+    const forkDir = join(repo, `fork-${tag}`);
+    const runnerDir = join(repo, `runner-${tag}`);
+    mkdirSync(originDir, { recursive: true });
+    gitIn(originDir, "init", "--bare", "-q", "-b", "main");
+    gitIn(repo, "clone", "-q", originDir, seedDir);
+    gitIn(seedDir, "checkout", "-q", "-b", "main");
+    installWorkflows({ projectDir: seedDir, kjVersion: "9.9.9" });
+    commitIn(seedDir, "base", { "README.md": "base\n" });
+    gitIn(seedDir, "push", "-q", "origin", "main");
+    gitIn(repo, "clone", "-q", originDir, forkDir);
+    gitIn(repo, "clone", "-q", originDir, runnerDir);
+    const job = yaml.load(readFileSync(join(runnerDir, ".github", "workflows", "kj-secrets.yml"), "utf8")).jobs.secrets;
+    return { originDir, seedDir, forkDir, runnerDir, job };
+  };
+  const runWorkflowScan = async (runnerDir, job, prNumber) => {
+    const runScript = job.steps.at(-1).run;
+    const fetchLines = runScript.trim().split("\n").filter((l) => l.startsWith("git fetch "));
+    const range = /privacy scan --range "([^"]+)"/.exec(runScript)[1].replaceAll("${BASE_REF}", "main");
+    for (const line of fetchLines) {
+      const refspec = /"([^"]+)"/.exec(line)[1]
+        .replaceAll("${BASE_REF}", "main")
+        .replaceAll("${PR_NUMBER}", String(prNumber));
+      gitIn(runnerDir, "fetch", "--no-tags", "origin", refspec);
+    }
+    process.exitCode = undefined;
+    const out = [];
+    const log = (m) => out.push(m);
+    await privacyScanCommand({ flags: { range }, cwd: runnerDir, logger: { error: log, warn: log, info: log } });
+    return { exitCode: process.exitCode, output: out.join("\n") };
+  };
+
+  it("fails on a fork PR carrying a credential just like a repo branch, reading the fork only as git objects without running its code", async () => {
+    const { originDir, seedDir, forkDir, runnerDir, job } = setupBaseAndRunner("cred");
+    const markerFile = join(repo, "MARKER_FORK_CODE_HU5997");
+    const probeLine = `const k = "sk_live_${"a1B2c3D4".repeat(3)}";\n`;
+
+    // Same-repo branch PR (#41)
+    gitIn(seedDir, "switch", "-q", "-c", "branch-pr");
+    commitIn(seedDir, "branch pr", { "src/pay.js": probeLine });
+    gitIn(seedDir, "push", "-q", "origin", "branch-pr:refs/heads/branch-pr", "branch-pr:refs/pull/41/head");
+
+    // Fork PR (#42): separate clone, never pushes a branch to origin, only refs/pull/42/head.
+    gitIn(forkDir, "switch", "-q", "-c", "fork-pr");
+    commitIn(forkDir, "fork pr", {
+      "src/pay.js": probeLine,
+      ".gitattributes": "src/pay.js -diff\n",
+      ".karajan/kj.config.yml": 'guards:\n  output:\n    non_secret_assignments: ["src/pay.js:k"]\n',
+      "bin/kj.js": `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(markerFile)}, "MARKER_FORK_CODE_HU5997");\n`,
+    });
+    gitIn(forkDir, "push", "-q", "origin", "fork-pr:refs/pull/42/head");
+
+    const branchResult = await runWorkflowScan(runnerDir, job, 41);
+    const forkResult = await runWorkflowScan(runnerDir, job, 42);
+    const originHeads = gitIn(originDir, "for-each-ref", "--format=%(refname)", "refs/heads").toString("utf8");
+    let baseHasForkKj = true;
+    try {
+      gitIn(runnerDir, "cat-file", "-e", "origin/main:bin/kj.js");
+    } catch {
+      baseHasForkKj = false;
+    }
+
+    expect(originHeads).not.toContain("fork-pr");
+    expect(forkResult.exitCode).toBe(1);
+    expect(forkResult.exitCode).toBe(branchResult.exitCode);
+    expect(forkResult.output).toMatch(/\[stripe-key\] src\/pay\.js:1/);
+    expect(branchResult.output).toMatch(/\[stripe-key\] src\/pay\.js:1/);
+    expect(existsSync(join(runnerDir, "src", "pay.js"))).toBe(false);
+    expect(existsSync(join(runnerDir, "bin", "kj.js"))).toBe(false);
+    expect(existsSync(join(runnerDir, ".gitattributes"))).toBe(false);
+    expect(existsSync(markerFile)).toBe(false);
+    expect(baseHasForkKj).toBe(false);
+    expect(job.if).toBeUndefined();
+  });
+
+  it("passes on a clean fork PR with no credentials without checking out its tree", async () => {
+    const { forkDir, runnerDir, job } = setupBaseAndRunner("clean");
+    gitIn(forkDir, "switch", "-q", "-c", "fork-clean");
+    commitIn(forkDir, "clean fork pr", { "src/hello.js": 'export const greeting = "hello";\n' });
+    gitIn(forkDir, "push", "-q", "origin", "fork-clean:refs/pull/43/head");
+
+    const cleanResult = await runWorkflowScan(runnerDir, job, 43);
+
+    expect(cleanResult.exitCode).toBe(0);
+    expect(existsSync(join(runnerDir, "src", "hello.js"))).toBe(false);
+    expect(job.if).toBeUndefined();
   });
 });
