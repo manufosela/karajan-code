@@ -3,6 +3,7 @@
 // with nobody in it for a while goes to the warehouse beside the hall; one with an agent, or its
 // pipeline running, comes back. Main, the factory's own line, never leaves. Pure: live.js applies it.
 
+import { WALL_Z } from './backdrop-layout.js';
 import { atHome } from './cards.js';
 import { lineGroups } from './line-layout.js';
 import { WORKSHOP, workshopAt } from './layout.js';
@@ -63,14 +64,14 @@ export function activityOf(state, lanes) {
   );
 }
 
-/** The floor of a factory seen alone, as `{ x, width, z, depth }`: from 2 m before the booth to 6 m past the mailbox. */
+/** The floor of a factory seen alone, as `{ x, width, z, depth }`: from the back wall, 2 m before the booth to 6 m past the mailbox. */
 export function floorFor(n) {
   const groups = lineGroups(n);
   const from = groups.find((g) => g.id === 'booth').from - 2;
   const to = groups.find((g) => g.id === 'mailbox').to + 6;
-  // KJC-TSK-1842: from 32 m behind z 0 as the fixed floor did, to 6 m past the last row's front edge.
+  // KJC-TSK-1842: to 6 m past the last row's front edge. HU-6005: from the back wall, so none shows behind it.
   const front = Math.max(32, workshopAt(n - 1, n).z + WORKSHOP.depth / 2 + 6);
-  return { x: (from + to) / 2, width: to - from, z: (front - 32) / 2, depth: front + 32 };
+  return { x: (from + to) / 2, width: to - from, z: (front + WALL_Z) / 2, depth: front - WALL_Z };
 }
 
 /** How long a lane stays idle before it is stored: a pause between turns stores nothing. */

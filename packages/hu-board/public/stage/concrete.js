@@ -1,24 +1,16 @@
 // HU-6000: the workshop's concrete floor, one 8 x 8 m canvas tile repeated over a hall.
 import * as THREE from 'three';
+import { seeded } from './seeded.js';
 
 const TILE = { metres: 8, px: 512 };
 // Three's repeat wrapping by value: the film's trimmed copy of three does not export its name (ADR 0082).
-const REPEAT_WRAPPING = 1000;
+export const REPEAT_WRAPPING = 1000;
 const BASE = '#6d6a66';
 // Few stains and faint ones, a light and a dark in turn (`alpha` at the centre, radii in px): more of them pile
 // up into spots, which show as a pattern once the tile repeats.
 const STAINS = { count: 12, minRadius: 60, maxRadius: 200, tones: [{ rgb: '255, 246, 234', alpha: 0.03 }, { rgb: '28, 22, 16', alpha: 0.05 }] };
 const GRAINS = { count: 9000, colours: ['#726f6b', '#686561', '#706c67'] };
 const JOINT = { px: 3, colour: '#54514d' };
-
-/** A seeded generator (Park and Miller's): the floor is the same drawing every time. */
-function seeded(seed) {
-  let state = seed;
-  return () => {
-    state = (state * 48271) % 2147483647;
-    return state / 2147483647;
-  };
-}
 
 /** Where a stain at `at` is drawn along one axis: there, and past each edge of the tile it crosses. */
 const wrapped = (at, radius) => [at - TILE.px, at, at + TILE.px].filter((p) => p + radius > 0 && p - radius < TILE.px);
