@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
-import { declaredPackageManager } from "../harden/workflow-engine.js";
+import { declaredPackageManager, hasLockfile, LOCKFILES } from "../harden/workflow-engine.js";
 import { PM_COMMANDS } from "../harden/workflow-templates.js";
 import { gitOrNull } from "../utils/main-checkout.js";
 import { HOOK_RUNNERS } from "./harden.js";
@@ -20,10 +20,14 @@ const MARKS = {
 };
 
 /** Who can install without leaving a mark (bun's hoisted installer), with the lockfiles in a package's directory that name it. */
-const UNMARKED = { bun: ["bun.lock", "bun.lockb"] };
+const UNMARKED = { bun: LOCKFILES.bun };
 
-// bun is not in PM_COMMANDS: adding it there would change the CI workflows kj harden writes.
-const restoreCommand = (pm) => PM_COMMANDS[pm]?.install ?? "bun install --frozen-lockfile";
+/** The command that installs what the package's lockfile says or, as that one fails without a lockfile, a plain install. */
+const restoreCommand = (packageDir, pm) => {
+  if (!hasLockfile(packageDir, pm)) return `${pm} install`;
+  // bun is not in PM_COMMANDS: adding it there would change the CI workflows kj harden writes.
+  return PM_COMMANDS[pm]?.install ?? "bun install --frozen-lockfile";
+};
 
 const stamp = (file) => {
   const stat = statSync(file, { throwIfNoEntry: false });
@@ -75,12 +79,18 @@ const dirsAbove = (dir) => (dir === ROOT ? [] : [posix.dirname(dir), ...dirsAbov
 /**
  * The packages that declare their manager. `dirs`: the package and those below it that declare none and have no nearer one;
  * a package with none above it is in no list. `above`: the install roots it is in, which may have it as a workspace.
+ * `restore`: the command that restores its dependencies, by the lockfile it has now: the agent can add or delete it.
  */
 function installRoots(projectDir) {
   const managers = new Map(packageDirs(projectDir).map((dir) => [dir, declaredPackageManager(join(projectDir, dir))]));
   const rootsAmong = (dirs) => dirs.filter((dir) => managers.get(dir)).map((dir) => ({ dir, pm: managers.get(dir) }));
   const members = Map.groupBy(managers.keys(), (dir) => rootsAmong([dir, ...dirsAbove(dir)])[0]?.dir);
-  return rootsAmong([...managers.keys()]).map((root) => ({ ...root, dirs: members.get(root.dir), above: rootsAmong(dirsAbove(root.dir)) }));
+  return rootsAmong([...managers.keys()]).map((root) => ({
+    ...root,
+    dirs: members.get(root.dir),
+    above: rootsAmong(dirsAbove(root.dir)),
+    restore: restoreCommand(join(projectDir, root.dir), root.pm),
+  }));
 }
 
 function hasTestScript(packageDir) {
@@ -140,10 +150,10 @@ function foreignChanges({ pm, dirs, above }, before, now) {
   return { others: others.size ? [...others] : ["another package manager"], changed: marked.length ? marked : replaced };
 }
 
-function violationMessage({ dir, pm, others, changed }) {
+function violationMessage({ dir, pm, restore, others, changed }) {
   const modules = changed.map((name) => posix.join(name, "node_modules")).join(" and ");
   const [owner, where] = dir === ROOT ? ["this project", ""] : [dir, ` (run it in ${dir})`];
-  return `${modules} ${changed.length > 1 ? "were" : "was"} changed by ${others.join(" and ")}, but ${owner} uses ${pm}. Restore the dependencies with: ${restoreCommand(pm)}${where}.`;
+  return `${modules} ${changed.length > 1 ? "were" : "was"} changed by ${others.join(" and ")}, but ${owner} uses ${pm}. Restore the dependencies with: ${restore}${where}.`;
 }
 
 /**

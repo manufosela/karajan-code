@@ -234,4 +234,17 @@ describe("packageManagerGuard with nested packages (HU-5983)", () => {
     expect(lines.find((line) => line.includes("services/api"))).toContain("yarn install --frozen-lockfile");
     expect(lines.find((line) => line.includes("services/api"))).not.toContain("apps/web");
   });
+
+  it.each([
+    ["npm@10.0.0", "npm install", "node_modules/.modules.yaml", PNPM_MARK],
+    ["pnpm@9.12.0", "pnpm install", "node_modules/.package-lock.json", NPM_MARK],
+    ["yarn@4.5.0", "yarn install", "node_modules/.package-lock.json", NPM_MARK],
+    ["bun@1.2.14", "bun install", "node_modules/.package-lock.json", NPM_MARK],
+  ])("restores %s with %s when no lockfile is committed", async (packageManager, restore, foreignMark, body) => {
+    commitFiles({ "package.json": `${JSON.stringify({ name: "root", packageManager })}\n` });
+    const { violation } = await watchRun(() => put(foreignMark, body));
+    expect(violation).toContain(restore);
+    expect(violation).not.toContain("npm ci");
+    expect(violation).not.toContain("--frozen-lockfile");
+  });
 });

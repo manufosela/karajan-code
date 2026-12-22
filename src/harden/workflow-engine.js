@@ -61,7 +61,15 @@ export function isPublishableNpm(projectDir) {
   }
 }
 
-const KNOWN_PMS = new Set(["npm", "pnpm", "yarn", "bun"]);
+/** The package managers kj knows, each with its lockfiles; in a project with those of several, the first one here wins. */
+export const LOCKFILES = {
+  pnpm: ["pnpm-lock.yaml"],
+  bun: ["bun.lock", "bun.lockb"],
+  yarn: ["yarn.lock"],
+  npm: ["package-lock.json", "npm-shrinkwrap.json"],
+};
+
+export const hasLockfile = (projectDir, pm) => LOCKFILES[pm].some((name) => existsSync(join(projectDir, name)));
 
 /**
  * The project's package manager (KJC-BUG-0131: npm ci kills pnpm/yarn CI).
@@ -72,13 +80,9 @@ const KNOWN_PMS = new Set(["npm", "pnpm", "yarn", "bun"]);
 export function declaredPackageManager(projectDir) {
   try {
     const declared = String(JSON.parse(readFileSync(join(projectDir, "package.json"), "utf8")).packageManager || "").split("@")[0];
-    if (KNOWN_PMS.has(declared)) return declared;
+    if (Object.hasOwn(LOCKFILES, declared)) return declared;
   } catch { /* no or unreadable package.json: the lockfile decides */ }
-  if (existsSync(join(projectDir, "pnpm-lock.yaml"))) return "pnpm";
-  if (existsSync(join(projectDir, "bun.lock")) || existsSync(join(projectDir, "bun.lockb"))) return "bun";
-  if (existsSync(join(projectDir, "yarn.lock"))) return "yarn";
-  if (existsSync(join(projectDir, "package-lock.json")) || existsSync(join(projectDir, "npm-shrinkwrap.json"))) return "npm";
-  return null;
+  return Object.keys(LOCKFILES).find((pm) => hasLockfile(projectDir, pm)) ?? null;
 }
 
 export const detectPackageManager = (projectDir) => declaredPackageManager(projectDir) ?? "npm";
