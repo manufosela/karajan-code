@@ -35,7 +35,7 @@ import { annotateBudgetViolations, budgetNote } from "../review/language-budget.
 import { weighedNet, movedLines, showSpec } from "../review/loc-budget.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
 import { commitSizeLimit } from "../review/commit-budget.js";
-import { rangeCommits, remergedTree } from "../review/range-commits.js";
+import { mergeBaselineTree, rangeCommits, remergedTree } from "../review/range-commits.js";
 import { stewardBlocking } from "../steward/gate.js";
 import { traceMethod } from "../review/method-trace.js";
 import { loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
@@ -397,7 +397,7 @@ async function diffContext({ config, projectDir, range, changedFiles }) {
   const attrBase = range ? (await sealBase(rawGit, range)) ?? "" : baseRef;
   const { read, generated } = await diffReading({ projectDir, range, attrBase, changedFiles });
   const liveFiles = (await rawDiff(range, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
-  return { baseRef, read, generated, liveFiles };
+  return { baseRef, attrBase, read, generated, liveFiles };
 }
 
 /** A diff as the gates read it: with the attributes of `attrBase`, never the diff's own. */
@@ -414,8 +414,12 @@ async function diffReading({ projectDir, range, attrBase, changedFiles }) {
  * by its short sha and read with the RANGE base's attributes (HU-5201): no commit of the range exempts the
  * files of another.
  */
-async function budgetedCommits({ projectDir, range, generated, read }) {
-  if (!range) return [{ range, generated, read, label: "" }];
+async function budgetedCommits({ projectDir, range, attrBase: stagedAttrBase, generated, read }) {
+  if (!range) {
+    const parents = await mergeInProgressParents(projectDir);
+    if (!parents) return [{ range, generated, read, label: "" }];
+    return [await mergeResolution({ projectDir, parents, attrBase: stagedAttrBase })];
+  }
   const attrBase = (await sealBase(rawGit, range)) ?? "";
   const commits = [];
   for (const { sha, short, parent, merge, extraParents } of await rangeCommits(rawGit, range)) {
@@ -426,6 +430,19 @@ async function budgetedCommits({ projectDir, range, generated, read }) {
   return commits;
 }
 
+/**
+ * HU-5981: a merge in progress, staged, measured as a range measures its merge commit: the staged tree against
+ * git's automatic merge of HEAD and the MERGE_HEAD parents, so what the base brings counts 0. Read with the
+ * staged diff's attributes; git failing to give either tree throws its reason.
+ */
+async function mergeResolution({ projectDir, parents, attrBase }) {
+  const staged = (await rawGit(["write-tree"])).trim();
+  const baseline = await mergeBaselineTree((args) => runCommand("git", args), "the merge in progress", ["HEAD", ...parents]);
+  const own = `${baseline}..${staged}`;
+  const changedFiles = (await rawDiff(own, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
+  return { range: own, label: "", ...(await diffReading({ projectDir, range: own, attrBase, changedFiles })) };
+}
+
 const sizeBinding = (config) => ({ ...config, method_gates: { ...config?.method_gates, pr_size: "block", commit_size: "block" } });
 
 /**
@@ -433,8 +450,8 @@ const sizeBinding = (config) => ({ ...config, method_gates: { ...config?.method_
  * limit (blocking, whatever pr_size says), tests with code, the diff's own tests.
  */
 async function bindingGates({ config, projectDir, range, changedFiles }) {
-  const { read, generated, liveFiles } = await diffContext({ config, projectDir, range, changedFiles });
-  return await prSizeGate({ projectDir, config: sizeBinding(config), range, generated, read })
+  const { attrBase, read, generated, liveFiles } = await diffContext({ config, projectDir, range, changedFiles });
+  return await prSizeGate({ projectDir, config: sizeBinding(config), range, attrBase, generated, read })
     ?? await testsWithCodeGate({ config, projectDir, range, changedFiles, generated, read })
     ?? (await diffTestsGate({ projectDir, liveFiles })).rejection;
 }
@@ -467,12 +484,12 @@ function refuseReview({ reviewer, reason }) {
  * a range is judged commit by commit (budgetedCommits).
  * @returns {Promise<object|null>} the rejection, or null to go on
  */
-async function prSizeGate({ projectDir, config, range, generated, read }) {
+async function prSizeGate({ projectDir, config, range, attrBase, generated, read }) {
   const budget = commitSizeLimit({ projectDir, config });
   if (budget.notice) console.log(budget.notice);
   if (budget.limit <= 0) return null;
   const over = [];
-  for (const commit of await budgetedCommits({ projectDir, range, generated, read })) over.push(...(await commitOverage(budget, commit)));
+  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit)));
   return over.length ? judgeOversize(budget.block, over) : null;
 }
 
@@ -487,9 +504,9 @@ async function weighedLines({ range, generated, read }) {
  * each one read as prSizeGate reads it (staged, the diff is the commit). A range with no commits adds no lines.
  * @returns {Promise<{raw: number, budget: number}>}
  */
-async function largestCommitLines({ projectDir, range, generated, read }) {
+async function largestCommitLines({ projectDir, range, attrBase, generated, read }) {
   let largest = null;
-  for (const commit of await budgetedCommits({ projectDir, range, generated, read })) {
+  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) {
     const { codeNet, codeBudget } = await weighedLines(commit);
     if (largest === null || codeBudget > largest.budget) largest = { raw: codeNet, budget: codeBudget };
   }
@@ -606,14 +623,14 @@ const atFile = (v) => (v.file ? ` (${v.file})` : "");
  * 0015); class=security cierra además sin arbitraje.
  * @returns {Promise<{rejection: object|null, gate: object, seal: Function}>} `seal` records the chokepoint's decisions
  */
-async function policyGate({ projectDir, diff, pol, changedFiles, std, range, check, generated, read }) {
+async function policyGate({ projectDir, diff, pol, changedFiles, std, range, check, attrBase, generated, read }) {
   // KJC-BUG-0208: el mismo modulo que decide el presupuesto decide el metrico
   // del invariante. Sumar aqui el numstat entero daba dos cifras para la misma
   // regla en dos lineas seguidas del mismo comando.
   // HU-5525: the policy's net_lines_added is the code budget.
   // HU-5655: the invariant judges the lines weighed by language; its reasons name both numbers.
   // HU-5749 (ADR 0083): on a range, the largest commit's, as the size gate judges each; the rest stays range-wide.
-  const lines = await largestCommitLines({ projectDir, range, generated, read });
+  const lines = await largestCommitLines({ projectDir, range, attrBase, generated, read });
   const gate = evaluatePolicyGate({
     policy: pol.policy, errors: pol.errors, files: changedFiles, netLinesAdded: lines.budget,
     diffHashValue: diffHash(diff),
@@ -663,9 +680,31 @@ async function policyGate({ projectDir, diff, pol, changedFiles, std, range, che
  */
 async function isPureMerge({ projectDir, diff, range }) {
   if (range || diff.trim()) return false;
-  const gitDirRaw = (await runCommand("git", ["rev-parse", "--git-dir"])).stdout?.trim();
-  const gitDir = gitDirRaw && !isAbsolute(gitDirRaw) ? join(projectDir, gitDirRaw) : gitDirRaw;
-  return Boolean(gitDir && existsSync(join(gitDir, "MERGE_HEAD")));
+  return (await mergeHeadLines(projectDir)).length > 0;
+}
+
+/** HU-5981: the MERGE_HEAD lines, one per merged parent (an octopus, several), a linked worktree's too; none without one. */
+async function mergeHeadLines(projectDir) {
+  const pathRaw = (await runCommand("git", ["rev-parse", "--git-path", "MERGE_HEAD"])).stdout?.trim();
+  const mergeHead = pathRaw && !isAbsolute(pathRaw) ? join(projectDir, pathRaw) : pathRaw;
+  if (!mergeHead || !existsSync(mergeHead)) return [];
+  return readFileSync(mergeHead, "utf8").split("\n").map((line) => line.trim()).filter(Boolean);
+}
+
+/**
+ * HU-5981: the parents the staged commit concludes a merge with, as git resolves them; null with no merge in
+ * progress, or when a MERGE_HEAD line names no commit (git commits no such merge, the staged diff is the commit).
+ */
+async function mergeInProgressParents(projectDir) {
+  const lines = await mergeHeadLines(projectDir);
+  if (lines.length === 0) return null;
+  const parents = [];
+  for (const line of lines) {
+    const res = await runCommand("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${line}^{commit}`]);
+    if (res.exitCode !== 0) return null;
+    parents.push(res.stdout.trim());
+  }
+  return parents;
 }
 
 /** The verdict's sonar block as kj review --check reads it (KJC-TSK-0838); says nothing. */
@@ -1066,11 +1105,11 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // se evaluan sobre lo que sigue VIVO tras el cambio (A, C, M, R y T, HU-4046); policy, LOC
   // y tests-with-code siguen viendo el diff entero, porque ahi un borrado si
   // cuenta. El borrado danino lo cubre la review cruzada, que lee todo el diff.
-  const { baseRef, read, generated, liveFiles } = await diffContext({ config, projectDir, range: flags.range, changedFiles });
+  const { baseRef, attrBase, read, generated, liveFiles } = await diffContext({ config, projectDir, range: flags.range, changedFiles });
   const rendered = await read();
   const pol = loadPolicy({ projectDir });
   // KJC-TSK-1257: the pre-gates in their order; the first rejection ends the review.
-  const preRejection = await prSizeGate({ projectDir, config, range: flags.range, generated, read })
+  const preRejection = await prSizeGate({ projectDir, config, range: flags.range, attrBase, generated, read })
     ?? privacyGate({ diff: rendered, config })
     ?? await testsWithCodeGate({ config, projectDir, range: flags.range, changedFiles, generated, read });
   if (preRejection) return preRejection;
@@ -1079,7 +1118,7 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // eximen su regla mientras viven; el descarte de líneas corruptas se dice.
   const std = loadStandingExceptions(projectDir);
   if (std.discarded > 0) console.log(`⚠ policy: ${std.discarded} línea(s) corruptas descartadas en policy-exceptions.jsonl — revísalo`);
-  const { rejection: policyRejection, gate, seal } = await policyGate({ projectDir, diff, pol, changedFiles, std, range: flags.range, check: flags.check, generated, read });
+  const { rejection: policyRejection, gate, seal } = await policyGate({ projectDir, diff, pol, changedFiles, std, range: flags.range, check: flags.check, attrBase, generated, read });
   if (policyRejection) return policyRejection;
   // HU-4746: the Sonar layout of the BASE branch, read once (never the staged or working copy).
   const layout = await readBaseSonarLayout({ cwd: projectDir, base: baseRef });

@@ -20,6 +20,7 @@ vi.mock("../../src/review/card-first.js", async (orig) => ({
 }));
 
 import { reviewGateCommand } from "../../src/commands/review-gate.js";
+import { mergeBaselineTree, remergedTree } from "../../src/review/range-commits.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 import { seedRagLedger } from "./_seed-rag-ledger.js";
 
@@ -33,6 +34,13 @@ describe("kj review --range octopus merge baseline (HU-5759)", () => {
   let dir;
   const cwd0 = process.cwd();
   const git = (...args) => execFileSync("git", ["-C", dir, ...args], { env: isolatedGitEnv(), stdio: "pipe" });
+  const runGit = async (args) => {
+    try {
+      return { exitCode: 0, stdout: git(...args).toString(), stderr: "" };
+    } catch (e) {
+      return { exitCode: e.status ?? 1, stdout: e.stdout?.toString() ?? "", stderr: e.stderr?.toString() ?? "" };
+    }
+  };
 
   const commitFiles = (files, msg) => {
     for (const [rel, val] of Object.entries(files)) {
@@ -193,5 +201,28 @@ describe("kj review --range octopus merge baseline (HU-5759)", () => {
     expect(blocked.out).toContain(mergeSha);
     expect(blocked.out).toMatch(/\b205\b[\s\S]*\b200\b[\s\S]*partition the commit/i);
     expect(blocked.out).not.toMatch(/\b445\b/);
+  });
+
+  it("mergeBaselineTree before commit matches remergedTree of the committed octopus merge (HU-5981)", async () => {
+    const base = git("rev-parse", "HEAD").toString().trim();
+    git("checkout", "-qb", "side1", base);
+    commitFiles({ "src/side1.js": 20 }, "side1");
+    git("checkout", "-qb", "side2", base);
+    commitFiles({ "src/side2.js": 20 }, "side2");
+    git("checkout", "-q", "main");
+    commitFiles({ "src/main.js": 20 }, "main");
+
+    const before = await mergeBaselineTree(runGit, "MARKER_STAGED_MERGE", ["main", "side1", "side2"]);
+    git("merge", "-q", "--no-ff", "side1", "side2", "-m", "octopus merge");
+    const mergeSha = git("rev-parse", "HEAD").toString().trim();
+    const after = await remergedTree(runGit, mergeSha, parentsOf("HEAD").slice(2));
+
+    expect(before).toMatch(/^[0-9a-f]{40,64}$/);
+    expect(before).toBe(after);
+  });
+
+  it("mergeBaselineTree throws naming what is measured when a parent does not exist (HU-5981)", async () => {
+    await expect(mergeBaselineTree(runGit, "MARKER_MISSING_PARENT", ["HEAD", "no-such-parent"]))
+      .rejects.toThrow(/MARKER_MISSING_PARENT/);
   });
 });
