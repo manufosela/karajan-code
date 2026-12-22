@@ -80,7 +80,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.58.0: kj audit --security añade una revisión con IA y una lista fija de seguridad (actual)
+### v5.59.0: kj dice el paso siguiente de cada card, y será obligatorio desde el 11 de enero (actual)
+
+`kj next --card <id>` dice en qué estado está una card y el comando que toca. `kj test`, `kj code`, `kj review` y `kj solomon` rechazan un paso fuera de orden, y cada paso mueve la card en tu tablero. Una tarea es una PR con los commits que necesite: el CI mide cada commit, no el total. Desde el 11 de enero de 2027, un repo gobernado necesita kj para commitear y una revisión de kj para mergear, también en las PRs de forks y bots: actualiza y ejecuta `kj harden` antes de ese día.
+
+### v5.58.0: kj audit --security añade una revisión con IA y una lista fija de seguridad
 
 Tras sus analizadores automáticos, `kj audit --security` pide siempre al agente de auditoría que siga cada entrada hasta donde ejecuta un comando, construye una ruta de fichero o escribe HTML. También revisa las rutas GET con efectos, el escapado en cada contexto y los ids que construyen rutas de fichero. Es la lista que encontró los cuatro fallos del HU Board arreglados en la 5.57.1, y la auditoría completa también la usa. La revisión gasta tokens y necesita un agente de auditoría instalado.
 

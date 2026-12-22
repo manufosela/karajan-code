@@ -7,12 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.59.0] - 2026-12-22
+
+kj tells you the next step of a card with `kj next`, and refuses a step out of order. From 2027-01-11 a governed repo needs kj to commit and a kj review to merge: update and run `kj harden` before that day.
+
 ### Changed
 - **kj is required to commit from 2027-01-11** (HU-5961): in a repo whose review gate is on, or with `.karajan/kj.config.yml` staged, the generated pre-commit lets a commit through without kj only until 2027-01-10, and says so. From 2027-01-11 it refuses the commit and says where to install kj. It reaches a repo after `kj harden` and the seal (#5961).
 - **A kj review is required to merge from 2027-01-11** (HU-5992): `kj review --verify-pr --automatic-review` counts a repo's automatic AI review in place of a kj review only until 2027-01-10, and says so. From 2027-01-11 a PR with no kj review fails the verdicts check. The review Codex makes on GitHub does not change (#5992).
 - **PRs from forks and bots need a kj review from 2027-01-11** (HU-5993): the verdicts check no longer skips them. Until 2027-01-10 such a PR with no kj review passes with a notice; from 2027-01-11 it needs a kj review published by a member with write access, and the check says how a member publishes it. Their author does not need kj. `kj-verdicts.yml` pins kj 5.59.0 or newer (#5993).
+- **One task, one PR, and the size budget binds each commit** (ADR 0090): `kj pr-size --limit`, as CI runs it, measures each commit the base does not have and reports the biggest; the PR total has no limit there. A merge counts only what it adds over git's automatic merge. The guidelines `kj harden` writes say so (#5933).
+- **A card needs acceptance criteria**: `kj hu add` with no `--ac` creates nothing, and `kj hu adopt` refuses an issue with no criteria unless `--ac` gives them (#5906).
+- **Branch protection asks for an up-to-date PR branch** by default, so a PR does not merge on a CI result computed against an old base. `harden.strict_status_checks: false` opts out (#5911).
+- **The generated pre-commit** refuses direct commits on `main`, `master` and the remote's default branch, not only on the base branch, and refuses the commit when the tool of a lint or format step is missing (#5853, #5886).
+- **`kj code --retry`** reads what it answers from the recorded rejection and the PR's open findings. A `--task-file` reaches the coder as a note beside them, never in their place (#5832).
+
+### Added
+- **`kj next --card <id>`** says the card's state and the one command that comes next. It starts no agent (ADR 0087, #5829).
+- **Steps in order**: with `--card`, `kj test` and `kj code` refuse a step that is not the card's next one and name the one that is; `kj review --staged` and `kj solomon` follow the same table on a card's branch (#5830, #5831).
+- **The card moves by itself**: each step moves it on the project's board, and a merged PR makes it done with its PR and commits. A board that fails is a warning (#5834).
+- **New exports with no test**: with a tester's contract, `kj code` names the JavaScript and TypeScript exports no test covers, and `kj test --retry` hands them to the tester (#5953).
+- **`kj test --retry --drop <path>`** leaves out of the contract a test file that moves to another card (#5916).
+- **`--base <branch>`** in `kj code` and `kj test`: the branch the card is counted against (#5830).
+- **`.githooks`**: `kj harden` chains the repo's own versioned folder, so the project's checks survive a regeneration (#5887).
 
 ### Fixed
+- **The coder no longer writes tests under a tester's contract**: kj does not ask it to, and a test file it creates fails `kj code` (#5949).
+- **`kj test --retry` works on an open PR**, as `kj code --retry` already did (#5956).
+- **`kj solomon`** arbitrates a staged rejection with unrelated work beside it (#5899).
+- **A lockfile-only diff can be reviewed**: a small generated file stays whole in the prompt, and a large lockfile keeps its changed lines with their package (#5884).
+- **An assertion moved into a new test file counts as kept**, also when its name is not ASCII (#5926).
+- **`diff-tests` names only the test files that fail**, not every file of the run (#5950).
+- **The pre-push tests** are skipped only when a CI step really runs the project's tests: make, composer, gradle and others are recognised, and an install, a listing mode or a mention does not count (#5885, #5896).
+- **`kj sentinel install`** wires a checkout that was never wired, which was reported as tampered (#5920).
 - **A merge in progress is measured only by its resolution** (HU-5981, reported in #5921): `kj review --staged` and the policy's `net_lines_added` no longer count the lines the base brings, as a range and CI already did. The governance seal does not change (#5981).
 - **The tester and the coder are told the project's package manager** (HU-5983): `kj test` and `kj code` name it and its test command in the prompt, and fail, with the command that restores the dependencies, when the agent changed `node_modules` with another one, the root's or a nested package's. A nested package that declares its own manager is named and judged by it (#5983).
 - **The secret scan also runs on pull requests from forks and bots** (HU-5997): `kj-secrets.yml`, generated by `kj harden`, no longer skips them. It is safe there: the YAML is the base's, the token only reads, there are no secrets and the PR is read only as git objects, never run (#5997).

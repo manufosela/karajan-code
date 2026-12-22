@@ -80,7 +80,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.58.0: kj audit --security adds an AI pass with a fixed security checklist (current)
+### v5.59.0: kj tells the next step of each card, and is required from January 11 (current)
+
+`kj next --card <id>` says a card's state and the command that comes next. `kj test`, `kj code`, `kj review` and `kj solomon` refuse a step out of order, and each step moves the card on your board. One task is one PR with as many commits as it needs: CI measures each commit, not the total. From January 11, 2027, a governed repo needs kj to commit and a kj review to merge, PRs from forks and bots included: update and run `kj harden` before that day.
+
+### v5.58.0: kj audit --security adds an AI pass with a fixed security checklist
 
 After its automatic scanners, `kj audit --security` always has the audit agent trace every input to where it runs a command, builds a file path or writes HTML. It also checks GET routes with side effects, escaping in each context and ids that build file paths. The checklist is the one that found the four HU Board flaws fixed in 5.57.1, and the full audit uses it too. The pass now spends tokens and needs an installed audit agent.
 
