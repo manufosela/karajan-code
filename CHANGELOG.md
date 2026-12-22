@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **kj is required to commit from 2027-01-11** (HU-5961): in a repo whose review gate is on, or with `.karajan/kj.config.yml` staged, the generated pre-commit lets a commit through without kj only until 2027-01-10, and says so. From 2027-01-11 it refuses the commit and says where to install kj. It reaches a repo after `kj harden` and the seal (#5961).
 
+### Fixed
+- **A merge in progress is measured only by its resolution** (HU-5981, reported in #5921): `kj review --staged` and the policy's `net_lines_added` no longer count the lines the base brings, as a range and CI already did. The governance seal does not change (#5981).
+
 ## [5.58.0] - 2026-12-19
 
 `kj audit --security` always adds an AI pass with a fixed security checklist, and the full audit uses that checklist too.

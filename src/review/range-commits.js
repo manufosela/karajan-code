@@ -36,14 +36,26 @@ export async function rangeCommits(git, range) {
  * @returns {Promise<string>} the tree's id
  */
 export async function remergedTree(run, sha, extraParents = []) {
-  let side = `${sha}^1`;
-  let next = `${sha}^2`;
-  let tree = await mergedTree(run, sha, side, next);
+  return mergeBaselineTree(run, sha, [`${sha}^1`, `${sha}^2`, ...extraParents]);
+}
+
+/**
+ * HU-5981: the same baseline for any parents, folded in order as remergedTree folds a merge's; a merge in
+ * progress passes HEAD and its MERGE_HEAD parents.
+ * @param {(args: string[]) => Promise<{exitCode: number, stdout: string, stderr?: string}>} run git, exit code kept
+ * @param {string} name what is measured, named in git's errors
+ * @param {string[]} parents two or more, ours first
+ * @returns {Promise<string>} the tree's id
+ */
+export async function mergeBaselineTree(run, name, [first, second, ...extraParents]) {
+  let side = first;
+  let next = second;
+  let tree = await mergedTree(run, name, side, next);
   for (const parent of extraParents) {
     // merge-tree takes commits: one holding the merge so far lets git find the next merge base itself.
-    side = await treeCommit(run, sha, tree, [side, next]);
+    side = await treeCommit(run, name, tree, [side, next]);
     next = parent;
-    tree = await mergedTree(run, sha, side, next);
+    tree = await mergedTree(run, name, side, next);
   }
   return tree;
 }
