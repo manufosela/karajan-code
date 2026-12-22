@@ -2,10 +2,8 @@
 #
 # Fires on PRs to main and computes the net LOC delta (added - removed) of
 # source files vs. the base branch. If a PR adds more than LOC_LIMIT net
-# lines without paired removals, the job fails. Authors who legitimately
-# need to grow the codebase (e.g. landing a vendored dependency, bringing in
-# a new orchestrator stage) can apply the `large-pr-justified` label on
-# the PR — the job is skipped entirely.
+# lines without paired removals, the job fails. Each commit is measured on
+# its own: one task is one PR, with as many commits as it needs (ADR 0090).
 #
 # A separate, non-blocking check warns when package.json adds new entries
 # under `dependencies` or `devDependencies`. To silence the warning, apply
@@ -27,8 +25,7 @@ permissions:
 env:
   # PL-C (KJC-TSK-0735): the limit's SINGLE SOURCE is .karajan/policy.yml
   # (invariant loc-budget). The step below extracts it fail-loud — a gate
-  # that cannot find its threshold must not guess. `large-pr-justified`
-  # label remains the one-off escape.
+  # that cannot find its threshold must not guess.
   KJ_POLICY_FILE: ".karajan/policy.yml"
 
 jobs:
@@ -42,7 +39,6 @@ jobs:
     # and is extracted fail-loud in the compute step — name is cosmetic.
     name: Net LOC delta within budget
     runs-on: ubuntu-latest
-    if: ${{ !contains(github.event.pull_request.labels.*.name, 'large-pr-justified') }}
 
     steps:
       - name: Checkout (full history)
@@ -126,12 +122,7 @@ jobs:
             echo "with its own limit (audit 2026-05-03 found +47% LOC in 4 weeks)."
             echo "Atomic means one purpose; a huge test diff can still hide a weakened test."
             echo ""
-            echo "Options:"
-            echo "  1. Partition the PR, or pair the additions with removals so each"
-            echo "     budget stays within its limit."
-            echo "  2. If the growth is unavoidable (vendored dep, new pipeline role,"
-            echo "     legitimate large feature), apply the 'large-pr-justified' label"
-            echo "     to this PR to skip the check."
+            echo "Split the commit over budget into smaller commits, or pair the additions with removals."
             exit 1
           fi
           echo "Within budget: $NET net lines of code (limit ${LOC_LIMIT}) and $TESTS net lines of tests (limit $TEST_LIMIT)."
