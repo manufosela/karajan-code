@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { BOOTH, CONSOLE, CREW, WORKSHOP, workshopAt } from './layout.js';
 import { plateName } from './lane-status.js';
 import { NAMEPLATE } from './hall-sizes.js';
+import { plankLayout } from './planks.js';
 import { deskParts } from './desk-layout.js';
 import { createBelt } from './belt.js';
 import { mergeByMaterial } from './merge-static.js';
@@ -35,6 +36,15 @@ function fade(group, k) {
 
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/** HU-6000: a text of the plate with a dark outline, so it reads on concrete. */
+function outlined(ctx, ...text) {
+  ctx.strokeStyle = 'rgba(10, 14, 20, 0.9)';
+  ctx.lineWidth = 8;
+  ctx.lineJoin = 'round';
+  ctx.strokeText(...text);
+  ctx.fillText(...text);
+}
+
 // KJC-TSK-1540: the colour of a lane's status line, by its state.
 const TONE = { 'waiting-person': '#f0b429', 'waiting-merge': '#7fb3ff', finished: '#2fd27a', failed: '#ff5d5d', idle: '#8a96a6', unknown: '#e0848a' };
 
@@ -53,14 +63,14 @@ function nameplate(name) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#c9d6e3';
     ctx.font = '600 52px system-ui, sans-serif';
-    ctx.fillText(cut(plateName(name), 18), 256, 48);
+    outlined(ctx, cut(plateName(name), 18), 256, 48);
     if (line) {
       ctx.fillStyle = TONE[state] ?? '#c9d6e3';
       // As large as fits the plate, down to a size still readable from the default camera.
       let size = 42;
       do ctx.font = `600 ${size--}px system-ui, sans-serif`;
       while (size > 28 && ctx.measureText(line).width > 496);
-      ctx.fillText(cut(line, 30), 256, 112, 496);
+      outlined(ctx, cut(line, 30), 256, 112, 496);
     }
     texture.needsUpdate = true;
   };
@@ -71,10 +81,11 @@ function nameplate(name) {
   return { plate, paint };
 }
 
-const PAD = 0x243244;
-const PAD_DIM = 0x161d27;
-const BENCH = 0x5a4a3a;
-const BENCH_DIM = 0x352c24;
+// HU-6000: the three woods of a pad's planks, lit, and at 55 % while the lane is not working.
+const WOODS = [0xa8743f, 0x9a6836, 0xb58149];
+const WOODS_DIM = [0x5c4023, 0x55391e, 0x644728];
+const BENCH = 0xb07a48;
+const BENCH_DIM = 0x6b4a2c;
 
 /** KJC-TSK-1591: a standing desk at each seat, its top on four legs, turned with its agent. */
 function desks(wood) {
@@ -98,24 +109,36 @@ function desks(wood) {
   return group;
 }
 
+/** HU-6000: the wooden pad, one mesh per plank until mergeByRole draws them as one. */
+function woodPad() {
+  const woods = WOODS.map((color) => matte(color));
+  const group = new THREE.Group();
+  for (const plank of plankLayout(WORKSHOP)) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(plank.width, 0.04, plank.depth), woods[plank.tone]);
+    mesh.position.set(plank.x, 0.02, plank.z);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  const light = (lit) => woods.forEach((wood, i) => wood.color.setHex((lit ? WOODS : WOODS_DIM)[i]));
+  return { group, light };
+}
+
 /** A workshop and `show(line, state)`, which dims it and says why while its lane is not working. */
 function workshop(name) {
   const group = new THREE.Group();
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(WORKSHOP.width, 0.04, WORKSHOP.depth), matte(PAD));
-  pad.position.y = 0.02;
-  pad.receiveShadow = true;
+  const pad = woodPad();
   // KJC-TSK-1591: a desk at each seat where the bench was; one wood material, dimmed as one.
   const wood = matte(BENCH);
   const { plate, paint } = nameplate(name);
   const tables = desks(wood);
-  group.add(pad, tables, plate);
+  group.add(pad.group, tables, plate);
   const show = (line, state) => {
     const lit = state === 'working';
-    pad.material.color.setHex(lit ? PAD : PAD_DIM);
+    pad.light(lit);
     wood.color.setHex(lit ? BENCH : BENCH_DIM);
     paint(line, state);
   };
-  return { group, show, fixed: [pad, tables] };
+  return { group, show, fixed: [pad.group, tables] };
 }
 
 /**
