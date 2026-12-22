@@ -17,7 +17,7 @@ Decided on 2026-11-21.
 - The repo's rules bind everyone, and CI enforces them.
 - The cross-AI review is mandatory for everyone, and it is bound to the last commit of the PR.
   - With kj: `kj review --staged` before each commit and `kj review --publish-pr` for the PR.
-  - Without kj: an automatic AI review on the PR, written by a bot that kj verifies by its login.
+  - Without kj, only until 2027-01-10 (HU-5992): an automatic AI review on the PR, written by a bot that kj verifies by its login. From 2027-01-11 the verdicts check no longer counts it in place of a kj review.
   - A manual review or a plain GitHub "Approve" does not count.
 - kj accepts only automatic reviews in a format it can read. Today that format is `codex-state`. Each repo declares it in `.karajan/kj.config.yml` (`review: { automatic: codex-state }`); `kj harden` writes it into the `kj-verdicts.yml` workflow, which enters sealed.
 - Findings: none may be active.

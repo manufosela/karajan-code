@@ -32,12 +32,13 @@ function fakeRun({ reviews = [], comments = [botComment()], pr = PR, calls = [] 
     throw new Error(`unexpected ${cmd} ${args.join(" ")}`);
   };
 }
-const verify = (run, extra = {}) => verifyPrReview({ projectDir: dir, pr: 7, run, automaticReview: "codex-state", ...extra });
+const BEFORE_CUTOVER = Date.parse("2026-12-22T00:00:00Z");
+const verify = (run, extra = {}) => verifyPrReview({ projectDir: dir, pr: 7, run, automaticReview: "codex-state", now: () => BEFORE_CUTOVER, ...extra });
 const readComments = (calls) => calls.some((c) => c.includes("issues/7/comments"));
 
 describe("verifyPrReview --automatic-review codex-state", () => {
   it("passes on an approving bot review of the head when no kj review exists", async () => {
-    expect(await verify(fakeRun())).toEqual({ ok: true, commits: 1, problems: [], automaticReview: true });
+    expect(await verify(fakeRun())).toEqual({ ok: true, commits: 1, problems: [], automaticReview: true, notice: expect.stringContaining("2027-01-11") });
   });
 
   it("fails with the judge's problem when the bot reviewed an older head", async () => {

@@ -4,7 +4,7 @@ description: Cómo contribuir a un repo que kj gobierna sin usar kj, y cómo la 
 ---
 
 :::caution[kj es obligatorio desde el 2027-01-11]
-En un repo con el gate de review activado, el pre-commit deja pasar un commit sin kj solo hasta el 2027-01-10, con un aviso. Desde el 2027-01-11 lo rechaza. [Instala kj](/docs/es/getting-started/installation/) antes de esa fecha.
+En un repo con el gate de review activado, el pre-commit deja pasar un commit sin kj solo hasta el 2027-01-10, con un aviso. Desde el 2027-01-11 lo rechaza, y la comprobación de veredictos ya no cuenta la review automática de IA en lugar de la review de kj. Lo que esta guía dice de esa review vale hasta entonces. [Instala kj](/docs/es/getting-started/installation/) antes de esa fecha.
 :::
 
 Las reglas del repo obligan a todos y la CI las hace cumplir. Esta guía dice qué pide la CI a quien no usa kj y cómo la review automática de IA de un repo cuenta como la review cruzada.
