@@ -10,7 +10,8 @@ import { isAbsolute, join } from "node:path";
 import { runCommand } from "../utils/process.js";
 import { checkVerdict, diffHash, heldSolomonRuling, loadVerdict, pruneVerdicts, saveVerdict, saveVerdictAt } from "../review/verdict-store.js";
 import { runOneShotReview } from "../review/one-shot-review.js";
-import { runSolomonArbitration } from "../review/solomon-arbitration.js";
+import { arbitrateTestDispute, runSolomonArbitration } from "../review/solomon-arbitration.js";
+import { assertCycleOnStaged, cycleReview, cycleSolomon } from "../hu/card-cycle-rulings.js";
 import { ensureGateTrackable } from "../review/gate-gitignore.js";
 import { runSonarPregate, formatSonarFinding, addedLinesByFile } from "../review/sonar-pregate.js";
 import { addedAreCommentsOnly } from "../review/comment-only.js";
@@ -242,7 +243,18 @@ function printVerdict(record, rounds = 0) {
  * Exit 1 = reject (obey the reviewer and fix) or new_approach (HU-5497:
  * the next kj code --retry implements it).
  */
-export async function solomonCommand({ config, logger = null, flags = {} }) {
+export async function solomonCommand({ config, logger = null, flags = {}, deps = {} }) {
+  assertCycleOnStaged("kj solomon", flags);
+  if (!flags.cycle) return arbitrateCommand({ config, logger, flags });
+  // HU-5923 (ADR 0090): in the card's cycle kj writes the position (the coder's dispute, or the cycles it answered).
+  const projectDir = config?.projectDir || process.cwd();
+  const card = await branchCard({ config, projectDir });
+  if (!card.huId) throw new Error(`kj solomon --cycle: the branch has no card kj can follow (${card.reason ?? "none found"})`);
+  const testDispute = (dispute) => arbitrateTestDispute({ config, logger, projectDir, card, dispute });
+  return cycleSolomon({ config, flags, deps, cardId: card.huId, testDispute, run: (cycleFlags) => arbitrateCommand({ config, logger, flags: cycleFlags }) });
+}
+
+async function arbitrateCommand({ config, logger, flags }) {
   const projectDir = config?.projectDir || process.cwd();
   // KJC-BUG-0260: a position is prose with blanks and slashes; from a file it
   // needs no quoting the lane guard has to tell apart from a path.
@@ -287,7 +299,7 @@ export async function solomonCommand({ config, logger = null, flags = {} }) {
   printRuling(res, { finding: flags.finding, stagedHash: diffHash(diff) });
   process.exitCode = res.ruling === "approve" ? 0 : 1;
   await syncBranchCard({ config, logger, projectDir, resolved: card });
-  return res;
+  return { ...res, stagedHash: diffHash(diff) };
 }
 
 /**
@@ -345,6 +357,8 @@ function printRuling(res, { finding, stagedHash }) {
     console.log(`⚖ Solomon${who} rules for the brain — verdict recorded, the gate is open.`);
   } else if (res.ruling === "approve") {
     console.log(`⚖ Solomon${who} rules for the brain on the loop's last rejected review; the staged diff has no review yet: run kj review --staged.`);
+  } else if (res.ruling === "human") {
+    console.log(`⚖ Solomon${who} asks for human review${res.recommendation ? `; his recommendation: ${res.recommendation}` : ""}`);
   } else if (res.ruling === "new_approach") {
     console.log(`⚖ Solomon${who} rules a new approach that answers both sides; the next kj code --retry gets it as its task:\n  ${res.approach}`);
   } else {
@@ -1051,10 +1065,19 @@ async function settledBySolomon({ projectDir, stored, ruling, evidence }) {
 
 /** --check exits 1 when a gate refuses the diff (each one says why) and 2 when it could not finish (the cause on stderr). */
 export async function reviewGateCommand(args) {
+  assertCycleOnStaged("kj review", args.flags);
   if (!args.flags?.check) {
-    const record = await runReviewGate(args);
-    if (args.flags?.staged) await syncBranchCard({ config: args.config, logger: args.logger, projectDir: args.config?.projectDir || process.cwd() });
-    return record;
+    const projectDir = args.config?.projectDir || process.cwd();
+    const run = async () => {
+      const record = await runReviewGate(args);
+      if (args.flags?.staged) await syncBranchCard({ config: args.config, logger: args.logger, projectDir });
+      return record;
+    };
+    if (!args.flags?.cycle) return run();
+    // HU-5923 (ADR 0090): in the card's cycle the verdict launches the next step.
+    const card = await branchCard({ config: args.config, projectDir });
+    if (!card.huId) throw new Error(`kj review --cycle: the branch has no card kj can follow (${card.reason ?? "none found"})`);
+    return cycleReview({ config: args.config, deps: args.deps, cardId: card.huId, run });
   }
   try {
     return await runReviewGate(args);

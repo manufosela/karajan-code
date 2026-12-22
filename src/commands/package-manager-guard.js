@@ -174,8 +174,8 @@ function violationMessage({ dir, pm, restore, others, changed }) {
 
 /**
  * Take it BEFORE the agent runs: the agent can add the lockfile that would change the answer.
- * `watch(run)` returns `{ result }`, or `{ violation }` when the dependencies were changed (a line for each
- * install root), also when `run` threw. With no declared package manager there is no section and nothing to check.
+ * `watch(run)` returns `{ result }`, with a `violation` when the dependencies were changed (a line for each install
+ * root), also when `run` threw and left no result. With no declared package manager there is no section and nothing to check.
  */
 export function packageManagerGuard(projectDir) {
   const roots = installRoots(projectDir);
@@ -190,7 +190,7 @@ export function packageManagerGuard(projectDir) {
     if (violations.length) {
       const agentError = failure?.message ?? (result.ok ? null : result.error);
       const failed = agentError ? ` The agent also failed: ${agentError}` : "";
-      return { violation: violations.map(violationMessage).join("\n") + failed };
+      return { result, violation: violations.map(violationMessage).join("\n") + failed };
     }
     if (failure) throw failure;
     return { result };

@@ -8,6 +8,15 @@ import { unstagedPaths } from "../usage/tree-lines.js";
 import { readCardEvents } from "./card-events.js";
 import { anomaly, contractPaths, CYCLE_COMMANDS, cycleHop, human, stageByName, stagedDiff, stepOrAnomaly } from "./card-cycle.js";
 
+const OFF_CYCLE = { lane: "--lane", range: "--range", check: "--check", installGate: "--install-gate", prune: "--prune", thirdParty: "--third-party", publishPr: "--publish-pr", verifyPr: "--verify-pr" };
+/** --cycle goes on from the staged diff of the card's own lane, whose events and next step it writes: refused with a flag that runs anything else, and in kj review without --staged, before the flags pick what runs. */
+export function assertCycleOnStaged(command, flags = {}) {
+  if (!flags.cycle) return;
+  const other = Object.keys(OFF_CYCLE).find((flag) => flags[flag]);
+  if (other) throw new Error(`${command} --cycle takes no ${OFF_CYCLE[other]}: run it from the card's own lane, on its staged diff`);
+  if (command === "kj review" && !flags.staged) throw new Error("kj review --cycle needs --staged: it goes on from the review of the card's staged diff");
+}
+
 /** The coder's dispute the last hop took to Solomon and no ruling answered yet, or null. */
 export const pendingDispute = (events) => {
   const last = events.at(-1);

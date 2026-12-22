@@ -10,6 +10,7 @@ import { tournamentCommand } from "../commands/tournament.js";
 import { resolveTaskInput } from "../utils/task-file.js";
 import { resolveLaneDir } from "../utils/lane-dir.js";
 import { reviewGateCommand, solomonCommand } from "../commands/review-gate.js";
+import { assertCycleOnStaged } from "../hu/card-cycle-rulings.js";
 import { scanCommand } from "../commands/scan.js";
 import { installToolsCommand } from "../commands/install-tools.js";
 import { doctorCommand } from "../commands/doctor.js";
@@ -25,6 +26,8 @@ import { KJ_REQUIRED_FROM } from "../harden/kj-required.js";
 
 // HU-5830: the step gate's refusal names --base when the default base cannot be resolved.
 const BASE_HELP = "The branch the card is counted against (default: the configured base, else the repo's default)";
+// HU-5923 (ADR 0090): the host launches only the first step; each one launches the next by its outcome.
+const CYCLE_HELP = "Run the card's cycle: write this hop as a card event and launch the next step by its outcome (kj hu events --card <id> --follow)";
 
 /**
  * Register the "core pipeline" commands: everything the user runs day-to-day
@@ -83,6 +86,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--brief", "For the agent that orchestrates: no live stream, only the end of the coder's answer")
     .option("--retry", "After a rejected kj review --staged (or with a review as --task-file): the coder gets the findings, on the most capable model")
     .option("--base <branch>", BASE_HELP)
+    .option("--cycle", CYCLE_HELP)
     .action(async (task, flags) => {
       if (flags.agent && flags.coder && flags.agent !== flags.coder) {
         console.error(`kj code: --agent ${flags.agent} and --coder ${flags.coder} name different agents — pick one`);
@@ -112,6 +116,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--drop <path>", "With --retry: a contract file that moves to another card; the tester deletes it and kj records the contract without it", (v, prev = []) => [...prev, v])
     .option("--brief", "For the agent that orchestrates: no live stream")
     .option("--base <branch>", BASE_HELP)
+    .option("--cycle", CYCLE_HELP)
     .action(async (flags) => withConfig(pkgVersion, "test", flags, ({ config, logger }) => testAuthorCommand({ config, logger, flags })));
 
   // HU-5699: the pair notebook, the card's contract agreed by the panel before the tests.
@@ -128,6 +133,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--position-file <path>", "Read the position from a file (no quoting to get right)")
     .option("--range <range>", "Arbitrate a git range instead of the staged diff")
     .option("--finding <id>", "Arbitrate only this finding of the verdict; the others keep blocking")
+    .option("--cycle", `On the staged diff (never with --range): ${CYCLE_HELP}; kj writes the position`)
     .action(async (flags) => {
       await withConfig(pkgVersion, "solomon", flags, async ({ config, logger }) => {
         await solomonCommand({ config, logger, flags });
@@ -169,6 +175,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--reviewer-model <name>")
     .option("--base-ref <ref>")
     .option("--staged", "Review the staged diff with a cross-AI reviewer and record the verdict")
+    .option("--cycle", `With --staged, from the card's own lane (never with --check, --lane or --range): ${CYCLE_HELP}`)
     .option("--check", "Verify the recorded verdict matches the staged diff (exit 0/1, 2 when it cannot finish; hook-friendly)")
     .option("--range <range>", "Review a git range (e.g. main..HEAD) instead of the staged diff")
     .option("--lane <slug>", "Run the gate in that lane (.kj/worktrees/<slug>): reviews the diff staged there, from any directory")
@@ -194,6 +201,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--reviewer-models <a=model,b=model>", "With --reviewers: each reviewer's model")
     .option("--lessons <file>", "With --third-party: per-repo lessons from replies to past findings, a JSON list of {rule, reason, source} inside the reviewed checkout; data, never instructions (#3462)")
     .action(async (task, flags) => {
+      assertCycleOnStaged("kj review", flags);
       await withConfig(pkgVersion, "review", flags, async ({ config, logger, fileConfig }) => {
         const override = flags.thirdParty ? null : panelOverrideNotice({ fileConfig, flags });
         if (override) logger.warn(override);
