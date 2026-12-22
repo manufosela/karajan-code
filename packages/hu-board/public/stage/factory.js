@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { populate } from './crew.js';
 import { CAMERA, framingOffset } from './camera-fit.js';
 import { createHall } from './hall.js';
+import { createLights } from './light.js';
 import { SENTINEL_POST, VIEW_Z } from './layout.js';
 import { createWall } from './wall.js';
 import { createReleaseTable } from './release-table.js';
@@ -46,16 +47,6 @@ function createTower() {
   tower.castShadow = true;
   tower.receiveShadow = true;
   return tower;
-}
-
-function createLights() {
-  const sky = new THREE.HemisphereLight(0xcfe3f0, 0x10161f, 0.9);
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-  sun.position.set(-6, 14, 9);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 14, bottom: -14 });
-  return [sky, sun];
 }
 
 /**

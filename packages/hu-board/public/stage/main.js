@@ -3,6 +3,7 @@
 // nothing is simulated. The live cues come from the director (KJC-TSK-1399).
 import * as THREE from 'three';
 import { buildFactory, createFactory, framing, relayFloor } from './factory.js';
+import { roomLight } from './light.js';
 import { glideAt } from './camera-glide.js';
 import { CAMERA, fitWidth, tiltBy } from './camera-fit.js';
 import { hallSpan, mailboxSpot, viewCentre } from './layout.js';
@@ -86,6 +87,8 @@ function buildScene(lanes, signal) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
   const { scene, camera, target, floor: ground } = createFactory(renderer);
+  const releaseRoomLight = roomLight(scene, new THREE.PMREMGenerator(renderer));
+  signal.addEventListener('abort', releaseRoomLight, { once: true });
   // KJC-TSK-1893: the shadows are redone at most every SHADOW_EVERY_MS, not on every frame.
   // With no motion there is no loop to redo them later, so every render redoes them (codex, PR #5503).
   renderer.shadowMap.autoUpdate = false;
