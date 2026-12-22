@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { populate } from './crew.js';
 import { CAMERA, framingOffset } from './camera-fit.js';
+import { concreteTexture } from './concrete.js';
 import { createHall } from './hall.js';
 import { createLights } from './light.js';
 import { SENTINEL_POST, VIEW_Z } from './layout.js';
@@ -14,27 +15,12 @@ import { createVersionBoard } from './version-board.js';
 const matte = (color, roughness = 0.85) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.1 });
 
 // KJC-TSK-1488: deep enough for several rows of workshops in front of the posts.
-const FLOOR = { width: 80, depth: 64, px: 32 };
+const FLOOR = { width: 80, depth: 64 };
 const FOV = CAMERA.fov;
 
-/** The floor tiles and their seams, one per metre (the trimmed bundle has no GridHelper nor RepeatWrapping). */
-function tileTexture(width, depth) {
-  const canvas = Object.assign(document.createElement('canvas'), { width: width * FLOOR.px, height: depth * FLOOR.px });
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#1b2430';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#2a3a4e';
-  ctx.lineWidth = 2;
-  for (let x = 0; x <= canvas.width; x += FLOOR.px) ctx.strokeRect(x, 0, 0, canvas.height);
-  for (let y = 0; y <= canvas.height; y += FLOOR.px) ctx.strokeRect(0, y, canvas.width, 0);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-/** A tiled floor; the map lays one as big as each hall under it (KJC-TSK-1452, 1454). */
+/** A concrete floor; the map lays one as big as each hall under it (KJC-TSK-1452, 1454). */
 export function createFloor(width = FLOOR.width, depth = FLOOR.depth) {
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), new THREE.MeshStandardMaterial({ map: tileTexture(width, depth), roughness: 0.85 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), new THREE.MeshStandardMaterial({ map: concreteTexture(width, depth), roughness: 0.85 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   return floor;
