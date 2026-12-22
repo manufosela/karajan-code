@@ -1,5 +1,5 @@
 // HU-5923 (ADR 0090): the card cycle runs itself. A kj step run with --cycle writes its hop as an event of the card and
-// launches the step its outcome names (card-cycle-steps.js routes it); the host launches only the first one.
+// launches the step its outcome names (card-cycle-steps.js and card-cycle-rulings.js route it); the host launches only the first one.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -63,11 +63,12 @@ export function changedSince(projectDir, before) {
 }
 
 const git = (projectDir, ...args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
-const staged = (projectDir) => git(projectDir, "diff", "--cached");
+/** The staged diff, the one a verdict is tied to. */
+export const stagedDiff = (projectDir) => git(projectDir, "diff", "--cached");
 const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.solomon())?.outcome ?? null;
 
 /** The state a hop leaves: the tree, the index and Solomon's last ruling in the chain, which is new input for the next step even over the same tree. */
-const fingerprintOf = (projectDir, hops) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), staged(projectDir), lastRuling(hops)]));
+const fingerprintOf = (projectDir, hops) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), lastRuling(hops)]));
 
 /** Stages the paths by name, literally (no glob), never all at once. */
 export function stageByName(projectDir, paths) {
@@ -130,19 +131,26 @@ function currentChain(projectDir, cardId) {
   return events.slice(events.findLastIndex((e) => e.stop) + 1);
 }
 
+/** The hop with who really worked: a backup goes with its own model (null: kj does not know it), never with the declared role's. */
+function workedBy(hop, { ranBy, ranModel }) {
+  const agent = ranBy ?? hop.agent;
+  const declared = agent === hop.agent ? hop.model : null;
+  return { ...hop, agent, model: ranModel === undefined ? declared : ranModel };
+}
+
 /**
- * Writes the step's hop (command, agent, model, outcome) with the command `next` names, then launches it. `stop` ends
- * the chain instead; the commit step ends it as done. The same state twice in a chain after the same command stops as an
+ * Writes the step's hop (command, agent, model, outcome; `worked` says who ran) with the command `next` names, then launches it.
+ * `stop` ends the chain instead; the commit step ends it as done. The same state twice in a chain after the same command stops as an
  * anomaly, and so does a launched step that ends, well or not, with no event of its own: whoever follows the card would wait for it forever.
  */
-export async function cycleHop({ projectDir, cardId, hop, next = null, stop = null, launch = launchStep, extra = {} }) {
+export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = null, stop = null, launch = launchStep, extra = {} }) {
   const chain = currentChain(projectDir, cardId);
   const fingerprint = fingerprintOf(projectDir, [...chain, hop]);
   const twice = next && chain.some((e) => e.command === hop.command && e.fingerprint === fingerprint);
   const halt = twice ? anomaly(`the card is in the same state twice after ${hop.command}: this chain makes no progress`) : stop;
   const command = halt ? null : CYCLE_COMMANDS[next](cardId);
   const done = next === "commit" && !halt ? { stop: "done", reason: "approved: the reviewed diff is staged for its commit" } : {};
-  appendCardEvent(projectDir, cardId, { ...hop, next: command, fingerprint, ...extra, ...done, ...halt });
+  appendCardEvent(projectDir, cardId, { ...workedBy(hop, worked), next: command, fingerprint, ...extra, ...done, ...halt });
   if (!command) return { next: null, ...halt };
   const written = readCardEvents(projectDir, cardId).length;
   const end = endOf(await launch({ command, args: command.split(" "), cwd: projectDir }));
