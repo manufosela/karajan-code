@@ -1,6 +1,6 @@
 // HU-5983: kj test and kj code name the project's package manager to the agent, and fail when
 // another one changed the installed dependencies.
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { declaredPackageManager } from "../harden/workflow-engine.js";
 import { PM_COMMANDS } from "../harden/workflow-templates.js";
@@ -14,6 +14,9 @@ const MARKS = {
   bun: [".bun"],
 };
 
+/** Who can install without leaving a mark (bun's hoisted installer), with the lockfiles in the project's root that name it. */
+const UNMARKED = { bun: ["bun.lock", "bun.lockb"] };
+
 // bun is not in PM_COMMANDS: adding it there would change the CI workflows kj harden writes.
 const restoreCommand = (pm) => PM_COMMANDS[pm]?.install ?? "bun install --frozen-lockfile";
 
@@ -22,9 +25,30 @@ const stamp = (file) => {
   return stat ? `${stat.mtimeMs}:${stat.size}` : null;
 };
 
-const readMarks = (projectDir) =>
-  Object.entries(MARKS).flatMap(([pm, names]) =>
-    names.map((name) => ({ pm, name, stamp: stamp(join(projectDir, "node_modules", name)) })));
+const readStamps = (dir, namesByManager) =>
+  Object.entries(namesByManager).flatMap(([pm, names]) => names.map((name) => ({ pm, stamp: stamp(join(dir, name)) })));
+
+/**
+ * Which directory (or link) a package is: its inode and, since a freed one is reused, its birth. Never the mtime, which
+ * a tool that only writes inside it (npm rebuild) moves. Where the file system records no birth (birthtimeMs is 0) the
+ * inode decides alone: a missed replacement is better there than accusing that tool.
+ */
+const identity = (path) => {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  return stat ? `${stat.ino}:${stat.birthtimeMs}` : null;
+};
+
+/** The packages in node_modules and in its @scope folders (not through a linked one); the dot entries (.bin, .cache, .vite) are the tools'. */
+const installedPackages = (dir) =>
+  (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []).filter(({ name }) => !name.startsWith(".")).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    return entry.name.startsWith("@") && entry.isDirectory() ? installedPackages(path) : `${path} ${identity(path)}`;
+  });
+
+const snapshot = (projectDir) => {
+  const modules = join(projectDir, "node_modules");
+  return { marks: readStamps(modules, MARKS), lockfiles: readStamps(projectDir, UNMARKED), packages: new Set(installedPackages(modules)) };
+};
 
 function hasTestScript(projectDir) {
   try {
@@ -44,10 +68,23 @@ function promptSection(projectDir, pm) {
   ].filter(Boolean).join("\n");
 }
 
-/** The managers other than the project's whose mark appeared or changed since `before`. */
-function foreignChanges(projectDir, pm, before) {
-  const changed = readMarks(projectDir).filter((mark, i) => mark.pm !== pm && mark.stamp && mark.stamp !== before[i].stamp);
-  return [...new Set(changed.map((mark) => mark.pm))];
+/** The managers with a file that appeared or changed. */
+const changedBy = (before, now) => now.filter((file, i) => file.stamp && file.stamp !== before[i].stamp).map((file) => file.pm);
+
+/** Whether an install by the project's own manager shows: it leaves a mark, and what was installed before the run has it. */
+const ownInstallShows = (pm, { marks, packages }) =>
+  !(pm in UNMARKED) && (packages.size === 0 || marks.some((mark) => mark.pm === pm && mark.stamp));
+
+/** Who changed node_modules between two snapshots, other than the project's manager; empty when nobody did. */
+function foreignChanges(pm, before, now) {
+  const installers = changedBy(before.marks, now.marks);
+  const packagesChanged = before.packages.symmetricDifference(now.packages).size > 0;
+  const others = new Set([...installers, ...changedBy(before.lockfiles, now.lockfiles)]);
+  others.delete(pm);
+  // Both may install in one run: the project's own mark explains the packages only when no other manager left a trace.
+  const unexplained = packagesChanged && (others.size > 0 || (!installers.includes(pm) && ownInstallShows(pm, before)));
+  if (!unexplained && installers.every((name) => name === pm)) return [];
+  return others.size ? [...others] : ["another package manager"];
 }
 
 function violationMessage(pm, others, agentError) {
@@ -63,12 +100,12 @@ function violationMessage(pm, others, agentError) {
 export function packageManagerGuard(projectDir) {
   const pm = declaredPackageManager(projectDir);
   if (!pm) return { section: null, watch: async (run) => ({ result: await run() }) };
-  const before = readMarks(projectDir);
+  const before = snapshot(projectDir);
   const watch = async (run) => {
     let result;
     let failure = null;
     try { result = await run(); } catch (err) { failure = err; }
-    const others = foreignChanges(projectDir, pm, before);
+    const others = foreignChanges(pm, before, snapshot(projectDir));
     if (others.length) return { violation: violationMessage(pm, others, failure?.message ?? (result.ok ? null : result.error)) };
     if (failure) throw failure;
     return { result };

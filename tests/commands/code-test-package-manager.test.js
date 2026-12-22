@@ -1,9 +1,10 @@
 // HU-5983: kj test and kj code tell the agent which package manager the project uses,
 // and detect when an agent ran another package manager and left dependencies changed.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../src/hu/step-gate.js", async () => (await import("../_helpers/legal-step-gate.js")).legalStepGate());
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
@@ -391,5 +392,116 @@ describe("kj test and kj code package manager prompt and guard (HU-5983)", () =>
   it("HOOK_RUNNERS maps npm, pnpm, yarn and bun test and script commands", () => {
     expect([HOOK_RUNNERS.npm.test, HOOK_RUNNERS.pnpm.test, HOOK_RUNNERS.yarn.test, HOOK_RUNNERS.bun.test]).toEqual(["npm test", "pnpm test", "yarn test", "bun run test"]);
     expect([HOOK_RUNNERS.npm.run("lint"), HOOK_RUNNERS.pnpm.run("lint"), HOOK_RUNNERS.yarn.run("lint"), HOOK_RUNNERS.bun.run("lint")]).toEqual(["npm run -s lint", "pnpm run -s lint", "yarn run lint", "bun run lint"]);
+  });
+
+  describe("detects hoisted node_modules changes without a foreign mark", () => {
+    const seedPackages = async (lockfile = "package-lock.json", mark = "node_modules/.package-lock.json", extraPkg = {}) => {
+      const past = new Date(Date.now() - 10_000);
+      put("package.json", JSON.stringify({ name: "demo", scripts: { test: "vitest run" }, ...extraPkg }));
+      put(lockfile, '{"lockfileVersion":3}\n');
+      put("node_modules/left-pad/package.json", '{"name":"left-pad","version":"1.0.0"}\n');
+      put("node_modules/@scope/pkg/package.json", '{"name":"@scope/pkg","version":"1.0.0"}\n');
+      if (mark) put(mark, '{"lockfileVersion":3,"packages":{}}\n');
+      for (const rel of ["node_modules/left-pad/package.json", "node_modules/left-pad", "node_modules/@scope/pkg/package.json", "node_modules/@scope/pkg", "node_modules/@scope", ...(mark ? [mark] : []), "node_modules"]) {
+        utimesSync(join(repo, rel), past, past);
+      }
+      await delay(25);
+    };
+    const replacePkg = (name) => { remove(`node_modules/${name}`); put(`node_modules/${name}/package.json`, `{"name":"${name}","version":"1.0.0"}\n`); };
+
+    it("reports bun and npm ci when left-pad is replaced and bun.lock is left in the project root", async () => {
+      await seedPackages();
+      const { violation } = await packageManagerGuard(repo).watch(async () => { replacePkg("left-pad"); put("bun.lock", "{}\n"); return { ok: true }; });
+      expect(violation).toMatch(DEPS_CHANGED);
+      expect(violation).toMatch(/\bbun\b/i);
+      expect(violation).toContain("npm ci");
+    });
+
+    it("reports bun and npm ci when bun.lock appears even if .package-lock.json also changed", async () => {
+      await seedPackages();
+      const { violation } = await packageManagerGuard(repo).watch(async () => {
+        remove("node_modules/.package-lock.json");
+        put("node_modules/.package-lock.json", '{"lockfileVersion":3,"packages":{}}\n');
+        replacePkg("left-pad");
+        put("bun.lock", "{}\n");
+        return { ok: true };
+      });
+      expect(violation).toMatch(DEPS_CHANGED);
+      expect(violation).toMatch(/\bbun\b/i);
+      expect(violation).toContain("npm ci");
+    });
+
+    it("reports another package manager, npm and npm ci when left-pad is replaced without a lockfile", async () => {
+      await seedPackages();
+      const { violation } = await packageManagerGuard(repo).watch(async () => { replacePkg("left-pad"); return { ok: true }; });
+      expect(violation).toMatch(DEPS_CHANGED);
+      expect(violation).toMatch(/\b(?:another|different|unknown|other)\s+package manager\b/i);
+      expect(violation).toMatch(/\bnode_modules\b/);
+      expect(violation).toMatch(/\bnpm\b(?!\s+ci\b)/);
+      expect(violation).toContain("npm ci");
+    });
+
+    it("reports a violation when only a scoped package is replaced", async () => {
+      await seedPackages();
+      const { violation } = await packageManagerGuard(repo).watch(async () => { replacePkg("@scope/pkg"); return { ok: true }; });
+      expect(violation).toMatch(DEPS_CHANGED);
+      expect(violation).toContain("npm ci");
+    });
+
+    it.each([
+      ["removed", () => remove("node_modules/left-pad")],
+      ["added", () => put("node_modules/is-odd/package.json", '{"name":"is-odd","version":"1.0.0"}\n')],
+    ])("reports a violation when a package is %s without updating the project mark", async (_, mutate) => {
+      await seedPackages();
+      const { violation } = await packageManagerGuard(repo).watch(async () => { mutate(); return { ok: true }; });
+      expect(violation).toMatch(DEPS_CHANGED);
+      expect(violation).toContain("npm ci");
+    });
+
+    it.each(["node_modules/.vite/x", "node_modules/.cache/x"])("allows tool writes to %s", async (rel) => {
+      await seedPackages();
+      const res = await packageManagerGuard(repo).watch(async () => { put(rel, "MARKER_CACHE_HU5983\n"); return { ok: true }; });
+      expect(res.violation).toBeUndefined();
+      expect(res.result).toEqual({ ok: true });
+    });
+
+    it.each([
+      ["leaves a file inside", () => { put("node_modules/left-pad/build.tmp", "MARKER_BUILD_HU5983\n"); }],
+      ["creates and removes a file inside", () => { put("node_modules/left-pad/build.tmp", "MARKER_BUILD_HU5983\n"); remove("node_modules/left-pad/build.tmp"); }],
+    ])("allows a tool that %s a package whose mtime is older than its birth", async (_, mutate) => {
+      await seedPackages();
+      const res = await packageManagerGuard(repo).watch(async () => { mutate(); return { ok: true }; });
+      expect(res.violation).toBeUndefined();
+      expect(res.result).toEqual({ ok: true });
+    });
+
+    it("allows the project's own npm reinstall when .package-lock.json is written again", async () => {
+      await seedPackages();
+      const res = await packageManagerGuard(repo).watch(async () => {
+        replacePkg("left-pad"); replacePkg("@scope/pkg");
+        remove("node_modules/.package-lock.json");
+        put("node_modules/.package-lock.json", '{"lockfileVersion":3,"packages":{}}\n');
+        return { ok: true };
+      });
+      expect(res.violation).toBeUndefined();
+      expect(res.result).toEqual({ ok: true });
+    });
+
+    it("allows a bun project's own hoisted reinstall that leaves no mark", async () => {
+      await seedPackages("bun.lock", null);
+      const res = await packageManagerGuard(repo).watch(async () => { replacePkg("left-pad"); replacePkg("@scope/pkg"); return { ok: true }; });
+      expect(res.violation).toBeUndefined();
+      expect(res.result).toEqual({ ok: true });
+    });
+
+    it("allows a pre-existing unchanged bun.lock in an npm project when nothing else changes", async () => {
+      await seedPackages("package-lock.json", "node_modules/.package-lock.json", { packageManager: "npm@10.0.0" });
+      put("bun.lock", "{}\n");
+      const guard = packageManagerGuard(repo);
+      const res = await guard.watch(async () => ({ ok: true }));
+      expect(guard.section).toMatch(/\bnpm\b/);
+      expect(res.violation).toBeUndefined();
+      expect(res.result).toEqual({ ok: true });
+    });
   });
 });
