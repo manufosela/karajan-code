@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **A merge in progress is measured only by its resolution** (HU-5981, reported in #5921): `kj review --staged` and the policy's `net_lines_added` no longer count the lines the base brings, as a range and CI already did. The governance seal does not change (#5981).
+- **The tester and the coder are told the project's package manager** (HU-5983): `kj test` and `kj code` name it and its test command in the prompt, and fail, with the command that restores the dependencies, when the agent changed `node_modules` with another one, the root's or a nested package's. A nested package that declares its own manager is named and judged by it (#5983).
 
 ## [5.58.0] - 2026-12-19
 
