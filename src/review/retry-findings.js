@@ -12,10 +12,11 @@ import { latestOfBranch } from "./correction-rounds.js";
 export const NO_REJECTION ="kj code --retry needs the review that rejected the staged work: stage it and run kj review --staged first";
 
 const findingLine = (i) => {
+  const id = i.id ? `${i.id} ` : ""; // HU-5923: the coder names the finding it disputes by its id
   const where = i.line ? `${i.file}:${i.line}` : i.file;
   const fix = i.suggested_fix ? ` Fix: ${i.suggested_fix}` : "";
   const marked = i.unanchored ? ` (not anchored: ${i.unanchored})` : "";
-  return `- [${i.severity}] ${where}: ${String(i.description).replace(/\.$/, "")}.${fix}${marked}`;
+  return `- ${id}[${i.severity}] ${where}: ${String(i.description).replace(/\.$/, "")}.${fix}${marked}`;
 };
 
 const unverifiedLine = (f) => `${findingLine(f)} (reason: ${f.reason})`;
