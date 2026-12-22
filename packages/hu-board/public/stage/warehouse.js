@@ -13,7 +13,7 @@ import { WORKSHOP, workshopAt } from './layout.js';
 export const RACK = { high: 6, deep: 4, step: 0.62, bay: 1.15, w: 1.8, h: 0.32, d: 0.9 };
 export const SHELF_SIZE = RACK.high * RACK.deep;
 
-/** The wall's width: a slab and 0.1 m of side panel at each side. */
+/** The wall's width: a slab and 0.1 m for the upright at each side. */
 export const rackWidth = () => RACK.w + 0.2;
 
 /** The wall's depth: its bays. */
@@ -27,6 +27,15 @@ export const rackX = () => {
 
 /** KJC-TSK-1861: the height of the middle of a slab on shelf `level`, 0 the bottom one, whatever the slots' order. */
 export const levelY = (level) => RACK.h / 2 + 0.25 + level * RACK.step;
+
+/** The free height between the highest slab and the roof's top face. */
+const ROOF_GAP = 0.25;
+
+/** The top face of the rack's roof board, where the block drone's pad lies. */
+export const rackTop = () => levelY(RACK.high - 1) + RACK.h / 2 + ROOF_GAP;
+
+/** The z of the rack's front edge: the front bay's middle plus half a bay. */
+export const rackFrontZ = () => rackSpot(0).z + RACK.bay / 2;
 
 /** Where slot `i`'s slab stands: the front bay (level with the first workshop row) from its bottom shelf up, then bay by bay back. */
 export function rackSpot(i) {

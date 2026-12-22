@@ -186,7 +186,7 @@ export const CARDS = [
   {
     id: 'block-drone', kind: 'thing', name: 'Block drone',
     does: 'Carries a workshop from the hall to the warehouse, or back from it.',
-    when: 'Always, on its pad on the floor by the warehouse; it flies out to carry a workshop over its top and flies back to its pad.',
+    when: 'Always, on its pad on top of the warehouse; it flies out to carry a workshop over its top and flies back to its pad.',
     calledBy: 'A lane stored in the warehouse or brought back from it.',
     marks: [],
   },

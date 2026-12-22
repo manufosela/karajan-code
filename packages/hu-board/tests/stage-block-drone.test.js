@@ -7,26 +7,25 @@ import { describe, expect, it } from 'vitest';
 import { DRONE, craneParkAt } from '../public/stage/crane.js';
 import { hallWidth, viewCentre } from '../public/stage/layout.js';
 import { lineGroups } from '../public/stage/line-layout.js';
-import { SHELF_SIZE, rackDepth, rackSpot, rackX } from '../public/stage/warehouse.js';
+import { SHELF_SIZE, rackDepth, rackSpot, rackX }  from '../public/stage/warehouse.js';
+import * as warehouse from '../public/stage/warehouse.js';
 import { DOCK_ABOVE } from '../public/stage/wall-drone.js';
 import { BLOCK_DRONE_COLOURS, DRONE_SHAPE, PAD } from '../public/stage/wall-drone-shape.js';
 
 const COUNTS = [1, 2, 4, 7, 12, 30];
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-// Seen in the browser: right of the warehouse's wall, at mid depth, the 3.8 m high rack stood between
-// the camera (front left) and the pad, so the drone was hidden behind the slabs. Its pad goes in front
-// of the wall, centred on it, still beside the warehouse, inside what the camera already fits.
 describe('the block drone in view', () => {
   const spots = Array.from({ length: SHELF_SIZE }, (_, i) => rackSpot(i).z);
-  const rackFront = Math.max(...spots) + (rackDepth() - (Math.max(...spots) - Math.min(...spots))) / 2;
+  const centre = (Math.max(...spots) + Math.min(...spots)) / 2;
 
-  it('rests in front of the warehouse\'s wall, centred on it, never behind it', () => {
+  it('rests on the roof, centred across the rack and within its front half', () => {
     const park = craneParkAt();
     expect(park.x).toBeCloseTo(rackX());
-    expect(park.z - PAD.radius).toBeGreaterThan(rackFront);
-    expect(park.z - PAD.radius).toBeLessThanOrEqual(rackFront + DRONE.padGap + 1e-9);
-    expect(park.y).toBeCloseTo(DOCK_ABOVE);
+    expect(park.z).toBeGreaterThanOrEqual(centre);
+    expect(park.z - PAD.radius).toBeGreaterThanOrEqual(centre - rackDepth() / 2);
+    expect(park.z + PAD.radius).toBeLessThanOrEqual(centre + rackDepth() / 2);
+    expect(park.y).toBeCloseTo(warehouse.rackTop() + DOCK_ABOVE);
   });
 
   it('stands inside what the camera fits, which stays as it was', () => {
