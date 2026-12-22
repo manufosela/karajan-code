@@ -2,6 +2,7 @@
 // at three quarters: the floor, the Sentinel's raised post and the light. The
 // workshops are in hall.js; where everything stands is in layout.js.
 import * as THREE from 'three';
+import { createBackdrop } from './backdrop.js';
 import { populate } from './crew.js';
 import { CAMERA, framingOffset } from './camera-fit.js';
 import { concreteTexture } from './concrete.js';
@@ -9,6 +10,7 @@ import { createHall } from './hall.js';
 import { createLights } from './light.js';
 import { SENTINEL_POST, VIEW_Z } from './layout.js';
 import { createWall } from './wall.js';
+import { floorFor } from './warehouse.js';
 import { createReleaseTable } from './release-table.js';
 import { createVersionBoard } from './version-board.js';
 
@@ -41,6 +43,7 @@ function createTower() {
  */
 export function buildFactory(parent, lanes) {
   parent.add(createTower());
+  createBackdrop(parent, floorFor(lanes.length)); // HU-6005
   // KJC-TSK-1459 (ADR 0050): and its task board wall.
   // KJC-TSK-1526: and the table of the cards ready to release.
   // KJC-TSK-1545: and the version counter beside it.
