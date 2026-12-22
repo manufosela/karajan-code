@@ -26,6 +26,7 @@ import { diffFacts, factLine } from "../review/diff-facts.js";
 import { contractDrift, contractSection, createdTestFiles, readContract, workingTreeFiles } from "../test/contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
+import { packageManagerGuard } from "./package-manager-guard.js";
 
 export async function codeCommand({ task, config, logger, flags = {} }) {
   // KJC-BUG-0512: a config without projectDir is the project kj runs in, as for every other command.
@@ -76,8 +77,9 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // The pipeline always passed projectDir (it arms the directory-boundary
     // rule and the skills section) and the provider. `kj code` did not, so the
     // declared coder got a weaker prompt from the session than from `kj run`.
+    const guard = packageManagerGuard(projectDir); // HU-5983: taken before the coder runs
     const prompt = await buildCoderPrompt({
-      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, mail]),
+      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, guard.section, mail]),
       coderRules,
       methodology: config.development?.methodology || "tdd",
       projectDir,
@@ -89,12 +91,12 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     });
     // HU-3533: --brief is for the agent that orchestrates: no live stream, only the end of the answer.
     const progress = createCliProgressReporter({ role: "coder", quiet: Boolean(flags.brief) });
-    let result;
+    let run;
     // HU-5768: what the tree had already lost before the coder ran is not the coder's.
     const baseline = weakenedBaseline(projectDir, contract);
     const filesBefore = contract ? new Set(workingTreeFiles(projectDir)) : null; // HU-5949
     try {
-      result = await withBrainRecovery({
+      run = await guard.watch(() => withBrainRecovery({
         agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: routed.route?.model ?? coderRole.model },
         taskArgs: { prompt, onOutput: progress.onOutput, role: "coder", measureLines: coderLinesMeasure(projectDir, logger) },
         role: "coder",
@@ -102,9 +104,14 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
         logger,
         policy: ONE_SHOT_POLICY,
         fallback: buildRoleFallbackChain({ config, role: "coder", logger }),
-      });
-      progress.finish(result.ok ? "done" : "failed");
+      }));
+      progress.finish(run.result?.ok ? "done" : "failed");
     } catch (err) { progress.finish("failed"); throw err; }
+    if (run.violation) {
+      const message = `The coder failed: ${run.violation} Then run: kj code${card ? ` --card ${card.huId}` : ""} --retry`;
+      return failCoder({ logger, runLog, provider: coderRole.provider, card, message });
+    }
+    const { result } = run;
     reportCoderResult(result, { brief: Boolean(flags.brief), logger });
     // KJC-TSK-0873: aqui es donde el panel SE CUMPLE — el coder declarado ha
     // escrito. Queda asentado junto a las desviaciones para que el recuento de

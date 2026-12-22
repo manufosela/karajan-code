@@ -27,6 +27,7 @@ import { notebookContractSection } from "../test/notebook-contract.js";
 import { gapSection, narrowGap, readGap } from "./export-gap.js";
 import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
+import { packageManagerGuard } from "./package-manager-guard.js";
 
 const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a file name is never interpolated
   const r = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, timeout: 5 * 60 * 1000, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -61,7 +62,10 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   let recorded = null; // the tester runs outside the sandbox (kj test *): from here on only a contract kj writes survives
   try {
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
-    const [result, changed] = await watching(projectDir, base, () => runTesterWithBackups({ config, flags, card, tester, logger, deps: d, findings: prior?.findings, notebook, projectDir, base }));
+    const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
+    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card, tester, logger, deps: d, findings: prior?.findings, notebook, packages: guard.section, projectDir, base })));
+    if (run.violation) return refuse(logger, `The tester failed: ${run.violation}`);
+    const { result } = run;
     if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`);
     const ranBy = result.provider ?? tester.provider;
     if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`);
@@ -159,8 +163,9 @@ async function runTesterWithBackups({ tester, config, logger, deps, projectDir, 
     current = { provider: backup.provider, model: backup.model ?? null, source: tester.source };
   }
 }
-async function runTester({ config, flags, card, tester, logger, deps, findings, notebook }) { // one attempt; the backups are runTesterWithBackups', never the coder's agent
-  const prompt = buildTesterPrompt({ card, findings, notebook, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
+async function runTester({ config, flags, card, tester, logger, deps, findings, notebook, packages }) { // one attempt; the backups are runTesterWithBackups', never the coder's agent
+  const brief = buildTesterPrompt({ card, findings, notebook, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
+  const prompt = [brief, packages].filter(Boolean).join("\n\n");
   const agent = deps.createAgent(tester.provider, withRoleModel(config, "tester", tester.provider, tester.model), logger);
   const progress = createCliProgressReporter({ role: "tester", quiet: Boolean(flags.brief) });
   const result = await agent.runTask({ prompt, onOutput: progress.onOutput, role: "tester" }).catch((err) => { progress.finish("failed"); throw err; });

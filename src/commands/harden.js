@@ -51,7 +51,7 @@ import { commitContractReviewed, contractChanges } from "../environment/contract
 import { reviewContractCommit } from "../harden/contract-review.js";
 
 // How each package manager runs a package.json script in a hook (`bun test` is bun's own runner, not the script).
-const HOOK_RUNNERS = {
+export const HOOK_RUNNERS = {
   npm: { run: (s) => `npm run -s ${s}`, test: "npm test" },
   pnpm: { run: (s) => `pnpm run -s ${s}`, test: "pnpm test" },
   yarn: { run: (s) => `yarn run ${s}`, test: "yarn test" },

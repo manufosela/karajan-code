@@ -67,8 +67,9 @@ const KNOWN_PMS = new Set(["npm", "pnpm", "yarn", "bun"]);
  * The project's package manager (KJC-BUG-0131: npm ci kills pnpm/yarn CI).
  * KJC-BUG-0450 (#2789): the same answer for hooks and workflows; the
  * packageManager field of package.json first, then the lockfile.
+ * HU-5983: null when the project declares none.
  */
-export function detectPackageManager(projectDir) {
+export function declaredPackageManager(projectDir) {
   try {
     const declared = String(JSON.parse(readFileSync(join(projectDir, "package.json"), "utf8")).packageManager || "").split("@")[0];
     if (KNOWN_PMS.has(declared)) return declared;
@@ -76,8 +77,11 @@ export function detectPackageManager(projectDir) {
   if (existsSync(join(projectDir, "pnpm-lock.yaml"))) return "pnpm";
   if (existsSync(join(projectDir, "bun.lock")) || existsSync(join(projectDir, "bun.lockb"))) return "bun";
   if (existsSync(join(projectDir, "yarn.lock"))) return "yarn";
-  return "npm";
+  if (existsSync(join(projectDir, "package-lock.json")) || existsSync(join(projectDir, "npm-shrinkwrap.json"))) return "npm";
+  return null;
 }
+
+export const detectPackageManager = (projectDir) => declaredPackageManager(projectDir) ?? "npm";
 
 // KJC-BUG-0137: the JS quality workflow only carries a lint step when the
 // project HAS a lint script — and then it enforces (no --if-present).
