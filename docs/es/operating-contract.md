@@ -10,7 +10,8 @@ Cada decisión indica el código que la hace cumplir y el test que la prueba, de
 
 Decidida el 2026-11-21.
 
-- Usar kj o no es elección de cada persona. Las reglas del repo obligan a todos, y la CI las hace cumplir.
+- Cambiada el 2026-12-22 (HU-5961): usar kj es obligatorio en un repo con el gate de review activado. Hay un margen: hasta el 2027-01-10 el pre-commit generado deja pasar un commit sin kj y avisa de que hay que instalarlo; desde el 2027-01-11 rechaza el commit. Antes de este cambio, usar kj o no era elección de cada persona.
+- Las reglas del repo obligan a todos, y la CI las hace cumplir.
 - La revisión cruzada entre IAs es obligatoria para todos, y va ligada al último commit de la PR.
   - Con kj: `kj review --staged` antes de cada commit y `kj review --publish-pr` para la PR.
   - Sin kj: una revisión automática de IA en la PR, escrita por un bot que kj verifica por su login.
@@ -28,6 +29,7 @@ Dónde vive:
 - `src/review/automatic-review.js`: juzga la revisión automática de una PR.
 - `src/review/verify-pr.js`: la comprobación de CI, con `--automatic-review` y `--wait-automatic`.
 - `src/harden/workflow-templates.js`: el workflow `kj-verdicts.yml` que siembra `kj harden`.
+- `src/harden/hook-templates.js`: la fecha en el pre-commit generado, con sus tests en `tests/harden/pre-commit-kj-required.test.js`.
 - La guía `apps/landing/docs/src/content/docs/guides/working-without-kj.md`.
 - Tests: `tests/review/codex-state.test.js`, `tests/review/automatic-review.test.js`, `tests/review/verify-pr-automatic-review.test.js` y `tests/review/verify-pr-wait-automatic.test.js`.
 

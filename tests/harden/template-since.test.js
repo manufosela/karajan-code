@@ -25,7 +25,7 @@ const PRE_COMMIT = {
   "5.54.0": "94fecb977232c6edafcbeb9ae83abee6d98a17caad0f273d2e7858fa9ac0103b",
   "5.56.0": "7373ef449fab0d2141ff810fc3f36f89f2ea95c24377003eb1b83c26f6291fea",
   "5.59.0": "74eb39c26a04eaa0a20bbbb60761223c42b2f2c15a42ce9ad00990ac4293bdd2",
-  current: "aa5ceded06b39f92be379dfcd613452b5275d2eb35c11ab812ded7c1451386bf",
+  current: "dd95c78fa789fde0912bafb43f2e9622bf26f853df7745185662f020824c6862",
 };
 const V540 = {
   "{}": "4778d6f623cf2c7f26f6254053bb839b8bfb080caeaddc97f83140f28abbede6",
@@ -56,7 +56,7 @@ describe("TEMPLATE_SINCE", () => {
   });
 
   it.each([["pre-push", "5.41.0", "d1a79ab508d60d38098fe2f01c8efce51d1586ed63f5d3fea97fbfa08d51fd12"],
-    ["pre-commit", "5.59.0","4d9b4eb3ff156b7629b6e969cba0d9951f7b7c8ea738f8817d6e9ba02193bab3"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
+    ["pre-commit", "5.59.0", "e133de49a84b9fd824a8fe53a1d9eeebbf3c25c84ff3df381f190fd729cf2cb9"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
     expect(sha256(renderCanonicalHook(hook, {}))).toBe(hash);
   });

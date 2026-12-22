@@ -271,6 +271,26 @@ const sharedConfigTest = (previousTemplate) => (previousTemplate
   ? "if git diff --cached --name-only --diff-filter=d | grep -qx '.karajan/kj.config.yml'; then"
   : "if git diff --cached --name-only --diff-filter=d -- .karajan/kj.config.yml | grep -q .; then");
 
+// HU-5961: using kj is mandatory; without it a commit goes through only until this date.
+const KJ_REQUIRED_FROM = "2027-01-11";
+// The hook of a non-JS repo never names npm (native-hooks), so the notice points at the install page.
+const KJ_INSTALL = "install it: karajancode.com/docs/getting-started/installation";
+
+/** HU-5961: the "kj is not installed" branch. Before KJ_REQUIRED_FROM a notice; from then on, or when `date` fails, a refusal. */
+function kjMissingLines(skipNotice, indent) {
+  const cutover = KJ_REQUIRED_FROM.replaceAll("-", "");
+  return [
+    `if kj_today=$(date +%Y%m%d 2>/dev/null) && [ -n "$kj_today" ] && [ "$kj_today" -lt ${cutover} ] 2>/dev/null; then`,
+    `  echo '${skipNotice}; from ${KJ_REQUIRED_FROM} commits without kj are refused, ${KJ_INSTALL}'`,
+    "else",
+    `  echo 'kj is required to commit in this repo since ${KJ_REQUIRED_FROM}, ${KJ_INSTALL}'; exit 1`,
+    "fi",
+  ].map((line) => `${indent}${line}`);
+}
+
+const SECRET_CHECK_SKIPPED = "kj harden: secret check of .karajan/kj.config.yml skipped, kj is not installed";
+const REVIEW_GATE_SKIPPED = "kj: review gate skipped, kj is not installed";
+
 // HU-3731: with no test command the push still goes through, but the hook says
 // so. A suite dropped because CI runs it per PR (cmds.testSkippedByCi, set by
 // `kj harden`) is not a missing command, so it gets its own comment instead.
@@ -319,13 +339,14 @@ export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention 
         ...(has("5.54.0") ? NOTEBOOK_GUARD : []),
         "# KJC-TSK-1234 (ADR 0032): the project's kj.config.yml travels with the repo, so its staged",
         "# version is checked for secrets by kj, which parses the YAML (raw text can spell a key in",
-        "# too many ways). HU-3530: the hooks of kj apply to whoever has kj; without it the check is",
-        "# skipped with a notice, never silently and never blocking.",
+        ...(has("5.59.0")
+          ? [`# too many ways). HU-3530, HU-5961: without kj the check is skipped with a notice until ${KJ_REQUIRED_FROM},`, "# and from then on the commit is refused: kj is required."]
+          : ["# too many ways). HU-3530: the hooks of kj apply to whoever has kj; without it the check is", "# skipped with a notice, never silently and never blocking."]),
         sharedConfigTest(!has("5.56.0")),
         "  if command -v kj >/dev/null 2>&1; then",
         "    git show ':.karajan/kj.config.yml' | kj config --check-secrets - || { echo 'kj harden: keep tokens and passwords out of the shared kj.config.yml'; exit 1; }",
         "  else",
-        "    echo 'kj harden: secret check of .karajan/kj.config.yml skipped, kj is not installed'",
+        ...(has("5.59.0") ? kjMissingLines(SECRET_CHECK_SKIPPED, "    ") : [`    echo '${SECRET_CHECK_SKIPPED}'`]),
         "  fi",
         "fi",
         "# KJC-TSK-1205 (ADR 0030): a tampered Sentinel is caught before each commit,",
@@ -346,7 +367,7 @@ export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention 
         "    # HU-4338: kj says why it refuses (no verdict, another gate, or what it could not do); the hook keeps its code.",
         "    kj review --check || exit",
         "  else",
-        "    echo 'kj: review gate skipped, kj is not installed (karajancode.com/docs/getting-started/installation)'",
+        ...(has("5.59.0") ? kjMissingLines(REVIEW_GATE_SKIPPED, "    ") : [`    echo '${REVIEW_GATE_SKIPPED} (karajancode.com/docs/getting-started/installation)'`]),
         "  fi",
         "fi"
       );

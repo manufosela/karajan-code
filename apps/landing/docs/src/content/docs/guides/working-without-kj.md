@@ -3,7 +3,11 @@ title: Working without kj
 description: How to contribute to a repo that kj governs without using kj yourself, and how the automatic AI review takes the place of kj review.
 ---
 
-Using kj is each person's choice. The repo's rules bind everyone, and CI enforces them. This guide says what CI asks of a contributor who does not use kj, and how a repo's automatic AI review counts as the cross-AI review.
+:::caution[kj is required from 2027-01-11]
+In a repo whose review gate is on, the pre-commit lets a commit through without kj only until 2027-01-10, with a notice. From 2027-01-11 it refuses the commit. [Install kj](/docs/getting-started/installation/) before that date.
+:::
+
+The repo's rules bind everyone, and CI enforces them. This guide says what CI asks of a contributor who does not use kj, and how a repo's automatic AI review counts as the cross-AI review.
 
 ## What CI asks of everyone
 
