@@ -9,11 +9,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as linear from "../../packages/board-linear/src/index.js";
+import { freePort } from "../_helpers/free-port.js";
 
 const AUTHORIZE_URL = "https://linear.app/oauth/authorize";
 const TOKEN_URL = "https://api.linear.app/oauth/token";
-const REDIRECT_URI = "http://localhost:41917/callback";
-const LOOPBACK_PORT = 41917;
 const KJ_BIN = resolve(process.cwd(), "bin/kj.js");
 
 // Runtime-built sentinel values so no literal resembles a credential to secret scanners.
@@ -79,7 +78,7 @@ function seedCredentials(dir, data) {
 
 async function runLogin(options) {
   try {
-    return { result: await linear.loginLinear({ print: () => {}, isTTY: false, timeoutMs: 3000, ...options }), err: null };
+    return { result: await linear.loginLinear({ print: () => {}, isTTY: false, timeoutMs: 3000, port, ...options }), err: null };
   } catch (err) {
     return { result: null, err };
   }
@@ -102,9 +101,10 @@ function runKjCli(args, { cwd, env }) {
   return { status: res.status, output: `${res.stdout ?? ""}\n${res.stderr ?? ""}` };
 }
 
-let root, home, kjHome;
+let root, home, kjHome, port;
 
-beforeEach(() => {
+beforeEach(async () => {
+  port = await freePort();
   root = mkdtempSync(join(tmpdir(), "kj-linear-oauth-"));
   home = join(root, "home");
   kjHome = join(home, ".karajan");
@@ -143,7 +143,7 @@ describe("HU-5619: Linear PKCE S256 OAuth login flow and token storage", () => {
     expect(authUrl.searchParams.get("client_id")).toBe(CLIENT_TEAM);
     expect(authUrl.searchParams.get("response_type")).toBe("code");
     expect(authUrl.searchParams.get("scope")).toBe("read,write");
-    expect(authUrl.searchParams.get("redirect_uri")).toBe(REDIRECT_URI);
+    expect(authUrl.searchParams.get("redirect_uri")).toBe(`http://localhost:${port}/callback`);
     expect(authUrl.searchParams.get("code_challenge_method")).toBe("S256");
     expect(authUrl.searchParams.get("prompt")).toBe("consent");
     const challenge = authUrl.searchParams.get("code_challenge") ?? "";
@@ -158,7 +158,7 @@ describe("HU-5619: Linear PKCE S256 OAuth login flow and token storage", () => {
     expect(calls[0].auth).toBeNull();
     expect(calls[0].params.get("grant_type")).toBe("authorization_code");
     expect(calls[0].params.get("code")).toBe(AUTH_CODE);
-    expect(calls[0].params.get("redirect_uri")).toBe(REDIRECT_URI);
+    expect(calls[0].params.get("redirect_uri")).toBe(`http://localhost:${port}/callback`);
     expect(calls[0].params.get("client_id")).toBe(CLIENT_TEAM);
     expect(calls[0].params.has("client_secret")).toBe(false);
     const verifier = calls[0].params.get("code_verifier") ?? "";
@@ -173,7 +173,7 @@ describe("HU-5619: Linear PKCE S256 OAuth login flow and token storage", () => {
     expect(saved).toMatchObject({ access_token: ACCESS_VAL, refresh_token: REFRESH_VAL, client_id: CLIENT_TEAM });
     expect(saved.expires_at).toBeGreaterThanOrEqual(before + 3600_000);
     expect(saved.expires_at).toBeLessThanOrEqual(after + 3600_000);
-    expect(await probePortFree(LOOPBACK_PORT)).toBe(true);
+    expect(await probePortFree(port)).toBe(true);
   });
 
   it("generates a fresh random state and PKCE challenge on each login", async () => {
@@ -226,10 +226,10 @@ describe("HU-5619: callback refusals, token exchange errors, and timeout", () =>
     expect(cb?.status).toBeLessThan(500);
     expect(calls).toHaveLength(0);
     expect(existsSync(join(kjHome, "linear-credentials.json"))).toBe(false);
-    expect(await probePortFree(LOOPBACK_PORT)).toBe(true);
+    expect(await probePortFree(port)).toBe(true);
   });
 
-  it("times out and frees port 41917 if the browser never comes back", async () => {
+  it("times out and frees its loopback port if the browser never comes back", async () => {
     expect(typeof linear.loginLinear).toBe("function");
     const { fetch, calls } = recordingFetch();
     const { openBrowser, opened } = makeCallbackOpener(null);
@@ -240,7 +240,7 @@ describe("HU-5619: callback refusals, token exchange errors, and timeout", () =>
     expect(err.message).toMatch(/timed?\s*out/i);
     expect(calls).toHaveLength(0);
     expect(existsSync(join(kjHome, "linear-credentials.json"))).toBe(false);
-    expect(await probePortFree(LOOPBACK_PORT)).toBe(true);
+    expect(await probePortFree(port)).toBe(true);
   });
 
   it("refuses when the token exchange endpoint fails and saves nothing", async () => {
