@@ -13,7 +13,8 @@ describe("guidelinesBody × commit convention", () => {
     expect(body).not.toContain("Conventional Commits");
     expect(body).not.toContain("lowercase subject");
     expect(body).toContain("Never attribute commits or PRs to AI");
-    expect(body).toContain("Atomic PRs: one purpose");
+    expect(body).toMatch(/one task[,\s]+(?:is\s+)?one PR/i);
+    expect(body).toMatch(/as many commits as needed/i);
   });
 
   it("is unchanged without the option", () => {

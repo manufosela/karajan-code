@@ -2,8 +2,8 @@
 //
 // The workflow itself is shell + GitHub Actions, not testable as a unit.
 // What we CAN test is that the YAML parses, has the two expected jobs,
-// keeps the env-level LOC_LIMIT switch, and preserves the label-based
-// opt-out ("large-pr-justified", "new-dep-approved"). These are the
+// keeps the env-level LOC_LIMIT switch, drops large-pr-justified (HU-5933),
+// and preserves the new-dep-approved advisory opt-out. These are the
 // pieces that, if accidentally renamed or removed, would silently disable
 // the budget guard.
 //
@@ -81,11 +81,12 @@ describe("shrink-budget workflow", () => {
     expect(jobNames.sort()).toEqual(["loc-budget", "new-deps-warning"]);
   });
 
-  it("loc-budget job has the large-pr-justified label opt-out", async () => {
+  // HU-5933 (ADR 0090): size is measured per commit in CI, so large-pr-justified is gone.
+  it("loc-budget job no longer reads or mentions the large-pr-justified label", async () => {
+    const raw = await readFile(WORKFLOW_PATH, "utf8");
     const wf = await loadWorkflow();
-    const ifClause = wf.jobs["loc-budget"].if ?? "";
-    expect(ifClause).toContain("large-pr-justified");
-    expect(ifClause).toContain("contains(github.event.pull_request.labels.*.name");
+    expect(wf.jobs["loc-budget"].if ?? "").not.toContain("large-pr-justified");
+    expect(raw).not.toContain("large-pr-justified");
   });
 
   it("new-deps-warning job has the new-dep-approved label opt-out", async () => {

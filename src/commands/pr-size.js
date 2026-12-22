@@ -14,13 +14,17 @@ import { budgetNote } from "../review/language-budget.js";
 import { linguistGenerated } from "../review/linguist-generated.js";
 import { budgetedAdded, weighedNet, countLines, movedLines, parseNumstat } from "../review/loc-budget.js";
 import { prSizeLimit } from "../review/pr-requirements.js";
+import { rangeCommits, remergedTree } from "../review/range-commits.js";
+import { runCommand } from "../utils/process.js";
 
+// A moved file is read whole (commitSize): past Node's default 1 MiB buffer git's output would throw ENOBUFS.
 const git = (projectDir, args) =>
-  execFileSync("git", ["-C", projectDir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  execFileSync("git", ["-C", projectDir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
 
-function mergeBase(projectDir, base) {
+// The base branch's ref, origin's first, and HEAD's merge base with it.
+function resolveBase(projectDir, base) {
   for (const ref of [`origin/${base}`, base]) {
-    try { return git(projectDir, ["merge-base", "HEAD", ref]).trim(); } catch { /* try the next ref */ }
+    try { return { ref, from: git(projectDir, ["merge-base", "HEAD", ref]).trim() }; } catch { /* try the next ref */ }
   }
   throw new Error(`pr-size: no merge base with ${base} (nor origin/${base})`);
 }
@@ -32,9 +36,12 @@ function mergeBase(projectDir, base) {
  * @returns {Promise<{added: number, exempt: number, testAdded: number, net: number, codeNet: number, testNet: number, base: string}>}
  */
 export async function branchSize({ projectDir = process.cwd(), base = "main", exclude = [] } = {}) {
-  const from = mergeBase(projectDir, base);
-  const skip = new Set(exclude);
-  // Working tree against the merge base: committed and uncommitted together.
+  const { from } = resolveBase(projectDir, base);
+  return { ...(await workingSize(projectDir, from, new Set(exclude))), base };
+}
+
+// Working tree against `from`: committed and uncommitted together, new files included.
+async function workingSize(projectDir, from, skip) {
   const rows = parseNumstat(git(projectDir, ["diff", "-M", "--numstat", "-z", from])).filter((r) => !skip.has(r.to));
   // New files not yet added are where a branch grows while it is written.
   for (const file of git(projectDir, ["ls-files", "--others", "--exclude-standard"]).split("\n").filter((f) => f && !skip.has(f))) {
@@ -44,12 +51,44 @@ export async function branchSize({ projectDir = process.cwd(), base = "main", ex
     rows.push({ added: countLines(text), removed: 0, from: file, to: file });
   }
   // The diff is against the working tree, so a file moved out of an exempt path is counted from disk.
-  // KJC-BUG-0544: the work tree's attributes decide what the repo marks linguist-generated.
-  const generated = linguistGenerated(rows.map((r) => r.to), { cwd: projectDir });
-  const linesOf = await movedLines(rows, (path) => readFileSync(join(projectDir, path), "utf8"), generated);
-  // KJC-BUG-0434: `net` is what the CI gate and the policy measure; `added` stays for its readers.
+  return measure(projectDir, rows, async (path) => readFileSync(join(projectDir, path), "utf8"));
+}
+
+// KJC-BUG-0544: the attributes decide what the repo marks linguist-generated: the work tree's, or with
+// `source` (HU-5933) those of the commit measured, so a later commit cannot exempt an earlier one's files.
+// KJC-BUG-0434: `net` is what the CI gate and the policy measure; `added` stays for its readers.
+async function measure(projectDir, rows, read, source) {
+  const generated = linguistGenerated(rows.map((r) => r.to), { cwd: projectDir, source });
+  const linesOf = await movedLines(rows, read, generated);
   const { net, codeNet, testNet, codeBudget, testBudget } = weighedNet(rows, linesOf, generated);
-  return { ...budgetedAdded(rows, linesOf, generated), net, codeNet, testNet, codeBudget, testBudget, base };
+  return { ...budgetedAdded(rows, linesOf, generated), net, codeNet, testNet, codeBudget, testBudget };
+}
+
+// HU-5933: a commit against its parent; a merge against git's automatic merge of its parents (range-commits.js),
+// so a clean merge adds nothing and a conflict's resolution, or a line written in the merge, adds its own.
+async function commitSize(projectDir, { sha, parent, merge, extraParents }) {
+  const before = merge ? await remergedTree((args) => runCommand("git", ["-C", projectDir, ...args]), sha, extraParents) : parent;
+  const rows = parseNumstat(git(projectDir, ["diff", "-M", "--numstat", "-z", before, sha]));
+  return measure(projectDir, rows, async (path) => git(projectDir, ["show", `${sha}:${path}`]), sha);
+}
+
+const worst = (units, key) => Math.max(0, ...units.map((u) => u[key]));
+const total = (units, key) => units.reduce((sum, u) => sum + u[key], 0);
+
+/**
+ * HU-5933 (ADR 0090): one task is one PR, with as many commits as needed, so the budget is each
+ * commit's, merges included (then what is not committed yet), never the PR's total. Reports the
+ * biggest unit per budget. The commits are HEAD's not on the base branch, not the merge base's
+ * descendants: one the base already has, merged into the branch or criss-cross, is not the PR's.
+ */
+export async function perCommitSize({ projectDir = process.cwd(), base = "main" } = {}) {
+  const { ref } = resolveBase(projectDir, base);
+  const commits = await rangeCommits(async (args) => git(projectDir, args), `${ref}..HEAD`);
+  const units = [];
+  for (const commit of commits) units.push(await commitSize(projectDir, commit));
+  units.push(await workingSize(projectDir, "HEAD", new Set()));
+  const peak = Object.fromEntries(["net", "codeNet", "testNet", "codeBudget", "testBudget"].map((k) => [k, worst(units, k)]));
+  return { added: total(units, "added"), exempt: total(units, "exempt"), testAdded: total(units, "testAdded"), ...peak, base, commits: commits.length };
 }
 
 // KJC-TSK-1491 (KJC-BUG-0519): the CI gate passes the PR's base and the budget, so it counts as kj does.
@@ -110,7 +149,9 @@ function report(r, logger) {
 export async function prSizeCommand({ config, logger = console, flags = {} }) {
   const projectDir = config?.projectDir || process.cwd();
   const limits = limitsOf(flags, { projectDir, config });
-  const s = await branchSize({ projectDir, base: flags.base || baseBranchFrom({ config, projectDir }) });
+  const base = flags.base || baseBranchFrom({ config, projectDir });
+  // A budget (CI, flags) is judged per commit; the PR ceiling (no flag) is the whole branch's.
+  const s = limits.mode === "budget" ? await perCommitSize({ projectDir, base }) : await branchSize({ projectDir, base });
   const result = judge(s, limits);
   if (flags.json) process.stdout.write(`${JSON.stringify(result)}\n`);
   else report(result, logger);
