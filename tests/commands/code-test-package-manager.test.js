@@ -25,7 +25,7 @@ const { codeCommand } = await import("../../src/commands/code.js");
 const { testAuthorCommand } = await import("../../src/commands/test-author.js");
 const { HOOK_RUNNERS } = await import("../../src/commands/harden.js");
 const { packageManagerGuard } = await import("../../src/commands/package-manager-guard.js");
-const { declaredPackageManager, detectPackageManager } = await import("../../src/harden/workflow-engine.js");
+const { declaredPackageManager, detectPackageManager, hasLockfile, LOCKFILES } = await import("../../src/harden/workflow-engine.js");
 
 const CARD_ID = "HU-7";
 const CARD = {
@@ -387,6 +387,24 @@ describe("kj test and kj code package manager prompt and guard (HU-5983)", () =>
     expect(detectPackageManager(repo)).toBe("npm");
     put("npm-shrinkwrap.json", '{"lockfileVersion":3}\n');
     expect(declaredPackageManager(repo)).toBe("npm");
+  });
+
+  it("LOCKFILES lists each manager's lockfiles in precedence order and hasLockfile checks them", () => {
+    expect(Object.keys(LOCKFILES)).toEqual(["pnpm", "bun", "yarn", "npm"]);
+    expect(LOCKFILES).toEqual({
+      pnpm: ["pnpm-lock.yaml"],
+      bun: ["bun.lock", "bun.lockb"],
+      yarn: ["yarn.lock"],
+      npm: ["package-lock.json", "npm-shrinkwrap.json"],
+    });
+    expect(hasLockfile(repo, "npm")).toBe(false);
+    expect(hasLockfile(repo, "bun")).toBe(false);
+    put("npm-shrinkwrap.json", '{"lockfileVersion":3}\n');
+    expect(hasLockfile(repo, "npm")).toBe(true);
+    expect(hasLockfile(repo, "pnpm")).toBe(false);
+    put("bun.lockb", "");
+    expect(hasLockfile(repo, "bun")).toBe(true);
+    expect(hasLockfile(repo, "yarn")).toBe(false);
   });
 
   it("HOOK_RUNNERS maps npm, pnpm, yarn and bun test and script commands", () => {

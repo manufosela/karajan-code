@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { packageManagerGuard } from "../../src/commands/package-manager-guard.js";
+import { isWorkspaceMember } from "../../src/harden/stack-roots.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
 const NPM_LOCK = '{"lockfileVersion":3}\n';
@@ -39,7 +40,7 @@ afterEach(() => { rmSync(repo, { recursive: true, force: true }); });
 
 describe("packageManagerGuard with nested packages (HU-5983)", () => {
   it("reports pnpm, npm, apps/web and npm ci when apps/web gets a pnpm mark under an npm root", async () => {
-    commitFiles({ "package.json": '{"name":"root"}\n', "package-lock.json": NPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' });
+    commitFiles({ "package.json": '{"name":"root","workspaces":["apps/*"]}\n', "package-lock.json": NPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' });
     const { violation } = await watchRun(() => put("apps/web/node_modules/.modules.yaml", PNPM_MARK));
     expect(violation).toMatch(/\bpnpm\b/);
     expect(violation).toMatch(/\bnpm\b(?!\s+ci\b)/);
@@ -48,7 +49,7 @@ describe("packageManagerGuard with nested packages (HU-5983)", () => {
   });
 
   it("reports apps/web and another package manager when apps/web/node_modules/left-pad is replaced with no mark change", async () => {
-    commitFiles({ "package.json": '{"name":"root"}\n', "package-lock.json": NPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' });
+    commitFiles({ "package.json": '{"name":"root","workspaces":["apps/*"]}\n', "package-lock.json": NPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' });
     await installFake({ "node_modules/.package-lock.json": NPM_MARK, "apps/web/node_modules/left-pad/package.json": LEFT_PAD });
     const { violation } = await watchRun(() => replacePkg("apps/web/node_modules/left-pad"));
     expect(violation).toContain("apps/web");
@@ -246,5 +247,111 @@ describe("packageManagerGuard with nested packages (HU-5983)", () => {
     expect(violation).toContain(restore);
     expect(violation).not.toContain("npm ci");
     expect(violation).not.toContain("--frozen-lockfile");
+  });
+
+  it("treats a non-workspace nested package as its own install root with a plain install", async () => {
+    commitFiles({ "package.json": '{"name":"root"}\n', "package-lock.json": NPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' });
+    const { violation } = await watchRun(() => put("apps/web/node_modules/.modules.yaml", PNPM_MARK));
+    expect(violation).toMatch(/\bpnpm\b/);
+    expect(violation).toContain("apps/web");
+    expect(violation).toContain("npm install (run it in apps/web)");
+    expect(violation).not.toContain("npm ci");
+  });
+
+  it("reports a violation in a standalone nested package when only the root mark is rewritten", async () => {
+    commitFiles({ "package.json": '{"name":"root"}\n', "package-lock.json": NPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' });
+    await installFake({
+      "node_modules/.package-lock.json": NPM_MARK, "node_modules/left-pad/package.json": LEFT_PAD,
+      "apps/web/node_modules/.package-lock.json": NPM_MARK, "apps/web/node_modules/left-pad/package.json": LEFT_PAD,
+    });
+    const { violation } = await watchRun(() => { rewrite("node_modules/.package-lock.json", NPM_MARK); replacePkg("apps/web/node_modules/left-pad"); });
+    expect(violation).toContain("apps/web");
+    expect(violation).toContain("npm install (run it in apps/web)");
+  });
+
+  it("allows npm's own install inside a standalone nested package", async () => {
+    commitFiles({ "package.json": '{"name":"root"}\n', "package-lock.json": NPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' });
+    await installFake({ "apps/web/node_modules/.package-lock.json": NPM_MARK, "apps/web/node_modules/left-pad/package.json": LEFT_PAD });
+    const res = await watchRun(() => { rewrite("apps/web/node_modules/.package-lock.json", NPM_MARK); replacePkg("apps/web/node_modules/left-pad"); });
+    expect(res.violation).toBeUndefined();
+    expect(res.result).toEqual({ ok: true });
+  });
+
+  it("treats a pnpm-workspace.yaml member as part of the root install root", async () => {
+    commitFiles({
+      "package.json": '{"name":"root"}\n', "pnpm-lock.yaml": PNPM_LOCK,
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n", "apps/web/package.json": '{"name":"web"}\n',
+    });
+    const { violation } = await watchRun(() => put("apps/web/node_modules/.package-lock.json", NPM_MARK));
+    expect(violation).toMatch(/\bnpm\b/);
+    expect(violation).toContain("apps/web");
+    expect(violation).toContain("pnpm install --frozen-lockfile");
+    expect(violation).not.toContain("run it in");
+  });
+
+  it("treats a workspaces.packages member as part of the root install root", async () => {
+    commitFiles({ "package.json": '{"name":"root","workspaces":{"packages":["apps/*"]}}\n', "package-lock.json": NPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' });
+    const { violation } = await watchRun(() => put("apps/web/node_modules/.modules.yaml", PNPM_MARK));
+    expect(violation).toContain("npm ci");
+    expect(violation).not.toContain("run it in");
+  });
+
+  it("omits a standalone nested package from guard.section when it inherits the root's manager", () => {
+    commitFiles({ "package.json": '{"name":"root"}\n', "package-lock.json": NPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' });
+    const { section } = packageManagerGuard(repo);
+    expect(section).toMatch(/\bnpm\b/);
+    expect(section).not.toContain("apps/web");
+  });
+
+  it("does not treat apps/web/e2e as a workspace of apps/* and restores it with a plain install", async () => {
+    commitFiles({
+      "package.json": '{"name":"root","workspaces":["apps/*"]}\n', "package-lock.json": NPM_LOCK,
+      "apps/web/e2e/package.json": '{"name":"e2e"}\n',
+    });
+    const { violation } = await watchRun(() => put("apps/web/e2e/node_modules/.modules.yaml", PNPM_MARK));
+    expect(violation).toContain("npm install (run it in apps/web/e2e)");
+    expect(violation).not.toContain("npm ci");
+  });
+
+  it("restores an unlisted package inside a pnpm workspace with --ignore-workspace", async () => {
+    commitFiles({
+      "package.json": '{"name":"root"}\n', "pnpm-lock.yaml": PNPM_LOCK,
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n", "tools/cli/package.json": '{"name":"cli"}\n',
+    });
+    const { violation } = await watchRun(() => put("tools/cli/node_modules/.package-lock.json", NPM_MARK));
+    expect(violation).toContain("pnpm install --ignore-workspace (run it in tools/cli)");
+  });
+
+  it.each([
+    [
+      "pnpm ignores package.json workspaces",
+      { "package.json": '{"name":"root","workspaces":["apps/*"]}\n', "pnpm-lock.yaml": PNPM_LOCK, "apps/web/package.json": '{"name":"web"}\n' },
+      "apps/web/node_modules/.package-lock.json", NPM_MARK, "pnpm install (run it in apps/web)",
+    ],
+    [
+      "npm ignores pnpm-workspace.yaml",
+      { "package.json": '{"name":"root"}\n', "package-lock.json": NPM_LOCK, "pnpm-workspace.yaml": "packages:\n  - apps/*\n", "apps/web/package.json": '{"name":"web"}\n' },
+      "apps/web/node_modules/.modules.yaml", PNPM_MARK, "npm install (run it in apps/web)",
+    ],
+  ])("reads workspaces only from the root manager's config (%s)", async (_label, files, mark, body, expectedRestore) => {
+    commitFiles(files);
+    const { violation } = await watchRun(() => put(mark, body));
+    expect(violation).toContain(expectedRestore);
+  });
+});
+
+describe("isWorkspaceMember (HU-5983)", () => {
+  it("matches apps/web under array and object workspaces, but not deeper paths", () => {
+    put("package.json", '{"name":"root","workspaces":["apps/*"]}\n');
+    expect(isWorkspaceMember(join(repo, "apps/web"), repo)).toBe(true);
+    expect(isWorkspaceMember(join(repo, "apps/web/e2e"), repo)).toBe(false);
+    put("package.json", '{"name":"root","workspaces":{"packages":["apps/*"]}}\n');
+    expect(isWorkspaceMember(join(repo, "apps/web"), repo)).toBe(true);
+  });
+
+  it("rejects negated patterns and directories outside the root", () => {
+    put("package.json", '{"name":"root","workspaces":["apps/*","!apps/web","../*"]}\n');
+    expect(isWorkspaceMember(join(repo, "apps/web"), repo)).toBe(false);
+    expect(isWorkspaceMember(join(repo, "..", "outside"), repo)).toBe(false);
   });
 });

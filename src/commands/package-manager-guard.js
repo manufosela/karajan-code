@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
+import { isWorkspaceMember } from "../harden/stack-roots.js";
 import { declaredPackageManager, hasLockfile, LOCKFILES } from "../harden/workflow-engine.js";
 import { PM_COMMANDS } from "../harden/workflow-templates.js";
 import { gitOrNull } from "../utils/main-checkout.js";
@@ -23,10 +24,10 @@ const MARKS = {
 const UNMARKED = { bun: LOCKFILES.bun };
 
 /** The command that installs what the package's lockfile says or, as that one fails without a lockfile, a plain install. */
-const restoreCommand = (packageDir, pm) => {
-  if (!hasLockfile(packageDir, pm)) return `${pm} install`;
+const restoreCommand = (projectDir, dir, pm) => {
   // bun is not in PM_COMMANDS: adding it there would change the CI workflows kj harden writes.
-  return PM_COMMANDS[pm]?.install ?? "bun install --frozen-lockfile";
+  const install = hasLockfile(join(projectDir, dir), pm) ? PM_COMMANDS[pm]?.install ?? "bun install --frozen-lockfile" : `${pm} install`;
+  return pm === "pnpm" && unlistedInWorkspace(projectDir, dir) ? `${install} --ignore-workspace` : install;
 };
 
 const stamp = (file) => {
@@ -64,33 +65,46 @@ const snapshot = (packageDir) => {
   };
 };
 
-/** The root and every directory whose package.json git tracks, never one inside node_modules; outside a git repository, only the root. */
+/**
+ * The root and every directory whose package.json git tracks, each after those above it, never one inside node_modules;
+ * outside a git repository, only the root.
+ */
 function packageDirs(projectDir) {
   if (gitOrNull(["rev-parse", "--git-dir"], projectDir) === null) return [ROOT];
   const options = { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
   const listed = execFileSync("git", ["ls-files", "-z", "--", ":(glob)**/package.json"], options);
   const manifests = listed.split("\0").filter((file) => file && !file.split("/").includes("node_modules"));
-  return [...new Set([ROOT, ...manifests.map((file) => posix.dirname(file))])]; // git lists a file in conflict once per version
+  return [...new Set([ROOT, ...manifests.map((file) => posix.dirname(file)).toSorted()])]; // git lists a file in conflict once per version
 }
 
 /** The directories above one, nearest first, up to the root. */
 const dirsAbove = (dir) => (dir === ROOT ? [] : [posix.dirname(dir), ...dirsAbove(posix.dirname(dir))]);
 
+/** Whether a package is inside a pnpm workspace that does not list it: a plain pnpm install there installs that workspace, not the package. */
+const unlistedInWorkspace = (projectDir, dir) => {
+  const workspace = [dir, ...dirsAbove(dir)].find((name) => existsSync(join(projectDir, name, "pnpm-workspace.yaml"))) ?? dir;
+  return workspace !== dir && !isWorkspaceMember(join(projectDir, dir), join(projectDir, workspace), { pm: "pnpm" });
+};
+
 /**
- * The packages that declare their manager. `dirs`: the package and those below it that declare none and have no nearer one;
- * a package with none above it is in no list. `above`: the install roots it is in, which may have it as a workspace.
+ * The packages installed on their own: those that declare their manager, and those that declare none and are a workspace of no
+ * install root above them, which use the manager of the nearest one; with none above, a package is in no list.
+ * `declares`: which of the two it is. `dirs`: the package and its workspaces that declare none.
+ * `above`: the install roots it is in, nearest first; they may have it as a workspace only if it declares its manager.
  * `restore`: the command that restores its dependencies, by the lockfile it has now: the agent can add or delete it.
  */
 function installRoots(projectDir) {
-  const managers = new Map(packageDirs(projectDir).map((dir) => [dir, declaredPackageManager(join(projectDir, dir))]));
-  const rootsAmong = (dirs) => dirs.filter((dir) => managers.get(dir)).map((dir) => ({ dir, pm: managers.get(dir) }));
-  const members = Map.groupBy(managers.keys(), (dir) => rootsAmong([dir, ...dirsAbove(dir)])[0]?.dir);
-  return rootsAmong([...managers.keys()]).map((root) => ({
-    ...root,
-    dirs: members.get(root.dir),
-    above: rootsAmong(dirsAbove(root.dir)),
-    restore: restoreCommand(join(projectDir, root.dir), root.pm),
-  }));
+  const at = (dir) => join(projectDir, dir);
+  const roots = new Map();
+  for (const dir of packageDirs(projectDir)) {
+    const above = dirsAbove(dir).flatMap((outer) => roots.get(outer) ?? []);
+    const declared = declaredPackageManager(at(dir));
+    const pm = declared ?? above[0]?.pm;
+    const workspaceRoot = declared ? null : above.find((outer) => isWorkspaceMember(at(dir), at(outer.dir), { pm: outer.pm }));
+    if (workspaceRoot) workspaceRoot.dirs.push(dir);
+    else if (pm) roots.set(dir, { dir, pm, declares: Boolean(declared), dirs: [dir], above, restore: restoreCommand(projectDir, dir, pm) });
+  }
+  return [...roots.values()];
 }
 
 function hasTestScript(packageDir) {
@@ -103,7 +117,8 @@ function hasTestScript(packageDir) {
 
 /**
  * What the agent is told: the root's manager, and a line for each nested install root whose manager is not the root's, or not
- * that of an install root it is in. Null when no package declares one.
+ * that of an install root it is in; one that declares none has no line when all those it is in use its manager.
+ * Null when no package declares one.
  */
 function promptSection(projectDir, roots) {
   const testCommand = ({ dir, pm }) => (hasTestScript(join(projectDir, dir)) ? [`Run its tests with \`${HOOK_RUNNERS[pm].test}\`.`] : []);
@@ -113,7 +128,7 @@ function promptSection(projectDir, roots) {
     ...testCommand(root),
     "Never install or change dependencies with any other package manager.",
   ] : [];
-  const nested = roots.filter(({ pm, above }) => [root, ...above].some((outer) => outer?.pm !== pm)).map((inner) => [
+  const nested = roots.filter(({ pm, declares, above }) => (declares ? [root, ...above] : above).some((outer) => outer?.pm !== pm)).map((inner) => [
     `In ${inner.dir} the package manager is ${inner.pm}.`,
     ...testCommand(inner),
     "Never install or change its dependencies with any other.",
@@ -136,14 +151,15 @@ const ownInstallShows = (pm, snapshots) => !(pm in UNMARKED)
  * `changed`: which of those packages, the ones with another's mark or, with no such mark, the ones whose contents changed.
  * Both are empty when nobody did.
  */
-function foreignChanges({ pm, dirs, above }, before, now) {
+function foreignChanges({ pm, declares, dirs, above }, before, now) {
   const installersIn = (dir) => changedBy(before.get(dir).marks, now.get(dir).marks);
   const others = new Set(dirs.flatMap((dir) => [...installersIn(dir), ...changedBy(before.get(dir).lockfiles, now.get(dir).lockfiles)]));
   others.delete(pm);
   const marked = dirs.filter((dir) => installersIn(dir).some((name) => name !== pm));
   const replaced = dirs.filter((dir) => packagesChanged(before.get(dir), now.get(dir)));
   // A workspace's own install writes its mark only in the workspace's root: one above, if this one declares its manager too.
-  const ownInstall = [...dirs, ...above.map((outer) => outer.dir)].some((dir) => installersIn(dir).includes(pm));
+  // One that declares none is a workspace of none of them: an install there does not explain its packages.
+  const ownInstall = [...dirs, ...(declares ? above.map((outer) => outer.dir) : [])].some((dir) => installersIn(dir).includes(pm));
   // Both may install in one run: the own mark explains the packages only when no other manager left a trace.
   const unexplained = replaced.length > 0 && (others.size > 0 || (!ownInstall && ownInstallShows(pm, dirs.map((dir) => before.get(dir)))));
   if (!unexplained && !marked.length) return { others: [], changed: [] };

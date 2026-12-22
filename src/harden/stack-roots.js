@@ -10,7 +10,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import path, { join, relative } from "node:path";
 
 import yaml from "js-yaml";
 
@@ -101,32 +101,46 @@ function readGlobs(file, extract) {
   }
 }
 
-/** The globs a dir declares: package.json `workspaces` (array or `{ packages }`) plus pnpm-workspace.yaml `packages` (HU-4035). */
-function workspaceGlobs(dir) {
+/**
+ * The globs a dir declares: package.json `workspaces` (array or `{ packages }`) plus pnpm-workspace.yaml `packages` (HU-4035).
+ * Given a package manager, only those it reads: pnpm the second file, any other the first (HU-5983).
+ */
+function workspaceGlobs(dir, pm) {
   const fromPackageJson = readGlobs(join(dir, "package.json"), (text) => {
     const { workspaces } = JSON.parse(text);
     return Array.isArray(workspaces) ? workspaces : workspaces?.packages;
   });
   const fromPnpm = readGlobs(join(dir, "pnpm-workspace.yaml"), (text) => yaml.load(text)?.packages);
+  if (pm) return pm === "pnpm" ? fromPnpm : fromPackageJson;
   return [...fromPackageJson, ...fromPnpm];
 }
 
 /** A glob list admits `rel` when some include matches and no `!negated` entry does. */
-function globsAdmit(globs, rel) {
+function globsAdmit(globs, rel, matches) {
   const clean = (g) => g.replace(/^\.\//, "");
   const negated = globs.filter((g) => g.startsWith("!")).map((g) => clean(g.slice(1)));
-  if (negated.some((g) => matchesGlob(rel, g))) return false;
-  return globs.some((g) => !g.startsWith("!") && matchesGlob(rel, clean(g)));
+  if (negated.some((g) => matches(rel, g))) return false;
+  return globs.some((g) => !g.startsWith("!") && matches(rel, clean(g)));
 }
 
-/** HU-4018: a plain-JS package that a TypeScript root lists in its workspaces belongs to that root. */
+/** A workspace glob as the package managers read it: `*` stops at a slash, so `apps/*` is apps/web and not apps/web/e2e. */
+const matchesPackageGlob = (rel, glob) => path.matchesGlob(`${rel}/package.json`, `${glob}/package.json`);
+
+/**
+ * HU-5983: whether a package is a workspace of the one in `rootDir`, which lists it where the package manager `pm` reads it or,
+ * without `pm`, in its package.json or its pnpm-workspace.yaml.
+ */
+export function isWorkspaceMember(packageDir, rootDir, { pm, matches = matchesPackageGlob } = {}) {
+  const rel = relative(rootDir, packageDir);
+  return !rel.startsWith("..") && globsAdmit(workspaceGlobs(rootDir, pm), rel, matches);
+}
+
+/** HU-4018: a plain-JS package that a TypeScript root lists in its workspaces, or that is inside one of them, belongs to that root. */
 function isWorkspaceMemberOfTsRoot(candidate, found, projectDir) {
   if (candidate.language !== "javascript") return false;
   return found.some((root) => {
     if (root.language !== "typescript" || root.dir === candidate.dir) return false;
-    const rel = root.dir === "." ? candidate.dir : relative(root.dir, candidate.dir);
-    if (rel.startsWith("..")) return false;
-    return globsAdmit(workspaceGlobs(join(projectDir, root.dir)), rel);
+    return isWorkspaceMember(join(projectDir, candidate.dir), join(projectDir, root.dir), { matches: matchesGlob });
   });
 }
 
