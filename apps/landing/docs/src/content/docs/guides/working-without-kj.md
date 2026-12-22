@@ -4,7 +4,7 @@ description: How to contribute to a repo that kj governs without using kj yourse
 ---
 
 :::caution[kj is required from 2027-01-11]
-In a repo whose review gate is on, the pre-commit lets a commit through without kj only until 2027-01-10, with a notice. From 2027-01-11 it refuses the commit, and the verdicts check no longer counts the automatic AI review in place of a kj review. What this guide says about that review holds until then. [Install kj](/docs/getting-started/installation/) before that date.
+In a repo whose review gate is on, the pre-commit lets a commit through without kj only until 2027-01-10, with a notice. From 2027-01-11 it refuses the commit, and the verdicts check no longer counts the automatic AI review in place of a kj review. What this guide says about that review holds until then. From 2027-01-11 the verdicts check also covers PRs from forks and bots: they need a kj review published by a member with write access, and their author does not need kj. [Install kj](/docs/getting-started/installation/) before that date.
 :::
 
 The repo's rules bind everyone, and CI enforces them. This guide says what CI asks of a contributor who does not use kj, and how a repo's automatic AI review counts as the cross-AI review.

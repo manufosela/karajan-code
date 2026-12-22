@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { upsertManagedBlock } from "../utils/managed-markers.js";
 import { pinForMinimum, publishedPin } from "./published-pin.js";
+import { isNewerVersion } from "../utils/update-check.js";
 import { phpInputs, pythonInputs, qualityInputs } from "./quality-inputs.js";
 import { gradleInputs } from "./gradle-commands.js";
 import { swiftInputs } from "./swift-commands.js";
@@ -264,7 +265,9 @@ export function installWorkflows({
   const running = kjVersion ?? ownPkg()?.version ?? "latest";
   // HU-4278: each workflow pins the newest published kj within [its minimum, running]; null = leave it.
   const automaticReview = automaticReviewOf(projectDir);
-  const minOf = (file) => (file === "kj-verdicts.yml" && automaticReview ? KJ_MIN_VERSION_AUTOMATIC_REVIEW : KJ_MIN_VERSION[file]);
+  // HU-5993: with an automatic review, kj-verdicts.yml needs the higher of its two minimums.
+  const higher = (a, b) => (isNewerVersion(a, b) ? a : b);
+  const minOf = (file) => (file === "kj-verdicts.yml" && automaticReview ? higher(KJ_MIN_VERSION_AUTOMATIC_REVIEW, KJ_MIN_VERSION[file]) : KJ_MIN_VERSION[file]);
   const pinOf = (file) => pinForMinimum({ published, running, min: minOf(file) });
   const pinned = (file) => pinOf(file) ?? running;
   const kjName = ownPkg()?.name ?? "karajan-code";

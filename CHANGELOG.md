@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **kj is required to commit from 2027-01-11** (HU-5961): in a repo whose review gate is on, or with `.karajan/kj.config.yml` staged, the generated pre-commit lets a commit through without kj only until 2027-01-10, and says so. From 2027-01-11 it refuses the commit and says where to install kj. It reaches a repo after `kj harden` and the seal (#5961).
 - **A kj review is required to merge from 2027-01-11** (HU-5992): `kj review --verify-pr --automatic-review` counts a repo's automatic AI review in place of a kj review only until 2027-01-10, and says so. From 2027-01-11 a PR with no kj review fails the verdicts check. The review Codex makes on GitHub does not change (#5992).
+- **PRs from forks and bots need a kj review from 2027-01-11** (HU-5993): the verdicts check no longer skips them. Until 2027-01-10 such a PR with no kj review passes with a notice; from 2027-01-11 it needs a kj review published by a member with write access, and the check says how a member publishes it. Their author does not need kj. `kj-verdicts.yml` pins kj 5.59.0 or newer (#5993).
 
 ### Fixed
 - **A merge in progress is measured only by its resolution** (HU-5981, reported in #5921): `kj review --staged` and the policy's `net_lines_added` no longer count the lines the base brings, as a range and CI already did. The governance seal does not change (#5981).

@@ -84,7 +84,7 @@ export function onBaseBranch(body, baseBranch) {
 // (from CHANGELOG.md); harden pins none older and leaves the workflow alone when none is on npm.
 export const KJ_MIN_VERSION = {
   "kj-secrets.yml": "5.22.0", // privacy scan --range
-  "kj-verdicts.yml": "5.21.0", // review --verify-pr with the Sonar proof, as the template calls it
+  "kj-verdicts.yml": "5.59.0", // HU-5993: review --verify-pr giving fork and bot PRs their grace period
   "kj-policy.yml": "4.70.1", // policy check --range --strict, judged from the base
   "kj-shrink-budget.yml": "5.14.0", // pr-size --base --limit
   "kj-steward.yml": "4.23.0", // steward sweep, the scheduled action
@@ -178,8 +178,8 @@ export const verdictsWorkflowFor = (kjVersion, kjName = "karajan-code", { automa
   "jobs:",
   "  verdicts:",
   ...(automaticReview ? ["    timeout-minutes: 30"] : []),
-  // Forks and bots hold no kj verdicts to publish: the check is for the team's own branches.
-  "    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot'",
+  // HU-5993: forks and bots are checked too. Safe on pull_request: a fork gets a read-only
+  // token and no secrets, and the PR's code is never run, only read as data.
   "    runs-on: ubuntu-latest",
   "    steps:",
   `      - uses: ${PINNED_ACTIONS.checkout}`,
