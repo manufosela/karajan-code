@@ -9,15 +9,14 @@ You implement tasks and fix bugs yourself, following the Karajan method below
 2. Put the work on the board (`kj hu add`), write it test-first and get `kj review --staged` before each commit.
 3. When the panel coder is not you, `kj code --card <id>` has it write the change.
 
-## PR atomicity (hard project rule)
-This repo enforces a CI gate that fails any PR over **200 net lines of code** or **400 net lines of tests**, each counted apart (`shrink-budget` workflow, measured by `kj pr-size`):
-- Aim for **~150 net lines of code per PR** (margin against the 200 hard limit).
+## One task, one PR (hard project rule)
+One task is one PR, with as many commits as needed. This repo enforces a CI gate that fails any commit over **200 net lines of code** or **400 net lines of tests**, each counted apart, per commit (`shrink-budget` workflow, measured by `kj pr-size`); the PR total is not limited:
+- Aim for **~150 net lines of code per commit** (margin against the 200 hard limit).
 - Each budget counts the SUM of its changed files. Atomic means one purpose; tests get a larger budget, still a limit, because a huge test diff can still hide a weakened test.
 - **Human-facing docs are excluded** — `docs/**/*.md`, `docs/**/*.mdx`, `CHANGELOG.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `MIGRATION*.md`, `TODO*.md`. A 10 000-line README is fine; a 500-line refactor is not.
 - **AI-rule files DO count** — `AGENTS.md`, `templates/**/*.md` (role prompts, coder rules, review rules). Those go into the agent's context every run, so the same ≤200 LOC discipline applies — bloating them dilutes the signal the AI receives.
 - Other exclusions: lockfiles, snapshots, `dist/`, `node_modules/`, `tests/_diet/`, `public/docs/`.
-- Up to 200 net lines of code (and 400 of tests) is allowed without asking. If a task clearly needs more, **partition it upfront** (multiple PRs, multiple HUs, multiple commits). Don't ship a single 500-LOC PR — the gate rejects it, the work gets redone, tokens burn twice.
-- Escape hatch: `large-pr-justified` label on the PR, but use it sparingly and justify in the PR body.
+- Up to 200 net lines of code (and 400 of tests) per commit is allowed without asking. If a task clearly needs more, **split it upfront into commits** of one purpose each. Don't ship a single 500-LOC commit — the gate rejects it, the work gets redone, tokens burn twice.
 
 ## Troubleshooting and subprocess architecture
 

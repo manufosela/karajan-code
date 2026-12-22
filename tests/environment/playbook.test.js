@@ -9,12 +9,13 @@ import path from "node:path";
 import { renderPlaybook, installPlaybook, PLAYBOOK_TARGETS } from "../../src/environment/playbook.js";
 
 describe("renderPlaybook × live values", () => {
-  // KJC-TSK-1392 (ADR 0045): the agent reads the PR size its project really has.
-  it("states the resolved PR size, not a hardcoded one", () => {
+  // KJC-TSK-1392 (ADR 0045) + HU-5933 (ADR 0090): the agent reads the resolved commit size and one task, one PR.
+  it("states the resolved commit size and one task, one PR, not a hardcoded size", () => {
     const text = renderPlaybook({ config: { method_gates: { pr_size_warn: 250, pr_size_max: 400 } } });
-    expect(text).toMatch(/~250 net lines of code is the ideal, up to 400 is\s+allowed without asking, above 400 partition/);
-    expect(text).toMatch(/atomic PR \(~250 net lines of code/);
-    expect(renderPlaybook({})).toMatch(/~150 net lines of code is the ideal, up to 200/);
+    expect(text).toMatch(/~250 net lines of code[\s\S]*up to 400[\s\S]*above 400 partition/);
+    expect(text).toMatch(/one task[,\s]+(?:is\s+)?one PR/i);
+    expect(text).toMatch(/as many commits as needed/i);
+    expect(renderPlaybook({})).toMatch(/~150 net lines of code[\s\S]*up to 200/);
   });
 
   // HU-5591: tests have their own budget, as kj pr-size and the gates judge them.

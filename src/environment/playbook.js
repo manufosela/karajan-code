@@ -76,7 +76,7 @@ ${panel ? `${panel}\n` : ""}- Security findings are never overridable — not ev
   \`kj audit --security\` (collectors + AI pass) and remediate BEFORE the review.
 - A design decision the card's AC don't cover belongs to the USER: record
   it as a proposed ADR (\`kj adr add\`) and ask — never bury it in a PR
-  bullet. Diff size: ~${ideal} net lines of code is the ideal, up to ${max} is
+  bullet. Commit size: ~${ideal} net lines of code is the ideal, up to ${max} is
   allowed without asking, above ${max} partition, always; tests have their own budget, up to
   ${testMax} net lines: atomic means one purpose.
 - A non-trivial plan names at least two approaches — one as if the
@@ -85,7 +85,8 @@ ${panel ? `${panel}\n` : ""}- Security findings are never overridable — not ev
 - Publishing ANY artifact (a build's dist/, a docs site, a tarball)?
   \`kj privacy scan <dir>\` first — nothing personal or secret-shaped ships.
 - Branch first: never commit on the base branch — every change reaches it
-  through an atomic PR (~${ideal} net lines of code, ${commits}; human
+  through one PR: one task, one PR, with as many commits as needed; CI measures
+  size per commit (~${ideal} net lines of code, ${commits}; human
   docs, lockfiles, snapshots and dist/ do not count, AI-rule files do). More than one
   task, or the base tree must stay untouched? \`kj worktree start <slug>\`
   (one lane per task; \`kj worktree done <slug>\` after merge). Never CLAIM
