@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hookBody } from "../../src/harden/hook-templates.js";
-import { fakeKjPath, SYSTEM_PATH } from "./_fake-kj.js";
+import { datePath, fakeKjPath, SYSTEM_PATH } from "./_fake-kj.js";
 
 // PATH is only the system tools (git, sh, grep, sed...), so "no kj" is real; a fake kj that always
 // fails goes first on the PATH for the "kj present" cases.
@@ -15,7 +15,7 @@ let noKjBin;
 let failingKjBin;
 const git = (...args) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: repo });
 const preCommit = (bin) => spawnSync("sh", ["-c", hookBody("pre-commit", {})], {
-  cwd: repo, encoding: "utf8", env: { PATH: bin, HOME: repo, GIT_CONFIG_GLOBAL: "/dev/null" },
+  cwd: repo, encoding: "utf8", env: { PATH: bin, HOME: repo, GIT_CONFIG_GLOBAL: "/dev/null", TZ: "UTC" },
 });
 const stage = (file, text = "x\n") => {
   fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
@@ -36,7 +36,7 @@ afterEach(() => fs.rmSync(repo, { recursive: true, force: true }));
 describe("pre-commit without kj on PATH", () => {
   it("(a) a staged kj.config.yml skips the secret check with a notice and continues", () => {
     stage(".karajan/kj.config.yml", "sonarqube:\n  host: h\n");
-    const res = preCommit(noKjBin);
+    const res = preCommit(datePath(repo, "2026-12-22T12:00:00Z", noKjBin));
     expect(output(res)).toMatch(/kj\.config\.yml.*skipped.*kj is not installed/);
     expect(res.status).toBe(0);
   });
@@ -45,7 +45,7 @@ describe("pre-commit without kj on PATH", () => {
     stage(".karajan/review-gate", "");
     git("commit", "-q", "--no-verify", "-m", "chore: gate");
     stage("f.js", "// change\n");
-    const res = preCommit(noKjBin);
+    const res = preCommit(datePath(repo, "2026-12-22T12:00:00Z", noKjBin));
     expect(res.status).toBe(0);
     expect(output(res)).toMatch(/review gate.*skipped.*kj is not installed/);
   });

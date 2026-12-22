@@ -21,7 +21,7 @@ const TWO_ROOTS = {
 describe("HU-4036: a single root renders the hooks of today", () => {
   const py = { lint: "ruff check .", format: "ruff format --check .", test: "pytest" };
   it.each([
-    ["pre-commit", py, "aa5ceded06b39f92be379dfcd613452b5275d2eb35c11ab812ded7c1451386bf"],
+    ["pre-commit", py, "dd95c78fa789fde0912bafb43f2e9622bf26f853df7745185662f020824c6862"],
     ["pre-push", py, "68d6c91e015c7a0495deb3959bc9995afa38b281b9bf6a035ce52227183d95b0"],
     ["pre-push", { testSkippedByCi: true }, "e00817240d78e9d98f2077ccbd6456f54e85179d65c53779c762246efece374a"],
   ])("%s %j is byte-identical", (hook, cmds, golden) => expect(sha(hookBody(hook, cmds, { baseBranch: "main" }))).toBe(golden));

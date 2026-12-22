@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hookBody, SHEBANG } from "../../src/harden/hook-templates.js";
+import { datePath, SYSTEM_PATH } from "./_fake-kj.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 const lines = hookBody("pre-commit", {}).split("\n");
@@ -21,9 +22,9 @@ const stageConfig = (text) => {
   git("add", "-f", ".karajan/kj.config.yml");
 };
 // PATH holds only the kj shim and the system tools, so "no kj" can be tested too.
-const check = (withKj = true) => spawnSync("sh", ["-c", block], {
+const check = (withKj = true, pathEnv = `${withKj ? `${shim}:` : ""}${SYSTEM_PATH}`) => spawnSync("sh", ["-c", block], {
   cwd: repo, encoding: "utf8",
-  env: { ...process.env, PATH: `${withKj ? `${shim}:` : ""}/usr/bin:/bin`, KARAJAN_HOME: path.join(repo, "kj-home") },
+  env: { ...process.env, PATH: pathEnv, KARAJAN_HOME: path.join(repo, "kj-home"), TZ: "UTC" },
 });
 beforeEach(() => {
   repo = fs.mkdtempSync(path.join(os.tmpdir(), "kj-config-secrets-"));
@@ -73,7 +74,7 @@ describe("pre-commit: no secret in the shared kj.config.yml", () => {
   // HU-3530: the hooks of kj apply only to someone who has kj; without it the check is skipped, visibly.
   it("skips the check with a notice when kj is not installed", () => {
     stageConfig("sonarqube:\n  host: h\n");
-    const res = check(false);
+    const res = check(false, datePath(repo, "2026-12-22T12:00:00Z"));
     expect(res.status).toBe(0);
     expect(res.stdout).toMatch(/skipped.*kj is not installed/);
   });

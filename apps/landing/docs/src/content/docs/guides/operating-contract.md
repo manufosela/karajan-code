@@ -13,7 +13,8 @@ Each decision names the code that enforces it and the test that proves it, so th
 
 Decided on 2026-11-21.
 
-- Using kj or not is each person's choice. The repo's rules bind everyone, and CI enforces them.
+- Changed on 2026-12-22 (HU-5961): using kj is mandatory in a repo whose review gate is on. There is a grace period: until 2027-01-10 the generated pre-commit lets a commit through without kj and says that kj has to be installed; from 2027-01-11 it refuses the commit. Before this change, using kj or not was each person's choice.
+- The repo's rules bind everyone, and CI enforces them.
 - The cross-AI review is mandatory for everyone, and it is bound to the last commit of the PR.
   - With kj: `kj review --staged` before each commit and `kj review --publish-pr` for the PR.
   - Without kj: an automatic AI review on the PR, written by a bot that kj verifies by its login.
