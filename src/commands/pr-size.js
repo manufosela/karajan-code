@@ -17,8 +17,9 @@ import { prSizeLimit } from "../review/pr-requirements.js";
 import { rangeCommits, remergedTree } from "../review/range-commits.js";
 import { runCommand } from "../utils/process.js";
 
+// A moved file is read whole (commitSize): past Node's default 1 MiB buffer git's output would throw ENOBUFS.
 const git = (projectDir, args) =>
-  execFileSync("git", ["-C", projectDir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  execFileSync("git", ["-C", projectDir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
 
 // The base branch's ref, origin's first, and HEAD's merge base with it.
 function resolveBase(projectDir, base) {

@@ -269,4 +269,19 @@ describe("kj pr-size per-commit CI measurement (HU-5933, ADR 0090)", () => {
       rmSync(repo, { recursive: true, force: true });
     }
   }, 70_000);
+
+  it("measures a commit that renames a file larger than 1 MiB across budget categories", async () => {
+    git("checkout", "-q", "main");
+    const pad = "x".repeat(16_500);
+    const bigContent = `${Array.from({ length: 100 }, (_, i) => `const MARKER_BIG_${i} = "${pad}";`).join("\n")}\n`;
+    commitFiles({ "tests/big.test.js": bigContent }, "test: add large test file");
+    git("checkout", "-q", "-B", "feat/hu-5933", "main");
+    mkdirSync(join(dir, "src"), { recursive: true });
+    git("mv", "tests/big.test.js", "src/big.js");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "refactor: move large file to src");
+
+    const result = await perCommitSize({ projectDir: dir, base: "main" });
+    expect(result.codeNet).toBe(100);
+    expect(result.commits).toBe(1);
+  });
 });
