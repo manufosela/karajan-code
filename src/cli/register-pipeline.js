@@ -21,6 +21,7 @@ import { footprintLine } from "../review/codex-footprint.js";
 import { thirdPartyReviewCommand } from "../review/third-party-review.js";
 import { panelOverrideNotice } from "../review/reviewer-fallback.js";
 import { pinnedRoleNotice } from "../checks/panel-pin.js";
+import { KJ_REQUIRED_FROM } from "../harden/kj-required.js";
 
 // HU-5830: the step gate's refusal names --base when the default base cannot be resolved.
 const BASE_HELP = "The branch the card is counted against (default: the configured base, else the repo's default)";
@@ -182,7 +183,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--walked-with <tool>", "Con qué se comprobó el recorrido (por ejemplo chrome-devtools)")
     .option("--publish-pr <n>", "Publish the cross-AI verdicts of a PR's commits on it as one GitHub review")
     .option("--verify-pr <n>", "CI check: every commit of the PR is listed, with its diff hash, in the kj review a member published")
-    .option("--automatic-review <format>", "With --verify-pr: a PR with no kj review may count the repo's automatic AI review (codex-state)")
+    .option("--automatic-review <format>", `With --verify-pr: before ${KJ_REQUIRED_FROM}, a PR with no kj review may count the repo's automatic AI review (codex-state)`)
     .option("--wait-automatic <minutes>", "With --automatic-review: wait up to <minutes> (1-60) for the bot to review the PR head", Number)
     .option("--third-party", "Review someone else's PR (--range base...head): reviewer only, no own-work gates, no verdict stored")
     .option("--json", "With --third-party: print the review as one JSON document on stdout")
@@ -223,6 +224,7 @@ export function registerPipeline(program, { pkgVersion }) {
           if (r.ok && r.automaticReview) logger.info(`✓ PR #${flags.verifyPr}: ${r.commits} commit(s), covered by the automatic AI review (${flags.automaticReview})`);
           else if (r.ok) logger.info(`✓ PR #${flags.verifyPr}: ${r.commits} commit(s), each with its cross-AI verdict`);
           else logger.error(`✗ PR #${flags.verifyPr}:\n  - ${r.problems.join("\n  - ")}`);
+          if (r.notice) logger.warn(`⚠ ${r.notice}`);
           if (r.footprint) logger[r.footprint.ok ? "info" : "warn"](footprintLine(r.footprint));
           if (r.sealCommits) logger.info(`  seal commit(s) signed by the roster, a human act with no AI verdict: ${r.sealCommits.join(", ")}`);
           process.exitCode = r.ok ? 0 : 1;

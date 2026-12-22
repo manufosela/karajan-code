@@ -37,12 +37,13 @@ function fakeRun({ reads = [[botComment(HEAD)]], reviews = [], calls = [], onRea
     throw new Error(`unexpected ${cmd} ${args.join(" ")}`);
   };
 }
+const BEFORE_CUTOVER = Date.parse("2026-12-22T00:00:00Z");
 function clock() {
   const sleeps = [];
-  let t = 0;
+  let t = BEFORE_CUTOVER;
   return { sleeps, now: () => t, sleep: async (ms) => { sleeps.push(ms); t += ms; }, advance: (ms) => { t += ms; } };
 }
-const verify = (run, extra = {}) => verifyPrReview({ projectDir: dir, pr: 7, run, automaticReview: "codex-state", waitAutomatic: 5, ...extra });
+const verify = (run, extra = {}) => verifyPrReview({ projectDir: dir, pr: 7, run, automaticReview: "codex-state", waitAutomatic: 5, now: () => BEFORE_CUTOVER, ...extra });
 const commentReads = (calls) => calls.filter((c) => c.includes("issues/7/comments")).length;
 
 describe("verifyPrReview waitAutomatic", () => {
@@ -50,7 +51,7 @@ describe("verifyPrReview waitAutomatic", () => {
     const c = clock();
     const calls = [];
     const r = await verify(fakeRun({ reads: [[], [botComment(OLD)], [botComment(HEAD)]], calls }), c);
-    expect(r).toEqual({ ok: true, commits: 1, problems: [], automaticReview: true });
+    expect(r).toEqual({ ok: true, commits: 1, problems: [], automaticReview: true, notice: expect.stringContaining("2027-01-11") });
     expect(c.sleeps).toEqual([30000, 30000]);
     expect(commentReads(calls)).toBe(3);
   });

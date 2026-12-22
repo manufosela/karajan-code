@@ -7,6 +7,7 @@
  * the project's NATIVE commands (from `cmds`), only when present. No npm/Node
  * is imposed on non-JS repos. See docs/specs/quality-harness.md §5.
  */
+import { KJ_INSTALL, KJ_REQUIRED_FROM } from "./kj-required.js";
 import { rootLintSteps, rootTestSteps, toolStep, UNSTAGED_GUARD } from "./root-steps.js";
 
 // KJC-TSK-1076: exported so the third-party PR checks apply the same rules.
@@ -270,11 +271,6 @@ const runtimeGuardTest = (previousTemplate) => (previousTemplate
 const sharedConfigTest = (previousTemplate) => (previousTemplate
   ? "if git diff --cached --name-only --diff-filter=d | grep -qx '.karajan/kj.config.yml'; then"
   : "if git diff --cached --name-only --diff-filter=d -- .karajan/kj.config.yml | grep -q .; then");
-
-// HU-5961: using kj is mandatory; without it a commit goes through only until this date.
-const KJ_REQUIRED_FROM = "2027-01-11";
-// The hook of a non-JS repo never names npm (native-hooks), so the notice points at the install page.
-const KJ_INSTALL = "install it: karajancode.com/docs/getting-started/installation";
 
 /** HU-5961: the "kj is not installed" branch. Before KJ_REQUIRED_FROM a notice; from then on, or when `date` fails, a refusal. */
 function kjMissingLines(skipNotice, indent) {
