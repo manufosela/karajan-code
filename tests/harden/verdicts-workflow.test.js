@@ -20,8 +20,8 @@ describe("verdictsWorkflowFor", () => {
     expect(parsed.permissions).toEqual({ contents: "read", "pull-requests": "read" });
   });
 
-  it("only judges the repo's own branches and non-bot authors", () => {
-    expect(job.if).toBe("github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot'");
+  it("judges forks and bots too (no job-level if)", () => {
+    expect(job.if).toBeUndefined();
   });
 
   it("the judge is the base branch's kj or the pinned published kj, never the PR's code nor @latest", () => {

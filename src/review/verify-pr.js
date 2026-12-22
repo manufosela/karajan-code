@@ -33,6 +33,11 @@ const AUTOMATIC_REVIEWS = new Set(["codex-state"]);
 // HU-5992: from this instant (a date-only ISO string is midnight UTC) the automatic review no longer counts.
 const KJ_REQUIRED_AT = Date.parse(KJ_REQUIRED_FROM);
 const KJ_REQUIRED_NOTICE = `from ${KJ_REQUIRED_FROM} a kj review is required and the automatic AI review no longer counts in its place; without kj, ${KJ_INSTALL}`;
+// HU-5993: a PR from a fork or a bot gets its kj review from a member; its author never needs kj.
+const OUTSIDER_NOTICE = `from ${KJ_REQUIRED_FROM} a pull request from a fork or a bot fails without a kj review: one published by a member with write access is required; its author does not need kj`;
+const outsiderRequired = (pr) => `since ${KJ_REQUIRED_FROM} a pull request from a fork or a bot needs a kj review published by a member with write access; its author does not need kj. A member publishes it: gh pr checkout ${pr}, then kj review --range <sha>~1..<sha> for each commit, then kj review --publish-pr ${pr}`;
+/** HU-5993: whether the PR comes from a fork or a bot, who hold no kj verdicts of their own. */
+const isOutsider = (info) => info.isCrossRepository === true || info.author?.is_bot === true;
 // HU-4787: how often the PR comments are re-read while waiting for the bot.
 const POLL_MS = 30_000;
 // HU-5197: what may still become a review of the head, and how long it is waited for.
@@ -137,14 +142,22 @@ async function codexFootprint({ projectDir, pr, run, head, sleep, now }) {
  * checked again after the wait, which may cross it.
  */
 async function noKjReviewProblems({ projectDir, pr, run, info, automaticReview, rejected, wait }) {
+  const pastCutover = () => wait.now() >= KJ_REQUIRED_AT;
+  // HU-5993: a fork or a bot passes until the date, the automatic review neither read nor waited for.
+  if (isOutsider(info)) return pastCutover() ? [outsiderRequired(pr), ...rejected] : [];
   const missing = `no kj review published by a member: run kj review --publish-pr ${pr}`;
   if (!automaticReview) return [missing, ...rejected];
   const required = `a kj review is required since ${KJ_REQUIRED_FROM} and the automatic AI review no longer counts in its place: run kj review --publish-pr ${pr}; without kj, ${KJ_INSTALL}`;
-  const pastCutover = () => wait.now() >= KJ_REQUIRED_AT;
   if (pastCutover()) return [required, ...rejected];
   const automatic = await automaticReviewProblems({ projectDir, pr, run, info, wait });
   if (pastCutover()) return [required, ...rejected];
   return automatic.length === 0 ? [] : [missing, ...automatic.map((p) => `automatic review: ${p}`), ...rejected];
+}
+
+/** What lets a PR with no kj review pass: the grace of a fork or a bot (HU-5993), or the automatic review. */
+function coveredBy(info, rejected) {
+  if (isOutsider(info)) return { outsider: true, notice: [OUTSIDER_NOTICE, ...rejected].join("; ") };
+  return { automaticReview: true, notice: KJ_REQUIRED_NOTICE };
 }
 
 // The review states that set or lift a change request; COMMENTED and PENDING change nothing.
@@ -169,7 +182,7 @@ function changesRequested(reviews) {
  *   date (HU-5992); null (the default) never reads it.
  * @param {{waitAutomatic?: number | null}} options HU-4787: minutes (integer 1..60) to wait for the bot
  *   to review the head, polling every 30 s; needs automaticReview. sleep(ms) and now() are injectable.
- * @returns {Promise<{ok: boolean, commits: number, problems: string[], sealCommits?: string[], automaticReview?: true, notice?: string, footprint?: {ok: boolean, sha: string, why?: string}}>}
+ * @returns {Promise<{ok: boolean, commits: number, problems: string[], sealCommits?: string[], automaticReview?: true, outsider?: true, notice?: string, footprint?: {ok: boolean, sha: string, why?: string}}>}
  */
 export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed = null, config = {}, automaticReview = null, waitAutomatic = null, sleep = delay, now = Date.now }) {
   if (automaticReview !== null && !AUTOMATIC_REVIEWS.has(automaticReview)) {
@@ -180,7 +193,7 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
     throw new Error(`waitAutomatic ${waitAutomatic} is not an integer from 1 to 60 minutes`);
   }
   const wait = { minutes: waitAutomatic, sleep, now };
-  const info = await json(run, ["pr", "view", String(pr), "--json", "headRefOid,commits,baseRefName,author,files,changedFiles"], projectDir);
+  const info = await json(run, ["pr", "view", String(pr), "--json", "headRefOid,commits,baseRefName,author,files,changedFiles,isCrossRepository"], projectDir);
   const commits = info.commits ?? [];
   const layout = await prBaseLayout(projectDir, info);
   // One review per line, every page: --slurp is missing from the gh that distros ship.
@@ -220,11 +233,12 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
   const exempt = sealCommits.length + rosterCommits.length;
   const onlySeals = exempt > 0 && exempt === commits.length - cleanMerges;
   // HU-4774: covered by the automatic review, no kj review exists, so no per-commit verdict applies.
-  const missing = kjReviews.length === 0 && !onlySeals;
+  // HU-5993: no seal exempts a fork or a bot: the roster that backs it is the PR checkout's own.
+  const missing = kjReviews.length === 0 && (isOutsider(info) || !onlySeals);
   if (missing) problems.splice(0, problems.length, ...(await noKjReviewProblems({ projectDir, pr, run, info, automaticReview, rejected: judged.rejected, wait })));
   const footprint = missing || onlySeals ? null : await codexFootprint({ projectDir, pr, run, head: info.headRefOid, sleep, now });
   problems.push(...changesRequested(reviews));
   problems.push(...(await unresolvedThreadProblems({ projectDir, pr, author: info.author?.login, run })));
   const covered = missing && problems.length === 0;
-  return { ok: problems.length === 0, commits: commits.length, problems, ...(footprint ? { footprint } : {}), ...(covered ? { automaticReview: true, notice: KJ_REQUIRED_NOTICE } : {}), ...(sealCommits.length > 0 ? { sealCommits } : {}), ...(rosterCommits.length > 0 ? { rosterCommits } : {}) };
+  return { ok: problems.length === 0, commits: commits.length, problems, ...(footprint ? { footprint } : {}), ...(covered ? coveredBy(info, judged.rejected) : {}), ...(sealCommits.length > 0 ? { sealCommits } : {}), ...(rosterCommits.length > 0 ? { rosterCommits } : {}) };
 }

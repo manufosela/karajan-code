@@ -14,7 +14,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const wfPath = (file) => join(dir, ".github", "workflows", file);
 const entry = (res, file) => res.workflows.find((w) => w.file.endsWith(file));
-const install = (published) => installWorkflows({ projectDir: dir, kjVersion: "5.22.0", published });
+const install = (published, kjVersion = "5.59.0") => installWorkflows({ projectDir: dir, kjVersion, published });
 
 describe("pinForMinimum", () => {
   it("is the newest stable published version within [min, running]", () => {
@@ -29,12 +29,13 @@ describe("kj harden workflows pin per minimum version", () => {
     const res = install(["5.21.0"]);
     expect(entry(res, "kj-secrets.yml")).toMatchObject({ action: "left", note: expect.stringContaining("kj-secrets.yml needs karajan-code >= 5.22.0, which is not on npm yet") });
     expect(existsSync(wfPath("kj-secrets.yml"))).toBe(false);
-    expect(readFileSync(wfPath("kj-verdicts.yml"), "utf8")).toContain("karajan-code@5.21.0");
+    install(["5.58.0", "5.59.0"], "5.60.0");
+    expect(readFileSync(wfPath("kj-verdicts.yml"), "utf8")).toContain("karajan-code@5.59.0");
   });
 
   it("pins both to the running version when it is published", () => {
-    install(["5.21.0", "5.22.0"]);
-    for (const f of ["kj-secrets.yml", "kj-verdicts.yml"]) expect(readFileSync(wfPath(f), "utf8")).toContain("karajan-code@5.22.0");
+    install(["5.58.0", "5.59.0"]);
+    for (const f of ["kj-secrets.yml", "kj-verdicts.yml"]) expect(readFileSync(wfPath(f), "utf8")).toContain("karajan-code@5.59.0");
   });
 
   it("writes nothing that installs kj when the registry is unreachable", () => {
@@ -49,8 +50,8 @@ describe("kj harden workflows pin per minimum version", () => {
   it("leaves verdicts as it is when the repo declares the automatic review and only older kj is published", () => {
     mkdirSync(join(dir, ".karajan"), { recursive: true });
     writeFileSync(join(dir, ".karajan", "kj.config.yml"), "review:\n  automatic: codex-state\n");
-    const res = installWorkflows({ projectDir: dir, kjVersion: "5.35.0", published: ["5.22.0", "5.34.0"] });
-    expect(entry(res, "kj-verdicts.yml")).toMatchObject({ action: "left", note: expect.stringContaining("needs karajan-code >= 5.35.0") });
+    const res = installWorkflows({ projectDir: dir, kjVersion: "5.59.0", published: ["5.22.0", "5.58.0"] });
+    expect(entry(res, "kj-verdicts.yml")).toMatchObject({ action: "left", note: expect.stringContaining("needs karajan-code >= 5.59.0") });
     expect(existsSync(wfPath("kj-verdicts.yml"))).toBe(false);
   });
 

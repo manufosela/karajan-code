@@ -222,6 +222,7 @@ export function registerPipeline(program, { pkgVersion }) {
         if (flags.verifyPr) {
           const r = await verifyPrReview({ projectDir: config.projectDir || process.cwd(), pr: flags.verifyPr, config, automaticReview: flags.automaticReview ?? null, waitAutomatic: flags.waitAutomatic ?? null });
           if (r.ok && r.automaticReview) logger.info(`✓ PR #${flags.verifyPr}: ${r.commits} commit(s), covered by the automatic AI review (${flags.automaticReview})`);
+          else if (r.ok && r.outsider) logger.info(`✓ PR #${flags.verifyPr}: ${r.commits} commit(s), from a fork or a bot, with no kj review yet`);
           else if (r.ok) logger.info(`✓ PR #${flags.verifyPr}: ${r.commits} commit(s), each with its cross-AI verdict`);
           else logger.error(`✗ PR #${flags.verifyPr}:\n  - ${r.problems.join("\n  - ")}`);
           if (r.notice) logger.warn(`⚠ ${r.notice}`);

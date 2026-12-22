@@ -18,6 +18,7 @@ Decidida el 2026-11-21.
 - La revisión cruzada entre IAs es obligatoria para todos, y va ligada al último commit de la PR.
   - Con kj: `kj review --staged` antes de cada commit y `kj review --publish-pr` para la PR.
   - Sin kj, solo hasta el 2027-01-10 (HU-5992): una revisión automática de IA en la PR, escrita por un bot que kj verifica por su login. Desde el 2027-01-11 la comprobación de veredictos ya no la cuenta en lugar de la revisión de kj.
+  - Forks y bots, desde el 2027-01-11 (HU-5993): la comprobación de veredictos cubre también la PR de un fork o de un bot, que necesita una revisión de kj publicada por un miembro con permiso de escritura; su autor no necesita kj. Hasta entonces pasa con un aviso.
   - Una revisión manual o un «Approve» normal de GitHub no cuenta.
 - kj solo acepta revisiones automáticas en un formato que sepa leer. Hoy ese formato es `codex-state`. Cada repo lo declara en `.karajan/kj.config.yml` (`review: { automatic: codex-state }`); `kj harden` lo lleva al workflow `kj-verdicts.yml`, que entra sellado.
 - Hallazgos: ninguno puede estar activo.
