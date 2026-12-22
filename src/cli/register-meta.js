@@ -421,6 +421,17 @@ export function registerMeta(program, { pkgVersion }) {
         await huCommand({ config, action: "take", args: [id], flags });
       });
     });
+  // HU-5923 (ADR 0090): the host watches the card's cycle instead of launching its steps.
+  hu.command("events")
+    .description("The hops of a card's cycle (command, agent, model, outcome, next); --follow prints each as it happens until the chain stops")
+    .requiredOption("--card <id>", "The card whose cycle is shown")
+    .option("--follow", "Keep printing each hop until the chain ends: done, human review or an anomaly with its reason")
+    .option("--json", "Machine-readable output; with --follow, one JSON event per line")
+    .action(async (flags) => {
+      await withConfig(pkgVersion, "hu", flags, async ({ config }) => {
+        await huCommand({ config, action: "events", flags });
+      });
+    });
   hu.command("list")
     .option("--json", "Machine-readable output")
     .action(async (flags) => {

@@ -30,6 +30,7 @@ import { traceCard } from "../hu/card-trace.js";
 import { removeCardNotebook } from "../notebook/close-notebook.js";
 import { replicaMcpOf, takeAction } from "../hu/take-card.js";
 import { CARD_REF_RE } from "../review/card-first.js";
+import { followCardEvents, formatCardEvent, readCardEvents } from "../hu/card-events.js";
 
 // KJC-TSK-0661 (Jorge's friction): every HU records WHO created it — the
 // board must never show work nobody can trace. Host agent env → that agent;
@@ -405,6 +406,16 @@ async function startBeforeDone(ctx) {
 
 const CARD_ACTIONS = { start: startOnBoard, take: takeOnBoard };
 
+/** HU-5923 (ADR 0090): the hops of the card's cycle; --follow prints each as it happens (a JSON line with --json) and ends when the chain stops. */
+async function eventsAction({ projectDir, flags }) {
+  if (!flags.card) throw new Error("usage: kj hu events --card <id> [--follow] [--json]");
+  const format = flags.json ? (event) => JSON.stringify(event) : formatCardEvent;
+  if (flags.follow) return followCardEvents({ projectDir, cardId: flags.card, format, print: (line) => console.log(line) });
+  const events = readCardEvents(projectDir, flags.card);
+  console.log(flags.json ? JSON.stringify(events) : events.map(formatCardEvent).join("\n") || `${flags.card}: no events yet`);
+  return events;
+}
+
 const emitterOf = (flags) => (obj, human) => {
   if (!flags.silent) {
     console.log(flags.json ? JSON.stringify(obj) : human);
@@ -419,6 +430,7 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
   // KJC-TSK-1163/1164 (ADR 0025): the repo's board; with the shared one on, add/list/move go to GitHub.
   // The repo turns its board on once; the file travels in a PR. Before reading it: it may be what is fixed.
   if (action === "backend") return backendAction({ projectDir, args, flags, deps, emit });
+  if (action === "events") return eventsAction({ projectDir, flags }); // HU-5923: the card's own events, no board read
   const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);
   const shared = board.backend !== "local";
   // HU-3336: the manager board.yml names, loaded once (loud when its package is missing or invalid).
@@ -454,7 +466,7 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
     const tier = tierOfHu(card);
     return emit({ id: card.short_id || card.id, tier }, `${args[0]}: ${tier ?? "no tier (kj hu add --tier gives one)"}`);
   }
-  throw new Error(`unknown action "${action}" — use: add | adopt | move | list | start | take | tier | backend`);
+  throw new Error(`unknown action "${action}" — use: add | adopt | move | list | start | take | tier | backend | events`);
 }
 
 async function listLocal({ projectDir, flags }) {
