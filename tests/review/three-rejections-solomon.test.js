@@ -11,9 +11,14 @@ import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 import { seedRagLedger } from "./_seed-rag-ledger.js";
 
 const reviewMock = vi.fn();
+// Vitest can run an async vi.mock factory twice under concurrent imports: hoisted, both runs return the same function.
+const { checkCardFirst, runSonarPregate } = vi.hoisted(() => ({
+  checkCardFirst: vi.fn(async () => ({ ok: true, mode: "pass", ref: "HU-5492", tier: null })),
+  runSonarPregate: vi.fn(async ({ stagedFiles }) => ({ available: true, projectKey: "t", blocking: [], advisory: [], covered: stagedFiles, uncovered: [] })),
+}));
 vi.mock("../../src/review/one-shot-review.js", () => ({ runOneShotReview: (...a) => reviewMock(...a) }));
-vi.mock("../../src/review/sonar-pregate.js", async (orig) => ({ ...(await orig()), runSonarPregate: vi.fn(async ({ stagedFiles }) => ({ available: true, projectKey: "t", blocking: [], advisory: [], covered: stagedFiles, uncovered: [] })) }));
-vi.mock("../../src/review/card-first.js", async (orig) => ({ ...(await orig()), checkCardFirst: vi.fn(async () => ({ ok: true, mode: "pass", ref: "HU-5492", tier: null })) }));
+vi.mock("../../src/review/sonar-pregate.js", async (orig) => ({ ...(await orig()), runSonarPregate }));
+vi.mock("../../src/review/card-first.js", async (orig) => ({ ...(await orig()), checkCardFirst }));
 vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
 vi.mock("../../src/agents/availability.js", () => ({ assertAgentsAvailable: vi.fn() }));
 vi.mock("../../src/prompts/coder.js", () => ({ buildCoderPrompt: vi.fn(async () => "coder prompt") }));
@@ -26,7 +31,6 @@ const [{ createAgent }, { buildCoderPrompt }, { codeCommand }, { reviewGateComma
   import("../../src/agents/index.js"), import("../../src/prompts/coder.js"), import("../../src/commands/code.js"), import("../../src/commands/review-gate.js"),
   import("../../src/review/correction-rounds.js"), import("../../src/review/solomon-arbitration.js"), import("../../src/review/verdict-store.js"),
 ]);
-const [{ runSonarPregate }, { checkCardFirst }] = await Promise.all([import("../../src/review/sonar-pregate.js"), import("../../src/review/card-first.js")]);
 const { resolveCardContext } = await import("../../src/prompts/card-context.js");
 
 const REFUSAL = "3 rejections, run kj solomon --position-file <file>";
