@@ -32,8 +32,10 @@ describe("prFindings", () => {
 describe("retryBrief", () => {
   const logger = { warn: () => {} };
   it("names the failed GitHub read when there is nothing else to retry from", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kj-retry-brief-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const run = async (cmd, args) => (cmd === "git" ? { exitCode: 0, stdout: "" } : fakeGh({ fail: "boom" })(cmd, args));
-    await expect(retryBrief({ projectDir: ".", logger, run })).rejects.toThrow(/needs the review that rejected.*boom/);
+    await expect(retryBrief({ projectDir: dir, logger, run })).rejects.toThrow(/needs the review that rejected.*boom/);
   });
 
   it("retries from the recorded rejection when the PR read fails, and warns of the failed read", async () => {
