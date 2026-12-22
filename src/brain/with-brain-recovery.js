@@ -126,7 +126,8 @@ export async function withBrainRecovery({
     // KJC-TSK-0873: quien HA CORRIDO viaja con el resultado. Tras una caída al
     // fallback, el llamante creía que había escrito el provider declarado, y
     // con eso el recuento del panel contaba trabajo ajeno como propio.
-    if (result?.ok) return { ...result, provider: effectiveProvider };
+    // HU-5923: and its model with it: the one asked of it, else the one it reports, else null.
+    if (result?.ok) return { ...result, provider: effectiveProvider, ranModel: modelOf(effectiveAgent) ?? result.model ?? null };
 
     const cls = classifyAgentError({
       provider: effectiveProvider,

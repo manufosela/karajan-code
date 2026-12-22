@@ -32,6 +32,10 @@ import { resolveCardContext } from "../prompts/card-context.js";
 import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
 import { backupConfig, solomonBackups } from "./solomon-backups.js";
 import { loopContract, writeLoopReports } from "./loop-stop-reports.js";
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
+import { readContract } from "../test/contract.js";
+import { projectFileReader } from "./unanchored-findings.js";
 
 /** HU-5497: said in place of the diff when the review under dispute was recorded before kj kept rejected diffs. */
 const NOT_KEPT = "(not kept: this review was recorded before kj kept the diffs it rejects; rule on its findings)";
@@ -107,10 +111,11 @@ function securityRule(security) {
   return security.some((issue) => issue.unverified) ? [rule, unverified] : [rule];
 }
 
+const HUMAN_RULING = '"human" = only a person can settle it: "recommendation", never blank, is what you recommend them.';
 const RULING_FORMAT = [
-  'Return only one JSON object: {"ruling":"approve"|"reject"|"new_approach","reasoning":string,"approach":string}.',
+  'Return only one JSON object: {"ruling":"approve"|"reject"|"new_approach"|"human","reasoning":string,"approach":string,"recommendation":string}.',
   '"approve" = the brain is right, the diff may ship as-is. "reject" = the reviewer is right, the coder must fix the issues.',
-  '"new_approach" = a new approach that answers both sides: "approach" is its complete task for the coder.',
+  '"new_approach" = a new approach that answers both sides: "approach" is its complete task for the coder.', HUMAN_RULING,
 ].join(" ");
 
 const securitySection = (security) => (security.length === 0 ? [] : [
@@ -142,10 +147,11 @@ function solomonPrompt({ verdict, disputed, findingId, earlier, criteria, positi
 
 function parseRuling(result, solomon) {
   const parsed = parseMaybeJsonString(agentAnswerText(result.output));
-  if (!parsed || !["approve", "reject", "new_approach"].includes(parsed.ruling)) {
-    throw new Error(`solomon ${solomon} returned no parseable ruling`);
-  }
-  if (parsed.ruling !== "new_approach") return { ...parsed, approach: undefined };
+  // HU-5923 (ADR 0090): "human" stops the card's cycle for a person: without what Solomon recommends them it is no ruling.
+  const recommendation = parsed?.ruling === "human" && typeof parsed.recommendation === "string" ? parsed.recommendation.trim() : undefined;
+  const valid = parsed?.ruling === "human" ? Boolean(recommendation) : ["approve", "reject", "new_approach"].includes(parsed?.ruling);
+  if (!valid) throw new Error(`solomon ${solomon} returned no parseable ruling`);
+  if (parsed.ruling !== "new_approach") return { ...parsed, approach: undefined, recommendation };
   const approach = typeof parsed.approach === "string" ? parsed.approach.trim() : "";
   if (!approach) {
     throw new Error(`solomon ${solomon} ruled new_approach with no approach text: refused, a new approach needs its task`);
@@ -271,13 +277,14 @@ async function recordRuling({ projectDir, dispute, parsed, all, disputed, findin
   const arbitration = {
     position, ruling: parsed.ruling, reasoning: parsed.reasoning || "", solomon,
     ...(parsed.approach ? { approach: parsed.approach } : {}),
+    ...(parsed.recommendation ? { recommendation: parsed.recommendation } : {}),
     ...(findingId ? { findingId } : {}),
     originalVerdict: { reviewer: verdict.reviewer, issues: verdict.issues, unanchored: verdict.unanchored },
   };
   const remaining = parsed.ruling === "approve" && read ? all.filter((issue) => !disputed.includes(issue)) : all;
   const record = await saveVerdictAt(projectDir, hash, rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read }));
   return {
-    ruling: parsed.ruling, reasoning: arbitration.reasoning, approach: parsed.approach, solomon, record,
+    ruling: parsed.ruling, reasoning: arbitration.reasoning, approach: parsed.approach, recommendation: parsed.recommendation, solomon, record,
     remaining: remaining.map((issue) => issue.id),
   };
 }
@@ -332,4 +339,47 @@ export async function runSolomonArbitration({
   logger?.info?.(`kj solomon: brain=${hostAgent || "?"} vs reviewer=${verdict.reviewer} → arbiter=${solomon}`);
   const answer = await askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });
   return recordRuling({ projectDir, dispute, parsed: answer.parsed, all, disputed, findingId, position, solomon: answer.solomon, hostAgent });
+}
+
+/**
+ * HU-5923: the tester's files under the coder's dispute, from the contract kj recorded: never a path the coder named outside
+ * it. They go to the model, so one that is now a link (even to a file of the project) or leads out of the project throws.
+ * So does a card with no recorded test: Solomon never rules on a test he was not shown.
+ */
+function disputedTests(projectDir, card, target) {
+  const files = (readContract(projectDir, card.huId)?.files ?? []).map((f) => f.path);
+  if (files.length === 0) throw new Error(`no tester contract with a test file for ${card.huId}: Solomon was not asked; run kj test --card ${card.huId} first`);
+  const read = projectFileReader(projectDir);
+  return (files.includes(target) ? [target] : files).map((path) => {
+    const text = lstatSync(join(projectDir, path), { throwIfNoEntry: false })?.isFile() ? read(path) : null;
+    if (text === null) throw new Error(`${path} is not a regular file inside the project: Solomon was not asked; restore the tester's test`);
+    return `### ${path}\n${text}`;
+  }).join("\n\n");
+}
+
+const TEST_RULING_FORMAT = [
+  'Return only one JSON object: {"ruling":"approve"|"reject"|"human","reasoning":string,"recommendation":string}.',
+  '"approve" = the coder is right: the tester must fix the test. "reject" = the tester is right: the coder must make the test pass.', HUMAN_RULING,
+].join(" ");
+
+/**
+ * HU-5923 (ADR 0090): the coder disputes a tester's test, at any round. Solomon rules between the coder and the tester
+ * (never the coder's agent); nothing is recorded on a verdict: the card's cycle keeps the ruling as its event.
+ */
+export async function arbitrateTestDispute({ config, logger, projectDir, card, dispute, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
+  const coder = dispute.by ?? config?.roles?.coder?.provider ?? "unknown";
+  const solomon = await pickArbiter({ config, hostAgent, reviewers: [coder], detectAgents });
+  const criteria = await cardCriteria(projectDir, card);
+  const prompt = [
+    "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",
+    `The coder (${coder}) DISPUTES a test the tester wrote; the coder never edits a test, so you rule between the coder and the tester.`,
+    TEST_RULING_FORMAT,
+    ...(criteria ? ["", "## The card's acceptance criteria and tests", criteria] : []),
+    "", "## The coder's position", dispute.position,
+    "", "## The tester's tests under dispute", disputedTests(projectDir, card, dispute.target),
+  ].join("\n");
+  logger?.info?.(`kj solomon: coder=${coder} vs tester → arbiter=${solomon}`);
+  const { parsed, solomon: arbiter } = await askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers: [coder], detectAgents });
+  if (parsed.ruling === "new_approach") throw new Error(`solomon ${arbiter} ruled new_approach on a test dispute: only approve, reject or human settle it`);
+  return { ruling: parsed.ruling, reasoning: parsed.reasoning ?? "", recommendation: parsed.recommendation, solomon: arbiter };
 }
