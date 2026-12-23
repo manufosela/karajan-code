@@ -21,12 +21,16 @@ const KINDS = {
     roles: ['white', 'grey', 'frame', 'visor', 'glow', 'accent', 'bow', 'rubber'],
     materials: ['accent', 'bow', 'glow'],
     program: 'kj-stage-rigged-robot-roles',
+    worn: ['white'],
+    screen: { role: 'visor', tint: 'accent', y: 2.5 },
   },
   figure: {
     noun: 'figure',
     roles: ['paint', 'trim', 'dark', 'glow', 'metal', 'rubber', 'frame', 'led'],
     materials: ['paint', 'trim', 'dark', 'glow'],
     program: 'kj-stage-rigged-figure-roles',
+    worn: ['paint', 'trim'],
+    screen: { role: 'dark', tint: 'paint', y: 2.4 },
   },
 };
 
