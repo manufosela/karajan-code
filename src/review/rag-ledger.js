@@ -52,7 +52,7 @@ export function readRagLedger(projectDir) {
   }
   sessions.sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0));
   const read = isLane(root) ? sessions : sessions.slice(0, 1);
-  return { ...base, available: true, sessionId: sessions[0][0], sessions: read.length, ...joinSessions(read.map(([, s]) => s)) };
+  return { ...base, available: true, sessionId: sessions[0][0], sessions: read.length, ...(state.records ? { records: state.records } : {}), ...joinSessions(read.map(([, s]) => s)) };
 }
 
 /** A linked worktree: `git rev-parse --git-dir` differs from `--git-common-dir`. */

@@ -36,14 +36,38 @@ export function readLaneSentinelState(projectDir) {
   const mainTop = path.dirname(common);
   if (mainTop === top) return own;
   const main = readJson(path.join(mainTop, ...STATE_PARTS));
-  if (!main) return own;
   const marked = new Set(sessionsMarkedIn(common, top));
   const belongs = ([sid, s]) => marked.has(sid) || Boolean(s?.lanes?.[top]);
-  const mainSessions = Object.fromEntries(Object.entries(main.sessions ?? {}).filter(belongs));
+  const mainSessions = Object.fromEntries(Object.entries(main?.sessions ?? {}).filter(belongs));
+  // HU-6043: a marked session with no entry here may keep its record in another worktree's file.
+  const missing = [...marked].filter((sid) => !own?.sessions?.[sid]);
+  const others = missing.length ? sessionsOfOtherWorktrees(top, mainTop, missing, mainSessions) : { sessions: {}, records: [] };
+  const joined = { ...mainSessions, ...others.sessions };
+  const records = others.records.length ? { records: others.records } : {};
   // KJC-BUG-0552: kj code's coder writes the lane's own state and the orchestrator that entered the
   // lane is recorded in the main tree: both are this lane's sessions. The lane's own entry wins.
-  if (own) return { ...own, sessions: { ...mainSessions, ...own.sessions } };
-  return { ...main, sessions: mainSessions };
+  if (own) return { ...own, ...records, sessions: { ...joined, ...own.sessions } };
+  if (!main && !others.records.length) return own;
+  return { ...main, ...records, sessions: joined };
+}
+
+/** Entries of the `wanted` sessions kept in the other worktrees' files; the latest `at` wins (also over `known`). */
+function sessionsOfOtherWorktrees(top, mainTop, wanted, known) {
+  const skip = new Set([top, mainTop]);
+  const listed = git(top, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "));
+  const sessions = {};
+  const records = new Set();
+  for (const dir of listed.map((l) => l.slice(9)).filter((d) => !skip.has(d))) {
+    const file = path.join(dir, ...STATE_PARTS);
+    const found = readJson(file)?.sessions ?? {};
+    for (const sid of wanted.filter((w) => found[w])) {
+      const best = sessions[sid] ?? known[sid];
+      if (best && (best.at ?? 0) >= (found[sid].at ?? 0)) continue;
+      sessions[sid] = found[sid];
+      records.add(file);
+    }
+  }
+  return { sessions, records: [...records] };
 }
 
 /**
