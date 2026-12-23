@@ -17,7 +17,7 @@ describe('figureParts', () => {
   it('names the bones the stage poses, each under its parent, at its rest place', () => {
     const figure = createAgentFigure(look);
     const { bones } = figureParts(figure);
-    expect(bones.map((b) => b.name)).toEqual(BONES);
+    expect(bones.map((b) => b.name).toSorted()).toEqual([...BONES, 'legL', 'legR'].toSorted());
     const byName = Object.fromEntries(bones.map((b) => [b.name, b]));
     expect(byName.hover.parent).toBeNull();
     expect(byName.head.parent).toBe('hover');

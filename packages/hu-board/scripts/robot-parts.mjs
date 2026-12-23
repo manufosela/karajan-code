@@ -33,9 +33,10 @@ function boneObjects(robot) {
   const arm = (side, a) => [
     [`arm${side}`, a.pivot, 'hover'], [`arm${side}Swing`, a.swing, `arm${side}`], [`arm${side}Hand`, a.hand, `arm${side}Swing`],
   ];
+  const legs = robot.legL ? [['legL', robot.legL, 'hover'], ['legR', robot.legR, 'hover']] : [];
   return [
     ['hover', robot.hover, null], ['head', robot.head, 'hover'], ['eyes', robot.eyes, 'head'],
-    ...arm('L', robot.armL), ...arm('R', robot.armR),
+    ...arm('L', robot.armL), ...arm('R', robot.armR), ...legs,
   ];
 }
 

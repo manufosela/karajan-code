@@ -15,15 +15,22 @@ const SIDEWAYS = [0, 0, Math.PI / 2]; // a disc on the side, or a mouth lying do
 
 const paintOf = (color) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.2 });
 
-/** One foot of rubber and paint, a steel shin and a rubber knee, on each side. */
-function buildLegs(m) {
-  return [-FIGURE.legs.apart, FIGURE.legs.apart].flatMap((x) => [
-    mesh(new THREE.BoxGeometry(0.4, 0.08, 0.62), m.rubber, [x, 0.04, 0.09]),
-    mesh(box(0.36, 0.2, 0.54, 2, 0.09), m.paint, [x, 0.17, 0.08]),
-    mesh(box(0.37, 0.09, 0.16, 1, 0.04), m.trim, [x, 0.13, 0.3]),
-    mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.2, 10, 1, true), m.metal, [x, 0.33, 0]),
-    mesh(new THREE.CylinderGeometry(0.15, 0.13, 0.08, 12), m.rubber, [x, 0.4, 0]),
-  ]);
+/**
+ * One leg, a group at its side under the hover: a foot of rubber and paint, a steel shin and a rubber
+ * knee. KJC-TSK-2039: `step` moves the whole group to walk. Its top (y 0.44, lifted 0.14 at most) stays
+ * inside the rubber waist, which starts at FIGURE.body.bottom, so nothing opens.
+ */
+function buildLeg(x, m) {
+  const leg = new THREE.Group();
+  leg.position.x = x;
+  leg.add(
+    mesh(new THREE.BoxGeometry(0.4, 0.08, 0.62), m.rubber, [0, 0.04, 0.09]),
+    mesh(box(0.36, 0.2, 0.54, 2, 0.09), m.paint, [0, 0.17, 0.08]),
+    mesh(box(0.37, 0.09, 0.16, 1, 0.04), m.trim, [0, 0.13, 0.3]),
+    mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.2, 10, 1, true), m.metal, [0, 0.33, 0]),
+    mesh(new THREE.CylinderGeometry(0.15, 0.13, 0.08, 12), m.rubber, [0, 0.4, 0]),
+  );
+  return leg;
 }
 
 // The torso's outline as (radius, height): a waist that swells into the chest and closes at the neck.
@@ -123,11 +130,18 @@ export function createAgentFigure({ color, name }) {
   const joints = { shell: m.paint, trim: m.trim, finger: m.trim, joint: m.metal, rubber: m.rubber };
   const armL = buildArm(-1, FIGURE.shoulder, joints);
   const armR = buildArm(1, FIGURE.shoulder, joints);
-  hover.add(...buildLegs(m), ...buildBody(m), head, armL.pivot, armR.pivot);
+  const legL = buildLeg(-FIGURE.legs.apart, m);
+  const legR = buildLeg(FIGURE.legs.apart, m);
+  hover.add(legL, legR, ...buildBody(m), head, armL.pivot, armR.pivot);
   hover.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   const lit = new THREE.Color(EYES_LIT);
   return {
-    root, hover, head, eyes, armL, armR,
+    root, hover, head, eyes, armL, armR, legL, legR,
+    /** KJC-TSK-2039: puts a leg `forward` (z) and `lift` (y) from its rest place. */
+    step(which, forward, lift) {
+      const leg = which === 'L' ? legL : legR;
+      leg.position.set(leg.position.x, lift, forward);
+    },
     setGlow(level) {
       m.glow.emissiveIntensity = 1.6 * level;
       m.glow.color.setScalar(0).lerp(lit, Math.min(1, level));
