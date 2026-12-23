@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **`kj worktree prune` keeps the branch of a card in progress**: a branch just cut from the base has no commits of its own, so prune took it for merged and deleted it. It now looks its card up on the board and keeps the branch, or the idle lane, saying why; it also keeps it when the board cannot be read (#6032).
 - **`kj test --task-file` on a first run**: its text now reaches the tester as a note after the card and its criteria. Before, it was ignored in silence without `--retry`. A file that cannot be read is refused before the tester starts (#6006).
 - **A wrong contract can be swapped in one step**: `kj test --retry --drop` can name every file of the contract when `--task-file` says what the new tests must cover. A contract file the tester deletes without `--drop` is now refused by its name, with the way to let it go (#5986).
 - **A renamed test no longer blocks its card**: when the base brings its own file at the path of a tester's test, rename yours without editing it, and `kj code` (with or without `--retry`) and `kj test --retry` follow it. They do so only when exactly one other test file holds the recorded content (#5985).

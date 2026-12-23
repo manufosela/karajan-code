@@ -11,6 +11,30 @@ import { pinGhIdentity } from "./gh-identity.js";
 import { listWithCache } from "./team-board-cache.js";
 import { boardKey } from "./board-key.js";
 
+export const REF_SEPARATOR = " · "; // external_ref joins a tracker card and an issue (src/commands/hu.js)
+const refsOf = (ref) => String(ref ?? "").split(REF_SEPARATOR).filter(Boolean);
+
+/** Every HU of the project's plans as `{id, refs, status}`. */
+export async function planCards(projectDir) {
+  const plans = await Promise.all((await listPlans(projectDir)).map((m) => loadPlan(projectDir, m.planId)));
+  return plans.flatMap((p) => (p?.hus ?? []).map((h) => ({ id: h.id, refs: refsOf(h.external_ref), status: h.status })));
+}
+
+/** HU-6032: the cards of the board the project uses, as `{id, refs, status}`; throws when the board was not read (a stale local copy is not). */
+export async function listBoardCards(projectDir, deps = {}) {
+  const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);
+  const cards = await planCards(projectDir);
+  if (board.backend === "local") return cards;
+  const manager = deps.manager ?? await loadManager(board, { projectDir, board: { listHus: deps.listTeamHus } });
+  (deps.pinGhIdentity ?? pinGhIdentity)({ projectDir });
+  const { rows, source, updatedAt } = await (deps.cache?.list ?? listWithCache)({ projectDir, file: boardKey(board).cacheFile, list: manager.list });
+  if (source === "cache") throw new Error(`the board could not be reached; only its local copy of ${updatedAt ?? "an unknown date"} is available`);
+  const shared = rows.map((h) => ({ id: h.short_id, refs: refsOf(h.ref), status: h.status }));
+  // The plans' mirror of the shared board can be stale: a shared card wins over a plan's card with its id.
+  const sharedIds = new Set(shared.map((c) => c.id?.toUpperCase()).filter(Boolean));
+  return [...shared, ...cards.filter((c) => !sharedIds.has(c.id?.toUpperCase()))];
+}
+
 export async function findBoardHu(projectDir, ref, deps = {}) {
   const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);
   // The id format is the manager's.
