@@ -30,7 +30,7 @@ describe("kj.config.local.yml", () => {
   });
 
   it("wins field by field over the project config, which wins over the global one", async () => {
-    await write(".karajan/kj.config.yml", "roles:\n  coder:\n    provider: gemini\n  reviewer:\n    provider: claude\n");
+    await write(".karajan/kj.config.yml", "roles:\n  coder:\n    provider: qwen\n  reviewer:\n    provider: claude\n");
     await write(".karajan/kj.config.local.yml", "roles:\n  coder:\n    provider: codex\n");
     const { config } = await loadConfig(tmpDir);
     expect(config.roles.coder.provider).toBe("codex");
@@ -38,8 +38,8 @@ describe("kj.config.local.yml", () => {
   });
 
   it("works without a project config, and changes nothing when absent", async () => {
-    await write(".karajan/kj.config.local.yml", "roles:\n  reviewer:\n    provider: gemini\n");
-    expect((await loadConfig(tmpDir)).config.roles.reviewer.provider).toBe("gemini");
+    await write(".karajan/kj.config.local.yml", "roles:\n  reviewer:\n    provider: qwen\n");
+    expect((await loadConfig(tmpDir)).config.roles.reviewer.provider).toBe("qwen");
     await fs.rm(path.join(tmpDir, ".karajan", "kj.config.local.yml"));
     expect((await loadConfig(tmpDir)).config.roles.reviewer.provider).toBe("codex");
   });

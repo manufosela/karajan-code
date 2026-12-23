@@ -60,7 +60,7 @@ export function isModelCompatible(agent, model) {
 }
 
 // Roles that inherit provider/model from the coder when not explicitly configured
-const CODER_INHERITED_ROLES = new Set([
+export const CODER_INHERITED_ROLES = new Set([
   "planner", "refactorer", "solomon", "researcher", "security",
   "impeccable", "triage", "discover", "architect", "audit",
   "hu_reviewer", "hu-reviewer",

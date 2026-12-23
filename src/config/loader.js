@@ -22,6 +22,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import yaml from "js-yaml";
+import { migrateAndAnnounce } from "./retired-agents.js";
 import { ensureDir, exists } from "../utils/fs.js";
 import { getKarajanHome } from "../utils/paths.js";
 import { safeParseConfig, formatConfigIssues } from "./schema.js";
@@ -166,6 +167,10 @@ export async function loadConfig(projectDir) {
   if (localConfig) {
     merged = mergeDeep(merged, localConfig);
   }
+
+  // mergeDeep shares nested objects with DEFAULTS: the migration works on a copy of its own
+  merged = structuredClone(merged);
+  migrateAndAnnounce(merged); // HU-6020: the retired Gemini CLI runs on agy
 
   if (projectPricing) {
     merged.budget = mergeDeep(merged.budget || {}, { pricing: projectPricing });
