@@ -18,7 +18,7 @@ const BONES = ['hover', 'head', 'eyes', 'armL', 'armLSwing', 'armLHand', 'armR',
 const KINDS = {
   robot: {
     noun: 'robot',
-    roles: ['white', 'grey', 'frame', 'visor', 'glow', 'accent', 'bow'],
+    roles: ['white', 'grey', 'frame', 'visor', 'glow', 'accent', 'bow', 'rubber'],
     materials: ['accent', 'bow', 'glow'],
     program: 'kj-stage-rigged-robot-roles',
   },

@@ -6,6 +6,7 @@ import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vite
 import { readFileSync } from 'node:fs';
 
 import { createRobot } from '../public/stage/cast/robot.js';
+import { createKarajanRobot } from '../assets/robot/karajan-robot.mjs';
 import { createRiggedRobot, parseRiggedRobot } from '../public/stage/board-only/rigged-robot.js';
 import { makeRobot, useRobotMaker } from '../public/stage/robot-maker.js';
 // The same module the stage's bare `three` resolves to (vitest.config.js aliases it).
@@ -72,7 +73,7 @@ describe('the rigged robot', () => {
 
   it('holds its hands and head where the cast robot does, at rest and posed', () => {
     const rigged = createRiggedRobot(template, conductor);
-    const cast = createRobot(conductor);
+    const cast = createKarajanRobot(conductor);
     for (const [arm, spread, forward] of [['L', 0, 0], ['L', 1.2, 0.5], ['R', 2.4, -0.3]]) {
       rigged.pose(arm, spread, forward);
       cast.pose(arm, spread, forward);
@@ -121,7 +122,7 @@ describe('the rigged robot', () => {
 
   it('draws in about a third of the calls of the cast robot, every mesh casting a shadow but the floor disc', () => {
     const rigged = meshes(createRiggedRobot(template, conductor).root);
-    const cast = meshes(createRobot(conductor).root);
+    const cast = meshes(createKarajanRobot(conductor).root);
     expect(rigged.length * 2.5).toBeLessThan(cast.length);
     expect(rigged.filter((m) => m.isSkinnedMesh).every((m) => m.castShadow)).toBe(true);
   });
@@ -138,12 +139,13 @@ describe('the robot maker', () => {
     expect(maker).toHaveBeenCalledWith(conductor);
   });
 
-  it('is what the crew, the costumed pieces and the plumbers build their robots with', () => {
-    for (const file of ['crew.js', 'costumed-piece.js', 'plumber.js']) {
+  it('is what the crew, the costumed pieces, the plumbers and the legend build their robots with', () => {
+    for (const file of ['crew.js', 'costumed-piece.js', 'plumber.js', 'legend-portraits.js']) {
       const source = read(`../public/stage/${file}`);
       expect(source, file).toMatch(/makeRobot\(/);
       expect(source, file).not.toMatch(/createRobot\(/);
     }
+    expect(read('../public/stage/legend-portraits.js')).toMatch(/import\s*\{[^}]*\bmakeRobot\b[^}]*\}\s*from\s*['"]\.\/robot-maker\.js['"]/);
   });
 
   it('is swapped by the board alone, behind ?rig=1, loading the rig by a dynamic import', () => {

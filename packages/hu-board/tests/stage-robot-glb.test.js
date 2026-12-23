@@ -5,14 +5,15 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import { readFileSync, statSync } from 'node:fs';
 
-import { createRobot } from '../public/stage/cast/robot.js';
+import { createKarajanRobot } from '../assets/robot/karajan-robot.mjs';
 import { robotParts } from '../scripts/robot-parts.mjs';
+import { parseRiggedRobot } from '../public/stage/board-only/rigged-robot.js';
 // The same module the stage's bare `three` resolves to (vitest.config.js aliases it).
 import * as THREE from '../public/stage/three-stage.min.js';
 
 const GLB = new URL('../public/stage/board-only/robot.glb', import.meta.url);
 const look = { accent: 0x34e07f, bow: 0xeef1f6, name: 'Karajan Code' };
-const expected = robotParts(createRobot(look));
+const expected = robotParts(createKarajanRobot(look));
 
 let scene;
 beforeAll(async () => {
@@ -58,6 +59,16 @@ describe('the pilot robot glb', () => {
     }
   });
 
+  it('keeps the parsed body above the floor at rest', async () => {
+    const bytes = readFileSync(GLB);
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const template = await parseRiggedRobot(buffer);
+    template.updateMatrixWorld(true);
+    const body = template.getObjectByName('body');
+    expect(body?.isSkinnedMesh).toBe(true);
+    expect(new THREE.Box3().setFromObject(body, true).min.y).toBeGreaterThan(0);
+  });
+
   it('keeps the looks of the cast: colours, clearcoat and the glow', () => {
     const material = (name) => found((o) => o.isSkinnedMesh && o.material.name === name)[0].material;
     const close = (color, hex) => {
@@ -76,8 +87,8 @@ describe('the pilot robot glb', () => {
   });
 
   it('is small and built by the build script with a pinned bpy', () => {
-    // The cast's robot has about 18k vertices (the helmet and the torso are fine spheres and lathes).
-    expect(statSync(GLB).size).toBeLessThan(1_200_000);
+    // The mechanically detailed robot must fit in a GLB smaller than 800 kB.
+    expect(statSync(GLB).size).toBeLessThan(800_000);
     const script = readFileSync(new URL('../scripts/build-robot.sh', import.meta.url), 'utf8');
     expect(script).toContain('bpy==5.0.1');
     expect(script).toContain('robot-parts.mjs');

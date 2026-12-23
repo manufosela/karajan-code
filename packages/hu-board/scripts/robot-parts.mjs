@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 
 import { createContactShadow } from '../public/stage/cast/props.js';
-import { createRobot } from '../public/stage/cast/robot.js';
+import { createKarajanRobot } from '../assets/robot/karajan-robot.mjs';
 import { createAgentFigure } from '../public/stage/agent-figure.js';
 
 const CONDUCTOR = { accent: 0x34e07f, bow: 0xeef1f6, name: 'Karajan Code' };
@@ -43,11 +43,17 @@ function relativeTo(frame, object) {
   return new THREE.Matrix4().copy(frame.matrixWorld).invert().multiply(object.matrixWorld);
 }
 
-/** Which role each material object plays, read from the robot's structure, never from its colour. */
+/**
+ * Which role each material object plays, read from the robot's structure, never from its colour: the body's
+ * meshes hang from the hover in the order assets/robot/karajan-robot.mjs builds them (the shell first, the
+ * first brace's tube sixth and its steel buckle seventh, the bow tie's knot and the neck's bellows last), and
+ * the head's third child is its frame, the fourth its visor.
+ */
 function robotRoles(robot) {
-  const torso = robot.hover.children[0].children;
-  const [, frame, visor] = robot.head.children;
-  const named = { white: torso[0], grey: torso[1], accent: torso[2], bow: torso.at(-1), frame, visor, glow: robot.eyes.children[0] };
+  const body = robot.hover.children.filter((o) => o.isMesh);
+  const [bow, rubber] = body.slice(-2);
+  const [, , frame, visor] = robot.head.children;
+  const named = { white: body[0], grey: body[6], accent: body[5], bow, rubber, frame, visor, glow: robot.eyes.children[0] };
   return rolesOf(named);
 }
 
@@ -115,7 +121,7 @@ function buildParts(robot, roles) {
   return { bones, parts, materials };
 }
 
-/** @param {ReturnType<typeof createRobot>} robot */
+/** @param {ReturnType<typeof createKarajanRobot>} robot */
 export function robotParts(robot) {
   return buildParts(robot, robotRoles(robot));
 }
@@ -128,7 +134,7 @@ export function figureParts(figure) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [, , out, kind = 'robot'] = process.argv;
   const builders = {
-    robot: () => robotParts(createRobot(CONDUCTOR)),
+    robot: () => robotParts(createKarajanRobot(CONDUCTOR)),
     figure: () => figureParts(createAgentFigure({ color: 0xd97757, name: 'agent' })),
   };
   if (!out || !builders[kind]) throw new Error('usage: node --import ./scripts/three-alias.mjs scripts/robot-parts.mjs <out.json> [robot|figure]');

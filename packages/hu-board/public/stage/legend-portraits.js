@@ -4,8 +4,7 @@
 import * as THREE from 'three';
 import { robotFor } from './agents-floor.js';
 import { dress } from './attire.js';
-import { createRobot } from './cast/robot.js';
-import { makeFigure } from './robot-maker.js';
+import { makeFigure, makeRobot } from './robot-maker.js';
 import { accentOf } from './agent-colours.js';
 import { createStand } from './cast/stand.js';
 import { LOOKS, ROBOTS, pieceFor } from './crew.js';
@@ -48,11 +47,11 @@ function wardrobeOf(models) {
   return row;
 }
 
-/** A crew robot; KJC-TSK-1641: the plumber is built by its own. */
+/** A crew robot, the floor's (makeRobot); KJC-TSK-1641: the plumber is built by its own. */
 function crewOf(id) {
   if (id === 'plumber') return turned(createPlumber().root);
   if (id === 'coffee') return turned(createCoffeeCart().root); // KJC-TSK-1663
-  return turned(createRobot(ROBOTS.find(([key]) => key === id)[1]).root);
+  return turned(makeRobot(ROBOTS.find(([key]) => key === id)[1]).root);
 }
 function pieceOf(id) {
   const piece = pieceFor(id, STATIONS.indexOf(id));
