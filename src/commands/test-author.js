@@ -29,13 +29,14 @@ import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cycleTest, rulingNote } from "../hu/card-cycle-steps.js";
+import { taskTypeOf } from "../hu/card-task-type.js";
 
 const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a file name is never interpolated
   const r = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, timeout: 5 * 60 * 1000, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const spawnError = r.error ? `\n${r.error.message}` : "";
   return { exitCode: r.status, errorCode: r.error?.code, output: `${r.stdout ?? ""}${r.stderr ?? ""}${spawnError}` };
 };
-const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, resolveRagContext, pinnedCommands, runTestFiles, takeCard };
+const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, resolveRagContext, pinnedCommands, runTestFiles, takeCard, taskTypeOf };
 const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
 const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "Tests", "__tests__", "spec"].includes(dir) || dir.startsWith("androidTest") || /\.Tests?$/.test(dir)) || isTestName(path.split("/").at(-1));
 
@@ -48,6 +49,10 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const projectDir = config?.projectDir || process.cwd();
   const card = await d.resolveCardContext({ projectDir, ref: flags.card || null });
   if (!/^[\w-]+$/.test(card?.huId ?? "")) return refuse(logger, `not a card id kj can name a file after: ${card?.huId}`);
+  // HU-6014: only an add-tests card may record tests that already pass. Its type as kj next reads it (taskTypeOf): a board
+  // card's comes in its context, an external ref's from the plan that holds it.
+  const taskType = card.external ? await d.taskTypeOf(projectDir, card.huId) : card.task_type;
+  d.allowGreen = taskType === "add-tests";
   const drop = [...new Set([flags.drop ?? []].flat())]; // HU-5916: one path, or the several of a repeated --drop; HU-5986: each path counts once
   if (drop.length && !flags.retry) return refuse(logger, "--drop only works with --retry: it drops a contract file that moves to another card");
   // HU-5985: a retry follows a pure rename of the contract's tests before the card's state is read; a dropped path is leaving it.
@@ -73,7 +78,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   try {
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
-    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card, tester, logger, deps: d, findings: prior?.findings, orchestratorNote: first.text, notebook, packages: guard.section, projectDir, base })));
+    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, logger, deps: d, findings: prior?.findings, orchestratorNote: first.text, notebook, packages: guard.section, projectDir, base })));
     const { result, violation } = run;
     const ranBy = result?.provider ?? tester.provider; // no result: the tester threw, and the violation tells its error
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who ran, a backup with its own model, also when kj refuses its work
@@ -263,7 +268,10 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     if (red.error) return red;
     statuses.push(red.status);
   }
-  return { status: statuses.every((s) => s === "verified") ? "verified" : "unverified" };
+  // HU-6014: unverified when a runner could not tell; green only when every runner's files pass (an add-tests card's tests:
+  // only it gets green); else verified: a runner saw a red, failing tests the card's code still owes, whatever passes beside them
+  if (statuses.includes("unverified")) return { status: "unverified" };
+  return { status: statuses.length > 0 && statuses.every((status) => status === "green") ? "green" : "verified" };
 }
 async function checkRedIn({ projectDir, cwd, boundary, paths, ownVitest, logger, deps }) { // one runner's run over the files it runs, from cwd; a module the tests import and the card creates must be in boundary, the project's root (HU-5620)
   const dir = fs.mkdtempSync(join(os.tmpdir(), "kj-red-check-"));
@@ -282,12 +290,22 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownVitest, logger,
     if (offline.length) unverified(logger, "no Android device or emulator is connected, so the instrumented tests did not run");
     const files = paths.filter((path) => !offline.includes(path));
     if (!files.length) return { status: "unverified" };
-    const { verdict, reason } = classify({ runner: runner.name, exitCode, report, files, root: cwd, boundary, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks });
+    // HU-6014: an add-tests card's green is read from the report, file by file, for every runner: a file that never ran is never green
+    const judge = (only) => classify({ runner: runner.name, exitCode, report, files: only, root: cwd, boundary, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: deps.allowGreen });
+    const { verdict, reason } = judge(files);
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
+    if (verdict === "green" && deps.allowGreen) return offline.length ? { status: "unverified" } : addTestsRun(logger, files.map((file) => judge([file])), exitCode); // HU-6014: an add-tests card's tests may pin code that already works; one that never ran tells nothing
     logger.error(lastLines(output));
     return { error: verdict === "green" ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}` };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+/** HU-6014: an add-tests card's run that classify calls green (a file passes, none errs), told file by file: green only when
+ * every file passes; a file that fails beside them is a red, tests the card's code still owes; one kj cannot tell leaves it unverified. */
+function addTestsRun(logger, verdicts, exitCode) { // green needs a successful exit too: a file nobody asked for may have failed
+  if (verdicts.every((v) => v.verdict === "green")) return exitCode === 0 ? { status: "green" } : unverified(logger, `the runner exited unsuccessfully (exit ${exitCode}) although the requested files pass`);
+  const untold = verdicts.find((v) => v.verdict !== "green" && v.verdict !== "red");
+  return untold ? unverified(logger, untold.reason) : { status: "verified" };
 }
 function noRunner(paths, has, list) {
   if (paths.every((p) => p.endsWith(".swift")) && !has("Package.swift")) return "an Xcode project needs macOS and xcodebuild, which kj does not run yet";
@@ -336,13 +354,16 @@ const readReport = (file, runner) => { // pytest's and phpunit's are XML text, d
 };
 const readPython = (dir) => ["pyproject.toml", "requirements.txt", "requirements-dev.txt", "setup.cfg"].map((f) => readText(join(dir, f))).join("\n");
 
+const redNote = ({ red, card }) => ({ // HU-6014: an add-tests card's tests that already pass go to the review, not to kj code
+  verified: `checked that they fail before kj code --card ${card}`,
+  green: "checked that they pass on the current code, as an add-tests card's may: their review comes next (kj next)",
+}[red] ?? `not yet checked that they fail: run them before kj code --card ${card}`);
 function record({ projectDir, logger, manifest, backupOf }) {
   const file = contractFile(projectDir, manifest.card);
   fs.mkdirSync(dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
-  const state = manifest.red === "verified" ? "checked that they fail" : "not yet checked that they fail: run them";
   const why = backupOf ? `, the backup of ${backupOf}, which hit its quota or rate limit` : "";
-  logger.info(`Tests written by ${manifest.ranBy} (${manifest.tester.source}${why}): ${manifest.files.length} file(s), ${state} before kj code --card ${manifest.card} (the coder may not change them).`);
+  logger.info(`Tests written by ${manifest.ranBy} (${manifest.tester.source}${why}): ${manifest.files.length} file(s), ${redNote(manifest)} (the coder may not change them).`);
   return { ok: true, ...manifest };
 }
 

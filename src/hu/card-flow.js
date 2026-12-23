@@ -6,6 +6,7 @@ import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js"
 import { diffHash, isSolomonApproval, loadVerdict } from "../review/verdict-store.js";
 import { SOLOMON_AFTER_REJECTIONS, branchOf, currentLoop } from "../review/correction-rounds.js";
 import { reviewRecords } from "../review/review-events.js";
+import { taskTypeOf } from "./card-task-type.js";
 
 export const CARD_STATES = Object.freeze([
   "new", "tests_written", "red_checked", "code_written", "rejected_1", "rejected_2", "rejected_3",
@@ -70,26 +71,39 @@ function verdictState(verdict, rejections) {
 const contractState = (contract, driftedFiles) =>
   (contract?.red === "verified" && !driftedFiles.length ? "red_checked" : "tests_written");
 
-function dirtyState({ contract, driftedFiles, changedFiles, unreviewedFiles, verdict, rejections, commitsAhead }) {
+// HU-6014: an add-tests card whose diff (its commits and the tree) holds only the tester's tests is judged on its contract
+// alone, commits ahead or not: tests that pass on the current code (red "green") and kept their hashes go to review.
+// With code in that diff it follows the normal flow, which needs a verified red first. Null: the normal rules decide.
+function addTestsState({ contract, driftedFiles, codeChanged }) {
+  if (!contract) return null;
+  if (codeChanged) return contract.red === "verified" ? null : "tests_written";
+  return contract.red === "green" && !driftedFiles.length ? "code_written" : contractState(contract, driftedFiles);
+}
+
+function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, unreviewedFiles, verdict, rejections, commitsAhead, taskType }) {
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
   if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
   if (rejections >= SOLOMON_AFTER_REJECTIONS) return "rejected_3";
   const tests = new Set((contract?.files ?? []).map((f) => f.path));
-  const codeChanged = changedFiles.some((file) => !tests.has(file));
-  return codeChanged || commitsAhead > 0 || !contract ? "code_written" : contractState(contract, driftedFiles);
+  const isCode = (file) => !tests.has(file);
+  // HU-6014: code the card's commits already made counts too, so a later test-only commit cannot skip the red it needs.
+  const addTests = taskType === "add-tests" ? addTestsState({ contract, driftedFiles, codeChanged: (branchFiles ?? changedFiles).some(isCode) }) : null;
+  return addTests ?? (changedFiles.some(isCode) || commitsAhead > 0 || !contract ? "code_written" : contractState(contract, driftedFiles));
 }
 
 /**
  * The card's state from its recorded evidence: the test contract and its drifted files, the files changed in the tree
  * (kj's own state aside), the files of that work beyond the staged diff (unreviewedFiles), the verdict of the staged
- * diff, the rejections in the branch's open review loop, the commits ahead of base and the PR.
+ * diff, the rejections in the branch's open review loop, the commits ahead of base and the PR. HU-6014: the card's task
+ * type and the files of its whole diff since base, its commits and the tree (branchFiles; left out, the tree's files).
  */
 export function deriveCardState({
-  contract = null, driftedFiles = [], changedFiles = [], unreviewedFiles = [], verdict = null, rejections = 0, commitsAhead = 0, pr = null,
+  contract = null, driftedFiles = [], changedFiles = [], branchFiles = null, unreviewedFiles = [], verdict = null, rejections = 0,
+  commitsAhead = 0, pr = null, taskType = null,
 } = {}) {
   if (pr?.state === "merged") return "merged";
   if (changedFiles.length) {
-    return dirtyState({ contract, driftedFiles, changedFiles, unreviewedFiles, verdict, rejections, commitsAhead });
+    return dirtyState({ contract, driftedFiles, changedFiles, branchFiles, unreviewedFiles, verdict, rejections, commitsAhead, taskType });
   }
   if (pr?.state === "open") return "pr_open";
   if (commitsAhead > 0) return "committed";
@@ -115,6 +129,12 @@ function commitsAheadOf(projectDir, base) {
   return Number(git(projectDir, ["rev-list", "--count", `${ref}..HEAD`]).trim());
 }
 
+// HU-6014: the files of the card's whole diff, from where its branch left base to the tree (kj's own state aside).
+function branchPaths(projectDir, base) {
+  const from = git(projectDir, ["merge-base", countingRef(projectDir, base), "HEAD"]).trim();
+  return treeChanges(projectDir, from).map((c) => c.path);
+}
+
 async function stagedVerdict(projectDir) {
   const staged = git(projectDir, ["diff", "--cached"]);
   return staged.trim() ? loadVerdict(projectDir, diffHash(staged)) : null;
@@ -131,20 +151,29 @@ function unreviewedPaths(projectDir, contract, driftedFiles) {
   return unstagedPaths(projectDir).filter((p) => staged.has(p) || !recorded.has(p));
 }
 
-/** The card's state read from what kj recorded in projectDir; reads only, writes nothing. The PR state comes from the caller. */
+/**
+ * The card's state read from what kj recorded in projectDir and, for its task type, from the board that holds the card
+ * (HU-6014): it writes only the local copy of a shared board it reads (team-board-cache.js). The PR state comes from the caller.
+ */
 export async function cardState({ projectDir, cardId, base = "main", pr = null }) {
   const branch = await branchOf(projectDir);
   const loop = branch ? currentLoop(await reviewRecords(projectDir), { branch }) : [];
   const contract = readContract(projectDir, cardId);
   const driftedFiles = contract ? contractDrift(projectDir, contract) : [];
+  const changedFiles = treeChanges(projectDir, "HEAD").map((c) => c.path);
+  const commitsAhead = commitsAheadOf(projectDir, base);
+  // The task type only judges a changed tree with a tester contract: the board is read for that alone.
+  const taskType = contract && changedFiles.length ? await taskTypeOf(projectDir, cardId) : null;
   return deriveCardState({
     contract,
     driftedFiles,
-    changedFiles: treeChanges(projectDir, "HEAD").map((c) => c.path),
+    changedFiles,
+    branchFiles: taskType === "add-tests" && commitsAhead > 0 ? branchPaths(projectDir, base) : changedFiles,
     unreviewedFiles: unreviewedPaths(projectDir, contract, driftedFiles),
     verdict: await stagedVerdict(projectDir),
     rejections: loop.length,
-    commitsAhead: commitsAheadOf(projectDir, base),
+    commitsAhead,
     pr,
+    taskType,
   });
 }

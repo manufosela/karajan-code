@@ -12,12 +12,9 @@
  * and says so: the coder learns the card exists and where to ask for it,
  * instead of receiving a silently empty context.
  */
-import { findBoardHu } from "../hu/board-lookup.js";
+import { HU_BOARD_ID, findBoardHu } from "../hu/board-lookup.js";
 import { tierOfHu } from "../hu/hu-tier.js";
 import { normaliseAcceptanceTests } from "../plan/plan-schema.js";
-
-/** Ids minted by the HU Board; anything else belongs to an external board. */
-const LOCAL_HU = /^HU-/i;
 
 const externalSection = (ref) =>
   [
@@ -48,7 +45,7 @@ const localSection = (hu) => {
 export async function resolveCardContext({ projectDir, ref, local = false, deps = {} }) {
   if (!ref?.trim()) return null;
   const id = ref.trim();
-  if (!local && !LOCAL_HU.test(id)) {
+  if (!local && !HU_BOARD_ID.test(id)) {
     return { huId: id, title: null, section: externalSection(id), acceptanceTests: null, external: true };
   }
   // A missing local HU is an error, never an empty context: the caller asked
@@ -58,6 +55,7 @@ export async function resolveCardContext({ projectDir, ref, local = false, deps 
   return {
     huId: idOf(hu),
     title: hu.title,
+    task_type: hu.task_type ?? null,
     section: localSection(hu),
     acceptanceTests: criteria ? [{ type: "gherkin", content: criteria }] : null,
     // HU-5497: the card's own acceptance tests (kj hu add --tests), apart from its criteria: Solomon reads both.
