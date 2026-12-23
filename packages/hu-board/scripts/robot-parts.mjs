@@ -51,10 +51,15 @@ function robotRoles(robot) {
   return rolesOf(named);
 }
 
-/** The agent figure's four roles, read from its structure: the head's box, its screen, an eye, a shoulder ball. */
+/**
+ * The agent figure's eight roles, read from its structure: the head's box, its bezel and its screen, an eye,
+ * the antenna's light, and from the left arm its steel shoulder, rubber elbow and trim ring.
+ */
 function figureRoles(figure) {
-  const [box, screen] = figure.head.children;
-  return rolesOf({ paint: box, dark: screen, glow: figure.eyes.children[0], trim: figure.armL.swing.children[0] });
+  const [box, frame, screen] = figure.head.children;
+  const [metal, , , rubber, , trim] = figure.armL.swing.children;
+  const led = figure.head.children.at(-3); // the antenna's tip, just before the eyes and the mouth
+  return rolesOf({ paint: box, frame, dark: screen, glow: figure.eyes.children[0], metal, rubber, trim, led });
 }
 
 function rolesOf(named) {

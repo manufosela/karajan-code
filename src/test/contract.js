@@ -70,6 +70,42 @@ export function contractDrift(projectDir, contract) {
   }).map((f) => String(f.path));
 }
 
+const sha256Of = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+// A rename target is a regular file: a tracked link or a submodule under a test directory never is one, so it is never read.
+const isRegularFile = (file) => fs.lstatSync(file).isFile();
+
+// The one target of every drifted entry, none shared; null when any has none or several, or two share one.
+const uniqueTargets = (drifted, candidates) => {
+  const targets = drifted.map(({ sha256 }) => candidates.filter((c) => c.sha256 === sha256));
+  if (targets.some((found) => found.length !== 1)) return null;
+  const paths = targets.map(([found]) => found.path);
+  return new Set(paths).size === paths.length ? paths : null;
+};
+
+/** HU-5985: the contract's drifted files whose recorded bytes now live, whole, in exactly one test file of the tree outside the
+ * contract follow it, all or nothing: the contract is rewritten with the new paths, the file at the old path is never touched.
+ * Paths in `leaving` (kj test --retry --drop) are out of the search and of the rule. Logs and returns the followed { from, to }. */
+export function followContractRenames(projectDir, cardId, { leaving = [], logger }) {
+  const contract = readContract(projectDir, cardId);
+  if (!contract) return [];
+  const staying = contract.files.filter((f) => !leaving.includes(f.path));
+  const driftedPaths = new Set(contractDrift(projectDir, { ...contract, files: staying }));
+  if (!driftedPaths.size) return [];
+  const drifted = staying.filter((f) => driftedPaths.has(String(f.path)));
+  const recorded = new Set(contract.files.map((f) => f.path));
+  const candidates = testFiles(workingTreeFiles(projectDir), contract)
+    .filter((path) => !recorded.has(path) && isRegularFile(join(projectDir, path)))
+    .map((path) => ({ path, sha256: sha256Of(join(projectDir, path)) }));
+  const targets = uniqueTargets(drifted, candidates);
+  if (!targets) return [];
+  const moved = new Map(drifted.map((f, i) => [f, targets[i]]));
+  const files = contract.files.map((f) => (moved.has(f) ? { ...f, path: moved.get(f) } : f));
+  fs.writeFileSync(contractFile(projectDir, cardId), `${JSON.stringify({ ...contract, files }, null, 2)}\n`);
+  const followed = drifted.map((f, i) => ({ from: String(f.path), to: targets[i] }));
+  for (const { from, to } of followed) logger.info(`The tester's contract follows a renamed test: ${from} -> ${to}`);
+  return followed;
+}
+
 /** The coder prompt's section naming the tests it must make pass and never touch. */
 export function contractSection(contract) {
   const provider = contract.ranBy ?? contract.tester?.provider ?? "unknown";
