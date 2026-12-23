@@ -30,6 +30,7 @@ import { mirrorVendor } from "./vendor-mirror.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cycleTest, rulingNote } from "../hu/card-cycle-steps.js";
 import { taskTypeOf } from "../hu/card-task-type.js";
+import { forgetCardsClosedOnBoard, keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
 
 const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a file name is never interpolated
   const r = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, timeout: 5 * 60 * 1000, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -73,12 +74,15 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   await d.assertAgentsAvailable([tester.provider]);
   // KJC-TSK-1880 (ADR 0073): the card is in progress before the tester works it.
   await d.takeCard({ config: { ...config, projectDir }, card, logger });
+  startCardQueriesOrWarn(projectDir, card.huId, logger); // HU-6054: what is asked from here on is kept for the card
+  await forgetCardsClosedOnBoard(projectDir, logger); // HU-6054
   const notebook = notebookContractSection({ projectDir, card, logger }); // HU-5705: read once, before the tester can touch the tree
   let recorded = null; // the tester runs outside the sandbox (kj test *): from here on only a contract kj writes survives
   try {
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
-    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, logger, deps: d, findings: prior?.findings, orchestratorNote: first.text, notebook, packages: guard.section, projectDir, base })));
+    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, logger, deps: d, findings: prior?.findings, orchestratorNote: first.text, notebook, packages: guard.section, projectDir, base })))
+      .finally(() => keepCardQueriesOrWarn(projectDir, card.huId, logger)); // HU-6054: whatever the run's result
     const { result, violation } = run;
     const ranBy = result?.provider ?? tester.provider; // no result: the tester threw, and the violation tells its error
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who ran, a backup with its own model, also when kj refuses its work

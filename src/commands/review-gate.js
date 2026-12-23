@@ -20,6 +20,7 @@ import { checkSonarRequirement, verdictSonarProof, LIVE_FILTER, SONAR_RULE_ID } 
 import { checkRagRequirement, checkRagVerdict, ragBlock, RAG_RULE_ID } from "../review/rag-requirement.js";
 import { checkUiEvidence, uiBlock } from "../review/ui-evidence.js";
 import { readRagLedger } from "../review/rag-ledger.js";
+import { keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
 import { runMutationPregate, formatSurvivor } from "../review/mutation-pregate.js";
 import { diffTestsGate } from "../review/diff-tests-gate.js";
 import { checkCardFirst, takeIfPending } from "../review/card-first.js";
@@ -727,6 +728,7 @@ const sonarProofOf = (verdict, { config, liveFiles, std, generated, layout }) =>
 
 /** The verdict's rag block against the session's ledger, as kj review --check reads it (KJC-TSK-0849); says nothing. */
 function ragProofOf(verdict, { config, liveFiles, std, projectDir, generated }) {
+  // HU-6054: no card needed, only the harness state is read; the evidence is the verdict's own rag block, not the queries.
   const { harness, verified, notInstalled, mismatched, drift } = readRagLedger(projectDir);
   return checkRagVerdict({ config, stagedFiles: liveFiles, rag: verdict.rag, harness, verified, notInstalled, mismatched, drift, standingExceptions: std.standing, generated });
 }
@@ -931,8 +933,10 @@ function sonarRequirementGate({ config, liveFiles, std, record, generated, layou
  * it returned that the diff does not touch travel to the reviewer by name —
  * the 16-sep bugs were exactly the twin nobody touched.
  */
-async function ragGate({ config, projectDir, range, liveFiles, std, generated }) {
-  const ledger = readRagLedger(projectDir);
+async function ragGate({ config, projectDir, range, liveFiles, std, generated, cardId }) {
+  // HU-6054: the branch's card is the lane's active one and keeps what was asked since: its earlier rounds count, never another card's.
+  if (cardId) { startCardQueriesOrWarn(projectDir, cardId, CONSOLE_SAY); keepCardQueriesOrWarn(projectDir, cardId, CONSOLE_SAY); }
+  const ledger = readRagLedger(projectDir, { cardId });
   const newFiles = (await rawDiff(range, ["--name-only", "--diff-filter=A"])).split("\n").map((f) => f.trim()).filter(Boolean);
   const req = checkRagRequirement({ config, stagedFiles: liveFiles, newFiles, ledger, standingExceptions: std.standing, generated });
   if (!req.ok) {
@@ -1159,7 +1163,7 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   if (sonar.rejection) return recorded(sonar.rejection);
   const sonarRejection = sonarRequirementGate({ config, liveFiles, std, record: sonar.record, generated, layout });
   if (sonarRejection) return recorded(sonarRejection);
-  const rag = await ragGate({ config, projectDir, range: flags.range, liveFiles, std, generated });
+  const rag = await ragGate({ config, projectDir, range: flags.range, liveFiles, std, generated, cardId: card.huId });
   if (rag.rejection) return recorded(rag.rejection);
   const uiRecord = uiEvidence({ changedFiles, flags, std });
   const mutation = await mutationGate({ config, projectDir, flags });
