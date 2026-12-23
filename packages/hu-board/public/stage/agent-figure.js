@@ -1,8 +1,8 @@
 // KJC-TSK-1814 (decided by the maintainer on 2026-11-27, ADR "kj stage en una línea"): an agent is a
 // figure other than Karajan's robot, the same for every agent and painted whole in its agent's colour.
 // Where Karajan floats, white, with a round helmet, bow tie and suspenders, the agent stands on two
-// legs, with a slim body and a square head whose face is a screen with two round eyes. KJC-TSK-2023
-// gave it mechanical detail (steel, rubber bellows, seams, bolts, an antenna) in about 7,000 triangles. It answers as
+// legs, with a slim body and a square head whose face is a screen with two round eyes. KJC-TSK-2023 gave it
+// mechanical detail (steel, rubber bellows, seams, bolts, an antenna) in about 7,000 triangles. It answers as
 // createRobot does (cast/robot.js), so what dresses, poses and seats a robot does the same with it.
 import * as THREE from 'three';
 import { FIGURE } from './agent-figure-shape.js';

@@ -94,7 +94,7 @@ function nearestBone(object, boneByObject) {
 }
 
 /** The bones, parts and materials of a robot-shaped figure, the roles of its materials given by `roles`. */
-function buildParts(robot, roles, ownsHand = false) {
+function buildParts(robot, roles) {
   robot.root.updateMatrixWorld(true);
   const rig = boneObjects(robot);
   const objectOf = Object.fromEntries(rig.map(([name, object]) => [name, object]));
@@ -102,7 +102,7 @@ function buildParts(robot, roles, ownsHand = false) {
     name, parent, position: new THREE.Vector3().setFromMatrixPosition(relativeTo(parent ? objectOf[parent] : robot.root, object)).toArray().map(round),
   }));
   const held = new Set();
-  for (const child of robot.armR.hand.children) if (!ownsHand || !roles.has(child.material)) child.traverse((o) => held.add(o));
+  robot.armR.hand.children.forEach((child) => child.traverse((o) => held.add(o)));
   const boneByObject = new Map(rig.map(([name, object]) => [object, name]));
   const parts = [];
   robot.hover.traverse((o) => {
@@ -122,8 +122,7 @@ export function robotParts(robot) {
 
 /** @param {ReturnType<typeof createAgentFigure>} figure */
 export function figureParts(figure) {
-  // The figure's hand is built with fingers of its own; only what the stage puts in it later is held.
-  return buildParts(figure, figureRoles(figure), true);
+  return buildParts(figure, figureRoles(figure));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

@@ -23,19 +23,27 @@ export function bellows({ inner, outer, bottom, top, folds, segments }) {
   return turned(Array.from({ length: folds * 2 + 1 }, (_, i) => [i % 2 ? outer : inner, bottom + i * step]), segments);
 }
 
-// Each finger: where it leaves the palm (x, z) and how it leans (about x, about z). Two in front, a thumb behind.
+// Each finger: where it leaves the palm (x, z) and how it leans (about x, about z).
+// Two in front, a thumb behind.
 const FINGERS = [[-0.1, 0.055, 0.25, 0.25], [0.1, 0.055, 0.25, -0.25], [0, -0.11, -0.3, 0]];
+const HAND_Y = -0.9; // the hand, under the shoulder
 
-// A fingertip is a rubber ball, so a grip does not look like bare metal. It sits high enough that an arm
-// hanging straight down ends at the floor, not under it.
-function buildHand({ finger, joint, rubber }) {
-  const hand = new THREE.Group();
-  hand.add(mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.15, 12), joint, [0, 0.04, 0]));
-  for (const [x, z, rx, rz] of FINGERS) {
-    hand.add(mesh(new THREE.CapsuleGeometry(0.055, 0.1, 2, 7), finger, [x, -0.09, z], [rx, 0, rz]));
-    hand.add(mesh(new THREE.SphereGeometry(0.058, 7, 5), rubber, [x * 0.8, -0.16, z * 1.25]));
-  }
-  return hand;
+// The hand is the steel palm alone, with no children, because the stage takes whatever hangs under `hand`
+// for something the robot holds: agents-floor.js hides it while the robot types, plumber.js clears it for
+// its wrench, piece-costume-mesh.js hides it under a prop. Its geometry is raised so it sits where it did.
+function buildPalm(joint) {
+  const palm = new THREE.CylinderGeometry(0.16, 0.14, 0.15, 12).translate(0, 0.04, 0);
+  return mesh(palm, joint, [0, HAND_Y, 0]);
+}
+
+// The fingers hang from the swing beside the palm, never under it; nothing turns the hand on its own, so they
+// move with it. A fingertip is a rubber ball, so a grip does not look like bare metal. It sits high enough
+// that an arm hanging straight down ends at the floor, not under it.
+function buildFingers({ finger, rubber }) {
+  return FINGERS.flatMap(([x, z, rx, rz]) => [
+    mesh(new THREE.CapsuleGeometry(0.055, 0.1, 2, 7), finger, [x, HAND_Y - 0.09, z], [rx, 0, rz]),
+    mesh(new THREE.SphereGeometry(0.058, 7, 5), rubber, [x * 0.8, HAND_Y - 0.16, z * 1.25]),
+  ]);
 }
 
 /**
@@ -56,8 +64,7 @@ export function buildArm(side, at, { shell, trim, finger, joint, rubber }) {
     mesh(turned([[0.17, -0.84], [0.195, -0.82], [0.15, -0.53], [0.1, -0.52]], 16), shell),
     mesh(new THREE.CylinderGeometry(0.2, 0.205, 0.05, 16), trim, [0, -0.8, 0]),
   );
-  const hand = buildHand({ finger, joint, rubber });
-  hand.position.y = -0.9;
-  swing.add(hand);
+  const hand = buildPalm(joint);
+  swing.add(hand, ...buildFingers({ finger, rubber }));
   return { pivot, swing, hand };
 }
