@@ -1,7 +1,8 @@
 // HU-5828 (ADR 0087): the card's flow is one table of states and legal steps. Its state is computed from what kj
 // already records (the tester's contract, the verdict store, the review events and git), never stored apart.
 import { execFileSync } from "node:child_process";
-import { contractDrift, readContract } from "../test/contract.js";
+import { createHash } from "node:crypto";
+import { contractDrift, readContract, testFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { diffHash, isSolomonApproval, loadVerdict } from "../review/verdict-store.js";
 import { SOLOMON_AFTER_REJECTIONS, branchOf, currentLoop } from "../review/correction-rounds.js";
@@ -80,12 +81,13 @@ function addTestsState({ contract, driftedFiles, codeChanged }) {
   return contract.red === "green" && !driftedFiles.length ? "code_written" : contractState(contract, driftedFiles);
 }
 
-function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, unreviewedFiles, verdict, rejections, commitsAhead, taskType }) {
+function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], unreviewedFiles, verdict, rejections, commitsAhead, taskType }) {
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
   if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
   if (rejections >= SOLOMON_AFTER_REJECTIONS) return "rejected_3";
   const tests = new Set((contract?.files ?? []).map((f) => f.path));
-  const isCode = (file) => !tests.has(file);
+  const renamed = new Set(renamedPaths);
+  const isCode = (file) => !tests.has(file) && !renamed.has(file);
   // HU-6014: code the card's commits already made counts too, so a later test-only commit cannot skip the red it needs.
   const addTests = taskType === "add-tests" ? addTestsState({ contract, driftedFiles, codeChanged: (branchFiles ?? changedFiles).some(isCode) }) : null;
   return addTests ?? (changedFiles.some(isCode) || commitsAhead > 0 || !contract ? "code_written" : contractState(contract, driftedFiles));
@@ -99,11 +101,11 @@ function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, unrevie
  */
 export function deriveCardState({
   contract = null, driftedFiles = [], changedFiles = [], branchFiles = null, unreviewedFiles = [], verdict = null, rejections = 0,
-  commitsAhead = 0, pr = null, taskType = null,
+  commitsAhead = 0, pr = null, taskType = null, renamedPaths = [],
 } = {}) {
   if (pr?.state === "merged") return "merged";
   if (changedFiles.length) {
-    return dirtyState({ contract, driftedFiles, changedFiles, branchFiles, unreviewedFiles, verdict, rejections, commitsAhead, taskType });
+    return dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths, unreviewedFiles, verdict, rejections, commitsAhead, taskType });
   }
   if (pr?.state === "open") return "pr_open";
   if (commitsAhead > 0) return "committed";
@@ -135,6 +137,33 @@ function branchPaths(projectDir, base) {
   return treeChanges(projectDir, from).map((c) => c.path);
 }
 
+// HU-6014: the old path of a pure rename (same bytes) is no code when it is a test file itself and the contract path holding
+// those bytes is new in the card (absent where the branch left base). A deleted source file, or a deleted test nobody renamed
+// into the contract, stays code, even when its bytes equal those of a contracted test.
+function renamedAwayPaths(projectDir, base, contract) {
+  const from = git(projectDir, ["merge-base", countingRef(projectDir, base), "HEAD"]).trim();
+  const existedAtBase = (path) => {
+    try { git(projectDir, ["cat-file", "-e", `${from}:${path}`]); return true; } catch { return false; }
+  };
+  // Each new contract path answers for one deleted test at most: the deletions left over are deletions, not renames.
+  const targets = new Map();
+  for (const f of contract.files.filter((file) => !existedAtBase(file.path))) targets.set(f.sha256, [...(targets.get(f.sha256) ?? []), f.path]);
+  const sha = (path) => {
+    try { return createHash("sha256").update(execFileSync("git", ["show", `${from}:${path}`], { cwd: projectDir, stdio: ["ignore", "pipe", "ignore"] })).digest("hex"); } catch { return null; }
+  };
+  const claim = (path) => {
+    const free = targets.get(sha(path)) ?? [];
+    const index = free.findIndex((target) => target !== path);
+    if (index < 0) return false;
+    free.splice(index, 1);
+    return true;
+  };
+  return treeChanges(projectDir, from)
+    .filter((c) => c.status === "D" && testFiles([c.path], contract).length === 1)
+    .filter((c) => claim(c.path))
+    .map((c) => c.path);
+}
+
 async function stagedVerdict(projectDir) {
   const staged = git(projectDir, ["diff", "--cached"]);
   return staged.trim() ? loadVerdict(projectDir, diffHash(staged)) : null;
@@ -164,11 +193,13 @@ export async function cardState({ projectDir, cardId, base = "main", pr = null }
   const commitsAhead = commitsAheadOf(projectDir, base);
   // The task type only judges a changed tree with a tester contract: the board is read for that alone.
   const taskType = contract && changedFiles.length ? await taskTypeOf(projectDir, cardId) : null;
+  const renamedPaths = taskType === "add-tests" ? renamedAwayPaths(projectDir, base, contract) : [];
   return deriveCardState({
     contract,
     driftedFiles,
     changedFiles,
     branchFiles: taskType === "add-tests" && commitsAhead > 0 ? branchPaths(projectDir, base) : changedFiles,
+    renamedPaths,
     unreviewedFiles: unreviewedPaths(projectDir, contract, driftedFiles),
     verdict: await stagedVerdict(projectDir),
     rejections: loop.length,
