@@ -209,7 +209,7 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
       // KJC-TSK-1660: and from the other groups' robots (couriers, plumbers, kaRAGan).
       const offsets = avoidance(placed.map((p) => p.pose), obstacles);
       placed.forEach((p, i) => { p.pose = { ...p.pose, x: p.pose.x + offsets[i].dx, z: p.pose.z + offsets[i].dz }; });
-      bodies = placed.map(({ pose: { x, z, yaw, walking } }) => ({ x, z, yaw, walking }));
+      bodies = placed.map(({ pose: { x, z, yaw, walking, size } }) => ({ x, z, yaw, walking, size }));
       for (const { worker, pose } of posed) {
         const key = visitKey(worker);
         if (!pose) {

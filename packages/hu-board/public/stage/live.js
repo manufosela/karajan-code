@@ -2,6 +2,7 @@
 // last state of its piece and, through the director (bursts folded), flashes
 // the piece that handles it, marked with the burst count. Nothing else moves
 // unless an agent really starts or ends its work.
+import { motionOf } from './frame-pace.js';
 import { createDirector, cueLevel, cueFor, cueMayLight } from './director.js';
 import { restState, withEvent } from './rest.js';
 import { createAgentsFloor, typeOn } from './agents-floor.js';
@@ -164,6 +165,8 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   const benchNotes = createBenchNotes(scene); // KJC-TSK-1462: and the cards over the benches
   let flight = null; // KJC-TSK-1547: the release the drone is taking away, if one is
   const drone = createDrone(scene);
+  let droneOut = false; // KJC-TSK-2035: the release's drone is off its pad, on the last frame
+  let wallDroneOut = false; // and the wall drone is on a trip
   /** Every station back to its last real state; returns that state. */
   const settle = () => {
     const rest = restState(state, Date.now());
@@ -185,7 +188,9 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   const flyRelease = (now) => {
     const n = hall.count();
     for (const thing of [wall, releaseTable, versionBoard]) thing?.place(n); // KJC-TSK-1829: they follow the lanes
-    drone.show(droneAt(flight, now, n), now);
+    const flying = droneAt(flight, now, n);
+    droneOut = flying !== null;
+    drone.show(flying, now);
     const pose = watcherAt(flight, now, n);
     crew.watch.root.position.set(pose.x, 0, pose.z);
     crew.watch.root.rotation.y = pose.yaw;
@@ -216,7 +221,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     // KJC-TSK-1660: it steps aside from everyone else on the floor too.
     const [step] = avoidance([at], others);
     const pose = { ...at, x: at.x + step.dx, z: at.z + step.dz };
-    raganBody = { x: pose.x, z: pose.z, yaw: pose.yaw, walking: Boolean(pose.walking) };
+    raganBody = { x: pose.x, z: pose.z, yaw: pose.yaw, walking: Boolean(pose.walking), size: pose.size, atPost: !pose.away };
     crew.rag.root.position.set(pose.x, 0, pose.z);
     crew.rag.root.rotation.y = pose.yaw;
     // KJC-TSK-1522: at a reindexing lane it types on its laptop, in its amber.
@@ -382,6 +387,11 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       reviews = withReviews(reviews, event, now); // KJC-TSK-1595
       tell(settle().ordered); // KJC-TSK-1608: top down, the newest first
     },
+    /** KJC-TSK-2035: how the factory moved on the last frame drawn, for the pacer. */
+    motion() {
+      const bodies = [...floor.bodies(), ...plumbers.bodies(), ...coffee.bodies(), ...(raganBody ? [raganBody] : [])];
+      return motionOf({ bodies, flying: droneOut || wallDroneOut });
+    },
     /** Flashes the pieces that handled a real event just now. */
     frame(now) {
       const { lights } = settle();
@@ -411,7 +421,9 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
         cards: atHome(state.cards ?? [], hall.names()), xOf: hall.xOf, zOf: hall.zOf,
         carried: new Set(errands.map((trip) => trip.id)), waiting: awaitingPickup(scheduled, now),
       };
-      wallDrone.show(wallDroneAt(scheduled, now, hall.xOf, hall.zOf, hall.count(), (trip) => noteSpotOf(trip, benchOf)), now);
+      const wallPose = wallDroneAt(scheduled, now, hall.xOf, hall.zOf, hall.count(), (trip) => noteSpotOf(trip, benchOf));
+      wallDroneOut = !wallPose.docked;
+      wallDrone.show(wallPose, now);
       hall.frameBelts(now); // KJC-TSK-1639
       // KJC-BUG-0623: workshops fade in and out, and slide to their places; KJC-TSK-1870: a closed gap shortens the row.
       if (hall.frame(now)) refit({ glide: true });

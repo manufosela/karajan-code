@@ -51,7 +51,7 @@ export function createPlumbersFloor(scene) {
       const posed = plumbers.map((plumber) => ({ plumber, pose: plumberAt(plumber, now, xOf, zOf, door) })).filter((p) => p.pose);
       const offsets = avoidance(posed.map((p) => p.pose), obstacles);
       posed.forEach((p, i) => { p.pose = { ...p.pose, x: p.pose.x + offsets[i].dx, z: p.pose.z + offsets[i].dz }; });
-      bodies = posed.map(({ pose: { x, z, yaw, walking } }) => ({ x, z, yaw, walking }));
+      bodies = posed.map(({ pose: { x, z, yaw, walking, size } }) => ({ x, z, yaw, walking, size }));
       for (const { plumber, pose } of posed) {
         const key = keyOf(plumber);
         seen.add(key);
