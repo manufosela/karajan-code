@@ -11,7 +11,12 @@ function fakeGh(apiAnswer) {
   const run = async (cmd, args) => {
     calls.push(args);
     const key = args.slice(0, 2).join(" ");
-    if (key === "api repos/acme/app/issues/187" || key.startsWith("api repos/acme/app/issues/")) return apiAnswer;
+    if (key === "api repos/acme/app/issues/187" || key.startsWith("api repos/acme/app/issues/")) {
+      if (!edited) return apiAnswer;
+      const current = JSON.parse(apiAnswer.stdout);
+      const labels = edited.flatMap((arg, i) => arg === "--add-label" ? [{ name: edited[i + 1] }] : []);
+      return { ...apiAnswer, stdout: JSON.stringify({ ...current, assignees: [], body: edited[edited.indexOf("--body") + 1], labels: [...current.labels, ...labels] }) };
+    }
     if (key === "label list") return { exitCode: 0, stdout: JSON.stringify([{ name: "kj:hu" }, { name: "kj:pending" }, ...["running", "done", "failed", "skipped"].map((s) => ({ name: `kj:${s}` })), ...["trivial", "standard", "deep"].map((t) => ({ name: `kj:tier:${t}` }))]) };
     if (key === "issue edit") { edited = args; return { exitCode: 0, stdout: "" }; }
     if (key === "issue list") return { exitCode: 0, stdout: JSON.stringify([{ number: 187, title: "Headings", state: "OPEN", labels: [{ name: "kj:hu" }, { name: "kj:pending" }], assignees: [], body: "" }]) };

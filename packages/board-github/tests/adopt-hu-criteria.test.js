@@ -6,15 +6,17 @@ import { adoptHu } from "../src/github-board.js";
 const REPO = "acme/app";
 const LABELS = ["kj:hu", ...["pending", "running", "done", "failed", "skipped"].map((s) => `kj:${s}`), ...["trivial", "standard", "deep"].map((t) => `kj:tier:${t}`)].map((name) => ({ name }));
 
-// The board lists back the body the edit wrote, so the card carries what the board reads from it.
+// Reads after an edit reflect the body and labels GitHub accepted.
 function fakeGh(body) {
   let edited = null;
+  let addedLabels = [];
   const run = async (_cmd, args) => {
     const key = args.slice(0, 2).join(" ");
-    if (key.startsWith(`api repos/${REPO}/issues/`)) return { exitCode: 0, stdout: JSON.stringify({ number: 187, state: "open", title: "Headings", body, labels: [{ name: "bug" }] }) };
+    if (key.startsWith(`api repos/${REPO}/issues/`)) return { exitCode: 0, stdout: JSON.stringify({ number: 187, state: "open", title: "Headings", assignees: [], body: edited ?? body, labels: [{ name: "bug" }, ...addedLabels.map((name) => ({ name }))] }) };
     if (key === "label list") return { exitCode: 0, stdout: JSON.stringify(LABELS) };
     if (key === "issue edit") {
       edited = args[args.indexOf("--body") + 1];
+      addedLabels = args.flatMap((arg, i) => arg === "--add-label" ? [args[i + 1]] : []);
       return { exitCode: 0, stdout: "" };
     }
     if (key === "issue list") {
