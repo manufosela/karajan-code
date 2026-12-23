@@ -176,3 +176,50 @@ describe("kj test red check in workspace packages with own vitest (HU-5620)", ()
     expect(JSON.parse(readFileSync(join(repo, CONTRACT_REL), "utf8")).files).toEqual([{ path: PKG_TEST, sha256: sha(testV2) }]);
   });
 });
+
+const NODE_DIR = "packages/node-runner";
+const NODE_TEST = `${NODE_DIR}/tests/feature.test.js`;
+const FALLBACK_DIR = "packages/root-runner";
+const FALLBACK_TEST = `${FALLBACK_DIR}/tests/feature.test.js`;
+const NODE_FAILING = 'import { test } from "node:test"; import assert from "node:assert/strict"; test("fails", () => assert.equal("MARKER_ACTUAL", "MARKER_EXPECTED"));\n';
+
+describe("kj test red check with workspace node:test (HU-6060)", () => {
+  beforeEach(() => {
+    put(`${NODE_DIR}/package.json`, JSON.stringify({ name: "node-runner", type: "module", scripts: { test: "node --test" } }));
+    put(`${FALLBACK_DIR}/package.json`, JSON.stringify({ name: "root-runner", type: "module" }));
+    git("add", "-A");
+    git("commit", "-qm", "add workspace packages");
+  });
+
+  it("runs a node:test package from its own directory even when the root uses vitest", async () => {
+    const d = makeDeps({ [NODE_TEST]: NODE_FAILING });
+    const res = await runKjTest(d);
+    expect(res).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledTimes(1);
+    expect(d.runTestFiles.mock.calls[0][0]).toMatchObject({ command: "node", cwd: join(repo, NODE_DIR) });
+    expect(d.runTestFiles.mock.calls[0][0].args).toContain("--test");
+    expect(JSON.parse(readFileSync(join(repo, CONTRACT_REL), "utf8")).files).toEqual([{ path: NODE_TEST, sha256: sha(NODE_FAILING) }]);
+  });
+
+  it("runs each package's files with its own runner in a mixed delivery", async () => {
+    const d = makeDeps({ [NODE_TEST]: NODE_FAILING, [PKG_TEST]: FAILING_ASSERT });
+    const res = await runKjTest(d);
+    expect(res).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledTimes(2);
+    const runs = d.runTestFiles.mock.calls.map(([run]) => run);
+    expect(runs.find((run) => run.cwd === join(repo, NODE_DIR))).toMatchObject({ command: "node" });
+    expect(runs.find((run) => run.cwd === join(repo, PKG_DIR))).toMatchObject({ command: "npx", args: expect.arrayContaining(["vitest"]) });
+    expect(JSON.parse(readFileSync(join(repo, CONTRACT_REL), "utf8")).files.map((file) => file.path).toSorted()).toEqual([NODE_TEST, PKG_TEST].toSorted());
+  });
+
+  it("keeps the root runner for a package without its own runner", async () => {
+    put("vitest.config.js", 'export default { test: { env: { MARKER_SUITE_ORIGIN: "MARKER_ROOT_CONFIG" } } };\n');
+    git("add", "-A");
+    git("commit", "-qm", "include fallback package in root config");
+    const d = makeDeps({ [FALLBACK_TEST]: FAILING_ASSERT });
+    const res = await runKjTest(d);
+    expect(res).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });
+    expect(d.runTestFiles).toHaveBeenCalledTimes(1);
+    expect(d.runTestFiles.mock.calls[0][0]).toMatchObject({ command: "npx", cwd: repo, args: expect.arrayContaining(["vitest"]) });
+  });
+});

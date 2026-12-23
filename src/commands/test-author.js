@@ -20,7 +20,7 @@ import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
-import { chooseRunner, classify, lastLines, testHome, vitestRunner } from "../test/red-check.js";
+import { chooseRunner, classify, lastLines, packageRunner, testHome } from "../test/red-check.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, followContractRenames, insideProject, readContract } from "../test/contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
@@ -272,8 +272,8 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
   if ((await deps.pinnedCommands(projectDir)).test) return unverified(logger, "the pinned test command's output cannot be read reliably");
   const homes = byTestHome(projectDir, paths);
   const statuses = [];
-  for (const [home, files] of Object.entries(homes)) { // HU-5620: a workspace package's files run with its own vitest, from its directory, with paths relative to it
-    const red = await checkRedIn({ projectDir: join(projectDir, home), cwd: join(cwd, home), boundary: cwd, paths: files.map((f) => f.slice(home ? home.length + 1 : 0)), ownVitest: Boolean(home), logger, deps });
+  for (const [home, files] of Object.entries(homes)) { // HU-5620: a workspace package's files run with its own runner (vitest, or node:test: HU-6060), from its directory, with paths relative to it
+    const red = await checkRedIn({ projectDir: join(projectDir, home), cwd: join(cwd, home), boundary: cwd, paths: files.map((f) => f.slice(home ? home.length + 1 : 0)), ownRunner: Boolean(home), logger, deps });
     if (red.error) return red;
     statuses.push(red.status);
   }
@@ -282,14 +282,16 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
   if (statuses.includes("unverified")) return { status: "unverified" };
   return { status: statuses.length > 0 && statuses.every((status) => status === "green") ? "green" : "verified" };
 }
-async function checkRedIn({ projectDir, cwd, boundary, paths, ownVitest, logger, deps }) { // one runner's run over the files it runs, from cwd; a module the tests import and the card creates must be in boundary, the project's root (HU-5620)
+async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger, deps }) { // one runner's run over the files it runs, from cwd; a module the tests import and the card creates must be in boundary, the project's root (HU-5620)
   const dir = fs.mkdtempSync(join(os.tmpdir(), "kj-red-check-"));
   try {
     const reportFile = join(dir, "report");
     const has = (name) => fs.existsSync(join(projectDir, name));
     const source = (path) => readSource(join(projectDir, path));
     const list = (path) => listDir(join(projectDir, path));
-    const runner = ownVitest ? vitestRunner(paths, reportFile) : chooseRunner({ pkg: readJson(join(projectDir, "package.json")), python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, source, list, reportFile }, paths);
+    const pkg = readJson(join(projectDir, "package.json"));
+    // HU-6060: a package's own runner, vitest or node:test, never one its other dependencies name (jest, mocha)
+    const runner = ownRunner ? packageRunner(pkg, has, paths, reportFile) : chooseRunner({ pkg, python: readPython(projectDir), composer: readReport(join(projectDir, "composer.json")), has, source, list, reportFile }, paths);
     if (!runner) return unverified(logger, noRunner(paths, has, list));
     const since = touchedAt(join(dir, "started"));
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
