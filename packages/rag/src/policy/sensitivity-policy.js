@@ -86,12 +86,20 @@ export function resolveAdapterFor(params) {
       `resolveAdapterFor: no hay providers permitidos para sensibilidad "${sensitivity}".`,
     );
   }
-  if (preferred && allowed.includes(preferred)) return preferred;
-  if (preferred) {
-    // Preferido pero no permitido — se registra en el mensaje del fallback.
-    return allowed[0];
-  }
-  return allowed[0];
+  const wanted = preferred ? namedIn(allowed, preferred) : undefined;
+  return wanted ?? allowed[0];
+}
+
+/**
+ * The name `allowed` holds for `provider`: itself, or its successor when the policy
+ * (already migrated) does not name the retired one. Undefined when neither is there.
+ *
+ * @param {string[]} allowed
+ * @param {string} provider
+ * @returns {string | undefined}
+ */
+function namedIn(allowed, provider) {
+  return [provider, successorOf(provider)].find((name) => allowed.includes(name));
 }
 
 /**

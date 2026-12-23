@@ -1,5 +1,6 @@
 // @ts-check
 import { createDefaultAdapterRegistry } from './adapter-registry.js';
+import { routeProviders } from './retired-providers.js';
 
 /**
  * @typedef {import('./adapter-registry.js').AdapterRegistry} AdapterRegistry
@@ -49,7 +50,9 @@ function buildErrorResult(provider, reason) {
  */
 export async function runMultiCli(prompt, options = {}) {
   const registry = options.registry ?? (await createDefaultAdapterRegistry());
-  const providers = options.providers ?? registry.list();
+  const providers = options.providers
+    ? routeProviders(registry, options.providers)
+    : registry.list();
 
   if (providers.length === 0) {
     return [];

@@ -5,6 +5,7 @@ import { RerankerRole } from '../retrieval/reranker-role.js';
 import { GeneratorRole } from '../generation/generator-role.js';
 import { EvaluatorRole } from '../evaluation/evaluator-role.js';
 import { RedactionRole } from '../redaction/redaction-role.js';
+import { routeProviders } from '../ai/retired-providers.js';
 
 /**
  * @typedef {import('../embedding/embedder.js').Embedder} Embedder
@@ -72,7 +73,9 @@ export function createDefaultRoleRegistry(options) {
   }
 
   if (options.adapterRegistry) {
-    const genProvider = options.generationProvider ?? 'claude';
+    const genProvider = routeProviders(options.adapterRegistry, [
+      options.generationProvider ?? 'claude',
+    ])[0];
     registry.register(
       'reranker-score',
       () => new RerankerRole({ name: 'reranker-score', logger, mode: 'score' }),
@@ -100,11 +103,9 @@ export function createDefaultRoleRegistry(options) {
           }),
       );
     }
-    const evalProviders =
-      options.evaluationProviders ??
-      (['claude', 'codex', 'agy'].filter((p) =>
-        options.adapterRegistry.has?.(p),
-      ));
+    const evalProviders = options.evaluationProviders
+      ? routeProviders(options.adapterRegistry, options.evaluationProviders)
+      : ['claude', 'codex', 'agy'].filter((p) => options.adapterRegistry.has?.(p));
     if (evalProviders.length > 0) {
       registry.register(
         'evaluator',
