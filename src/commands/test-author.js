@@ -22,7 +22,7 @@ import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines, testHome, vitestRunner } from "../test/red-check.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
-import { contractDrift, insideProject, readContract } from "../test/contract.js";
+import { contractDrift, followContractRenames, insideProject, readContract } from "../test/contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { gapSection, narrowGap, readGap } from "./export-gap.js";
 import { rejectedReview } from "../review/retry-findings.js";
@@ -50,6 +50,8 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   if (!/^[\w-]+$/.test(card?.huId ?? "")) return refuse(logger, `not a card id kj can name a file after: ${card?.huId}`);
   const drop = [flags.drop ?? []].flat(); // HU-5916: one path, or the several of a repeated --drop
   if (drop.length && !flags.retry) return refuse(logger, "--drop only works with --retry: it drops a contract file that moves to another card");
+  // HU-5985: a retry follows a pure rename of the contract's tests before the card's state is read; a dropped path is leaving it.
+  if (flags.retry) followContractRenames(projectDir, card.huId, { leaving: drop, logger });
   // HU-5830 (ADR 0087): only a step legal from the card's state runs; a refusal names the next one.
   const gate = await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "test_retry" : "test", base: flags.base, config });
   if (!gate.legal) return refuse(logger, gate.reason);
