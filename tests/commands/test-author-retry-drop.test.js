@@ -188,20 +188,12 @@ describe("kj test --retry --drop (HU-5916)", () => {
     expect(existsSync(join(repo, "tests/move.test.js"))).toBe(true);
   });
 
-  it("refuses and records nothing when dropping leaves no file in the contract", async () => {
+  it("replaces a fully dropped contract with a new red test", async () => {
     setupContract([["tests/move.test.js", MOVE_TEST]]);
-    const beforeContract = read(CONTRACT);
-    const d = makeDeps(() => rmSync(join(repo, "tests/move.test.js")));
-
+    const d = makeDeps(() => { rmSync(join(repo, "tests/move.test.js")); put("tests/other.test.js", OTHER_TEST); });
     const result = await retry(d, { drop: "tests/move.test.js", taskFile: makeTaskFile() });
-
-    expect(result.ok).toBe(false);
-    expect(typeof result.error).toBe("string");
-    expect(result.error.length).toBeGreaterThan(0);
-    expect(result.error).not.toMatch(/deleted tests|no findings/i);
-    expect(process.exitCode).toBe(1);
-    expect(d.runTestFiles).not.toHaveBeenCalled();
-    expect(read(CONTRACT)).toBe(beforeContract);
+    expect(result).toMatchObject({ ok: true, red: "verified", files: [{ path: "tests/other.test.js", sha256: sha(OTHER_TEST) }] });
+    expect(manifest().files).toEqual([{ path: "tests/other.test.js", sha256: sha(OTHER_TEST) }]);
   });
 
   it("refuses kj test --drop without --retry", async () => {

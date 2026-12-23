@@ -48,7 +48,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const projectDir = config?.projectDir || process.cwd();
   const card = await d.resolveCardContext({ projectDir, ref: flags.card || null });
   if (!/^[\w-]+$/.test(card?.huId ?? "")) return refuse(logger, `not a card id kj can name a file after: ${card?.huId}`);
-  const drop = [flags.drop ?? []].flat(); // HU-5916: one path, or the several of a repeated --drop
+  const drop = [...new Set([flags.drop ?? []].flat())]; // HU-5916: one path, or the several of a repeated --drop; HU-5986: each path counts once
   if (drop.length && !flags.retry) return refuse(logger, "--drop only works with --retry: it drops a contract file that moves to another card");
   // HU-5830 (ADR 0087): only a step legal from the card's state runs; a refusal names the next one.
   const gate = await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "test_retry" : "test", base: flags.base, config });
@@ -98,28 +98,41 @@ async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null
   if (unknown.length) return { error: `--drop names files that are not in the tester's contract: ${unknown.join(", ")}` };
   const outside = drop.filter((p) => !insideProject(p)); // kj deletes the dropped files from its red-check copy too: never a path out of it
   if (outside.length) return { error: `--drop names paths outside the project: ${outside.join(", ")}` };
-  if (drop.length && drop.length >= recorded.length) return { error: "--drop would leave no file in the tester's contract: nothing to record" };
+  const whole = drop.length > 0 && recorded.every((p) => drop.includes(p)); // HU-5986: dropping every file swaps the contract for the tests the tester writes instead
   const drift = contractDrift(projectDir, { ...contract, files: contract.files.filter((f) => !drop.includes(f.path)) });
   if (drift.length) return { error: `the tester's tests changed since kj test recorded them: ${drift.join(", ")}. Restore them, then run kj test --card ${cardId} --retry` };
-  const instruction = drop.length ? `These contract files move to another card: delete ${drop.join(", ")}.` : null;
+  const replace = whole ? " Then write the new test files that replace them." : "";
+  const instruction = drop.length ? `These files leave the contract of this card: delete ${drop.join(", ")}.${replace}` : null;
   const gap = gapSection(readGap(projectDir, cardId)); // HU-5953: exports no test names are findings of their own
   const withExtra = (text) => [text, gap, instruction].filter(Boolean).join("\n\n");
   if (taskFile || note) return { contract, findings: withExtra(taskFile ? fs.readFileSync(taskFile, "utf8") : note) }; // HU-5923: an explicit --task-file wins over Solomon's ruling
   const review = await rejectedReview({ projectDir, files: recorded }).catch((err) => ({ count: 0, error: err.message }));
   if (review.count) return { contract, findings: withExtra(review.section) };
-  if (gap || instruction) return { contract, findings: withExtra(null) };
+  if (gap || (instruction && !whole)) return { contract, findings: withExtra(null) }; // the drop alone says enough only when some files stay
+  if (whole) return { error: "--drop names every file of the tester's contract and nothing says what to write instead: pass a --task-file with what the new tests must cover" };
   return { error: review.error ?? "the last rejected review has no findings on the tester's files: nothing to send back (or pass --task-file)" };
 }
 async function retryRun({ projectDir, base, changed, contract, drop = [], logger, deps }) { // only test files change; the red check runs in place while the tree holds only the tester's files (HU-6024), else in a throwaway copy of the commit the tester started from, never in the coder's tree
   const left = drop.filter((p) => fs.existsSync(join(projectDir, p)));
   if (left.length) return { error: `the tester did not delete the dropped files, nothing recorded: ${left.join(", ")}` };
   const paths = [...new Set(contract.files.map((f) => f.path)).union(new Set(changed))].filter((p) => !drop.includes(p)).toSorted();
-  const refused = paths.filter((p) => !isTestFile(p) || !fs.existsSync(join(projectDir, p)));
-  if (refused.length) return { error: `the tester touched non-test files or deleted tests, nothing recorded: ${refused.join(", ")}` };
+  const touched = touchedError({ projectDir, paths, contract });
+  if (touched) return { error: touched };
+  if (!paths.length) return { error: "the tester left no test file for the contract: nothing to record" }; // HU-5986: a whole --drop needs its replacement
   const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
   const testers = new Set([...paths, ...drop]); // HU-6024: the contract's files, the ones the tester changed and the validated drops
   const inPlace = treeChanges(projectDir, base).every((c) => testers.has(c.path)); // the original is the commit plus them: the red is checked in place; any other change, a test helper or fixture too, is not in the commit and sends it to the copy
   return worked ? redAndUnchanged({ projectDir, base, paths, drop, logger, deps, inHeadCopy: !inPlace }) : { error: "the tester changed no test, nothing recorded" };
+}
+function touchedError({ projectDir, paths, contract }) { // HU-5986: a contract file deleted without --drop is named apart, with the way to let it go
+  const inContract = new Set(contract.files.map((f) => f.path));
+  const gone = paths.filter((p) => inContract.has(p) && isTestFile(p) && !fs.existsSync(join(projectDir, p)));
+  const refused = paths.filter((p) => !gone.includes(p) && (!isTestFile(p) || !fs.existsSync(join(projectDir, p))));
+  const errors = [
+    refused.length && `the tester touched non-test files or deleted tests, nothing recorded: ${refused.join(", ")}`,
+    gone.length && `the tester deleted contract files, nothing recorded: ${gone.join(", ")}; pass them with --drop when they must leave the contract`,
+  ].filter(Boolean);
+  return errors.length ? errors.join(". ") : null;
 }
 async function firstRun({ projectDir, base, logger, deps }) { // the tree was clean: every change since base is the tester's
   const changes = treeChanges(projectDir, base);
