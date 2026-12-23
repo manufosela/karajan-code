@@ -1,0 +1,165 @@
+/**
+ * HU-6054 — the RAG queries of a card last as long as the card. The lane's
+ * Sentinel state keeps only its most recent sessions, so a card worked over
+ * several rounds of `kj code` would lose its first coder's queries. Once kj code
+ * or kj test takes a card (or its review runs) it is the lane's active card, from
+ * then on. Right after each agent's run and at the review, the queries the lane's
+ * sessions asked since then, with their own hits, are kept for that card alone in
+ * `.karajan/harness/rag-cards/<HU>.json`; the review joins them. So a lane reused
+ * for a new card never hands it what the previous one asked. Queries go by time, not
+ * by session: the session that orchestrates works one card after another, and two cards
+ * never run at once in a lane, which has one working tree and one branch. A closed card's
+ * file is removed when the next card is taken. The Sentinel hooks are untouched.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { readLaneSentinelState } from "../harden/sentinel-lane-state.js";
+import { resolveSentinelRoot } from "../harden/sentinel-hooks.js";
+import { readBoardConfig } from "../hu/board-config.js";
+import { boardKey } from "../hu/board-key.js";
+import { readCache } from "../hu/team-board-cache.js";
+import { listPlans, loadPlan } from "../plan/plan-store.js";
+
+const CARD_ID = /^[\w-]+$/;
+const CLOSED = new Set(["done", "failed", "skipped"]);
+const harnessDir = (root) => path.join(root, ".karajan", "harness");
+const cardsDir = (root) => path.join(harnessDir(root), "rag-cards");
+const cardFile = (root, cardId) => path.join(cardsDir(root), `${cardId}.json`);
+// Next to rag-cards/, never inside it: no card's file can be it, and forgetClosedCards never lists it.
+const activeFile = (root) => path.join(harnessDir(root), "rag-active-card.json");
+const listOf = (value) => (Array.isArray(value) ? value : []);
+const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
+
+/** Written whole and atomically, so a reader never sees half a file. */
+function writeJson(file, value) {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, 2));
+  renameSync(tmp, file);
+}
+
+/** A linked worktree: `git rev-parse --git-dir` differs from `--git-common-dir`. */
+export function isLane(dir) {
+  try {
+    const out = execFileSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const [gitDir, common] = out.trim().split("\n");
+    return Boolean(gitDir) && Boolean(common) && gitDir !== common;
+  } catch { return false; }
+}
+
+/** Joins the queries (sorted by `ts`, one per `ts` and `text`) and the deduplicated hits of every session. */
+export function joinSessions(list) {
+  const seen = new Set();
+  const queries = list.flatMap((s) => listOf(s?.rag_queries)).filter((q) => {
+    const key = JSON.stringify([q?.ts ?? null, q?.text ?? null]);
+    return seen.has(key) ? false : seen.add(key);
+  });
+  queries.sort((a, b) => (a?.ts || 0) - (b?.ts || 0));
+  const hits = [...new Set(list.flatMap((s) => listOf(s?.rag_hits)))];
+  return { queries, hits };
+}
+
+/**
+ * The root of a lane where `cardId` may name a file, or null (the main tree, a path-like id, or a lane with no Sentinel
+ * harness: none is created here, so the review still tells a tree without one apart).
+ */
+function laneRootFor(projectDir, cardId) {
+  if (!CARD_ID.test(String(cardId ?? ""))) return null;
+  const root = resolveSentinelRoot(projectDir);
+  return isLane(root) && existsSync(harnessDir(root)) ? root : null;
+}
+
+/** What is kept for the card (`{queries, hits}`), or null when nothing is: no lane, no file, a broken one or no query. */
+export function readCardQueries(projectDir, cardId) {
+  const root = laneRootFor(projectDir, cardId);
+  if (!root) return null;
+  const kept = readJson(cardFile(root, cardId));
+  const joined = joinSessions([{ rag_queries: kept?.queries, rag_hits: kept?.hits }]);
+  return joined.queries.length ? joined : null;
+}
+
+/** The lane's active card and since when (`{card, since}`), or null when none is recorded or its file is broken. */
+function readActiveCard(root) {
+  const active = readJson(activeFile(root));
+  return typeof active?.card === "string" && Number.isFinite(active?.since) ? active : null;
+}
+
+/**
+ * The card is the lane's active one from `now` on: only what is asked from then on is kept for it. The active card
+ * taken again keeps its start, so its earlier rounds still count. Null where laneRootFor finds no lane to write in.
+ */
+export function startCardQueries(projectDir, cardId, { now = Date.now() } = {}) {
+  const root = laneRootFor(projectDir, cardId);
+  if (!root) return null;
+  const active = readActiveCard(root);
+  if (active?.card === cardId) return active;
+  if (active) keepCardQueries(root, active.card, { until: now }); // the outgoing card's end is the new one's start: no query is of both
+  const started = { card: cardId, since: now };
+  writeJson(activeFile(root), started);
+  return started;
+}
+
+/** What the lane's sessions asked from the moment `cardId` became its active card and before `until`, as one session holding those queries' own hits. */
+function askedSinceStart(root, cardId, until) {
+  const active = readActiveCard(root);
+  if (active?.card !== cardId) return { rag_queries: [], rag_hits: [] };
+  const sessions = Object.values(readLaneSentinelState(root)?.sessions ?? {});
+  const asked = sessions.flatMap((s) => listOf(s?.rag_queries)).filter((q) => q?.ts >= active.since && q.ts < until);
+  return { rag_queries: asked, rag_hits: asked.flatMap((q) => listOf(q?.hits)) };
+}
+
+/** Keeps, for the lane's active card only, what was asked since it started (and before `until`), joined with what was kept for it. */
+export function keepCardQueries(projectDir, cardId, { until = Infinity } = {}) {
+  const root = laneRootFor(projectDir, cardId);
+  if (!root) return null;
+  const kept = readCardQueries(root, cardId);
+  const asked = askedSinceStart(root, cardId, until);
+  const joined = joinSessions([{ rag_queries: kept?.queries, rag_hits: kept?.hits }, asked]);
+  if (asked.rag_queries.length) writeJson(cardFile(root, cardId), { card: cardId, ...joined });
+  return joined;
+}
+
+/** Removes what was kept for every card `statusOf` says is closed (done, failed, skipped); an unknown card stays. */
+export function forgetClosedCards(projectDir, { statusOf }) {
+  const root = resolveSentinelRoot(projectDir);
+  if (!isLane(root)) return [];
+  let names;
+  try { names = readdirSync(cardsDir(root)); } catch { return []; }
+  const ids = names.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)).filter((id) => CARD_ID.test(id));
+  const closed = ids.filter((id) => CLOSED.has(statusOf(id)));
+  for (const id of closed) rmSync(cardFile(root, id), { force: true });
+  return closed;
+}
+
+/** kj code and kj test, right after the agent's run: keeping never fails the command, a failure is a warning. */
+export function keepCardQueriesOrWarn(projectDir, cardId, logger) {
+  try { keepCardQueries(projectDir, cardId); }
+  catch (err) { logger.warn(`rag: the queries of ${cardId} were not kept for its review (${err.message})`); }
+}
+
+/** kj code and kj test once the card is taken, its review before it keeps: never failing the command either. */
+export function startCardQueriesOrWarn(projectDir, cardId, logger) {
+  try { startCardQueries(projectDir, cardId); }
+  catch (err) { logger.warn(`rag: ${cardId} is not the lane's card, what it asks is not kept for its review (${err.message})`); }
+}
+
+/** The cards this machine knows without any network call: the shared board's local copy, or the plans of a local board. */
+async function knownCards(projectDir) {
+  const board = await readBoardConfig(projectDir);
+  if (board.backend !== "local") return readCache(projectDir, boardKey(board).cacheFile).hus ?? [];
+  const plans = await Promise.all((await listPlans(projectDir)).map((p) => loadPlan(projectDir, p.planId)));
+  return plans.flatMap((p) => p?.hus ?? []);
+}
+
+/** Once a card is taken: what was kept for the cards known to be closed goes; no network call. */
+export async function forgetCardsClosedOnBoard(projectDir, logger) {
+  try {
+    const cards = await knownCards(projectDir);
+    const statuses = new Map(cards.flatMap((c) => [c?.id, c?.short_id].filter(Boolean).map((id) => [String(id).toUpperCase(), c.status ?? null])));
+    return forgetClosedCards(projectDir, { statusOf: (id) => statuses.get(id.toUpperCase()) ?? null });
+  } catch (err) {
+    logger.warn(`rag: the queries kept for closed cards were not removed (${err.message})`);
+    return [];
+  }
+}

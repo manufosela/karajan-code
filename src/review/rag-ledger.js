@@ -11,11 +11,12 @@
  * `sessions` says how many were read, `sessionId` is the most recent one.
  * Said here and in the verdict, never assumed in silence.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { readLaneSentinelState } from "../harden/sentinel-lane-state.js";
 import { resolveSentinelRoot, verifySentinelScripts } from "../harden/sentinel-hooks.js";
+// HU-6054: one way only, so no import cycle: the card ledger never imports this module.
+import { isLane, joinSessions, readCardQueries } from "./rag-card-ledger.js";
 
 /**
  * @param {string} projectDir
@@ -26,8 +27,13 @@ import { resolveSentinelRoot, verifySentinelScripts } from "../harden/sentinel-h
  *   kj writes (the tamper check's root of trust): an empty directory, an
  *   edited hook or one that predates the ledger all read as unverified, and
  *   the requirement fails closed until the human re-runs `kj harden`.
+ *   HU-6054: with `cardId`, the queries kept for that card join the lane's; the harness check is the same either way.
  */
-export function readRagLedger(projectDir) {
+export function readRagLedger(projectDir, { cardId } = {}) {
+  return withKept(readLiveLedger(projectDir), cardId ? readCardQueries(projectDir, cardId) : null);
+}
+
+function readLiveLedger(projectDir) {
   // KJC-BUG-0223: el harness vive en la RAIZ del proyecto. Este modulo miraba
   // el directorio recibido (en la practica, process.cwd()) mientras el
   // verificador resolvia el toplevel de git, asi que desde un subdirectorio los
@@ -55,19 +61,14 @@ export function readRagLedger(projectDir) {
   return { ...base, available: true, sessionId: sessions[0][0], sessions: read.length, ...(state.records ? { records: state.records } : {}), ...joinSessions(read.map(([, s]) => s)) };
 }
 
-/** A linked worktree: `git rev-parse --git-dir` differs from `--git-common-dir`. */
-function isLane(dir) {
-  try {
-    const out = execFileSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const [gitDir, common] = out.trim().split("\n");
-    return Boolean(gitDir) && Boolean(common) && gitDir !== common;
-  } catch { return false; }
-}
-
-/** Joins the queries (sorted by `ts`) and the deduplicated hits of every session. */
-function joinSessions(list) {
-  const queries = list.flatMap((s) => (Array.isArray(s?.rag_queries) ? s.rag_queries : []));
-  queries.sort((a, b) => (a?.ts || 0) - (b?.ts || 0));
-  const hits = [...new Set(list.flatMap((s) => (Array.isArray(s?.rag_hits) ? s.rag_hits : [])))];
-  return { queries, hits };
+/**
+ * HU-6054: what is kept for the card joins the live ledger; with something kept the ledger is available. An unverified
+ * harness vouches for nothing, kept queries included: its ledger stays as it was read, with its reason.
+ */
+function withKept(ledger, kept) {
+  if (!kept || !ledger.verified) return ledger;
+  const live = { rag_queries: ledger.queries, rag_hits: ledger.hits };
+  const joined = { ...ledger, available: true, ...joinSessions([{ rag_queries: kept.queries, rag_hits: kept.hits }, live]) };
+  delete joined.reason; // why the live ledger was not available no longer holds
+  return joined;
 }

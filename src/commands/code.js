@@ -28,6 +28,7 @@ import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cycleCode, DISPUTE_RULE, rulingNote } from "../hu/card-cycle-steps.js";
+import { forgetCardsClosedOnBoard, keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
 
 /** HU-5923 (ADR 0090): with --cycle (and --card) the step writes its hop and launches the next one by its outcome. */
 export async function codeCommand({ task, config, logger, flags = {}, deps = {} }) {
@@ -60,6 +61,8 @@ async function runCode({ task, config, logger, flags }) {
     if (gate?.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
     // KJC-TSK-1880 (ADR 0073): the card is in progress before the coder works it; a throw stops here.
     await takeCard({ config: { ...config, projectDir }, card, logger });
+    if (card) startCardQueriesOrWarn(projectDir, card.huId, logger); // HU-6054: what is asked from here on is kept for the card
+    if (card) await forgetCardsClosedOnBoard(projectDir, logger); // HU-6054
     if (card?.external) logger.warn(`card ${card.huId} lives on a board kj cannot read — passing the reference, not its text`);
     else if (card) logger.info(`Card ${card.huId}: ${card.title}`);
     // HU-3533: a retry carries the review's findings and climbs to the most capable model.
@@ -119,6 +122,7 @@ async function runCode({ task, config, logger, flags }) {
       }));
       progress.finish(run.result?.ok && !run.violation ? "done" : "failed");
     } catch (err) { progress.finish("failed"); throw err; }
+    finally { if (card) keepCardQueriesOrWarn(projectDir, card.huId, logger); } // HU-6054: whatever the run's result
     const { result, violation } = run;
     const ranBy = result?.provider || coderRole.provider; // no result: the coder threw, and the violation tells its error
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who wrote, a backup with its own model

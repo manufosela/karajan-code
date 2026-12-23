@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`kj test --retry` with the card's code already committed**: it asks for a failing test in the files the commit does not have, or in the ones the tester changed when there is none. Before, a test of the contract that already passed made it refuse a new one (#6041).
 - **`kj hu adopt` no longer reports a failure after adopting the issue**: it confirms the adoption on the issue itself, not in GitHub's list by label, which shows the new label a few seconds later (#6018).
 - **`kj review` counts the RAG queries of a session that came from another lane**: that session keeps its record in the lane it was opened in, and the review did not read it there. A refusal now also names that file (#6043).
+- **The RAG queries of a card last as long as the card**: a lane keeps the record of its last 5 sessions, so a card with several rounds of `kj code` had to ask again about files its first coder had consulted. kj now keeps them per card, in the lane, until the card is closed: only what was asked since the card was taken, so a new card in the same lane does not inherit them (#6054).
 
 ## [5.59.0] - 2026-12-22
 
