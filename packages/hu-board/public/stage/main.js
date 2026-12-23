@@ -270,7 +270,7 @@ async function start(signal) {
   signal.addEventListener('abort', () => { scene.renderer.dispose(); scene.renderer.forceContextLoss(); });
   // The status list never goes blank: with nothing to tell, it says so (also after a live event).
   const tellState = (lines) => tell(lines.length ? lines : ['Nothing has happened in this project yet: the stage is at rest.']);
-  const live = createLive(scene, { state, tell: tellState, counts: document.getElementById('stage-counts'), avatar: await fetchAvatar() });
+  const live = createLive(scene, { state, tell: tellState, counts: document.getElementById('stage-counts'), avatar: await fetchAvatar(), still });
   if (signal.aborted) return;
   tellState(live.settle().ordered);
   offerAvatarPanel(live);

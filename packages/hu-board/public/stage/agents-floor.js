@@ -21,6 +21,7 @@ import { TYPING_YAW, accentOf, codeScrollAt, strayKeys, typingAt, visitKey, with
 import { createCup } from './cast/coffee-cart.js';
 import { hostsAtDesks, inHand } from './coffee.js';
 import { onFloor } from './idle-waits.js';
+import { createGentle } from './gentle.js';
 
 // The robot is 3.5 m tall before scaling; a subagent is a dwarf (KJC-TSK-1435).
 const DWARF = 0.55;
@@ -68,7 +69,7 @@ const TYPING = { spread: -0.25, yaw: TYPING_YAW };
  * KJC-TSK-1486: typing, a robot opens its laptop in its `accent` and types, `elapsed` ms since
  * it began; otherwise it puts it away. KJC-TSK-1522: kaRAGan types with it too.
  */
-export function typeOn(robot, { typing, elapsed, yaw, accent }) {
+export function typeOn(robot, { typing, elapsed, yaw, accent, wish }) {
   if (typing && !robot.laptop) {
     robot.laptop = createLaptop(accent);
     // KJC-TSK-1598: a bigger host's laptop opens where everyone's does, over its desk.
@@ -83,28 +84,46 @@ export function typeOn(robot, { typing, elapsed, yaw, accent }) {
   for (const held of robot.armR.hand.children) held.visible = !typing;
   // Each robot types at its own pace, from the moment it arrived.
   const hands = typing ? typingAt(elapsed) : { L: 0, R: 0 };
-  robot.pose('L', typing ? TYPING.spread : 0, hands.L);
-  robot.pose('R', typing ? TYPING.spread : 0, hands.R);
+  const spread = typing ? TYPING.spread : 0;
+  // KJC-TSK-2037: with a `wish` it only says what it wants; the floor draws the settled pose once.
+  if (wish) {
+    wish.L = [spread, hands.L];
+    wish.R = [spread, hands.R];
+    if (typing) wish.yaw = yaw + TYPING.yaw;
+    return;
+  }
+  robot.pose('L', spread, hands.L);
+  robot.pose('R', spread, hands.R);
   if (typing) robot.root.rotation.y = yaw + TYPING.yaw;
 }
 
 /** KJC-TSK-1486: at its spot the agent opens its laptop and types; walking, it puts it away. */
-const work = (robot, worker, pose, t) => {
+const work = (robot, worker, pose, t, wish) => {
   // KJC-TSK-1596: before atril it reads, its laptop still away.
   // KJC-TSK-1607: and a waiting host keeps its laptop closed.
-  typeOn(robot, { typing: !pose.walking && !pose.reading && !pose.waiting, elapsed: t - worker.since, yaw: pose.yaw, accent: accentOf(worker.agent) });
+  const typing = !pose.walking && !pose.reading && !pose.waiting;
+  typeOn(robot, { typing, elapsed: t - worker.since, yaw: pose.yaw, accent: accentOf(worker.agent), wish });
   // KJC-TSK-1653: and shows what it waits for: you (its hand up to the camera) or a process.
   const look = pose.waiting && !pose.walking ? waitLook(worker.waiting, t) : null;
   showWaitMark(robot, look);
   if (look?.facesCamera) {
-    robot.root.rotation.y = 0;
-    robot.pose('R', look.hand, 0);
+    wish.yaw = 0;
+    wish.R = [look.hand, 0];
   }
+  wish.doing = gestureOf(pose, typing, look, worker);
+};
+
+/** KJC-TSK-2037: the gesture a robot makes, so the mover blends its arms when it changes. */
+const gestureOf = (pose, typing, look, worker) => {
+  if (pose.walking) return 'walking';
+  if (pose.reading) return 'reading';
+  if (typing) return 'typing';
+  return look ? `waiting-${worker.waiting}` : 'waiting';
 };
 
 /** KJC-TSK-1663: the cup of coffee a waiting host holds in its left hand, from the cart's hand-over to its taking it. */
 const CUP_ARM = 1.2;
-function holdCup(robot, holds) {
+function holdCup(robot, holds, wish) {
   if (holds && !robot.cup) {
     robot.cup = createCup();
     robot.cup.scale.setScalar(1.8); // KJC-BUG-0637: big enough to read as a cup
@@ -113,11 +132,16 @@ function holdCup(robot, holds) {
     robot.armL.hand.add(robot.cup);
   }
   if (robot.cup) robot.cup.visible = holds;
-  if (holds) robot.pose('L', 0, CUP_ARM); // before its chest
+  if (!holds) return;
+  wish.L = [0, CUP_ARM]; // before its chest
+  wish.doing = `${wish.doing}+cup`;
 }
 
-/** `lanes` is [{lane, working}] of the last state; `xOf(lane)`, `zOf(lane)`: the centre of a lane's workshop. */
-export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = null, doorOf }, lanes, now) {
+/**
+ * `lanes` is [{lane, working}] of the last state; `xOf(lane)`, `zOf(lane)`: the centre of a lane's workshop.
+ * `still`: reduced motion, so each robot's mover draws its pose as asked (gentle.js).
+ */
+export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = null, doorOf, still = false }, lanes, now) {
   let own = avatar; // KJC-TSK-1569: this person's avatar, which their robots wear
   // KJC-TSK-1598: this person's login, which names the own host; a saved avatar does not carry it.
   const me = { login: avatar?.login ?? null };
@@ -137,6 +161,18 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
     robot.beam.visible = level > 0;
     robot.beam.material.opacity = 0.45 * level;
     robot.beam.position.set(pose.x, BEAM_HEIGHT / 2, pose.z);
+  };
+  /**
+   * KJC-TSK-2037: draws the settled yaw and arms of `wish`. The robot carries its own mover, as
+   * it does its laptop and its cup: one built again starts with none, and one that teleports
+   * is drawn as asked, its mover starting again once it stands whole.
+   */
+  const draw = (robot, wish, teleporting, t) => {
+    robot.gentle = teleporting ? null : (robot.gentle ?? createGentle({ still }));
+    const settled = robot.gentle?.settle(wish, t) ?? wish;
+    robot.root.rotation.y = settled.yaw;
+    robot.pose('L', settled.L[0], settled.L[1]);
+    robot.pose('R', settled.R[0], settled.R[1]);
   };
   /** A robot out of the scene, with its beam. */
   const drop = (robot) => {
@@ -224,9 +260,12 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
         robot.root.scale.set(scaleOf(worker) * look.across, scaleOf(worker) * look.up, scaleOf(worker) * look.across);
         beamOver(robot, pose, look.beam);
         robot.hover.position.y = 0.1 + (pose.walking ? 0.06 * Math.abs(Math.sin(t / 110)) : 0);
-        work(robot, worker, pose, t);
+        // KJC-TSK-2037: what it wants this frame is gathered, and the mover draws the settled pose once, last.
+        const wish = { yaw: pose.yaw, L: [0, 0], R: [0, 0], doing: 'walking' };
+        work(robot, worker, pose, t, wish);
         // KJC-TSK-1813: once it works again, its cup stands on its desk (coffee-floor.js), not in its hand.
-        holdCup(robot, worker.role === 'host' && inHand(worker.waiting) && holdsCup?.(key, t) === true);
+        holdCup(robot, worker.role === 'host' && inHand(worker.waiting) && holdsCup?.(key, t) === true, wish);
+        draw(robot, wish, pose.size < 1, t);
         dress(robot, worker); // KJC-TSK-1538: its model's accessory and its effort's build
         // Just above the helmet, so the label never sits on it.
         // KJC-TSK-1600: what it says is decided below, for all at once.

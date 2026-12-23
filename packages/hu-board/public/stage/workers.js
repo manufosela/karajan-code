@@ -3,6 +3,7 @@
 // works at the bench of the workshop of its lane (ADR 0048) and walks out when
 // it ends. KJC-TSK-1435: so does the host agent, and each subagent it opens walks
 // out of it and back. Pure: the scene reads the poses.
+import { glide } from './gentle.js';
 import { AISLE_DZ, STAND, WORKSHOP, boothAt } from './layout.js';
 
 export { DOOR } from './layout.js';
@@ -227,10 +228,10 @@ function detourAt(detour, now, spot) {
   const t = detour ? now - detour.at : -1;
   const read = detour ? detour.reads * TURN_MS : 0;
   if (t < 0 || t >= 2 * WALK_MS + read) return null;
-  if (t < WALK_MS) return { ...lerp(spot, READER, t / WALK_MS), yaw: facing(spot, READER), walking: true, reading: false };
+  if (t < WALK_MS) return { ...lerp(spot, READER, glide(t / WALK_MS)), yaw: facing(spot, READER), walking: true, reading: false };
   if (t < WALK_MS + read) return { ...READER, yaw: facing(READER, STAND), walking: false, reading: true };
   const k = (t - WALK_MS - read) / WALK_MS;
-  return { ...lerp(READER, spot, k), yaw: facing(READER, spot), walking: true, reading: false };
+  return { ...lerp(READER, spot, glide(k)), yaw: facing(READER, spot), walking: true, reading: false };
 }
 
 /**
@@ -265,7 +266,7 @@ const hostWay = (door, spot, laneZ) => {
 /** Where a walk along `points` is at `k` (0..1 of its length), and which way it faces. */
 function along(points, k) {
   const legs = points.slice(1).map((to, i) => ({ from: points[i], to, length: Math.hypot(to.x - points[i].x, to.z - points[i].z) }));
-  let left = Math.max(0, Math.min(1, k)) * legs.reduce((sum, leg) => sum + leg.length, 0);
+  let left = glide(k) * legs.reduce((sum, leg) => sum + leg.length, 0);
   for (const leg of legs) {
     if (left <= leg.length && leg.length > 0) return { ...lerp(leg.from, leg.to, left / leg.length), yaw: facing(leg.from, leg.to) };
     left -= leg.length;
@@ -296,7 +297,7 @@ export function hostAt(worker, now, spot, way) {
 /** KJC-TSK-1611: walking out by its gate, one Karajan launched shrinking into it; null once gone. */
 function leavingAt(worker, now, spot, gate) {
   const k = (now - worker.leftAt) / WALK_MS;
-  if (k < 1) return { ...lerp(spot, gate, k), yaw: facing(spot, gate), walking: true, size: 1 };
+  if (k < 1) return { ...lerp(spot, gate, glide(k)), yaw: facing(spot, gate), walking: true, size: 1 };
   // KJC-TSK-1637: once it stands by its gate, one Karajan launched teleports out; a subagent is gone.
   const fade = (now - worker.leftAt - WALK_MS) / BUD_MS;
   return BUDDED(worker.role) && fade < 1 ? teleporting(gate, 1 - fade) : null;
@@ -312,13 +313,13 @@ function arrivingAt(worker, now, spot, gate) {
   if (since < shift) return teleporting(gate, since / BUD_MS);
   const t = since - shift;
   const size = 1;
-  if (via && t < WALK_MS) return { ...lerp(gate, via, t / WALK_MS), yaw: facing(gate, via), walking: true, reading: false, size };
+  if (via && t < WALK_MS) return { ...lerp(gate, via, glide(t / WALK_MS)), yaw: facing(gate, via), walking: true, reading: false, size };
   const read = via ? worker.reads * TURN_MS : 0;
   if (via && t < WALK_MS + read) return { ...via, yaw: facing(via, STAND), walking: false, reading: true, size };
   const from = via ?? gate;
   const k = Math.min(1, (t - (via ? WALK_MS + read : 0)) / WALK_MS);
   // KJC-TSK-1607: a waiting host sits at its desk without typing.
-  return k < 1 ? { ...lerp(from, spot, k), yaw: facing(from, spot), walking: true, reading: false, size } : { ...spot, yaw: 0, walking: false, reading: false, waiting: Boolean(worker.waiting), size };
+  return k < 1 ? { ...lerp(from, spot, glide(k)), yaw: facing(from, spot), walking: true, reading: false, size } : { ...spot, yaw: 0, walking: false, reading: false, waiting: Boolean(worker.waiting), size };
 }
 
 /**
