@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`kj test --task-file` on a first run**: its text now reaches the tester as a note after the card and its criteria. Before, it was ignored in silence without `--retry`. A file that cannot be read is refused before the tester starts (#6006).
+
 ## [5.59.0] - 2026-12-22
 
 kj tells you the next step of a card with `kj next`, and refuses a step out of order. From 2027-01-11 a governed repo needs kj to commit and a kj review to merge: update and run `kj harden` before that day.

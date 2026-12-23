@@ -59,6 +59,8 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const note = flags.cycle ? rulingNote(projectDir, card.huId) : null; // HU-5923: Solomon's ruling on a test dispute is the tester's findings
   const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile, drop, note }) : null;
   if (prior?.error) return refuse(logger, prior.error);
+  const first = flags.retry ? { text: null } : readFirstNote(flags.taskFile); // HU-6006: on a first run --task-file is the orchestrating agent's note for the tester
+  if (first.error) return refuse(logger, first.error);
   const tester = resolveTester(config);
   if (tester.refused) return refuse(logger, `${tester.refused}: set roles.tester.provider (and model) to an agent other than the coder`);
   await d.assertAgentsAvailable([tester.provider]);
@@ -69,7 +71,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   try {
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
-    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card, tester, logger, deps: d, findings: prior?.findings, notebook, packages: guard.section, projectDir, base })));
+    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card, tester, logger, deps: d, findings: prior?.findings, orchestratorNote: first.text, notebook, packages: guard.section, projectDir, base })));
     const { result, violation } = run;
     const ranBy = result?.provider ?? tester.provider; // no result: the tester threw, and the violation tells its error
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who ran, a backup with its own model, also when kj refuses its work
@@ -83,6 +85,10 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     return { ...recorded, ...who };
   } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
+}
+function readFirstNote(taskFile) { // HU-6006: no file, no note; an unreadable one is refused naming the path as given
+  if (!taskFile) return { text: null };
+  try { return { text: fs.readFileSync(taskFile, "utf8") }; } catch (err) { return { error: `cannot read --task-file ${taskFile}: ${err.code ?? err.message}` }; }
 }
 async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null }) { // HU-5466: the contract as kj recorded it, with the last rejected review's findings on its files or the --task-file text; HU-5916: --drop paths leave the contract
   const contract = readContract(projectDir, cardId);
@@ -173,8 +179,8 @@ async function runTesterWithBackups({ tester, config, logger, deps, projectDir, 
     current = { provider: backup.provider, model: backup.model ?? null, source: tester.source };
   }
 }
-async function runTester({ config, flags, card, tester, logger, deps, findings, notebook, packages }) { // one attempt; the backups are runTesterWithBackups', never the coder's agent
-  const brief = buildTesterPrompt({ card, findings, notebook, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
+async function runTester({ config, flags, card, tester, logger, deps, findings, orchestratorNote, notebook, packages }) { // one attempt; the backups are runTesterWithBackups', never the coder's agent
+  const brief = buildTesterPrompt({ card, findings, orchestratorNote, notebook, rag: (await deps.resolveRagContext({ task: ragQueryText({ task: card.title, card }), config, logger }))?.section ?? null });
   const prompt = [brief, packages].filter(Boolean).join("\n\n");
   const agent = deps.createAgent(tester.provider, withRoleModel(config, "tester", tester.provider, tester.model), logger);
   const progress = createCliProgressReporter({ role: "tester", quiet: Boolean(flags.brief) });
