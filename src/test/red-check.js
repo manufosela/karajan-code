@@ -175,8 +175,10 @@ const count = (items, test) => items.filter(test).length;
 /** What keeps a passed run (exit 0) from being green, in precedence order. */
 const blockingPassed = (verdicts) => ["error", "unverified"].map((k) => verdicts.find((v) => v.verdict === k)).find(Boolean);
 /** What tells, per runner, a failed assertion from any other failure (a hook that throws fails the test too). */
+/** HU-6027: vitest reports a failed `.resolves` / `.rejects` matcher as a plain Error; only its own proxy frame in the stack tells it from a hook's or a helper's Error. */
+const VITEST_PROMISE_FRAME = /^\s+at _Assertion\.__VITEST_(?:RESOLVES|REJECTS)__ /m;
 const ASSERTED = {
-  vitest: (a) => /AssertionError/.test(a.failureMessages?.[0] ?? ""),
+  vitest: (a) => /AssertionError/.test(a.failureMessages?.[0] ?? "") || VITEST_PROMISE_FRAME.test(a.failureMessages?.[0] ?? ""),
   jest: (a) => Boolean(a.failureDetails?.[0]?.matcherResult),
   pytest: (t) => /: (AssertionError|Failed)$/.test(t.text.trimEnd()),
 };
