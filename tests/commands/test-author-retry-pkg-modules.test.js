@@ -47,6 +47,7 @@ beforeEach(() => {
   link("../../packages/app", "node_modules/@acme/app");
   put(TEST, OLD_TEST);
   contract(TEST);
+  put("src/coder.js", "// CODER\n"); // HU-6024: the coder's change, outside the tester's files, keeps the red check in the HEAD copy
   writeFileSync(join(extraDir, "findings.md"), "finding\n");
 });
 afterEach(() => { process.exitCode = exitBefore; rmSync(repo, { recursive: true, force: true }); rmSync(extraDir, { recursive: true, force: true }); });
