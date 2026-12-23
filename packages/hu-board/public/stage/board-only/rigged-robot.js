@@ -24,7 +24,7 @@ const KINDS = {
   },
   figure: {
     noun: 'figure',
-    roles: ['paint', 'trim', 'dark', 'glow'],
+    roles: ['paint', 'trim', 'dark', 'glow', 'metal', 'rubber', 'frame', 'led'],
     materials: ['paint', 'trim', 'dark', 'glow'],
     program: 'kj-stage-rigged-figure-roles',
   },

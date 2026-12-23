@@ -51,10 +51,15 @@ function robotRoles(robot) {
   return rolesOf(named);
 }
 
-/** The agent figure's four roles, read from its structure: the head's box, its screen, an eye, a shoulder ball. */
+/**
+ * The agent figure's eight roles, read from its structure: the head's box, its bezel and its screen, an eye,
+ * the antenna's light, and from the left arm its steel shoulder, rubber elbow and trim ring.
+ */
 function figureRoles(figure) {
-  const [box, screen] = figure.head.children;
-  return rolesOf({ paint: box, dark: screen, glow: figure.eyes.children[0], trim: figure.armL.swing.children[0] });
+  const [box, frame, screen] = figure.head.children;
+  const [metal, , , rubber, , trim] = figure.armL.swing.children;
+  const led = figure.head.children.at(-3); // the antenna's tip, just before the eyes and the mouth
+  return rolesOf({ paint: box, frame, dark: screen, glow: figure.eyes.children[0], metal, rubber, trim, led });
 }
 
 function rolesOf(named) {
@@ -89,7 +94,7 @@ function nearestBone(object, boneByObject) {
 }
 
 /** The bones, parts and materials of a robot-shaped figure, the roles of its materials given by `roles`. */
-function buildParts(robot, roles) {
+function buildParts(robot, roles, ownsHand = false) {
   robot.root.updateMatrixWorld(true);
   const rig = boneObjects(robot);
   const objectOf = Object.fromEntries(rig.map(([name, object]) => [name, object]));
@@ -97,7 +102,7 @@ function buildParts(robot, roles) {
     name, parent, position: new THREE.Vector3().setFromMatrixPosition(relativeTo(parent ? objectOf[parent] : robot.root, object)).toArray().map(round),
   }));
   const held = new Set();
-  robot.armR.hand.children.forEach((child) => child.traverse((o) => held.add(o)));
+  for (const child of robot.armR.hand.children) if (!ownsHand || !roles.has(child.material)) child.traverse((o) => held.add(o));
   const boneByObject = new Map(rig.map(([name, object]) => [object, name]));
   const parts = [];
   robot.hover.traverse((o) => {
@@ -117,7 +122,8 @@ export function robotParts(robot) {
 
 /** @param {ReturnType<typeof createAgentFigure>} figure */
 export function figureParts(figure) {
-  return buildParts(figure, figureRoles(figure));
+  // The figure's hand is built with fingers of its own; only what the stage puts in it later is held.
+  return buildParts(figure, figureRoles(figure), true);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
