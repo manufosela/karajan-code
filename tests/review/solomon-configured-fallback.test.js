@@ -68,6 +68,14 @@ function makeHarness({ agents, available, hostAgent = "claude", config }) {
 }
 
 describe("solomon configured fallback on quota exhaustion (HU-5675)", () => {
+  it("has the backup arbitrate when agy's AI credits are too low (HU-6023)", async () => {
+    const agents = { agy: failingAgent("Your AI credits balance is too low to continue"), opencode: rulingAgent("reject", "MARKER_HU6023_RULING") };
+    const harness = makeHarness({ agents, config: makeConfig({ fallback: { provider: "opencode" } }) });
+    const result = await harness.run().catch((error) => error);
+    expect(result).toMatchObject({ ruling: "reject", solomon: "opencode", reasoning: "MARKER_HU6023_RULING" });
+    expect(harness.calls.map(([provider]) => provider)).toEqual(["agy", "opencode"]);
+    expect(agents.opencode.reviewTask).toHaveBeenCalledOnce();
+  });
   it("switches to roles.solomon.fallback (provider and model) on quota exhaustion and names it in the ruling", async () => {
     const agents = { agy: failingAgent(QUOTA_ERROR), opencode: rulingAgent("approve", "MARKER_HU5675_QUOTA_BACKUP") };
     const harness = makeHarness({ agents, config: makeConfig({ fallback: { provider: "opencode", model: "o-fast" } }) });

@@ -83,6 +83,26 @@ describe("kj test --card", () => {
   const QUOTA = "You've hit your usage limit · resets 5pm";
   const quotaAfter = (act) => ({ runTask: vi.fn(async () => { act(); return { ok: false, exitCode: 1, error: QUOTA }; }) });
   const withBackup = (primary, backup) => { const d = deps(null); d.createAgent.mockImplementation((p) => (p === "agy" ? primary : backup)); return d; };
+  it("hands agy's depleted AI credits to the backup on the unchanged tree in the same kj test (HU-6023)", async () => {
+    const primary = { runTask: vi.fn(async () => ({ ok: false, exitCode: 1, error: "Your AI credits balance is too low to continue" })) };
+    const backup = writer({ "tests/credits.test.js": TEST }, "codex");
+    const d = withBackup(primary, backup);
+    const result = await run(d, backupConfig());
+    expect(result).toMatchObject({ ok: true, ranBy: "codex", files: [{ path: "tests/credits.test.js" }] });
+    expect(d.createAgent.mock.calls.map((call) => call[0])).toEqual(["agy", "codex"]);
+    expect(backup.runTask).toHaveBeenCalledOnce();
+    expect(JSON.parse(readFileSync(MANIFEST(), "utf8")).ranBy).toBe("codex");
+  });
+  it("hands agy's structured quota error to the backup on the unchanged tree (HU-6023)", async () => {
+    const primary = { runTask: vi.fn(async () => ({ ok: false, exitCode: 3, status: "RESOURCE_EXHAUSTED", code: 429, error: "MARKER_HU6023_MESSAGE" })) };
+    const backup = writer({ "tests/structured.test.js": TEST }, "codex");
+    const d = withBackup(primary, backup);
+    const result = await run(d, backupConfig());
+    expect(result).toMatchObject({ ok: true, ranBy: "codex", files: [{ path: "tests/structured.test.js" }] });
+    expect(d.createAgent.mock.calls.map((call) => call[0])).toEqual(["agy", "codex"]);
+    expect(backup.runTask).toHaveBeenCalledOnce();
+    expect(JSON.parse(readFileSync(MANIFEST(), "utf8")).ranBy).toBe("codex");
+  });
   const notRun = (changed) => `${QUOTA}\nagy hit its quota after changing the tree, so its backup codex did not run: ${changed}`;
   it.each([
     ["wrote a test", () => put("tests/left.test.js", TEST), "tests/left.test.js"],

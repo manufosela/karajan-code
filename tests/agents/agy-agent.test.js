@@ -4,11 +4,12 @@
 // object ({status, response, usage}), `--model`, permissions denied unless
 // `--dangerously-skip-permissions`.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { AgyAgent, extractAgyOutput } from "../../src/agents/agy-agent.js";
+import { AgyAgent, extractAgyError, extractAgyOutput } from "../../src/agents/agy-agent.js";
 import { createAgent, getAgentMeta } from "../../src/agents/index.js";
 import { buildMockEnvironment } from "../support/infrastructure-mocks.js";
 import { KNOWN_AGENTS } from "../../src/utils/agent-detect.js";
 import { REVIEWER_CANDIDATES } from "../../src/review/reviewer-fallback.js";
+import { outOfQuota } from "../../src/review/reviewer-backups.js";
 
 const AGY_JSON = JSON.stringify({
   conversation_id: "x",
@@ -61,9 +62,36 @@ describe("AgyAgent", () => {
     expect(res.ok).toBe(false);
   });
 
+  it.each([
+    ["RESOURCE_EXHAUSTED", 429, true, "MARKER", "MARKER_HU6023_MESSAGE"],
+    ["UNAUTHENTICATED", 401, false, "MARKER", "MARKER_HU6023_MESSAGE"],
+    ["RESOURCE_EXHAUSTED", 429, true, "Your AI credits balance is too low to continue.", "Your AI credits balance is too low to continue."],
+  ])("passes agy's structured %s error to quota classification (HU-6023)", async (status, errorCode, expected, shortError, error) => {
+    runCommand.mockResolvedValue({
+      exitCode: 3,
+      stderr: `AGY_ERROR: ${JSON.stringify({ short_error: shortError, status, error_code: errorCode, code_kind: "http" })}`,
+      stdout: JSON.stringify({ status: "ERROR", response: "", error }),
+    });
+    const agent = new AgyAgent("agy", {}, {}, env);
+    const result = await agent.reviewTask({ prompt: "x", role: "reviewer" });
+    expect(result).toMatchObject({ ok: false, error });
+    expect(outOfQuota(result)).toBe(expected);
+  });
+
   it("extractAgyOutput returns the response field, or null on non-JSON", () => {
     expect(extractAgyOutput(AGY_JSON).response).toBe('{"approved":true,"blocking_issues":[]}');
     expect(extractAgyOutput("garbage")).toBeNull();
+  });
+
+  it.each([
+    ['AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","error_code":429,"short_error":"MARKER_HU6023_MESSAGE"}', { status: "RESOURCE_EXHAUSTED", code: 429 }],
+    ['MARKER_HU6023_LOG\nAGY_ERROR: {"status":"UNAUTHENTICATED","error_code":401}', { status: "UNAUTHENTICATED", code: 401 }],
+    ['AGY_ERROR: {"error_code":"429"}', { code: "429" }],
+    ["AGY_ERROR: {invalid}", {}],
+    ["MARKER_HU6023_MESSAGE", {}],
+    [undefined, {}],
+  ])("extractAgyError extracts structured status and code from %j", (stderr, expected) => {
+    expect(extractAgyError(stderr)).toEqual(expected);
   });
 });
 

@@ -81,7 +81,7 @@ export const REVIEWER_CANDIDATES = [
   },
 ];
 
-const QUOTA_RE = /usage limit|quota|rate.?limit|credits? (?:exhausted|left: ?0)|hit your .{0,20}limit/i;
+const QUOTA_RE = /usage limit|quota|rate.?limit|credits? (?:exhausted|left: ?0)|credits? balance is too low|hit your .{0,20}limit/i;
 
 // KJC-BUG-0451 (#2799): codex puts a `rate_limits` telemetry object in every JSON event;
 // it says how much quota is LEFT, so it is no evidence that the quota ran out.
@@ -100,6 +100,12 @@ export function isAuthFailure(text) {
   const clean = text.replace(RATE_LIMITS_TELEMETRY, "");
   return AUTH_RE.test(clean) && !EXPLICIT_QUOTA_RE.test(clean);
 }
+
+// HU-6023: a CLI's structured error (agy's AGY_ERROR) says quota by its status or HTTP code, whatever its message says.
+const QUOTA_STATUSES = new Set(["RESOURCE_EXHAUSTED"]);
+
+/** True when the answer's structured status or code is the provider's out-of-quota one (RESOURCE_EXHAUSTED, 429). */
+export const hasQuotaStatus = (answer) => QUOTA_STATUSES.has(answer?.status) || String(answer?.code ?? "") === "429";
 
 /** True when the agent error smells like exhausted quota, not a real failure. An auth failure never is. */
 export function isQuotaExhausted(text) {

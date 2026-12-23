@@ -15,7 +15,7 @@ import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
 import { MAX_CHAIN_LINKS, withRoleModel } from "../brain/role-fallback-chain.js";
-import { isQuotaExhausted } from "../review/reviewer-fallback.js";
+import { outOfQuota } from "../review/reviewer-backups.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
@@ -163,7 +163,7 @@ async function runTesterWithBackups({ tester, config, logger, deps, projectDir, 
     const ran = await runTester({ ...rest, config, logger, deps, tester: current }).catch(outOfAccounts);
     const ranModel = backupOf ? current.model ?? ran.model ?? null : undefined; // HU-5923: a backup's own model, null when kj does not know it; undefined is the declared tester's
     const result = { ...ran, provider: ran.provider ?? current.provider, ranModel, backupOf }; // who actually ran, as the agent reports it
-    const backup = !result.ok && (result.accountsExhausted || isQuotaExhausted(result.error)) ? backups.next().value : null;
+    const backup = !result.ok && (result.accountsExhausted || outOfQuota(result)) ? backups.next().value : null;
     if (!backup) return result;
     const changed = changedFrom(projectDir, base, found); // a backup never works on, nor records, what a failed attempt left
     if (changed.length) return { ...result, error: `${result.error}\n${current.provider} hit its quota after changing the tree, so its backup ${backup.provider} did not run: ${changed.join(", ")}` };
