@@ -78,4 +78,25 @@ describe('the wait marks', () => {
     showWaitMark(robot, null);
     expect([alert.visible, hourglass.visible, check.visible]).toEqual([false, false, false]);
   });
+
+  it.each([
+    [{ mark: 'alert', pulse: 0.5 }, null],
+    [{ mark: 'alert', pulse: 1 }, 4.9],
+    [{ mark: 'hourglass', spin: 0 }, 5.4],
+    [{ mark: 'hourglass', spin: 0.5 }, 5.4],
+    [{ mark: 'hourglass', spin: 1 }, 5.4],
+    [{ mark: 'hourglass', spin: 2 }, 5.4],
+    [{ mark: 'check' }, 4.9],
+  ])('centres %j above the label', (look, maximum) => {
+    const robot = { hover: new THREE.Group() };
+    showWaitMark(robot, look);
+    const mark = robot.waitMarks[look.mark];
+    robot.hover.updateMatrixWorld(true);
+    const bottom = new THREE.Box3().setFromObject(mark, true).min.y;
+    expect(mark.visible).toBe(true);
+    expect(mark.position.x).toBe(0);
+    expect(bottom).toBeGreaterThanOrEqual(4.3);
+    if (maximum !== null) expect(bottom).toBeLessThanOrEqual(maximum);
+  });
+
 });

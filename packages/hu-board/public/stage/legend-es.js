@@ -12,19 +12,18 @@ const LABELS = {
 };
 
 const COLOUR = ['Figura y color', 'Cabeza cuadrada y dos piernas, nunca el robot de Karajan; todo el cuerpo del color de su IA: Claude naranja, Codex lila, agy menta, Gemini azul, Aider amarillo, Copilot morado, Kimi rosa, OpenCode cian, Qwen lima; cualquier otra, gris.'];
-const BACKPACK = ['Mochila', 'Del color de la persona para la que trabaja y con su emblema: todos los robots de una persona llevan la misma.'];
+const BACKPACK = ['Mochila', 'Del color de la persona para la que trabaja: todos los robots de una persona llevan la misma.'];
 const LAPTOP = ['Portátil', 'Abierto y encendido en el color de su IA mientras teclea.'];
 
 /** id: [name, does, when, calledBy, [[mark, means], …]] */
 const ES = {
   host: ['Anfitrión', 'Tu propia sesión de IA (Claude Code y similares): trabaja el carril y llama a los demás.', 'Mientras tu sesión trabaja en ese carril; sale por la puerta cuando la sesión acaba.', 'Tú, al abrir una sesión. Antes de una card va al atril a por sus skills.', [
-    ['Tamaño', 'Más grande que todos los demás.'], COLOUR, ['Holograma sobre la cabeza', 'Tu emblema (o tu inicial), girando despacio: de quién es el anfitrión.'],
-    ['Placa del pecho', 'Tu emblema otra vez, en tu color.'], BACKPACK, ['Rótulo', 'El login de su dueño. «waits for you» en ámbar, «waits for a process» en azul, «resting» en gris (abierta, sin nada que hacer), «done» en verde (sin trabajo pendiente).'],
+    ['Tamaño', 'Más grande que todos los demás.'], COLOUR, BACKPACK, ['Rótulo', 'El login de su dueño. «waits for you» en ámbar, «waits for a process» en azul, «resting» en gris (abierta, sin nada que hacer), «done» en verde (sin trabajo pendiente).'],
     ['Mano levantada y «!» ámbar', 'Te espera a ti: se gira hacia ti, levanta la mano y el «!» late.'],
     ['Reloj de arena azul', 'Espera a un proceso (CI, un job, una tarea en segundo plano); el reloj gira.'],
     ['Check verde', 'Ya no le queda trabajo: no espera nada.']]],
   teammate: ['Anfitrión de un compañero', 'El anfitrión de otra persona del mismo repositorio, en directo desde su board.', 'Mientras su sesión trabaja; está en el carril de su card.', 'Tu compañero. Su board solo comparte rol, carril, card, modelo y avatar.', [
-    ['Mochila y holograma', 'En su color y con su emblema, nunca los tuyos.'], ['Rótulo', 'Su login de GitHub.']]],
+    ['Mochila', 'De su color, nunca del tuyo.'], ['Rótulo', 'Su login de GitHub.']]],
   coder: ['Coder', 'Escribe el código de una card con contexto limpio y el modelo que pide su nivel.', 'Entra por la cabina, va a su mesa y sale por la cabina al terminar.', 'Karajan, cuando el anfitrión lanza kj code.', [
     COLOUR, BACKPACK, LAPTOP]],
   reviewer: ['Revisor', 'Revisa el diff exacto de una card: una IA distinta de la que lo escribió.', 'Entra por la cabina, se sienta en su puesto del carril mientras revisa y sale por la cabina.', 'Karajan, cuando el anfitrión lanza kj review.', [

@@ -126,12 +126,6 @@
     #stage-avatar-panel::backdrop { background: rgb(0 0 0 / 0.55); }
     #stage-avatar-panel h2 { margin: 0 0 12px; font-size: 18px; }
     #stage-avatar-panel fieldset { border: 1px solid #2a3a4e; border-radius: 8px; margin: 0 0 12px; display: grid; gap: 6px; }
-    .avatar-emblems { grid-template-columns: repeat(5, 1fr); }
-    .avatar-emblems label { display: grid; justify-items: center; font-size: 28px; padding: 4px; border-radius: 8px; cursor: pointer; }
-    .avatar-emblems label:has(input:checked) { background: #24364d; outline: 2px solid #8cb4c9; }
-    .avatar-emblems input { position: absolute; opacity: 0; }
-    .avatar-emblems label:has(input:focus-visible) { outline: 2px solid #f0b429; }
-    .avatar-name { font-size: 11px; color: #9ca6ae; }
     .avatar-roles label { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
     #stage-avatar-panel menu { display: flex; justify-content: flex-end; gap: 8px; margin: 0; padding: 0; }
     #stage-avatar-panel menu button { font: inherit; color: #e2e8f0; background: #1a2332; border: 1px solid #2a3a4e; border-radius: 8px; padding: 6px 14px; cursor: pointer; }
@@ -203,14 +197,14 @@
     <strong id="stage-project">kj stage</strong>
     <button type="button" id="stage-projects-toggle" aria-controls="stage-projects" aria-expanded="false">Projects</button>
     <button type="button" id="stage-view"></button>
-    <button type="button" id="stage-avatar" hidden><span aria-hidden="true">🎒</span>Avatar</button>
+    <button type="button" id="stage-avatar" hidden><span aria-hidden="true">🎨</span>Your colour</button>
     <button type="button" id="stage-cast" aria-controls="stage-cast-panel" hidden><span aria-hidden="true">🃏</span>Cast</button>
   </header>
   <!-- KJC-TSK-1685: who is coder, reviewer and solomon, and who stands in (main.js fills it). -->
   <section id="stage-governance" aria-label="Governance panel" aria-live="polite" hidden></section>
   <!-- KJC-TSK-1590: the projects; each opens its factory alone (main.js fills it). -->
   <nav id="stage-projects" aria-label="Projects"><dl id="stage-census" aria-label="Across every factory" hidden><dt>kaRAGan</dt><dd data-census="rag"></dd><dt>Karajan</dt><dd data-census="karajan"></dd></dl><fieldset id="stage-accounts" aria-label="Filter by Claude account" hidden></fieldset><p>Loading the projects…</p><ul></ul></nav>
-  <!-- KJC-TSK-1570: the panel to pick the own emblem and each role's colour (avatar-panel.js). -->
+  <!-- KJC-TSK-1570: the panel to pick the own colour (avatar-panel.js). -->
   <dialog id="stage-avatar-panel" aria-labelledby="avatar-title"></dialog>
   <!-- KJC-TSK-1617: the legend of the characters, as collectable cards (legend-panel.js). -->
   <dialog id="stage-cast-panel" aria-labelledby="cast-title"></dialog>

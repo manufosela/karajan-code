@@ -31,7 +31,7 @@ const MARGIN = { robot: 0.95, other: 1.3 };
 const turned = (root) => { root.rotation.y = THREE_QUARTERS; return root; };
 /** An agent of the floor, in the own avatar or a teammate's, dressed in its model. */
 function agentOf({ worker, avatar }, own) {
-  const robot = robotFor(worker, avatar === 'teammate' ? TEAMMATE : own, { login: own?.login ?? null });
+  const robot = robotFor(worker, avatar === 'teammate' ? TEAMMATE : own);
   dress(robot, worker);
   return turned(robot.root);
 }

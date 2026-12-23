@@ -29,7 +29,7 @@ describe('runTeam', () => {
     const { team, sent, feed } = setup();
     feed({ ...start, lane: 'kj-stage', prompt: 'secret' });
     feed({ type: 'sentinel-deny', lane: 'kj-stage' });
-    expect(sent).toEqual([{ ...start, lane: 'kj-stage', avatar: { emblem: 'fox', color: null } }]);
+    expect(sent).toEqual([{ ...start, lane: 'kj-stage' }]);
     team.stop();
   });
 

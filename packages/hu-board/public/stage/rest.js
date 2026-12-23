@@ -39,7 +39,7 @@ function workerOf(event, lane, before = {}) {
   // KJC-TSK-1536: and the model and effort it was launched with, when its start said them.
   const launched = Object.fromEntries(['model', 'effort'].filter((k) => event[k]).map((k) => [k, event[k]]));
   // KJC-BUG-0577: a teammate's keeps whose it is and its avatar.
-  const whose = event.owner ? { owner: event.owner, avatar: event.avatar ?? { emblem: null, color: null } } : {};
+  const whose = event.owner ? { owner: event.owner, avatar: event.avatar ?? { color: null } } : {};
   // KJC-TSK-1865: a session's name and Claude account, for its lane's plate; its item `before` says those its event lacks.
   const session = Object.fromEntries(['name', 'account'].map((k) => [k, event[k] ?? before[k]]).filter(([, v]) => v));
   return { agent: event.agent, role: event.role, lane, at: event.at, skills: event.skills ?? [], id: event.id ?? null, tool: event.tool ?? null, kind: event.kind ?? null, ...launched, ...whose, ...session };

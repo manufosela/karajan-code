@@ -8,6 +8,7 @@ import { createRiggedFigure, parseRiggedFigure } from '../public/stage/board-onl
 import { createAgentFigure } from '../public/stage/agent-figure.js';
 import { useFigureMaker } from '../public/stage/robot-maker.js';
 import { attireKey } from '../public/stage/attire.js';
+import { HOST_SCALE } from '../public/stage/host-look.js';
 import { robotFor, wearsOther } from '../public/stage/agents-floor.js';
 
 const context = () => new Proxy({}, { get: (target, key) => target[key] ?? (() => ({ width: 10, addColorStop() {} })) });
@@ -44,6 +45,16 @@ describe('a host on the rigged figure', () => {
     expect(robot.attire.key).toBe(attireKey(host));
   });
 
+  it('keeps the host scale for avatars with or without a colour', () => {
+    for (const choice of [null, { color: null }, avatar]) {
+      const robot = robotFor(host, choice, me);
+      const other = robotFor({ ...host, role: 'coder' }, choice, me);
+      expect(robot.root.scale.x / other.root.scale.x).toBeCloseTo(HOST_SCALE);
+      expect(robot.hologram).toBeUndefined();
+      expect(meshesOf(robot.root).filter((m) => m.material.map && m.parent !== robot.root)).toHaveLength(0);
+    }
+  });
+
   it('wears a different accessory per model, each inside its body', () => {
     rigged();
     const opus = robotFor(host, avatar, me);
@@ -52,11 +63,11 @@ describe('a host on the rigged figure', () => {
     expect(bodyVertices(haiku)).not.toBe(bodyVertices(opus));
   });
 
-  it('keeps apart what the body cannot draw: its badge, its emblem plates and its hologram', () => {
+  it('has no hologram or textured emblem plates', () => {
     rigged();
     const robot = robotFor(host, avatar, me);
-    expect(robot.hologram.parent).not.toBeNull();
-    expect(meshesOf(robot.root).filter((m) => m.material.map).length).toBeGreaterThanOrEqual(5); // badge + 4 emblem plates
+    expect(robot.hologram).toBeUndefined();
+    expect(meshesOf(robot.root).filter((m) => m.material.map && m.parent !== robot.root)).toHaveLength(0);
   });
 });
 

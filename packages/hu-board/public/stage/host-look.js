@@ -1,9 +1,7 @@
 // KJC-TSK-1598 (decided by the maintainer on 2026-11-13): each host stands out from every other robot,
-// and one person's host from another's. A little bigger, with a halo of light over its head in the
-// colour its owner gave the host role, its owner's emblem on its chest and its owner's login first on
-// its label. Pure: agents-floor.js dresses the robot with what this says.
-import { glyphOf, ownerColor } from './avatars.js';
-import { accentOf, labelOf } from './workers.js';
+// and one person's host from another's. A little bigger, and its owner's login first on its label.
+// Pure: agents-floor.js dresses the robot with what this says.
+import { labelOf } from './workers.js';
 
 export const HOST_SCALE = 1.2;
 // Where the laptop opens on a robot of plain size, over its hover (laptop.js, agents-floor.js).
@@ -17,23 +15,6 @@ export function hostLabel(worker, own) {
   const owner = ownerOf(worker, own);
   return owner ? `${owner} · ${labelOf(worker)}` : labelOf(worker);
 }
-
-/**
- * The colour of its hologram and chest plate. KJC-TSK-1603: its owner's colour, the one that marks
- * all their robots (`avatar` is the one it wears), else its agent's.
- */
-export const hostColor = (worker, avatar) => ownerColor(avatar) ?? accentOf(worker.agent);
-
-/**
- * KJC-TSK-1601 (the maintainer, 2026-11-13): what the hologram over its head shows, instead of a
- * halo: its owner's emblem (`avatar` is the one it wears), else its owner's initial, else its agent's.
- */
-export function hologramOf(worker, avatar, own) {
-  return glyphOf(avatar?.emblem) ?? (ownerOf(worker, own) ?? worker.agent).charAt(0).toUpperCase();
-}
-
-/** What its chest plate shows: its owner's emblem, else its agent's name as before. */
-export const chestOf = (worker, avatar) => glyphOf(avatar?.emblem) ?? worker.agent;
 
 /**
  * Where the laptop of a robot `k` times the plain size opens, in its own frame, so that it stays at

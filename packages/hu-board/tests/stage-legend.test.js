@@ -80,7 +80,19 @@ describe('the cast legend', () => {
 
   it('the host\'s card tells its colour, its hologram, its backpack and its waiting label', () => {
     const marks = byId.host.marks.map((m) => m.mark.toLowerCase()).join(' | ');
-    for (const word of ['colour', 'hologram', 'backpack', 'chest', 'label']) expect(marks).toContain(word);
+    for (const word of ['colour', 'backpack', 'label']) expect(marks).toContain(word);
+  });
+
+  it('describes agent backpacks without retired adornments in both languages', () => {
+    for (const cards of [CARDS, cardsIn('es')]) {
+      for (const card of cards.filter((entry) => entry.kind === 'agent')) {
+        expect(JSON.stringify(card)).not.toMatch(/emblem|emblema|hologram|holograma|halo|chest plate|placa del pecho/i);
+      }
+      const host = cards.find((entry) => entry.id === 'host');
+      const backpack = host.marks.find((mark) => /backpack|mochila/i.test(mark.mark));
+      expect(backpack.means).toMatch(/colou?r|color/i);
+      expect(backpack.means).toMatch(/person|persona/i);
+    }
   });
 
   it('the wardrobe card tells what each model wears on its head, the headphones among them, and what the build means', () => {
@@ -112,8 +124,7 @@ describe('legendSections', () => {
     expect(recipeOf('nobody')).toBeNull();
   });
 
-  it('KJC-TSK-1618: a teammate\'s portrait wears another person\'s colour and emblem', () => {
-    expect(TEAMMATE.emblem).toMatch(/\S/);
+  it('KJC-TSK-1618: a teammate\'s portrait wears another person\'s colour', () => {
     expect(TEAMMATE.color).toMatch(/^#[0-9a-f]{6}$/i);
   });
 

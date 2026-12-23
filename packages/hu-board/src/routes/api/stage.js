@@ -39,7 +39,7 @@ router.get('/stage/state', async (req, res) => {
   res.json({ ...main, lanes });
 });
 
-/** GET/PUT /api/stage/me - KJC-TSK-1565 (ADR 0056): this person's avatar, an emblem and a colour per role. */
+/** GET/PUT /api/stage/me - KJC-TSK-1565 (ADR 0056): this person's avatar, one colour of their own. */
 router.get('/stage/me', (_req, res) => {
   res.set('Cache-Control', 'no-store');
   // KJC-TSK-1597: and the own GitHub login, which names the own host in the scene.
