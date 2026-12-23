@@ -56,7 +56,7 @@ function sessionsOfOtherWorktrees(top, mainTop, wanted, known) {
   const skip = new Set([top, mainTop]);
   const listed = git(top, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "));
   const sessions = {};
-  const records = new Set();
+  const fileOf = new Map(); // each session's file: a later `at` in another one replaces it
   for (const dir of listed.map((l) => l.slice(9)).filter((d) => !skip.has(d))) {
     const file = path.join(dir, ...STATE_PARTS);
     const found = readJson(file)?.sessions ?? {};
@@ -64,10 +64,29 @@ function sessionsOfOtherWorktrees(top, mainTop, wanted, known) {
       const best = sessions[sid] ?? known[sid];
       if (best && (best.at ?? 0) >= (found[sid].at ?? 0)) continue;
       sessions[sid] = found[sid];
-      records.add(file);
+      fileOf.set(sid, file);
     }
   }
-  return { sessions, records: [...records] };
+  return { sessions, records: [...new Set(fileOf.values())] };
+}
+
+/**
+ * HU-6062: the file `readLaneSentinelState` takes this session from: the lane's own, else the main tree's
+ * or, for a session marked in the lane, the other worktree's with the latest `at`. null when none holds it.
+ */
+function fileHolding(projectDir, sessionId) {
+  const [top = "", common = ""] = whereIs(projectDir);
+  const own = path.join(top || projectDir, ...STATE_PARTS);
+  if (!top || !common || readJson(own)?.sessions?.[sessionId]) return own;
+  const mainTop = path.dirname(common);
+  if (mainTop === top) return own;
+  const mainFile = path.join(mainTop, ...STATE_PARTS);
+  const held = readJson(mainFile)?.sessions?.[sessionId];
+  if (sessionsMarkedIn(common, top).includes(sessionId)) {
+    const { records } = sessionsOfOtherWorktrees(top, mainTop, [sessionId], held ? { [sessionId]: held } : {});
+    if (records.length) return records[0]; // one session wanted, so one file: the one it was taken from
+  }
+  return held ? mainFile : null;
 }
 
 /**
@@ -76,12 +95,8 @@ function sessionsOfOtherWorktrees(top, mainTop, wanted, known) {
  * @returns {boolean} whether the file was rewritten
  */
 export function prunePendingMoves(projectDir, sessionId, cards) {
-  const [top = "", common = ""] = whereIs(projectDir);
-  const own = path.join(top || projectDir, ...STATE_PARTS);
-  const main = common ? path.join(path.dirname(common), ...STATE_PARTS) : own;
-  // KJC-BUG-0564: since KJC-BUG-0552 the read joins both files; prune in the one that holds this session.
-  const file = readJson(own)?.sessions?.[sessionId] ? own : main;
-  const state = readJson(file);
+  const file = fileHolding(projectDir, sessionId);
+  const state = file && readJson(file);
   const s = state?.sessions?.[sessionId];
   if (!Array.isArray(s?.pending_moves)) return false;
   const drop = new Set(cards);
