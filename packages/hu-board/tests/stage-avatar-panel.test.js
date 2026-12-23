@@ -1,6 +1,4 @@
-// KJC-TSK-1570 (ADR 0056, point 2): the panel of the scene where a person picks their emblem and,
-// for each role they want, a colour of its own. The dialog itself is checked in the browser;
-// here, what a filled form saves.
+// KJC-TSK-1570, KJC-TSK-2022: the panel saves one optional colour for the person.
 import { describe, expect, it } from 'vitest';
 
 import { avatarFromForm, formOf } from '../public/stage/avatars.js';
@@ -8,20 +6,20 @@ import { avatarFromForm, formOf } from '../public/stage/avatars.js';
 // KJC-TSK-1603 (the maintainer, 2026-11-13): one colour of the person's own, for all their robots;
 // no colour per role.
 describe('avatarFromForm', () => {
-  it('keeps the picked emblem and the person\'s colour when ticked as their own', () => {
-    expect(avatarFromForm([['emblem', 'owl'], ['own-color', 'on'], ['color', '#FFCC00']])).toEqual({ emblem: 'owl', color: '#ffcc00' });
-    expect(avatarFromForm([['emblem', 'owl'], ['color', '#FFCC00']])).toEqual({ emblem: 'owl', color: null });
+  it('keeps the person\'s colour only when ticked as their own', () => {
+    expect(avatarFromForm([['emblem', 'owl'], ['own-color', 'on'], ['color', '#FFCC00']])).toEqual({ color: '#ffcc00' });
+    expect(avatarFromForm([['emblem', 'owl'], ['color', '#FFCC00']])).toEqual({ color: null });
   });
 
-  it('is cleaned like any avatar: no emblem when none or an unknown one was picked', () => {
-    expect(avatarFromForm([['emblem', 'dragon'], ['own-color', 'on'], ['color', 'red']])).toEqual({ emblem: null, color: null });
-    expect(avatarFromForm([])).toEqual({ emblem: null, color: null });
+  it('drops an old emblem and rejects an invalid colour', () => {
+    expect(avatarFromForm([['emblem', 'dragon'], ['own-color', 'on'], ['color', 'red']])).toEqual({ color: null });
+    expect(avatarFromForm([])).toEqual({ color: null });
   });
 });
 
 describe('formOf', () => {
-  it('fills the form from a saved avatar: its emblem and its colour, ticked', () => {
-    expect(formOf({ emblem: 'fox', color: '#ffcc00' })).toEqual({ emblem: 'fox', own: true, color: '#ffcc00' });
+  it('fills the form from a saved colour, ticked', () => {
+    expect(formOf({ color: '#ffcc00' })).toEqual({ own: true, color: '#ffcc00' });
   });
 
   it('a saved colour per role comes as the person\'s colour', () => {
@@ -29,6 +27,18 @@ describe('formOf', () => {
   });
 
   it('starts empty without an avatar', () => {
-    expect(formOf(null)).toEqual({ emblem: null, own: false, color: '#c0c8d0' });
+    expect(formOf(null)).toEqual({ own: false, color: '#c0c8d0' });
   });
+});
+
+it('shows only the colour controls and labels them Your colour', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../public/stage.html', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../public/stage/avatar-panel.js', import.meta.url), 'utf8');
+  expect(html).toMatch(/id="stage-avatar"[^>]*>[^<]*(?:<span[^>]*>[^<]*<\/span>)?\s*Your colour\s*<\/button>/i);
+  expect(html).not.toMatch(/\.avatar-emblems\b|\.avatar-name\b/);
+  expect(panel).toMatch(/textContent:\s*['"]Your colour['"]/);
+  expect(panel).toMatch(/type:\s*['"]checkbox['"]/);
+  expect(panel).toMatch(/type:\s*['"]color['"]/);
+  expect(panel).not.toMatch(/EMBLEMS|emblemField|name:\s*['"]emblem['"]/);
 });

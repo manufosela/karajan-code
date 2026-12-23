@@ -12,7 +12,7 @@ export const legendSections = (cards, kinds = KINDS) => Object.entries(kinds)
 
 // KJC-TSK-1814: an agent is a figure of its own, never Karajan's robot, painted whole in its AI's colour.
 const COLOUR = { mark: 'Figure and colour', means: 'Square head and two legs, never Karajan\'s robot; its whole body in its AI\'s colour: Claude orange, Codex lilac, agy mint, Gemini blue, Aider yellow, Copilot purple, Kimi pink, OpenCode cyan, Qwen lime, any other grey.' };
-const BACKPACK = { mark: 'Backpack', means: 'In the colour of the person it works for, with their emblem: every robot of one person carries the same.' };
+const BACKPACK = { mark: 'Backpack', means: 'In the colour of the person it works for: every robot of one person carries the same.' };
 const LAPTOP = { mark: 'Laptop', means: 'Open and lit in its AI\'s colour while it types.' };
 
 export const CARDS = [
@@ -24,8 +24,6 @@ export const CARDS = [
     marks: [
       { mark: 'Size', means: 'Bigger than everyone else.' },
       COLOUR,
-      { mark: 'Hologram over its head', means: 'Your emblem (or your initial), turning slowly: whose host it is.' },
-      { mark: 'Chest plate', means: 'Your emblem again, in your colour.' },
       BACKPACK,
       { mark: 'Label', means: 'Its owner\'s login. "waits for you" in amber, "waits for a process" in blue, "resting" in grey (open, nothing to do), "done" in green (no work left).' },
       // KJC-TSK-1653: what it waits for, seen from across the hall.
@@ -40,7 +38,7 @@ export const CARDS = [
     does: 'The host of someone else in the same repository, live from their board.',
     when: 'While their session works; it stands in the lane of their card.',
     calledBy: 'Your teammate. Their board shares only role, lane, card, model and avatar.',
-    marks: [{ mark: 'Backpack and hologram', means: 'In their colour and with their emblem, never yours.' }, { mark: 'Label', means: 'Their GitHub login.' }],
+    marks: [{ mark: 'Backpack', means: 'In their colour, never yours.' }, { mark: 'Label', means: 'Their GitHub login.' }],
   },
   {
     id: 'coder', kind: 'agent', name: 'Coder',

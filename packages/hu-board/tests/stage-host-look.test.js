@@ -1,10 +1,9 @@
-// KJC-TSK-1598 (the maintainer, 2026-11-13): each host stands out from every other robot, and one
-// person's host from another's: a little bigger, a halo of light in its owner's host colour, its
-// owner's emblem on its chest and its owner's login on its label.
+// KJC-TSK-1598: a host is a little bigger and its label names its owner.
+// KJC-TSK-2022: it has no hologram or chest plate.
 import { describe, expect, it } from 'vitest';
 
-import { HOST_SCALE, chestOf, hologramOf, hostColor, hostLabel, laptopLift, ownerOf } from '../public/stage/host-look.js';
-import { accentOf } from '../public/stage/workers.js';
+import { HOST_SCALE, hostLabel, laptopLift, ownerOf } from '../public/stage/host-look.js';
+import * as hostLook from '../public/stage/host-look.js';
 
 const own = { emblem: 'owl', color: '#123456', login: 'manufosela' };
 const mine = { agent: 'claude', role: 'host', lane: 'main', name: null, tool: 'Edit' };
@@ -28,25 +27,10 @@ describe('a host\'s look', () => {
     expect(hostLabel(mine, null)).toBe('claude · Edit');
   });
 
-  // KJC-TSK-1603: one colour per person, the one that marks all their robots.
-  it('its hologram and chest plate are its owner\'s colour, else its agent\'s', () => {
-    expect(hostColor(mine, own)).toBe(0x123456);
-    expect(hostColor(jorges, jorges.avatar)).toBe(accentOf('codex'));
-  });
-
-  // KJC-TSK-1601 (the maintainer, 2026-11-13): a hologram over its head instead of a halo.
-  it('its hologram shows its owner\'s emblem, else its owner\'s initial, else its agent\'s', () => {
-    expect(hologramOf(mine, own, own)).toBe('🦉');
-    expect(hologramOf(jorges, jorges.avatar, own)).toBe('🦊');
-    expect(hologramOf(mine, { emblem: null, color: null }, own)).toBe('M');
-    expect(hologramOf({ ...jorges, avatar: undefined }, { emblem: null, color: null }, own)).toBe('J');
-    expect(hologramOf(mine, { emblem: null, color: null }, null)).toBe('C');
-  });
-
-  it('its chest shows its owner\'s emblem, else its agent\'s name as before', () => {
-    expect(chestOf(mine, own)).toBe('🦉');
-    expect(chestOf(jorges, jorges.avatar)).toBe('🦊');
-    expect(chestOf(mine, { emblem: null, color: null })).toBe('claude');
+  it('exports no host emblem helpers', () => {
+    expect(hostLook).not.toHaveProperty('hostColor');
+    expect(hostLook).not.toHaveProperty('hologramOf');
+    expect(hostLook).not.toHaveProperty('chestOf');
   });
 
   it('its laptop is drawn back to the height and reach every other robot\'s has, over its desk', () => {
@@ -57,4 +41,22 @@ describe('a host\'s look', () => {
     expect(HOST_SCALE * lifted.ahead).toBeCloseTo(plain.ahead);
     expect(HOST_SCALE * lifted.scale).toBeCloseTo(1);
   });
+});
+
+it('places every host label at the same head height as other robots', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../public/stage/agents-floor.js', import.meta.url), 'utf8');
+  const head = source.match(/const head = .*;/)?.[0] ?? '';
+  expect(head).toMatch(/3\.6\s*\*\s*scaleOf\(worker\)/);
+  expect(head).not.toMatch(/HALO_Y|worker\.role/);
+});
+
+it('removes the hologram module and its imports', async () => {
+  const { existsSync, readdirSync, readFileSync } = await import('node:fs');
+  const stage = new URL('../public/stage/', import.meta.url);
+  expect(existsSync(new URL('hologram.js', stage))).toBe(false);
+  const imports = readdirSync(stage, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.js'))
+    .map((entry) => readFileSync(`${entry.parentPath}/${entry.name}`, 'utf8'));
+  expect(imports.join('\n')).not.toMatch(/(?:from\s*|import\s*\()\s*['"][^'"]*hologram\.js['"]/);
 });

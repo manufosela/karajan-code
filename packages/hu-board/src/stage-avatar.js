@@ -1,6 +1,5 @@
 /**
- * KJC-TSK-1565 (ADR 0056): the board keeps this person's avatar (an emblem and a colour per
- * role) in <karajan home>/hu-board/avatar.json, cleaned on the way in and on the way out.
+ * KJC-TSK-1565 (ADR 0056): the board keeps this person's avatar (one colour of their own) in <karajan home>/hu-board/avatar.json, cleaned on the way in and on the way out.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

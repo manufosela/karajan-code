@@ -4,8 +4,8 @@
 // legend-portraits.js draws them.
 import { STATIONS } from './layout.js';
 
-/** A teammate's avatar for their host's portrait: another person, another colour and emblem. */
-export const TEAMMATE = { emblem: 'owl', color: '#4fb3e8' };
+/** A teammate's avatar for their host's portrait: another person, another colour. */
+export const TEAMMATE = { color: '#4fb3e8' };
 
 const AGENTS = {
   host: { worker: { role: 'host', agent: 'claude', model: 'opus', effort: 'high' }, avatar: 'own' },

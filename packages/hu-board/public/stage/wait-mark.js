@@ -1,5 +1,5 @@
-// KJC-TSK-1653 (asked by the maintainer on 2026-11-16): the marks over a waiting host, beside its
-// head (its hologram sits over it): an amber "!" when it waits for you, a blue hourglass when it
+// KJC-TSK-1653 (asked by the maintainer on 2026-11-16): the marks over a waiting host, over its
+// label and centred on its head: an amber "!" when it waits for you, a blue hourglass when it
 // waits for a process. wait-look.js says which and how they move.
 import * as THREE from 'three';
 import { mergeByMaterial } from './merge-static.js';
@@ -8,6 +8,11 @@ const AMBER = 0xffb347;
 const BLUE = 0x4fb3e8;
 const GREEN = 0x5fd38d;
 const SIZE = 2;
+// KJC-TSK-2022: the label stands at 3.6 of the robot's scale, so each mark stands at its own height
+// over it: how far it reaches below its centre at SIZE (the "!" its dot, the check its short stroke,
+// the hourglass a plate's rim as it turns) keeps its lowest point just above the label.
+const OVER_LABEL = 4.35;
+const REACH = { alert: 0.18 * SIZE, check: 0.35 * SIZE, hourglass: Math.hypot(0.5, 0.66) * SIZE };
 const glow = (color) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 });
 
 function alert() {
@@ -50,13 +55,13 @@ function check() {
   return group;
 }
 
-/** Puts the marks on `robot` (beside its head, in its own frame) and shows the one `look` asks for. */
+/** Puts the marks on `robot` (over its label, centred on its head, in its own frame) and shows the one `look` asks for. */
 export function showWaitMark(robot, look) {
   if (!robot.waitMarks) {
     robot.waitMarks = { alert: alert(), hourglass: hourglass(), check: check() };
-    for (const mark of Object.values(robot.waitMarks)) {
+    for (const [name, mark] of Object.entries(robot.waitMarks)) {
       mergeByMaterial(mark); // KJC-TSK-1966: the parts never move inside a mark, one mesh per material
-      mark.position.set(1.9, 3.2, 0);
+      mark.position.set(0, OVER_LABEL + REACH[name], 0);
       mark.visible = false;
       robot.hover.add(mark);
     }

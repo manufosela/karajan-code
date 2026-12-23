@@ -80,7 +80,7 @@ function rowAgentsAt(posts) {
       post.version = (post.version ?? 0) + 1; // KJC-TSK-1850: live.js re-clones its copies when this changes
       if (!want) continue;
       // Facing the camera, at the crew's scale robotFor gives it.
-      const { root } = robotFor(want, null, null);
+      const { root } = robotFor(want, null);
       root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       post.group.add(root);
       shown.set(id, { agent: want.agent, root });
