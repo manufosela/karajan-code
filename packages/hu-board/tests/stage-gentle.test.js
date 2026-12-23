@@ -75,6 +75,13 @@ describe('gentle walks', () => {
 });
 
 describe('gentle poses', () => {
+  it('draws the requested pose immediately with reduced motion', () => {
+    const mover = createGentle({ still: true });
+    mover.settle(pose(3, [0, 0], [0, 0], 'type'), 0);
+    const asked = pose(-3, [1, 2], [-2, 1], 'wait');
+    expect(mover.settle(asked, 20)).toMatchObject(asked);
+  });
+
   it('uses the requested pose immediately for the first frame and after a gap over 400 ms', () => {
     const mover = createGentle();
     const first = pose(3, [0.2, 1], [-0.4, 0.7], 'read');

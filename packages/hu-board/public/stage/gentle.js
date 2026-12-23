@@ -19,14 +19,17 @@ const smooth = (k) => k * k * (3 - 2 * k);
 const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const mix = (from, to, k) => from.map((value, i) => value + (to[i] - value) * k);
 
-/** One mover per robot: `settle({ yaw, L, R, doing }, now)` answers the pose to draw at `now` (ms). */
-export function createGentle() {
+/**
+ * One mover per robot: `settle({ yaw, L, R, doing }, now)` answers the pose to draw at `now` (ms).
+ * `still` (reduced motion: one frame per event, no loop to finish a turn): the asked pose as it is.
+ */
+export function createGentle({ still = false } = {}) {
   // What it drew last: when, which way it faced, both arms and the gesture they made. And, while
   // the arms move to a new gesture, where they left from and when they left.
   let last = null;
   let blend = null;
   const settle = (asked, now) => {
-    if (!last || now - last.at > GAP_MS || now < last.at) {
+    if (still || !last || now - last.at > GAP_MS || now < last.at) {
       blend = null;
       last = { at: now, yaw: asked.yaw, L: asked.L, R: asked.R, doing: asked.doing };
       return { ...last };

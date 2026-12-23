@@ -61,7 +61,7 @@ const OVER_PIECE = 1.6;
 const overPiece = (text, position, camera, origin, className) =>
   tagAt(text, position.clone().setY(position.y + OVER_PIECE), camera, { className, origin });
 
-export function createLive({ scene, pieces, crew, camera, stand, hall, wall, releaseTable, versionBoard, refit, origin, rowPosts }, { state: initial, tell, counts, avatar = null, warehouse = true }) {
+export function createLive({ scene, pieces, crew, camera, stand, hall, wall, releaseTable, versionBoard, refit, origin, rowPosts }, { state: initial, tell, counts, avatar = null, warehouse = true, still = false }) {
   let state = initial;
   let turn = null; // KJC-TSK-1428: the atril skills an agent just started with
   let watch = {}; // KJC-TSK-1436: the lane the Sentinel looks at and the denial it answers
@@ -149,8 +149,9 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     overPiece(text, new Vector3(hall.xOf(lane), DESK_SIGN_Y, hall.zOf(lane) + 0.4), camera, origin, `stage-desk stage-desk-${tone}`));
   const director = createDirector();
   const working = (initial.lanes ?? []).map((l) => ({ lane: l.lane, working: l.working }));
-  // KJC-TSK-1569 (ADR 0056): the own robots wear this person's avatar.
-  const floor = createAgentsFloor({ scene, camera, xOf: hall.xOf, zOf: hall.zOf, origin, avatar, doorOf: () => boothAt(hall.count()) }, working, performance.now());
+  // KJC-TSK-1569 (ADR 0056): the own robots wear this person's avatar. KJC-TSK-2037: with `still`
+  // (reduced motion) they turn and gesture at once, as only events draw a frame.
+  const floor = createAgentsFloor({ scene, camera, xOf: hall.xOf, zOf: hall.zOf, origin, avatar, doorOf: () => boothAt(hall.count()), still }, working, performance.now());
   const wallDrone = createWallDrone(scene); // KJC-TSK-1832: the one drone that carries the cards
   const sentinelBeam = createSentinelBeam(scene); // KJC-TSK-1843: its watch beam on the host it checks
   const lookoutMeshes = { ledger: createSentinelBeam(scene), steward: createSentinelBeam(scene) }; // KJC-TSK-1874

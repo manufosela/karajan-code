@@ -137,8 +137,11 @@ function holdCup(robot, holds, wish) {
   wish.doing = `${wish.doing}+cup`;
 }
 
-/** `lanes` is [{lane, working}] of the last state; `xOf(lane)`, `zOf(lane)`: the centre of a lane's workshop. */
-export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = null, doorOf }, lanes, now) {
+/**
+ * `lanes` is [{lane, working}] of the last state; `xOf(lane)`, `zOf(lane)`: the centre of a lane's workshop.
+ * `still`: reduced motion, so each robot's mover draws its pose as asked (gentle.js).
+ */
+export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = null, doorOf, still = false }, lanes, now) {
   let own = avatar; // KJC-TSK-1569: this person's avatar, which their robots wear
   // KJC-TSK-1598: this person's login, which names the own host; a saved avatar does not carry it.
   const me = { login: avatar?.login ?? null };
@@ -165,7 +168,7 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
    * is drawn as asked, its mover starting again once it stands whole.
    */
   const draw = (robot, wish, teleporting, t) => {
-    robot.gentle = teleporting ? null : (robot.gentle ?? createGentle());
+    robot.gentle = teleporting ? null : (robot.gentle ?? createGentle({ still }));
     const settled = robot.gentle?.settle(wish, t) ?? wish;
     robot.root.rotation.y = settled.yaw;
     robot.pose('L', settled.L[0], settled.L[1]);
