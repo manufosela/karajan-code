@@ -104,14 +104,16 @@ async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null
   if (gap || instruction) return { contract, findings: withExtra(null) };
   return { error: review.error ?? "the last rejected review has no findings on the tester's files: nothing to send back (or pass --task-file)" };
 }
-async function retryRun({ projectDir, base, changed, contract, drop = [], logger, deps }) { // only test files change; the red check runs in a throwaway copy of the commit the tester started from, never in the coder's tree
+async function retryRun({ projectDir, base, changed, contract, drop = [], logger, deps }) { // only test files change; the red check runs in place while the tree holds only the tester's files (HU-6024), else in a throwaway copy of the commit the tester started from, never in the coder's tree
   const left = drop.filter((p) => fs.existsSync(join(projectDir, p)));
   if (left.length) return { error: `the tester did not delete the dropped files, nothing recorded: ${left.join(", ")}` };
   const paths = [...new Set(contract.files.map((f) => f.path)).union(new Set(changed))].filter((p) => !drop.includes(p)).toSorted();
   const refused = paths.filter((p) => !isTestFile(p) || !fs.existsSync(join(projectDir, p)));
   if (refused.length) return { error: `the tester touched non-test files or deleted tests, nothing recorded: ${refused.join(", ")}` };
   const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
-  return worked ? redAndUnchanged({ projectDir, base, paths, drop, logger, deps, inHeadCopy: true }) : { error: "the tester changed no test, nothing recorded" };
+  const testers = new Set([...paths, ...drop]); // HU-6024: the contract's files, the ones the tester changed and the validated drops
+  const inPlace = treeChanges(projectDir, base).every((c) => testers.has(c.path)); // the original is the commit plus them: the red is checked in place; any other change, a test helper or fixture too, is not in the commit and sends it to the copy
+  return worked ? redAndUnchanged({ projectDir, base, paths, drop, logger, deps, inHeadCopy: !inPlace }) : { error: "the tester changed no test, nothing recorded" };
 }
 async function firstRun({ projectDir, base, logger, deps }) { // the tree was clean: every change since base is the tester's
   const changes = treeChanges(projectDir, base);

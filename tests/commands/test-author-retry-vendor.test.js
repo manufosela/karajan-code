@@ -47,6 +47,7 @@ beforeEach(() => {
   put("vendor/phpunit/phpunit/phpunit", "<?php // PHPUNIT\n");
   put(TEST, OLD_TEST);
   put(CONTRACT, JSON.stringify({ card: CARD_ID, files: [{ path: TEST, sha256: createHash("sha256").update(OLD_TEST).digest("hex") }], red: "verified" }));
+  put("src/Coder.php", "<?php // CODER\n"); // HU-6024: the coder's change, outside the tester's files, keeps the red check in the base copy
   writeFileSync(join(extraDir, "findings.md"), "finding\n");
 });
 afterEach(() => { process.exitCode = exitBefore; rmSync(repo, { recursive: true, force: true }); rmSync(extraDir, { recursive: true, force: true }); });
