@@ -31,18 +31,22 @@ export function createGentle({ still = false } = {}) {
   const settle = (asked, now) => {
     if (still || !last || now - last.at > GAP_MS || now < last.at) {
       blend = null;
-      last = { at: now, yaw: asked.yaw, L: asked.L, R: asked.R, doing: asked.doing };
+      last = { at: now, yaw: asked.yaw, L: asked.L, R: asked.R, doing: asked.doing, ...(asked.legs && { legs: asked.legs }) };
       return { ...last };
     }
     const yaw = last.yaw + wrap(asked.yaw - last.yaw) * (1 - Math.exp(-(now - last.at) / TURN_TAU_MS));
-    if (asked.doing !== last.doing) blend = { from: { L: last.L, R: last.R }, since: now };
-    let { L, R } = asked;
+    if (asked.doing !== last.doing) blend = { from: { L: last.L, R: last.R, legs: last.legs }, since: now };
+    let { L, R, legs } = asked;
     if (blend) {
       const k = (now - blend.since) / BLEND_MS;
       if (k >= 1) blend = null;
-      else { L = mix(blend.from.L, asked.L, smooth(k)); R = mix(blend.from.R, asked.R, smooth(k)); }
+      else {
+        L = mix(blend.from.L, asked.L, smooth(k));
+        R = mix(blend.from.R, asked.R, smooth(k));
+        if (legs && blend.from.legs) legs = mix(blend.from.legs, legs, smooth(k));
+      }
     }
-    last = { at: now, yaw, L, R, doing: asked.doing };
+    last = { at: now, yaw, L, R, doing: asked.doing, ...(legs && { legs }) };
     return { ...last };
   };
   return { settle };

@@ -22,12 +22,15 @@ import { createCup } from './cast/coffee-cart.js';
 import { hostsAtDesks, inHand } from './coffee.js';
 import { onFloor } from './idle-waits.js';
 import { createGentle } from './gentle.js';
+import { walkAt } from './gait.js';
 
 // The robot is 3.5 m tall before scaling; a subagent is a dwarf (KJC-TSK-1435).
 const DWARF = 0.55;
 // KJC-TSK-1598: a host is a little bigger than everyone else.
 const SIZE = { subagent: DWARF, host: HOST_SCALE };
 const scaleOf = (worker) => SCALE.crew * (SIZE[worker.role] ?? 1);
+// KJC-TSK-2039: how high an agent's hover rested before it had legs.
+const HOVER_LOST = 0.1;
 
 /** A robot that left frees what it holds on the GPU: each one has its own geometry (couriers.js too). */
 // KJC-TSK-1633: the beam a teleporting robot stands in, one shape for all of them.
@@ -74,7 +77,10 @@ export function typeOn(robot, { typing, elapsed, yaw, accent, wish }) {
     robot.laptop = createLaptop(accent);
     // KJC-TSK-1598: a bigger host's laptop opens where everyone's does, over its desk.
     const lift = laptopLift(robot.lift ?? 1);
-    robot.laptop.position.set(0, lift.up, lift.ahead);
+    // KJC-TSK-2039: the laptop hangs from the hover, and an agent's hover rests at 0, no longer at 0.1
+    // (host-look.js): at 0.62 the laptop's base (0.595 over the floor, 0.2975 scaled by SCALE.crew) would
+    // sink into the desk's top (0.34, desk-layout.js). So an agent's laptop is raised by what the hover lost.
+    robot.laptop.position.set(0, lift.up + (robot.step ? HOVER_LOST : 0), lift.ahead);
     robot.laptop.scale.setScalar(lift.scale);
     robot.hover.add(robot.laptop);
   }
@@ -112,6 +118,30 @@ const work = (robot, worker, pose, t, wish) => {
   }
   wish.doing = gestureOf(pose, typing, look, worker);
 };
+
+const FEET_AT_REST = [0, 0, 0, 0, 0]; // forward and lift of each leg, then the bob
+
+/**
+ * KJC-TSK-2039: the way `robot` has covered, kept on it: it grows by what it moved since the last
+ * frame over its `scale`, so a dwarf takes more steps for the same ground and one that stops stops
+ * mid-stride. Only walking counts: a robot that appears or leaves by teleport does not step.
+ */
+function tread(robot, pose, scale) {
+  const last = robot.tread ?? { x: pose.x, z: pose.z, way: 0 };
+  if (pose.walking) last.way += Math.hypot(pose.x - last.x, pose.z - last.z) / scale;
+  robot.tread = { x: pose.x, z: pose.z, way: last.way };
+  return robot.tread.way;
+}
+
+/** KJC-TSK-2039: walking, its wish carries the steps, the arms' swing and the bob; otherwise its feet rest. */
+function walkWish(wish, pose, way) {
+  wish.legs = FEET_AT_REST;
+  if (!pose.walking) return;
+  const gait = walkAt(way);
+  wish.legs = [...gait.legs.L, ...gait.legs.R, gait.bob];
+  wish.L = [0, gait.arms.L];
+  wish.R = [0, gait.arms.R];
+}
 
 /** KJC-TSK-2037: the gesture a robot makes, so the mover blends its arms when it changes. */
 const gestureOf = (pose, typing, look, worker) => {
@@ -173,6 +203,10 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
     robot.root.rotation.y = settled.yaw;
     robot.pose('L', settled.L[0], settled.L[1]);
     robot.pose('R', settled.R[0], settled.R[1]);
+    const [forwardL, liftL, forwardR, liftR, bob] = settled.legs;
+    robot.step('L', forwardL, liftL);
+    robot.step('R', forwardR, liftR);
+    robot.hover.position.y = bob; // its feet stand on the floor: the hover rests at 0
   };
   /** A robot out of the scene, with its beam. */
   const drop = (robot) => {
@@ -259,10 +293,10 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
         const look = teleportLook(pose.size);
         robot.root.scale.set(scaleOf(worker) * look.across, scaleOf(worker) * look.up, scaleOf(worker) * look.across);
         beamOver(robot, pose, look.beam);
-        robot.hover.position.y = 0.1 + (pose.walking ? 0.06 * Math.abs(Math.sin(t / 110)) : 0);
         // KJC-TSK-2037: what it wants this frame is gathered, and the mover draws the settled pose once, last.
         const wish = { yaw: pose.yaw, L: [0, 0], R: [0, 0], doing: 'walking' };
         work(robot, worker, pose, t, wish);
+        walkWish(wish, pose, tread(robot, pose, scaleOf(worker)));
         // KJC-TSK-1813: once it works again, its cup stands on its desk (coffee-floor.js), not in its hand.
         holdCup(robot, worker.role === 'host' && inHand(worker.waiting) && holdsCup?.(key, t) === true, wish);
         draw(robot, wish, pose.size < 1, t);
