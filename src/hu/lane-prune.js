@@ -162,6 +162,18 @@ export async function mergedBranches({ git, base, baseName }) {
   return stdout.split("\n").map((l) => l.trim()).filter((l) => l && !l.includes(" ") && l !== baseName);
 }
 
+/** HU-6032: of `branches`, those with no commits of their own: the tip is a commit of the base's first-parent line (read once). A branch merged with a merge commit is not one. */
+export async function branchesAtBase({ git, base, branches }) {
+  if (branches.length === 0) return [];
+  const [{ stdout: line }, { stdout: tips }] = await Promise.all([
+    git(["rev-list", "--first-parent", base]),
+    git(["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"]),
+  ]);
+  const onLine = new Set(line.split("\n").filter(Boolean));
+  const tipOf = new Map(tips.split("\n").filter(Boolean).map((l) => l.split(" ")));
+  return [...new Set(branches)].filter((b) => onLine.has(tipOf.get(b)));
+}
+
 /** KJC-TSK-1037: loose kj-hu-* branches (no worktree): the empty ones, and the ones with work and how much. */
 export async function looseLaneBranches({ git, base }) {
   const { stdout: listed } = await git(["for-each-ref", "--format=%(refname:short) %(worktreepath)", "refs/heads/kj-hu-*"]);

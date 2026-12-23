@@ -14,7 +14,7 @@ import { promisify } from "node:util";
 import { LANE_BASE_FILE, baseBranchFrom } from "../config/base-branch.js";
 import { bootstrapWorktree } from "../hu/worktree-bootstrap.js";
 import { laneWork, setupLane } from "../hu/lane-setup.js";
-import { classifyLanes, commitsNotIn, liveProcesses, looseLaneBranches, mergedBranches, resolveBase, stopLaneIndexers } from "../hu/lane-prune.js";
+import { branchesAtBase, classifyLanes, commitsNotIn, liveProcesses, looseLaneBranches, mergedBranches, resolveBase, stopLaneIndexers } from "../hu/lane-prune.js";
 import { archiveKjState } from "../hu/lane-kj-state.js";
 import { pruneLaneRecord } from "../harden/sentinel-lane-state.js";
 import { clearLaneNote, noteLine, writeLaneNote } from "../hu/lane-note.js";
@@ -23,13 +23,13 @@ import { catchUpLine } from "../rag/lane-catchup.js";
 import { recordGateDecision } from "../policy/decisions.js";
 import { mainCheckout } from "../utils/main-checkout.js";
 import { cardsOfLane, parseLanes, prsByBranch } from "../hu/lanes.js";
-import { listPlans, loadPlan } from "../plan/plan-store.js";
+import { listBoardCards, planCards } from "../hu/board-lookup.js";
 
 // The pid itself, not the marker's expiry: an indexer past MAX_RUN_MS still runs. EPERM is a process too.
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === "EPERM"; } };
 
 const MERGED_BATCH = 200; // KJC-TSK-1480: branches per git branch -D, well under any argv limit
-export const REF_SEPARATOR = " · "; // external_ref joins a tracker card and an issue (src/commands/hu.js)
+export { REF_SEPARATOR } from "../hu/board-lookup.js";
 
 // KJC-TSK-1316: ONE gh call for every lane, open and merged PRs alike.
 const listPrs = async (cwd) => JSON.parse((await execFileAsync("gh", ["pr", "list", "--state", "all", "--limit", "200", "--json", "number,url,state,headRefName"], { cwd })).stdout);
@@ -44,20 +44,35 @@ async function lanePrs(list, cwd) {
   }
 }
 
-/** Every HU of the project's plans with its references, as `{id, refs}`. */
-async function planCards(projectDir) {
-  const plans = await Promise.all((await listPlans(projectDir)).map((m) => loadPlan(projectDir, m.planId)));
-  return plans.flatMap((p) => (p?.hus ?? []).map((h) => ({ id: h.id, refs: String(h.external_ref ?? "").split(REF_SEPARATOR).filter(Boolean) })));
+/** HU-6032: why each branch with no commits of its own stays: its card is running, or the board could not be read. */
+async function runningCardReasons({ git, base, names, listCards }) {
+  const bare = await branchesAtBase({ git, base, branches: names });
+  const reasons = new Map();
+  if (bare.length === 0) return reasons;
+  let cards;
+  try { cards = await listCards(); } catch (err) {
+    for (const b of bare) reasons.set(b, `the board could not be read (${err.message}), so a card in progress cannot be ruled out`);
+    return reasons;
+  }
+  const running = cards.filter((c) => c.status === "running");
+  for (const b of bare) {
+    // Named as the user knows the card (a local card's short id), by its id when it has no name.
+    const named = running.filter((c) => cardsOfLane({ branch: b }, [c]).length > 0).map((c) => c.name ?? c.id);
+    if (named.length > 0) reasons.set(b, `its card ${named.join(", ")} is in progress`);
+  }
+  return reasons;
 }
 
 const execFileAsync = promisify(execFile);
+// HU-6032: prune reads the base's whole first-parent line (41 bytes a commit); execFile's 1 MiB default cuts it.
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const WORKTREE_DIR = ".kj/worktrees"; // shared with the headless lanes
 
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export async function worktreeCommand({ config = null, action, args = [], flags = {}, deps = {} }) {
   const projectDir = config?.projectDir || process.cwd();
-  const git = (gitArgs, cwd = projectDir) => execFileAsync("git", gitArgs, { cwd });
+  const git = (gitArgs, cwd = projectDir) => execFileAsync("git", gitArgs, { cwd, maxBuffer: GIT_MAX_BUFFER });
   // #2566: lanes hang from the main checkout, never from the lane the command runs in.
   const lanesDir = path.join(mainCheckout(projectDir), WORKTREE_DIR);
   const lanePath = (slug) => path.join(lanesDir, slug);
@@ -188,22 +203,29 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     const { processes = liveProcesses() } = deps;
     const base = await resolveBase({ git, base: baseName });
     const lanes = await classifyLanes({ git, laneRoot: lanesDir, base, processes, now: deps.now });
+    // KJC-TSK-1037: loose kj-hu-* branches of old runs, measured against the same base.
+    const { empty, withWork } = await looseLaneBranches({ git, base });
+    // KJC-TSK-1480: any other local branch already whole in the base, out of every worktree.
+    const mergedAll = (await mergedBranches({ git, base, baseName })).filter((b) => !empty.includes(b));
+    // HU-6032: a branch just cut from the base is not abandoned while its card is running.
+    const names = [...lanes.filter((l) => l.reasons.length === 0 && l.branch).map((l) => l.branch), ...empty, ...mergedAll];
+    const cardReasons = await runningCardReasons({ git, base, names, listCards: () => (deps.listCards ?? listBoardCards)(projectDir) });
+    for (const l of lanes) if (l.reasons.length === 0 && cardReasons.has(l.branch)) l.reasons.push(cardReasons.get(l.branch));
+    const branches = empty.filter((b) => !cardReasons.has(b));
+    const merged = mergedAll.filter((b) => !cardReasons.has(b));
+    const branchesKept = [...withWork, ...[...empty, ...mergedAll].filter((b) => cardReasons.has(b)).map((b) => ({ branch: b, reason: cardReasons.get(b) }))];
     // HU-3092: a removable lane's own background indexer is stopped first (never in a dry run); one that survives keeps the lane.
     if (!flags.dryRun) await stopLaneIndexers(lanes, { stop: deps.stopIndexer ?? ((l) => stopBootstrap(l.path, { force: true })), stillRunning: deps.indexerRunning ?? ((l) => pidAlive(l.indexer.pid)) });
     const abandoned = lanes.filter((l) => l.reasons.length === 0);
     const kept = lanes.filter((l) => l.reasons.length > 0);
     for (const l of kept) console.log(`kept    ${l.slug.padEnd(24)} ${l.reasons.join("; ")}`);
     if (lanes.length === 0) console.log("no kj lanes");
-    // KJC-TSK-1037: loose kj-hu-* branches of old runs, measured against the same base.
-    const { empty: branches, withWork } = await looseLaneBranches({ git, base });
-    for (const b of withWork) console.log(`kept    branch ${b.branch.padEnd(17)} ${b.reason}`);
-    // KJC-TSK-1480: any other local branch already whole in the base, out of every worktree.
-    const merged = (await mergedBranches({ git, base, baseName })).filter((b) => !branches.includes(b));
+    for (const b of branchesKept) console.log(`kept    branch ${b.branch.padEnd(17)} ${b.reason}`);
     if (flags.dryRun) {
       for (const l of abandoned) console.log(`would retire ${l.slug} (${l.branch ?? "detached"})${l.indexer ? ` (stopping its background index, pid ${l.indexer.pid})` : ""}`);
       for (const b of branches) console.log(`would delete branch ${b}`);
       if (merged.length > 0) console.log(`would delete ${merged.length} local branch(es) already in ${base}`);
-      return { wouldRemove: abandoned, kept, wouldRemoveBranches: branches, branchesKept: withWork, wouldRemoveMerged: merged };
+      return { wouldRemove: abandoned, kept, wouldRemoveBranches: branches, branchesKept, wouldRemoveMerged: merged };
     }
     for (const b of branches) {
       await git(["branch", "-D", b]);
@@ -223,7 +245,7 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     if (abandoned.length > 0 || branches.length > 0 || merged.length > 0) {
       recordGateDecision(projectDir, { decision: "allow", chokepoint: "tool", kind: "worktree-prune", lanes: abandoned.map((l) => l.slug), branches: [...branches, ...merged] });
     }
-    return { removed: abandoned, kept, branchesRemoved: branches, branchesKept: withWork, mergedBranchesRemoved: merged };
+    return { removed: abandoned, kept, branchesRemoved: branches, branchesKept, mergedBranchesRemoved: merged };
   }
 
   throw new Error(`unknown action "${action}" — use: start | list | done | prune`);
