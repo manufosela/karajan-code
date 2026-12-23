@@ -1,0 +1,187 @@
+// HU-5923 (ADR 0090): the card cycle runs itself. A kj step run with --cycle writes its hop as an event of the card and
+// launches the step its outcome names (card-cycle-steps.js and card-cycle-rulings.js route it); the host launches only the first one.
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { treeChanges } from "../usage/tree-lines.js";
+import { readContract } from "../test/contract.js";
+import { TEST_FILE } from "../review/diff-facts.js";
+import { parseLoose, walk } from "../steward/phantom-coverage.js";
+import { appendCardEvent, readCardEvents } from "./card-events.js";
+
+const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
+
+/** Per step: the command the cycle launches for the card; never a task file nor a Solomon position. */
+export const CYCLE_COMMANDS = Object.freeze({
+  test: (id) => `kj test --card ${id} --cycle`,
+  test_retry: (id) => `kj test --card ${id} --retry --cycle`,
+  code: (id) => `kj code --card ${id} --brief --cycle`,
+  code_retry: (id) => `kj code --card ${id} --brief --retry --cycle`,
+  review: () => "kj review --staged --cycle",
+  solomon: () => "kj solomon --cycle",
+  commit: () => "git commit",
+});
+
+/** The step's arguments for the card: kj test and kj code count it from `base` when there is one; kj review and kj solomon take none. */
+export function stepArgs(step, cardId, base) {
+  const args = CYCLE_COMMANDS[step](cardId).split(" ");
+  return base && ["test", "code"].includes(args[1]) ? [...args, "--base", base] : args;
+}
+
+/** Runs a kj step as its own process on this terminal; the commit step, which no kj command takes yet, is said as what follows. */
+export function launchStep({ args, cwd }) {
+  if (args[0] !== "kj") {
+    process.stdout.write(`next: ${args.join(" ")} (the reviewed diff is staged and its verdict recorded)\n`);
+    return { ok: true };
+  }
+  const run = spawnSync(process.execPath, [KJ_BIN, ...args.slice(1)], { cwd, stdio: "inherit" });
+  return run.error ? { ok: false, error: run.error.message } : { ok: true, exitCode: run.status, signal: run.signal };
+}
+
+/** How a launched kj step ended (it never started, a signal, its exit code, 0 too), or null when none ran (the commit step). */
+function endOf({ ok, error, exitCode, signal } = {}) {
+  if (ok === false) return `could not start: ${error}`;
+  if (signal) return `was killed by ${signal} before it wrote its event`;
+  return Number.isInteger(exitCode) ? `ended with exit code ${exitCode} before it wrote its event` : null;
+}
+
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+
+/** A path's entry: a symbolic link by its target, a regular file by its executable bit and the hash of its bytes, any other (a directory, a pipe: opening it could block) by its type; null when gone or unreadable. */
+function entryOf(file) {
+  try {
+    const stat = fs.lstatSync(file);
+    if (stat.isSymbolicLink()) return `link ${fs.readlinkSync(file)}`;
+    if (!stat.isFile()) return `type ${(stat.mode & fs.constants.S_IFMT).toString(8)}`;
+    return `${stat.mode & 0o100 ? "executable" : "file"} ${sha(fs.readFileSync(file))}`;
+  } catch { return null; }
+}
+
+/** Each path that differs from HEAD (untracked ones too, kj's own state aside), with its entry. */
+export const treeSnapshot = (projectDir) => new Map(treeChanges(projectDir, "HEAD").map((c) => [c.path, entryOf(join(projectDir, c.path))]));
+
+/** The paths whose bytes, mode or type differ between a snapshot and the tree now. */
+export function changedSince(projectDir, before) {
+  const after = treeSnapshot(projectDir);
+  return [...new Set(before.keys()).union(new Set(after.keys()))].filter((p) => before.get(p) !== after.get(p)).toSorted();
+}
+
+const git = (projectDir, ...args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
+/** The staged diff, the one a verdict is tied to. */
+export const stagedDiff = (projectDir) => git(projectDir, "diff", "--cached");
+const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.solomon())?.outcome ?? null;
+
+/** The state a hop leaves: the tree, the index and Solomon's last ruling in the chain, which is new input for the next step even over the same tree. */
+const fingerprintOf = (projectDir, hops) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), lastRuling(hops)]));
+
+/** Stages the paths by name, literally (no glob), never all at once. */
+export function stageByName(projectDir, paths) {
+  if (paths.length) execFileSync("git", ["--literal-pathspecs", "add", "--", ...paths], { cwd: projectDir, stdio: "pipe" });
+}
+
+/** The tester's files of the card, as kj recorded them (none without a contract). */
+export const contractPaths = (projectDir, cardId) => (readContract(projectDir, cardId)?.files ?? []).map((f) => f.path);
+
+// expect and its members that assert by themselves, assertThing, assert.equal, assert.strict.equal; never a matcher: expect.any() sits inside an assertion already counted.
+const ASSERTION = /\b(?:expect(?:\.(?:soft|poll|element|unreachable|fail))?|assert(?:\w*|(?:\.\w+){1,2}))\s*\(/g;
+const assertionsIn = (text) => text.match(ASSERTION)?.length ?? 0;
+const JS_OR_TS = /\.[cm]?[jt]sx?$/;
+
+/** The dotted name a call goes by (assert.strict.equal), read through an optional chain, a private method and a TypeScript cast; a part with no name is left empty. */
+function calleeName(node) {
+  if (node.type === "Identifier") return node.name;
+  if (node.type.endsWith("MemberExpression") && !node.computed) return `${calleeName(node.object)}.${calleeName(node.property)}`;
+  const inner = node.expression ?? node.id;
+  return inner ? calleeName(inner) : "";
+}
+
+/** The assertions a JavaScript or TypeScript source calls, never one that a comment or a string only spells; null when it does not parse. */
+function assertionCalls(source, path) {
+  let tree;
+  try { tree = parseLoose(source, path); } catch { return null; }
+  let calls = 0;
+  walk(tree, (n) => { if (n.type.endsWith("CallExpression")) calls += assertionsIn(`${calleeName(n.callee)}(`); });
+  return calls;
+}
+
+/** Whether a test asserts less than at HEAD: by its calls in JavaScript and TypeScript (none left once it no longer parses), by its text in any other language or when HEAD's does not parse. */
+function assertsLess(path, head, now) {
+  const before = JS_OR_TS.test(path) ? assertionCalls(head, path) : null;
+  return before === null ? assertionsIn(now) < assertionsIn(head) : (assertionCalls(now, path) ?? 0) < before;
+}
+
+/** A file's text at HEAD, null only when HEAD holds no file there (a new one, a submodule); one git cannot read throws, so the cycle stops instead of skipping the check. */
+function atHead(projectDir, path) {
+  const held = /^\d+ blob /.test(git(projectDir, "--literal-pathspecs", "ls-tree", "HEAD", "--", path));
+  return held ? git(projectDir, "show", `HEAD:./${path}`) : null; // ./ : the paths are the project's, which may be a folder of the repo
+}
+const nowIn = (projectDir, path) => { const file = join(projectDir, path); try { return fs.statSync(file).isFile() ? fs.readFileSync(file, "utf8") : ""; } catch { return ""; } }; // deleted, or no file any more (a pipe is never opened): no assertion left
+
+/** The existing tests outside the tester's contract that hold fewer assertions than at HEAD (one line may lose one of two). */
+export function fewerAssertions(projectDir, paths, cardId) {
+  const tests = new Set(contractPaths(projectDir, cardId));
+  return paths.filter((p) => TEST_FILE.test(p) && !tests.has(p)).filter((p) => {
+    const head = atHead(projectDir, p);
+    return head !== null && assertsLess(p, head, nowIn(projectDir, p));
+  });
+}
+
+export const anomaly = (reason) => ({ stop: "anomaly", reason });
+export const human = (reason, recommendation = null) => ({ stop: "human", reason, ...(recommendation ? { recommendation } : {}) });
+
+/** The events of the card's current chain: the ones after its last stop. */
+function currentChain(projectDir, cardId) {
+  const events = readCardEvents(projectDir, cardId);
+  return events.slice(events.findLastIndex((e) => e.stop) + 1);
+}
+
+/** The hop with who really worked: a backup goes with its own model (null: kj does not know it), never with the declared role's. */
+function workedBy(hop, { ranBy, ranModel }) {
+  const agent = ranBy ?? hop.agent;
+  const declared = agent === hop.agent ? hop.model : null;
+  return { ...hop, agent, model: ranModel === undefined ? declared : ranModel };
+}
+
+/**
+ * Writes the step's hop (command, agent, model, outcome; `worked` says who ran) with the command `next` names, then launches it.
+ * `stop` ends the chain instead; the commit step ends it as done. The same state twice in a chain after the same command stops as an
+ * anomaly, and so does a launched step that ends, well or not, with no event of its own: whoever follows the card would wait for it forever.
+ * The next step counts the card from the `base` its last kj test or kj code had (null: kj's own), which the events carry past kj review and kj solomon.
+ */
+export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = null, stop = null, launch = launchStep, extra = {} }) {
+  const chain = currentChain(projectDir, cardId);
+  const fingerprint = fingerprintOf(projectDir, [...chain, hop]);
+  const twice = next && chain.some((e) => e.command === hop.command && e.fingerprint === fingerprint);
+  const halt = twice ? anomaly(`the card is in the same state twice after ${hop.command}: this chain makes no progress`) : stop;
+  const { base } = [...readCardEvents(projectDir, cardId), hop].findLast((e) => e.base !== undefined) ?? {};
+  const args = halt ? null : stepArgs(next, cardId, base);
+  const command = args?.join(" ") ?? null;
+  const done = next === "commit" && !halt ? { stop: "done", reason: "approved: the reviewed diff is staged for its commit" } : {};
+  appendCardEvent(projectDir, cardId, { ...workedBy(hop, worked), next: command, fingerprint, ...extra, ...done, ...halt });
+  if (!command) return { next: null, ...halt };
+  const written = readCardEvents(projectDir, cardId).length;
+  const end = endOf(await launch({ command, args, cwd: projectDir }));
+  if (!end || readCardEvents(projectDir, cardId).length > written) return { next: command };
+  const silent = anomaly(`${command} ${end}`);
+  appendCardEvent(projectDir, cardId, silent);
+  return { next: command, ...silent };
+}
+
+/**
+ * Runs the step. A chain's first one writes its start before it works: whoever follows the card must not take the last
+ * chain's stop for this one's. One that throws stops the chain as an anomaly with its error, and the error still propagates.
+ * Every process of a chain exits as the chain ended, whatever its own step left: 0 only when it reached the commit.
+ */
+export async function stepOrAnomaly({ projectDir, cardId, hop, run }) {
+  if (!currentChain(projectDir, cardId).length) appendCardEvent(projectDir, cardId, { start: true, ...hop });
+  try {
+    const res = await run();
+    process.exitCode = readCardEvents(projectDir, cardId).at(-1).stop === "done" ? 0 : 1;
+    return res;
+  } catch (err) {
+    appendCardEvent(projectDir, cardId, { ...hop, outcome: "failed", next: null, ...anomaly(err.message) });
+    throw err;
+  }
+}

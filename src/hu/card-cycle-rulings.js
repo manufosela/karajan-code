@@ -1,0 +1,139 @@
+// HU-5923 (ADR 0090, ADR 0087): what kj review and kj solomon launch next by their verdict (kj test and kj code: card-cycle-steps.js).
+// kj review → commit, kj test --retry, kj code --retry or, after 3 cycles, kj solomon; kj solomon follows its ruling or stops for a human.
+import { resolveRole } from "../config/role-resolver.js";
+import { loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
+import { GATE_REVIEWERS } from "../review/gate-reviewers.js";
+import { diffHash } from "../review/verdict-store.js";
+import { unstagedPaths } from "../usage/tree-lines.js";
+import { readCardEvents } from "./card-events.js";
+import { anomaly, contractPaths, CYCLE_COMMANDS, cycleHop, human, stageByName, stagedDiff, stepOrAnomaly } from "./card-cycle.js";
+
+const OFF_CYCLE = { lane: "--lane", range: "--range", check: "--check", installGate: "--install-gate", prune: "--prune", thirdParty: "--third-party", publishPr: "--publish-pr", verifyPr: "--verify-pr" };
+/** --cycle goes on from the staged diff of the card's own lane, whose events and next step it writes: refused with a flag that runs anything else, and in kj review without --staged, before the flags pick what runs. */
+export function assertCycleOnStaged(command, flags = {}) {
+  if (!flags.cycle) return;
+  const other = Object.keys(OFF_CYCLE).find((flag) => flags[flag]);
+  if (other) throw new Error(`${command} --cycle takes no ${OFF_CYCLE[other]}: run it from the card's own lane, on its staged diff`);
+  if (command === "kj review" && !flags.staged) throw new Error("kj review --cycle needs --staged: it goes on from the review of the card's staged diff");
+}
+
+/** The coder's dispute the last hop took to Solomon and no ruling answered yet, or null. */
+export const pendingDispute = (events) => {
+  const last = events.at(-1);
+  return last?.dispute && !last.stop ? last.dispute : null;
+};
+
+const findingKey = (issue) => `${issue.file ?? ""}\n${String(issue.description ?? "").trim()}`;
+
+/**
+ * The retry the deciding findings call for, the tester's before the coder's. The hop records in `coderPending` the staged diff the coder
+ * still has findings on (a new approach is its whole task), so that kj test --retry goes on to the coder before the review; null with none.
+ */
+function retryRoute(projectDir, cardId, record, deciding) {
+  const tests = new Set(contractPaths(projectDir, cardId));
+  const forCoder = record.arbitration?.ruling === "new_approach" || (record.issues ?? []).some((i) => !tests.has(i.file));
+  const next = deciding.some((i) => tests.has(i.file)) ? "test_retry" : "code_retry";
+  return { next, extra: { coderPending: forCoder ? diffHash(stagedDiff(projectDir)) : null } };
+}
+
+/** Where a rejected review goes: a human on a finding Solomon already ruled on for the reviewer, Solomon after 3 cycles, else a retry. */
+async function afterRejection(projectDir, cardId, record) {
+  const issues = record.issues ?? [];
+  const ruled = new Set(readCardEvents(projectDir, cardId).flatMap((e) => e.ruledForReviewer ?? []));
+  const again = issues.find((i) => ruled.has(findingKey(i)));
+  if (again) return { stop: human(`the reviewer rejects again the finding Solomon ruled on: ${again.description}`) };
+  const { loop } = await loopOfBranch(projectDir);
+  return loop.length >= SOLOMON_AFTER_REJECTIONS ? { next: "solomon" } : retryRoute(projectDir, cardId, record, issues);
+}
+
+/** Where a verdict goes: the commit when approved, an anomaly when a gate refused before any reviewer read the diff, else its findings' way. */
+async function afterReview(projectDir, cardId, record) {
+  if (record.verdict === "approved") return { next: "commit" };
+  const byGate = GATE_REVIEWERS.has(record.reviewer) || record.reviewer === "card-flow";
+  return byGate ? { stop: anomaly(`${record.reviewer} refused: ${record.issues?.[0]?.description ?? "no reason given"}`) } : afterRejection(projectDir, cardId, record);
+}
+
+export async function cycleReview({ config, deps = {}, cardId, run }) {
+  const projectDir = config?.projectDir || process.cwd();
+  const { provider: agent, model } = resolveRole(config, "reviewer");
+  const hop = { command: CYCLE_COMMANDS.review(cardId), agent, model };
+  return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
+    const record = await run();
+    const route = await afterReview(projectDir, cardId, record);
+    const worked = { ranBy: record.reviewer, ranModel: record.model };
+    return { ...record, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked, hop: { ...hop, outcome: record.verdict }, ...route }) };
+  } });
+}
+
+/** The position Solomon hears: the coder's dispute or, with none, the cycles it answered, for him to rule on the reviewer's findings. */
+async function positionOf(projectDir, cardId, dispute) {
+  if (dispute) return `The coder (${dispute.by}) disputes the reviewer's finding ${dispute.finding ?? ""}: ${dispute.position}`;
+  const { loop } = await loopOfBranch(projectDir);
+  return `kj's card cycle on ${cardId}: the coder answered ${loop.length} rejected review(s); its delivery is its position against the reviewer's findings. Rule for one side, or ask for human review with your recommendation.`;
+}
+
+/**
+ * The route when the tester already answered and its files wait unstaged for the coder's: its findings are not sent to it again
+ * and, with none left for the coder, its answer is staged for the review, never left out of the commit. It answered when the open
+ * chain holds a kj test --retry hop after its last kj review hop: any other unstaged edit of its files leaves the route as it was.
+ */
+function withTesterAnswer(projectDir, cardId, route) {
+  const [review, retry] = [CYCLE_COMMANDS.review(cardId), CYCLE_COMMANDS.test_retry(cardId)];
+  const last = readCardEvents(projectDir, cardId).findLast((e) => e.stop || (!e.start && [review, retry].includes(e.command)));
+  const answered = last?.command === retry && !last.stop;
+  const tests = new Set(contractPaths(projectDir, cardId));
+  const answer = unstagedPaths(projectDir).filter((path) => tests.has(path));
+  if (!answered || !answer.length || route.next === "code_retry") return route;
+  if (route.extra?.coderPending) return { ...route, next: "code_retry" };
+  stageByName(projectDir, answer);
+  return { ...route, next: "review" };
+}
+
+/** Where Solomon's ruling on a review goes: the commit or a review of the staged diff, a retry of the side that must answer, or a human. */
+function afterReviewRuling(projectDir, cardId, res, finding) {
+  if (res.reports) return { stop: human(res.reasoning) };
+  if (!res.record) return { stop: anomaly(res.reasoning) };
+  if (res.ruling === "human") return { stop: human(res.reasoning, res.recommendation) };
+  if (res.ruling === "approve" && !res.remaining?.length) return withTesterAnswer(projectDir, cardId, { next: res.record.diffHash === res.stagedHash ? "commit" : "review" });
+  // A partial approval dismisses the disputed finding: only the ones that remain are open, and they choose the retry. Any other ruling keeps them all open, and the disputed one chooses.
+  const open = (res.record.issues ?? []).filter((i) => res.ruling !== "approve" || res.remaining.includes(i.id));
+  const deciding = open.filter((i) => res.ruling === "approve" || !finding || i.id === finding);
+  const { next, extra } = retryRoute(projectDir, cardId, { ...res.record, issues: open }, deciding);
+  const ruled = res.ruling === "reject" ? { ruledForReviewer: deciding.map(findingKey) } : {};
+  return withTesterAnswer(projectDir, cardId, { next, extra: { ...extra, ...ruled } });
+}
+
+const TEST_RULINGS = { approve: "the coder is right, the tester fixes the test", reject: "the test stands, the coder makes it pass" };
+
+/** Where his ruling on a test goes: the tester fixes it, or the coder's step that disputed it runs again; a human on any other. */
+function afterTestRuling(cardId, { command, dispute }, res) {
+  const outcome = TEST_RULINGS[res.ruling];
+  if (!outcome) return { stop: human(res.reasoning, res.recommendation) };
+  const again = command === CYCLE_COMMANDS.code(cardId) ? "code" : "code_retry";
+  return { next: res.ruling === "approve" ? "test_retry" : again, extra: { testRuling: { target: dispute.target ?? null, outcome, reasoning: res.reasoning } } };
+}
+
+/**
+ * Solomon's outcome with what he rules on, the finding's id or the tester's file as its contract names it (never in the
+ * coder's own words): the outcome is part of the card's state, and rulings on two findings are not the same state.
+ */
+function rulingOutcome(projectDir, cardId, ruling, dispute, finding) {
+  const on = dispute?.against === "tester" ? contractPaths(projectDir, cardId).find((path) => path === dispute.target) : finding;
+  return on ? `ruling ${ruling} on ${on}` : `ruling ${ruling}`;
+}
+
+export async function cycleSolomon({ config, flags, deps = {}, cardId, run, testDispute }) {
+  const projectDir = config?.projectDir || process.cwd();
+  const { provider: agent, model } = resolveRole(config, "solomon");
+  const hop = { command: CYCLE_COMMANDS.solomon(cardId), agent, model };
+  const events = readCardEvents(projectDir, cardId);
+  const dispute = pendingDispute(events);
+  const onTester = dispute?.against === "tester";
+  const finding = dispute?.finding ?? flags.finding; // the one he rules on (none: the whole review), the same id for the arbitration, the event and the route
+  return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
+    const res = onTester ? await testDispute(dispute) : await run({ ...flags, position: await positionOf(projectDir, cardId, dispute), finding });
+    const route = onTester ? afterTestRuling(cardId, events.at(-1), res) : afterReviewRuling(projectDir, cardId, res, finding);
+    const outcome = rulingOutcome(projectDir, cardId, res.ruling, dispute, finding);
+    return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: { ranBy: res.solomon }, hop: { ...hop, outcome }, ...route }) };
+  } });
+}

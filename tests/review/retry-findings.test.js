@@ -26,7 +26,7 @@ describe("rejectedReview", () => {
     await saveVerdict(dir, git("diff --cached"), { verdict: "rejected", reviewer: "codex", issues: [issue] });
     const review = await rejectedReview({ projectDir: dir });
     expect(review).toMatchObject({ reviewer: "codex", count: 1 });
-    expect(review.section).toMatch(/\[high\] a\.js:1: a is never validated\. Fix: validate a/);
+    expect(review.section).toMatch(/^- [^\n]*\[high\][^\n]*a\.js:1: a is never validated\. Fix: validate a/m);
   });
 
   // HU-4843 (KJC-TSK-1732, épica KJC-PCS-0113): the coder gets what holds as its task; what does not
@@ -85,5 +85,25 @@ describe("rejectedReview", () => {
     expect(review.section).toMatch(/add assertion/);
     expect(review.section).toMatch(/whole file/);
     expect(review.section).not.toMatch(/other suffix/);
+  });
+
+  // HU-5923: the coder needs each finding's id to dispute it in a cycle, also under Not verified; no id keeps today's line.
+  it("carries each finding's id when it has one, also under Not verified, and lists findings without an id as today", async () => {
+    const withId = { id: "MARKER_FINDING_1", severity: "high", file: "a.js", line: 1, description: "MARKER_BLOCKING_DESC", suggested_fix: "MARKER_FIX_1" };
+    const noId = { severity: "low", file: "a.js", line: 1, description: "MARKER_NO_ID_DESC", suggested_fix: "MARKER_FIX_NONE" };
+    const ghostWithId = { id: "MARKER_FINDING_2", severity: "medium", file: "ghost.js", line: 3, description: "MARKER_UNVERIFIED_DESC", suggested_fix: "x", reason: "missing-file" };
+    const ghostNoId = { severity: "low", file: "ghost.js", line: 4, description: "MARKER_GHOST_NO_ID", reason: "missing-file" };
+    await saveVerdict(dir, git("diff --cached"), { verdict: "rejected", reviewer: "codex", issues: [withId, noId], unanchored: [ghostWithId, ghostNoId] });
+    const review = await rejectedReview({ projectDir: dir });
+    const [task, unverified] = review.section.split(/^## Not verified/m);
+    const blockingLine = task.split("\n").find((l) => l.includes("MARKER_BLOCKING_DESC"));
+    const unverifiedLine = unverified.split("\n").find((l) => l.includes("MARKER_UNVERIFIED_DESC"));
+    expect(blockingLine).toContain("MARKER_FINDING_1");
+    expect(blockingLine).toContain("[high]");
+    expect(blockingLine).toContain("a.js:1: MARKER_BLOCKING_DESC. Fix: MARKER_FIX_1");
+    expect(task.split("\n")).toContain("- [low] a.js:1: MARKER_NO_ID_DESC. Fix: MARKER_FIX_NONE");
+    expect(unverifiedLine).toContain("MARKER_FINDING_2");
+    expect(unverifiedLine).toContain("ghost.js:3: MARKER_UNVERIFIED_DESC");
+    expect(unverified.split("\n")).toContain("- [low] ghost.js:4: MARKER_GHOST_NO_ID. (reason: missing-file)");
   });
 });

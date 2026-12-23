@@ -27,8 +27,16 @@ import { contractDrift, contractSection, createdTestFiles, readContract, working
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
+import { cycleCode, DISPUTE_RULE, rulingNote } from "../hu/card-cycle-steps.js";
 
-export async function codeCommand({ task, config, logger, flags = {} }) {
+/** HU-5923 (ADR 0090): with --cycle (and --card) the step writes its hop and launches the next one by its outcome. */
+export async function codeCommand({ task, config, logger, flags = {}, deps = {} }) {
+  if (!flags.cycle) return runCode({ task, config, logger, flags });
+  if (!flags.card) throw new Error("kj code --cycle needs --card <id>: the cycle is the card's");
+  return cycleCode({ config, flags, deps, run: () => runCode({ task, config, logger, flags }) });
+}
+
+async function runCode({ task, config, logger, flags }) {
   // KJC-BUG-0512: a config without projectDir is the project kj runs in, as for every other command.
   const projectDir = config?.projectDir || process.cwd();
   return withCliRunLog("code", { projectDir, logger }, async ({ runLog }) => {
@@ -62,6 +70,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     const contract = card && !card.external ? testerContract(projectDir, card.huId, logger) : null;
     if (contract?.error) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: contract.error, extra: { contractDrift: contract.drift } });
     const notebook = notebookContractSection({ projectDir, card, logger }); // HU-5705: the no-notebook hint is said once per card, by whichever of kj test and kj code comes first
+    const cycle = flags.cycle && card && !card.external ? [rulingNote(projectDir, card.huId), DISPUTE_RULE] : []; // HU-5923: disputes, never test edits
     // HU-3533: the card's tier picks the coder's model, as kj run's coder stage did.
     if (review) logger.info(`Retry: ${review.count} finding(s) of ${review.reviewer}'s rejection reach the coder`);
     const routed = routedCoderConfig({ config, card, attempt: flags.retry ? 2 : 1 });
@@ -79,7 +88,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // declared coder got a weaker prompt from the session than from `kj run`.
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the coder runs
     const prompt = await buildCoderPrompt({
-      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, guard.section, mail]),
+      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, guard.section, mail, ...cycle]),
       coderRules,
       methodology: config.development?.methodology || "tdd",
       projectDir,
@@ -105,13 +114,15 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
         policy: ONE_SHOT_POLICY,
         fallback: buildRoleFallbackChain({ config, role: "coder", logger }),
       }));
-      progress.finish(run.result?.ok ? "done" : "failed");
+      progress.finish(run.result?.ok && !run.violation ? "done" : "failed");
     } catch (err) { progress.finish("failed"); throw err; }
-    if (run.violation) {
-      const message = `The coder failed: ${run.violation} Then run: kj code${card ? ` --card ${card.huId}` : ""} --retry`;
-      return failCoder({ logger, runLog, provider: coderRole.provider, card, message });
+    const { result, violation } = run;
+    const ranBy = result?.provider || coderRole.provider; // no result: the coder threw, and the violation tells its error
+    const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who wrote, a backup with its own model
+    if (violation) {
+      const message = `The coder failed: ${violation} Then run: kj code${card ? ` --card ${card.huId}` : ""} --retry`;
+      return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: who });
     }
-    const { result } = run;
     reportCoderResult(result, { brief: Boolean(flags.brief), logger });
     // KJC-TSK-0873: aqui es donde el panel SE CUMPLE — el coder declarado ha
     // escrito. Queda asentado junto a las desviaciones para que el recuento de
@@ -120,7 +131,6 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     // salida distinta de cero ni una caida al fallback son "escribio el coder
     // que elegiste" (dos catches de la review). Si escribio otro, se asienta
     // como desviacion nombrandolo.
-    const ranBy = result.provider || coderRole.provider;
     if (result.exitCode === 0) {
       try { sealPanel({ projectDir, coder: coderRole.provider, host: ranBy, honoured: ranBy === coderRole.provider }); }
       catch (err) { logger.warn(`panel: no se pudo sellar quién escribió (${err.message}) — el trabajo del coder no se toca`); }
@@ -132,17 +142,17 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
       logger.error(`The coder failed: it weakened an existing test instead of fixing the code.\n${listed}\nRestore the assertion and run: kj code${cardFlag} --retry`);
       runLog.logText(`[coder] weakened ${weakened.length} assertion(s)`);
       process.exitCode = 1;
-      return { ok: false, provider: coderRole.provider, card: card?.huId ?? null, weakened };
+      return { ok: false, provider: coderRole.provider, ...who, card: card?.huId ?? null, weakened, error: `the coder weakened an existing test instead of fixing the code:\n${listed}` };
     }
     const changedTests = contract ? contractDrift(projectDir, contract) : [];
     if (changedTests.length > 0) {
       const message = `The coder failed: the coder changed the tester's tests: ${changedTests.join(", ")}. Restore them and run: kj code --card ${card.huId} --retry. For review findings on them run: kj test --card ${card.huId} --retry`;
-      return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { contractDrift: changedTests } });
+      return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { ...who, contractDrift: changedTests } });
     }
     const created = contract ? createdTestFiles(projectDir, filesBefore, contract) : [];
     if (created.length > 0) {
       const message = `The coder failed: it created test files, and tests are the tester's: ${created.join(", ")}. Remove them, have the tester write what they covered (kj test --card ${card.huId} --retry --task-file <what to cover>) and then run kj code --card ${card.huId} --retry`;
-      return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { createdTests: created } });
+      return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { ...who, createdTests: created } });
     }
     // The work is in the tree, not committed: the gate is the next step and a
     // DIFFERENT AI runs it. Saying so here is what keeps the panel honest.
@@ -151,7 +161,7 @@ export async function codeCommand({ task, config, logger, flags = {} }) {
     runLog.logText(`[coder] finished (exit=${result.exitCode})`);
     if (card) await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     const route = routed.route ? { model: routed.route.model, effort: routed.route.effort } : null;
-    return { ok: true, provider: coderRole.provider, card: card?.huId ?? null, route, ragSources: rag?.sources ?? [] };
+    return { ok: true, provider: coderRole.provider, ...who, card: card?.huId ?? null, route, ragSources: rag?.sources ?? [], output: result.output };
   });
 }
 
@@ -173,7 +183,7 @@ function failCoder({ logger, runLog, provider, card, message, extra }) {
   logger.error(message);
   runLog.logText(`[coder] ${message}`);
   process.exitCode = 1;
-  return { ok: false, provider, card: card?.huId ?? null, ...extra };
+  return { ok: false, provider, card: card?.huId ?? null, error: message, ...extra };
 }
 
 /** A failed coder throws with its error; a finished one prints its answer (its end with --brief). */

@@ -28,6 +28,7 @@ import { gapSection, narrowGap, readGap } from "./export-gap.js";
 import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
+import { cycleTest, rulingNote } from "../hu/card-cycle-steps.js";
 
 const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a file name is never interpolated
   const r = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, timeout: 5 * 60 * 1000, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -38,7 +39,11 @@ const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, r
 const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
 const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "Tests", "__tests__", "spec"].includes(dir) || dir.startsWith("androidTest") || /\.Tests?$/.test(dir)) || isTestName(path.split("/").at(-1));
 
-export async function testAuthorCommand({ config, logger, flags = {}, deps = {} }) {
+/** HU-5923 (ADR 0090): with --cycle the step writes its hop and launches the next one by its outcome. */
+export async function testAuthorCommand(args) {
+  return args.flags?.cycle ? cycleTest({ ...args, run: () => runTestAuthor(args) }) : runTestAuthor(args);
+}
+async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const d = { ...DEFAULT_DEPS, ...deps };
   const projectDir = config?.projectDir || process.cwd();
   const card = await d.resolveCardContext({ projectDir, ref: flags.card || null });
@@ -51,7 +56,8 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
   if (gate.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
   if (!flags.retry && !treeIsClean(projectDir)) return refuse(logger, "kj test needs a clean tree: commit or set aside your changes first"); // HU-5466: a retry works on the coder's dirty tree
   if (!card.acceptanceTests?.length) return refuse(logger, "the card has no acceptance criteria: write them first");
-  const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile, drop }) : null;
+  const note = flags.cycle ? rulingNote(projectDir, card.huId) : null; // HU-5923: Solomon's ruling on a test dispute is the tester's findings
+  const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile, drop, note }) : null;
   if (prior?.error) return refuse(logger, prior.error);
   const tester = resolveTester(config);
   if (tester.refused) return refuse(logger, `${tester.refused}: set roles.tester.provider (and model) to an agent other than the coder`);
@@ -64,20 +70,21 @@ export async function testAuthorCommand({ config, logger, flags = {}, deps = {} 
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
     const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card, tester, logger, deps: d, findings: prior?.findings, notebook, packages: guard.section, projectDir, base })));
-    if (run.violation) return refuse(logger, `The tester failed: ${run.violation}`);
-    const { result } = run;
-    if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`);
-    const ranBy = result.provider ?? tester.provider;
-    if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`);
+    const { result, violation } = run;
+    const ranBy = result?.provider ?? tester.provider; // no result: the tester threw, and the violation tells its error
+    const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who ran, a backup with its own model, also when kj refuses its work
+    if (violation) return refuse(logger, `The tester failed: ${violation}`, who);
+    if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`, who);
+    if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`, who);
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drop, logger, deps: d }) : await firstRun({ projectDir, base, logger, deps: d });
-    if (ran.error) return refuse(logger, ran.error);
+    if (ran.error) return refuse(logger, ran.error, who);
     recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString() } });
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
-    return recorded;
+    return { ...recorded, ...who };
   } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
 }
-async function retryInput({ projectDir, cardId, taskFile, drop = [] }) { // HU-5466: the contract as kj recorded it, with the last rejected review's findings on its files or the --task-file text; HU-5916: --drop paths leave the contract
+async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null }) { // HU-5466: the contract as kj recorded it, with the last rejected review's findings on its files or the --task-file text; HU-5916: --drop paths leave the contract
   const contract = readContract(projectDir, cardId);
   if (!contract) return { error: `no tester contract for ${cardId}: run kj test --card ${cardId} first` };
   const recorded = contract.files.map((f) => f.path);
@@ -91,7 +98,7 @@ async function retryInput({ projectDir, cardId, taskFile, drop = [] }) { // HU-5
   const instruction = drop.length ? `These contract files move to another card: delete ${drop.join(", ")}.` : null;
   const gap = gapSection(readGap(projectDir, cardId)); // HU-5953: exports no test names are findings of their own
   const withExtra = (text) => [text, gap, instruction].filter(Boolean).join("\n\n");
-  if (taskFile) return { contract, findings: withExtra(fs.readFileSync(taskFile, "utf8")) };
+  if (taskFile || note) return { contract, findings: withExtra(taskFile ? fs.readFileSync(taskFile, "utf8") : note) }; // HU-5923: an explicit --task-file wins over Solomon's ruling
   const review = await rejectedReview({ projectDir, files: recorded }).catch((err) => ({ count: 0, error: err.message }));
   if (review.count) return { contract, findings: withExtra(review.section) };
   if (gap || instruction) return { contract, findings: withExtra(null) };
@@ -152,7 +159,8 @@ async function runTesterWithBackups({ tester, config, logger, deps, projectDir, 
   for (;;) {
     const found = chain ? stateOf(projectDir, base) : null; // the tree as this attempt finds it: only a backup needs it
     const ran = await runTester({ ...rest, config, logger, deps, tester: current }).catch(outOfAccounts);
-    const result = { ...ran, provider: ran.provider ?? current.provider, backupOf }; // who actually ran, as the agent reports it
+    const ranModel = backupOf ? current.model ?? ran.model ?? null : undefined; // HU-5923: a backup's own model, null when kj does not know it; undefined is the declared tester's
+    const result = { ...ran, provider: ran.provider ?? current.provider, ranModel, backupOf }; // who actually ran, as the agent reports it
     const backup = !result.ok && (result.accountsExhausted || isQuotaExhausted(result.error)) ? backups.next().value : null;
     if (!backup) return result;
     const changed = changedFrom(projectDir, base, found); // a backup never works on, nor records, what a failed attempt left
@@ -317,4 +325,4 @@ function record({ projectDir, logger, manifest, backupOf }) {
 
 const contractFile = (projectDir, cardId) => join(projectDir, ".karajan", "harness", "test-contract", `${cardId}.json`);
 const sha256Of = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-const refuse = (logger, error) => { logger.error(error); process.exitCode = 1; return { ok: false, error }; };
+const refuse = (logger, error, who) => { logger.error(error); process.exitCode = 1; return { ok: false, error, ...who }; };
