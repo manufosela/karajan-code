@@ -74,7 +74,7 @@ function emit(emitter, type, eventBase, detail) {
  * @param {object} args.agent - Agent con runTask({...})
  * @param {object} args.taskArgs - args pasados a agent.runTask
  * @param {string} args.role - "planner" | "coder" | "reviewer" | ...
- * @param {string} [args.provider] - claude|codex|gemini|opencode (default: agent.provider)
+ * @param {string} [args.provider] - claude|codex|agy|opencode (default: agent.provider)
  * @param {object} [args.policy] - override DEFAULT_RECOVERY_POLICY
  * @param {object} [args.emitter] - bus de eventos
  * @param {object} [args.eventBase]

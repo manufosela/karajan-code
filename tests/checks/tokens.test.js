@@ -88,13 +88,24 @@ describe("checks/tokens — provider CLI availability (post-v2.7.4)", () => {
     expect(agentDetect.checkBinary).toHaveBeenCalledWith("codex");
   });
 
-  it("google → gemini CLI mapping", async () => {
+  it("google → agy CLI mapping", async () => {
     agentDetect.checkBinary.mockResolvedValue({ ok: true, version: "0.1.0" });
     const checks = mod.getTokenChecks({ roles: { coder: { provider: "google" } } });
     const g = checks.find((c) => c.name === "cli:google");
     const result = await g.detect({});
     expect(result.ok).toBe(true);
-    expect(agentDetect.checkBinary).toHaveBeenCalledWith("gemini");
+    expect(agentDetect.checkBinary).toHaveBeenCalledWith("agy");
+  });
+
+  it("checks for the agy CLI when the coder uses agy", async () => {
+    agentDetect.checkBinary.mockResolvedValue({ ok: false });
+    const checks = mod.getTokenChecks({ roles: { coder: { provider: "agy" } } });
+    const google = checks.find((check) => check.name === "cli:google");
+    expect(google).toBeDefined();
+    const result = await google.detect({});
+    expect(agentDetect.checkBinary).toHaveBeenCalledWith("agy");
+    expect(result.ok).toBe(false);
+    expect(result.severity).toBe("fail");
   });
 
   // regression-for: regression

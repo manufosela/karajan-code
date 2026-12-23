@@ -5,7 +5,6 @@ import { getInstallCommand } from "./os-detect.js";
 const KNOWN_AGENTS = [
   { name: "claude", install: getInstallCommand("claude") },
   { name: "codex", install: getInstallCommand("codex") },
-  { name: "gemini", install: getInstallCommand("gemini") },
   { name: "aider", install: getInstallCommand("aider") },
   { name: "opencode", install: getInstallCommand("opencode") },
   { name: "qwen", install: getInstallCommand("qwen") },
@@ -89,7 +88,6 @@ export async function detectAvailableAgents() {
 export function detectHostAgent() {
   if (process.env.CLAUDECODE === "1" || process.env.CLAUDE_CODE === "1") return "claude";
   if (process.env.CODEX_CLI === "1" || process.env.CODEX === "1") return "codex";
-  if (process.env.GEMINI_CLI === "1") return "gemini";
   if (process.env.OPENCODE === "1") return "opencode";
   return null;
 }

@@ -60,7 +60,7 @@ export function isModelCompatible(agent, model) {
 }
 
 // Roles that inherit provider/model from the coder when not explicitly configured
-const CODER_INHERITED_ROLES = new Set([
+export const CODER_INHERITED_ROLES = new Set([
   "planner", "refactorer", "solomon", "researcher", "security",
   "impeccable", "triage", "discover", "architect", "audit",
   "hu_reviewer", "hu-reviewer",
@@ -83,13 +83,26 @@ function resolveProvider(roleConfig, role, roles, legacyCoder, legacyReviewer) {
   return null;
 }
 
+/**
+ * "gemini/pro" → "pro" when the role names no provider (the prefix is its provider).
+ * An agent of one family (claude, codex, agy) always loses the prefix, whatever it
+ * is: "anthropic/claude-sonnet-5-5" on claude is "claude-sonnet-5-5". The whole name
+ * is right only for an agent that runs models of several vendors (agentFamily is
+ * null: opencode, aider, copilot...): opencode with "google/gemini-2.5-pro" is one
+ * model of opencode.
+ */
+function stripOwnProviderPrefix(roleConfig) {
+  const { model, provider } = roleConfig;
+  if (!model.includes("/")) return model;
+  const [prefix, ...rest] = model.split("/");
+  if (provider && agentFamily(String(provider)) === null
+    && prefix.toLowerCase() !== String(provider).toLowerCase()) return model;
+  return rest.join("/");
+}
+
 function resolveModel(roleConfig, role, config) {
   if (roleConfig.model) {
-    // Strip "provider/" prefix from models like "gemini/pro" → "pro"
-    const model = roleConfig.model.includes("/")
-      ? roleConfig.model.split("/").slice(1).join("/")
-      : roleConfig.model;
-    return { model, inherited: false };
+    return { model: stripOwnProviderPrefix(roleConfig), inherited: false };
   }
   if (role === "coder") return { model: config?.coder_options?.model ?? null, inherited: false };
   if (role === "reviewer") return { model: config?.reviewer_options?.model ?? null, inherited: false };

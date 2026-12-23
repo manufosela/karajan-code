@@ -180,7 +180,7 @@ describe("doctor", () => {
       expect(names).toContain("sonarqube");
       expect(names).toContain("agent:claude");
       expect(names).toContain("agent:codex");
-      expect(names).toContain("agent:gemini");
+      expect(names).toContain("agent:agy");
       expect(names).toContain("agent:aider");
       expect(names).toContain("review-rules");
       expect(names).toContain("coder-rules");

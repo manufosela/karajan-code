@@ -68,7 +68,7 @@ export function buildPromptLayout(sections) {
 /**
  * Render a layout as a single prompt string: stable prefix first, volatile
  * tail last. Used by agents whose provider caches on the literal token
- * prefix (codex, gemini, aider, opencode).
+ * prefix (codex, agy, aider, opencode).
  *
  * @param {{stable: string, volatile: string}} layout
  * @returns {string}

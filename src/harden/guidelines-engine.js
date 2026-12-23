@@ -14,7 +14,7 @@ import { guidelinesBody } from "./guidelines-templates.js";
 import { AGENTS_FILE, migrateLegacyAgentFiles } from "../environment/agents-md.js";
 
 const BLOCK_VERSION = 1;
-// KJC-TSK-1504: one file of agent rules; Claude and Gemini read AGENTS.md too.
+// KJC-TSK-1504: one file of agent rules; Claude and agy read AGENTS.md too.
 const TARGETS = [AGENTS_FILE];
 const DH_START = "<!-- @manufosela/dev-git-hooks:start -->";
 const DH_END = "<!-- @manufosela/dev-git-hooks:end -->";

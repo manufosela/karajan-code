@@ -38,10 +38,10 @@ describe("pickCrossReviewer", () => {
   it("overrides a configured reviewer that is the panel coder, and says so", async () => {
     const logger = { warn: vi.fn() };
     const picked = await pickCrossReviewer({
-      config: panel("codex", "codex"), hostAgent: "claude", logger, detectAgents: agentsUp("codex", "claude", "gemini"),
+      config: panel("codex", "codex"), hostAgent: "claude", logger, detectAgents: agentsUp("codex", "claude", "agy", "opencode"),
     });
-    expect(picked).toBe("gemini");
-    expect(logger.warn).toHaveBeenCalledWith("⚠ reviewer codex is also the panel coder: kj uses gemini so no agent reviews its own work");
+    expect(picked).toBe("agy");
+    expect(logger.warn).toHaveBeenCalledWith("⚠ reviewer codex is also the panel coder: kj uses agy so no agent reviews its own work");
   });
 
   it("keeps a reviewer that is neither host nor coder, with no notice", async () => {
@@ -54,9 +54,10 @@ describe("pickCrossReviewer", () => {
     const config = panel("codex", "codex");
     const detectAgents = agentsUp("codex", "claude");
     expect(await pickCrossReviewer({ config, hostAgent: "claude", detectAgents })).toBeNull();
-    await expect(runOneShotReview({ diff: DIFF, config, projectDir: dir, hostAgent: "claude", detectAgents })).rejects.toThrow(
-      "cross-AI review needs an agent other than the host (claude) and the panel coder (codex): install another supported CLI (codex, claude, gemini, opencode, aider) or set roles.reviewer.provider to one",
-    );
+    let error;
+    try { await runOneShotReview({ diff: DIFF, config, projectDir: dir, hostAgent: "claude", detectAgents }); } catch (caught) { error = caught; }
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain("cross-AI review needs an agent other than the host (claude) and the panel coder (codex): install another supported CLI (codex, claude, agy, opencode, aider) or set roles.reviewer.provider to one");
   });
 });
 

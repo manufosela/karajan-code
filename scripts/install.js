@@ -13,7 +13,7 @@ const INSTALL_STATE_PATH = path.join(os.homedir(), ".karajan", "install-state.js
 const AGENT_META = {
   codex: { bin: "codex", installUrl: "https://developers.openai.com/codex/cli" },
   claude: { bin: "claude", installUrl: "https://docs.anthropic.com/en/docs/claude-code" },
-  gemini: { bin: "gemini", installUrl: "https://github.com/google-gemini/gemini-cli" },
+  agy: { bin: "agy", installUrl: "https://antigravity.google" },
   aider: { bin: "aider", installUrl: "https://aider.chat/docs/install.html" }
 };
 

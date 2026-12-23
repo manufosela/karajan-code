@@ -115,11 +115,11 @@ describe("kj init backup offers for tester, reviewer and Solomon (HU-5688)", () 
 
   it("offers backups for coder, reviewer, tester and Solomon, persists them, and excludes disallowed agents", async () => {
     const { selectCalls, written } = await runInit({
-      agents: ["claude", "codex", "gemini", "opencode", "agy"],
+      agents: ["claude", "codex", "qwen", "opencode", "agy"],
       hostEnv: { CLAUDECODE: "1" },
       answers: {
         coder: "claude", reviewer: "codex", tester: "agy", solomon: "agy", maxHours: 6,
-        fallbacks: { coder: "codex", reviewer: "opencode", tester: "gemini", solomon: "opencode" },
+        fallbacks: { coder: "codex", reviewer: "opencode", tester: "qwen", solomon: "opencode" },
       },
     });
     const coderOpts = proposedProviders(selectCalls, "coder");
@@ -134,21 +134,21 @@ describe("kj init backup offers for tester, reviewer and Solomon (HU-5688)", () 
     expect(reviewerOpts).toContain("opencode");
     expect(testerOpts).not.toContain("agy");
     expect(testerOpts).not.toContain("claude");
-    expect(testerOpts).toContain("gemini");
+    expect(testerOpts).toContain("qwen");
     expect(solomonOpts).not.toContain("agy");
     expect(solomonOpts).not.toContain("claude");
     expect(solomonOpts).not.toContain("codex");
     expect(solomonOpts).toContain("opencode");
     expect(written.roles.coder.fallback).toEqual({ provider: "codex", max_wait_hours: 6 });
     expect(written.roles.reviewer.fallback).toEqual({ provider: "opencode", max_wait_hours: 6 });
-    expect(written.roles.tester.fallback).toEqual({ provider: "gemini", max_wait_hours: 6 });
+    expect(written.roles.tester.fallback).toEqual({ provider: "qwen", max_wait_hours: 6 });
     expect(written.roles.solomon.fallback).toEqual({ provider: "opencode", max_wait_hours: 6 });
   });
 
   it("excludes the detected host (distinct from coder) and reviewer when offering Solomon's backup", async () => {
     const { selectCalls, written } = await runInit({
-      agents: ["claude", "codex", "gemini", "opencode", "agy"],
-      hostEnv: { GEMINI_CLI: "1" },
+      agents: ["claude", "codex", "qwen", "opencode", "agy"],
+      hostEnv: { OPENCODE: "1" },
       answers: {
         coder: "claude", reviewer: "codex", tester: "agy", solomon: "agy",
         fallbacks: { coder: "codex", reviewer: "opencode", tester: "opencode", solomon: "opencode" },
@@ -158,10 +158,10 @@ describe("kj init backup offers for tester, reviewer and Solomon (HU-5688)", () 
     const testerOpts = proposedProviders(selectCalls, "tester");
     const reviewerOpts = proposedProviders(selectCalls, "reviewer");
 
-    expect(solomonOpts).not.toContain("gemini");
+    expect(solomonOpts).not.toContain("opencode");
     expect(solomonOpts).not.toContain("codex");
     expect(solomonOpts).not.toContain("agy");
-    expect(solomonOpts).toContain("opencode");
+    expect(solomonOpts).toContain("qwen");
     expect(testerOpts).not.toContain("claude");
     expect(reviewerOpts).not.toContain("claude");
     expect(written.roles.solomon.fallback).toEqual({ provider: "opencode", max_wait_hours: 12 });
@@ -205,12 +205,12 @@ describe("kj init backup offers for tester, reviewer and Solomon (HU-5688)", () 
 
   it("clears existing fallbacks for reviewer, tester and Solomon when the user declines each backup", async () => {
     const { written } = await runInit({
-      agents: ["claude", "codex", "gemini", "opencode", "agy"],
+      agents: ["claude", "codex", "qwen", "opencode", "agy"],
       hostEnv: { CLAUDECODE: "1" },
       roles: {
         coder: { provider: null, fallback: { provider: "codex", max_wait_hours: 12 } },
         reviewer: { provider: null, fallback: { provider: "opencode", max_wait_hours: 12 } },
-        tester: { provider: null, fallback: { provider: "gemini", max_wait_hours: 12 } },
+        tester: { provider: null, fallback: { provider: "qwen", max_wait_hours: 12 } },
         solomon: { provider: null, fallback: { provider: "opencode", max_wait_hours: 12 } },
       },
       answers: {

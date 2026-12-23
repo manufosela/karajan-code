@@ -19,9 +19,11 @@ import { commitConventionOf, commitConventionPhrase } from "../gates/summary.js"
 import { AGENTS_FILE, migrateLegacyAgentFiles } from "./agents-md.js";
 
 // AB-A (KJC-TSK-0650): any agent can be the brain. KJC-TSK-1504: they all read
-// one file, AGENTS.md (Claude Code when there is no CLAUDE.md, Gemini CLI through
-// .gemini/settings.json), so every target writes it; the names stay as aliases.
-export const PLAYBOOK_TARGETS = ["claude", "codex", "gemini", "both", "all"];
+// one file, AGENTS.md (Claude Code when there is no CLAUDE.md, agy by itself),
+// so every target writes it; the names stay as aliases. HU-6020: agy takes the
+// place of the retired Gemini CLI, whose name a script may still pass.
+export const PLAYBOOK_TARGETS = ["claude", "codex", "agy", "both", "all"];
+const RETIRED_TARGET = "gemini";
 
 // ENV-D1 (KJC-TSK-0642): the tracking invariant names the CHOSEN state
 // backend — a playbook that says "board or PG" makes the host guess.
@@ -122,7 +124,7 @@ export function renderPlaybook({ stateBackend = "hu-board", boardName = null, co
  * User content outside the managed block is never touched.
  */
 export async function installPlaybook({ projectDir, target = "all", version = "1", stateBackend = "hu-board", boardName = null, config = null }) {
-  if (!PLAYBOOK_TARGETS.includes(target)) {
+  if (!PLAYBOOK_TARGETS.includes(target) && target !== RETIRED_TARGET) {
     throw new Error(`unknown target "${target}" — use one of: ${PLAYBOOK_TARGETS.join(", ")}`);
   }
   const files = [];

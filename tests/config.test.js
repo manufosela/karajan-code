@@ -75,7 +75,7 @@ describe("applyRunOverrides", () => {
       noSonar: true,
       maxIterationMinutes: 1,
       maxTotalMinutes: 15,
-      reviewerFallback: "gemini",
+      reviewerFallback: "qwen",
       reviewerRetries: 0,
       autoCommit: true,
       autoPush: true,
@@ -94,7 +94,7 @@ describe("applyRunOverrides", () => {
     expect(out._deprecated?.noSonarFlag).toBe(true);
     expect(out.session.max_iteration_minutes).toBe(1);
     expect(out.session.max_total_minutes).toBe(15);
-    expect(out.reviewer_options.fallback_reviewer).toBe("gemini");
+    expect(out.reviewer_options.fallback_reviewer).toBe("qwen");
     expect(out.reviewer_options.retries).toBe(0);
     expect(out.git.auto_commit).toBe(true);
     expect(out.git.auto_push).toBe(true);
@@ -119,12 +119,12 @@ describe("applyRunOverrides", () => {
         planner: { provider: "claude", model: "plan-v1" },
         coder: { provider: "claude", model: "code-v1" },
         reviewer: { provider: "codex", model: "review-v1" },
-        refactorer: { provider: "gemini", model: "ref-v1" }
+        refactorer: { provider: "qwen", model: "ref-v1" }
       }
     };
 
     const out = applyRunOverrides(base, {
-      planner: "gemini",
+      planner: "qwen",
       plannerModel: "plan-v2",
       coder: "codex",
       coderModel: "code-v2",
@@ -134,7 +134,7 @@ describe("applyRunOverrides", () => {
       refactorerModel: "ref-v2"
     });
 
-    expect(out.roles.planner.provider).toBe("gemini");
+    expect(out.roles.planner.provider).toBe("qwen");
     expect(out.roles.planner.model).toBe("plan-v2");
     expect(out.roles.coder.provider).toBe("codex");
     expect(out.roles.coder.model).toBe("code-v2");
@@ -165,27 +165,27 @@ describe("applyRunOverrides", () => {
 
   it("preserves legacy coder/reviewer provider fallback when roles block is absent", () => {
     const base = {
-      coder: "gemini",
+      coder: "qwen",
       reviewer: "aider",
       coder_options: { model: "legacy-coder-model" },
       reviewer_options: { model: "legacy-reviewer-model" }
     };
 
     const out = applyRunOverrides(base, {});
-    expect(resolveRole(out, "coder").provider).toBe("gemini");
+    expect(resolveRole(out, "coder").provider).toBe("qwen");
     expect(resolveRole(out, "reviewer").provider).toBe("aider");
   });
 
   it("infers provider from provider/model format in model field", () => {
     const config = {
       roles: {
-        reviewer: { model: "gemini/pro" },
+        reviewer: { model: "codex/pro" },
         coder: { provider: "claude" }
       }
     };
     const out = applyRunOverrides(config, {});
-    // provider inferred from "gemini/pro" → "gemini"
-    expect(resolveRole(out, "reviewer").provider).toBe("gemini");
+    // provider inferred from "codex/pro" → "codex"
+    expect(resolveRole(out, "reviewer").provider).toBe("codex");
     // model stripped to just "pro"
     expect(resolveRole(out, "reviewer").model).toBe("pro");
   });
@@ -228,8 +228,8 @@ describe("applyRunOverrides", () => {
 
   it("applies architect provider override", () => {
     const base = {};
-    const out = applyRunOverrides(base, { architect: "gemini" });
-    expect(out.roles.architect.provider).toBe("gemini");
+    const out = applyRunOverrides(base, { architect: "qwen" });
+    expect(out.roles.architect.provider).toBe("qwen");
   });
 
   it("returns actionable error when required role is not configured", () => {
@@ -345,7 +345,7 @@ describe("loadConfig", () => {
     await fs.mkdir(karajanDir, { recursive: true });
     await fs.writeFile(
       path.join(karajanDir, "kj.config.yml"),
-      `roles:\n  coder:\n    provider: gemini\n`,
+      `roles:\n  coder:\n    provider: qwen\n`,
       "utf8"
     );
 
@@ -354,7 +354,7 @@ describe("loadConfig", () => {
 
     const { config, hasProjectConfig } = await loadConfig();
     expect(hasProjectConfig).toBe(true);
-    expect(config.roles.coder.provider).toBe("gemini");
+    expect(config.roles.coder.provider).toBe("qwen");
     expect(config.roles.reviewer.provider).toBe("codex");
   });
 
@@ -389,7 +389,7 @@ describe("loadConfig", () => {
     await fs.mkdir(karajanDir, { recursive: true });
     await fs.writeFile(
       path.join(karajanDir, "kj.config.yml"),
-      `roles:\n  coder:\n    provider: gemini\nmax_iterations: 3\n`,
+      `roles:\n  coder:\n    provider: qwen\nmax_iterations: 3\n`,
       "utf8"
     );
 
@@ -398,7 +398,7 @@ describe("loadConfig", () => {
 
     const { config } = await loadConfig();
     // Project overrides coder provider
-    expect(config.roles.coder.provider).toBe("gemini");
+    expect(config.roles.coder.provider).toBe("qwen");
     // Global coder model preserved (deep merge)
     expect(config.roles.coder.model).toBe("opus");
     // Reviewer untouched

@@ -32,7 +32,7 @@ const DEFAULT_TIERS = getDefaultModelTiers();
 const CROSS_PROVIDER_REVIEWER = {
   claude: "codex",
   codex: "claude",
-  gemini: "claude",
+  agy: "claude",
   opencode: "claude",
   aider: "claude",
 };
@@ -46,7 +46,7 @@ export function complexityToLevel(complexity) {
 /**
  * @param {object} args
  * @param {string|number} args.complexity - "trivial" | "simple" | "medium" | "complex" | score 1-5
- * @param {string} args.coderProvider - "claude" | "codex" | "gemini"
+ * @param {string} args.coderProvider - "claude" | "codex" | "agy"
  * @param {object} args.config - karajan config (lee model_routing si existe)
  * @returns {{ coder_model: string|null, coder_provider: string, reviewer_model: string|null, reviewer_provider: string }}
  */

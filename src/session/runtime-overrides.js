@@ -25,7 +25,7 @@
  *
  * Contents: a flat `{ [key]: value }` map. Keys are typically role names
  * (`coder`, `reviewer`, `planner`), values are provider slugs (`claude`,
- * `codex`, `gemini`). Consumers shape-validate at read time.
+ * `codex`, `agy`). Consumers shape-validate at read time.
  */
 
 let overrides = {};

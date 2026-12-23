@@ -79,9 +79,9 @@ describe("os-detect", () => {
       expect(cmd).toBe("npm install -g @openai/codex");
     });
 
-    it("returns correct gemini command", () => {
+    it("does not offer an install command for the retired Gemini CLI", () => {
       const cmd = getInstallCommand("gemini");
-      expect(cmd).toBe("npm install -g @google/gemini-cli");
+      expect(cmd).not.toContain("@google/gemini-cli");
     });
 
     it("returns correct aider command for linux", async () => {

@@ -13,17 +13,17 @@ vi.mock("../../src/agents/resolve-bin.js", () => ({
 const baseConfig = baseAgentConfig();
 const logger = createNoopLogger();
 
-describe("GeminiAgent", () => {
+describe("QwenAgent", () => {
   let runCommand;
-  let GeminiAgent;
+  let QwenAgent;
 
   beforeEach(async () => {
     vi.resetAllMocks();
     const proc = await import("../../src/utils/process.js");
     runCommand = proc.runCommand;
     runCommand.mockResolvedValue({ exitCode: 0, stdout: "output", stderr: "" });
-    const mod = await import("../../src/agents/gemini-agent.js");
-    GeminiAgent = mod.GeminiAgent;
+    const mod = await import("../../src/agents/qwen-agent.js");
+    QwenAgent = mod.QwenAgent;
   });
 
   // KJC-BUG-0121: the prompt travels via stdin (`input`), NEVER as a CLI
@@ -31,10 +31,10 @@ describe("GeminiAgent", () => {
   // Only reviewTask appends `--output-format json`.
   describe("stdin prompt and output format", () => {
     it.each([
-      ["runTask",    "coder",    "build feature", false],
-      ["reviewTask", "reviewer", "review code",   true]
+      ["runTask", "coder", "build feature", false],
+      ["reviewTask", "reviewer", "review feature", true]
     ])("%s sends the prompt via stdin; --output-format json=%s", async (method, role, prompt, expectsJson) => {
-      const agent = new GeminiAgent("gemini", baseConfig, logger);
+      const agent = new QwenAgent("qwen", baseConfig, logger);
       await agent[method]({ prompt, role });
 
       const args = runCommand.mock.calls[0][1];
@@ -58,7 +58,7 @@ describe("GeminiAgent", () => {
       [2, "",     "crash", { ok: false, output: "",     error: "crash", exitCode: 2 }]
     ])("exit=%i → ok=%s", async (exitCode, stdout, stderr, expected) => {
       runCommand.mockResolvedValue({ exitCode, stdout, stderr });
-      const agent = new GeminiAgent("gemini", baseConfig, logger);
+      const agent = new QwenAgent("qwen", baseConfig, logger);
       const result = await agent.runTask({ prompt: "test", role: "coder" });
       expect(result.ok).toBe(expected.ok);
       expect(result.output).toBe(expected.output);
@@ -74,7 +74,7 @@ describe("GeminiAgent", () => {
       ["coder",    "runTask",    "gemini-2.5-pro"],
       ["reviewer", "reviewTask", "gemini-2.5-flash"]
     ])("%s adds --model %s", async (role, method, model) => {
-      const agent = new GeminiAgent("gemini", cfg(role, model), logger);
+      const agent = new QwenAgent("qwen", cfg(role, model), logger);
       await agent[method]({ prompt: "t", role });
 
       const args = runCommand.mock.calls[0][1];
@@ -83,43 +83,21 @@ describe("GeminiAgent", () => {
     });
 
     it("omits --model when no model configured", async () => {
-      await new GeminiAgent("gemini", baseConfig, logger).runTask({ prompt: "test", role: "coder" });
+      await new QwenAgent("qwen", baseConfig, logger).runTask({ prompt: "test", role: "coder" });
       expect(runCommand.mock.calls[0][1]).not.toContain("--model");
-    });
-  });
-
-  // KJC-BUG-0121 layer 2: headless gemini refuses untrusted workspaces —
-  // every spawn declares GEMINI_CLI_TRUST_WORKSPACE. stdin stays unset
-  // (the runner wires `input` itself; no Claude-style stdin=ignore).
-  // Since KJC-TSK-0693 the trust var is a partial overlay: BaseAgent merges
-  // it over the inherited env and filters — PATH survives, secrets don't.
-  describe("workspace trust env", () => {
-    it("sets GEMINI_CLI_TRUST_WORKSPACE=true on the allowlisted env, no stdin override", async () => {
-      process.env.KJC_0693_CANARY = "must-not-leak";
-      try {
-        const agent = new GeminiAgent("gemini", baseConfig, logger);
-        await agent.runTask({ prompt: "test", role: "coder" });
-        const env = runCommand.mock.calls[0][2].env;
-        expect(env.GEMINI_CLI_TRUST_WORKSPACE).toBe("true");
-        expect(env.PATH).toBeDefined();
-        expect(env.KJC_0693_CANARY).toBeUndefined();
-        expect(runCommand.mock.calls[0][2].stdin).toBeUndefined();
-      } finally {
-        delete process.env.KJC_0693_CANARY;
-      }
     });
   });
 
   it("returns stdout as output and stderr as error (no pickOutput)", async () => {
     runCommand.mockResolvedValue({ exitCode: 0, stdout: "response", stderr: "warn" });
-    const result = await new GeminiAgent("gemini", baseConfig, logger).runTask({ prompt: "test", role: "coder" });
+    const result = await new QwenAgent("qwen", baseConfig, logger).runTask({ prompt: "test", role: "coder" });
     expect(result.output).toBe("response");
     expect(result.error).toBe("warn");
   });
 
   it("forwards onOutput, silenceTimeoutMs and timeout to runCommand", async () => {
     const onOutput = vi.fn();
-    await new GeminiAgent("gemini", baseConfig, logger).runTask({
+    await new QwenAgent("qwen", baseConfig, logger).runTask({
       prompt: "test", role: "coder", onOutput, silenceTimeoutMs: 15000, timeoutMs: 90000
     });
 
@@ -151,7 +129,7 @@ describe("GeminiAgent", () => {
         { tokens_in: 600, tokens_out: 120, cached_tokens: 500 }]
     ])("%s", async (_n, stdout, expected) => {
       runCommand.mockResolvedValue({ exitCode: 0, stdout, stderr: "" });
-      const result = await new GeminiAgent("gemini", baseConfig, logger).reviewTask({ prompt: "r", role: "reviewer" });
+      const result = await new QwenAgent("qwen", baseConfig, logger).reviewTask({ prompt: "r", role: "reviewer" });
       expect(result.tokens_in).toBe(expected.tokens_in);
       expect(result.tokens_out).toBe(expected.tokens_out);
       expect(result.cached_tokens).toBe(expected.cached_tokens);
@@ -159,7 +137,7 @@ describe("GeminiAgent", () => {
 
     it("leaves cached_tokens undefined when stdout has no usageMetadata (unmeasured)", async () => {
       runCommand.mockResolvedValue({ exitCode: 0, stdout: "plain response text\n", stderr: "" });
-      const result = await new GeminiAgent("gemini", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
+      const result = await new QwenAgent("qwen", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
       expect(result.tokens_in).toBeUndefined();
       expect(result.tokens_out).toBeUndefined();
       expect(result.cached_tokens).toBeUndefined();
@@ -167,7 +145,7 @@ describe("GeminiAgent", () => {
 
     it("ignores malformed JSON in stdout and stays unmeasured", async () => {
       runCommand.mockResolvedValue({ exitCode: 0, stdout: '{"usageMetadata": not-valid json}', stderr: "" });
-      const result = await new GeminiAgent("gemini", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
+      const result = await new QwenAgent("qwen", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
       expect(result.cached_tokens).toBeUndefined();
     });
   });

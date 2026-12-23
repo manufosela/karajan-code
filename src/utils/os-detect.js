@@ -36,11 +36,6 @@ const INSTALL_COMMANDS = {
     linux: "npm install -g @openai/codex",
     windows: "npm install -g @openai/codex"
   },
-  gemini: {
-    macos: "npm install -g @google/gemini-cli",
-    linux: "npm install -g @google/gemini-cli",
-    windows: "npm install -g @google/gemini-cli"
-  },
   aider: {
     macos: "pipx install aider-chat",
     linux: "pipx install aider-chat || pip3 install aider-chat",

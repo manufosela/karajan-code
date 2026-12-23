@@ -40,7 +40,7 @@ export function registerRolesSkills(program, { pkgVersion }) {
 
   program
     .command("agents [subcommand] [role] [provider]")
-    .description("List or change AI agent assignments per role (e.g. kj agents set coder gemini)")
+    .description("List or change AI agent assignments per role (e.g. kj agents set coder agy)")
     .option("--local", "Write this project's .karajan/kj.config.yml (the default)")
     .option("--global", "Write ~/.karajan/kj.config.yml, the panel of projects without their own")
     // KJC-TSK-0755: el --help enumera valores REALES (de las constantes, no

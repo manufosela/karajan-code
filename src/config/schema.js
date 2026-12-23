@@ -59,7 +59,7 @@ const Methodology = v.picklist(
  * Recursivo — el fallback puede tener su propio fallback.
  */
 const RoleFallback = v.looseObject({
-  provider: v.string("fallback.provider required (claude|codex|gemini|opencode|aider)"),
+  provider: v.string("fallback.provider required (claude|codex|agy|opencode|aider)"),
   model: v.optional(v.nullable(v.string())),
   max_wait_hours: v.optional(v.pipe(v.number(), v.minValue(0)), 12),
   // Recursivo. Schema permite cualquier shape compatible con RoleFallback.
@@ -204,7 +204,7 @@ const Skills = v.optional(v.looseObject({
 
 /**
  * KJC-TSK-0407: routing automático de modelos por HU según complexity.
- *   - by_provider: override de tiers per provider (claude/codex/gemini).
+ *   - by_provider: override de tiers per provider (claude/codex/agy).
  *     Cada provider mapea level → modelo. Sobreescribe defaults del router.
  *   - fixed.coder / fixed.reviewer: si presentes, override TOTAL — todas
  *     las HUs usan esos modelos independientemente del score. Útil para

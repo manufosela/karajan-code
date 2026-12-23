@@ -16,8 +16,8 @@ describe("agents role model handling", () => {
     ({ runCommand } = await import("../../src/utils/process.js"));
   });
 
-  it("passes role model to GeminiAgent runTask and reviewTask", async () => {
-    const { GeminiAgent } = await import("../../src/agents/gemini-agent.js");
+  it("passes role model to QwenAgent runTask and reviewTask", async () => {
+    const { QwenAgent } = await import("../../src/agents/qwen-agent.js");
 
     const config = {
       session: { max_iteration_minutes: 1 },
@@ -27,20 +27,20 @@ describe("agents role model handling", () => {
       }
     };
 
-    const agent = new GeminiAgent("gemini", config, {});
+    const agent = new QwenAgent("qwen", config, {});
     await agent.runTask({ prompt: "plan", role: "planner" });
     await agent.reviewTask({ prompt: "review", role: "reviewer" });
 
     // KJC-BUG-0121: the prompt travels via stdin, never as an argument.
     expect(runCommand).toHaveBeenNthCalledWith(
       1,
-      "gemini",
+      "qwen",
       ["--model", "gemini-plan-model"],
       expect.objectContaining({ input: "plan" })
     );
     expect(runCommand).toHaveBeenNthCalledWith(
       2,
-      "gemini",
+      "qwen",
       ["--output-format", "json", "--model", "gemini-review-model"],
       expect.objectContaining({ input: "review" })
     );

@@ -42,6 +42,6 @@ describe("printPrerequisites", () => {
     ]));
     const out = logs.join("\n");
     expect(out).toContain("git MISSING");
-    expect(out).toContain("agent CLI MISSING — install Claude Code, Codex or Gemini");
+    expect(out).toContain("agent CLI MISSING — install Claude Code, Codex or Antigravity (agy)");
   });
 });

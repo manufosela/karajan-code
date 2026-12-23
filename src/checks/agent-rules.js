@@ -1,15 +1,14 @@
 /**
  * KJC-TSK-1504: AGENTS.md is the one file of agent rules kj writes. The doctor
  * says when an agent in this project or on this machine would not read it: an
- * old CLAUDE.md or GEMINI.md still here (Claude Code and Gemini CLI read those
- * instead), a Claude Code older than the release that reads AGENTS.md, or a
- * Gemini CLI whose settings do not name it.
+ * old CLAUDE.md or GEMINI.md still here (read instead of AGENTS.md), or a Claude
+ * Code older than the release that reads AGENTS.md. HU-6020: agy reads AGENTS.md
+ * by itself, so no .gemini/settings.json is checked.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { importsAgents, LEGACY_AGENT_FILES, linkedToAgents, onlyBridgesToAgents } from "../environment/agents-md.js";
-import { GEMINI_SETTINGS, geminiReadsAgentsFile } from "../harden/gemini-context.js";
 import { runCommand } from "../utils/process.js";
 import { detectRulesync } from "../utils/rulesync.js";
 import { isNewerVersion } from "../utils/update-check.js";
@@ -39,9 +38,6 @@ async function problemsIn(projectDir, run) {
   const claude = await versionOf("claude", run);
   if (claude && isNewerVersion(CLAUDE_READS_AGENTS_MD, claude)) {
     problems.push({ detail: `Claude Code ${claude} does not read AGENTS.md (it needs ${CLAUDE_READS_AGENTS_MD} or later)`, fix: "claude update" });
-  }
-  if ((await versionOf("gemini", run)) && !geminiReadsAgentsFile(projectDir)) {
-    problems.push({ detail: `Gemini CLI reads GEMINI.md: ${GEMINI_SETTINGS} does not name AGENTS.md`, fix: "kj harden adds it" });
   }
   return problems;
 }

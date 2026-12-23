@@ -237,7 +237,7 @@ function printPrerequisites(report) {
   const gitOk = git?.status === STATUS.OK;
   const agentLabel = okAgent
     ? `OK (${okAgent.label.replace(/^Agent:\s*/, "")})`
-    : "MISSING — install Claude Code, Codex or Gemini";
+    : "MISSING — install Claude Code, Codex or Antigravity (agy)";
 
   console.log();
   console.log("Prerequisites (kj orchestrates external tools, it bundles none):");

@@ -105,7 +105,7 @@ async function askTurn({ config, logger, deps, card, signerOf, notebook }) {
   const result = await agent.reviewTask({ prompt: buildPrompt(card, role, readNotebook(notebook)), role })
     .catch((err) => ({ ok: false, error: err.message, quota: err instanceof AccountsExhaustedError }));
   if (!result.ok) return { error: failureOf(role, provider, result) };
-  const reply = parseMaybeJsonString(agentAnswerText(result.output)); // claude's stream-json and gemini's { response } envelope, unwrapped
+  const reply = parseMaybeJsonString(agentAnswerText(result.output)); // claude's stream-json and qwen's { response } envelope, unwrapped
   if (!isTurn(reply)) return { error: `the ${role}'s agent ${provider} answered without a valid notebook turn, not ${TURN_SHAPE}` };
   return { reply };
 }

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createAgent, registerAgent, getAvailableAgents } from "../../src/agents/index.js";
 import { ClaudeAgent } from "../../src/agents/claude-agent.js";
 import { CodexAgent } from "../../src/agents/codex-agent.js";
-import { GeminiAgent } from "../../src/agents/gemini-agent.js";
+import { AgyAgent } from "../../src/agents/agy-agent.js";
 import { AiderAgent } from "../../src/agents/aider-agent.js";
 import { BaseAgent } from "../../src/agents/base-agent.js";
 import { createNoopLogger } from "../_fixtures/loggers.js";
@@ -25,9 +25,9 @@ describe("agents/index createAgent", () => {
     expect(agent).toBeInstanceOf(CodexAgent);
   });
 
-  it("creates GeminiAgent for 'gemini'", () => {
-    const agent = createAgent("gemini", config, logger);
-    expect(agent).toBeInstanceOf(GeminiAgent);
+  it("creates AgyAgent for 'agy'", () => {
+    const agent = createAgent("agy", config, logger);
+    expect(agent).toBeInstanceOf(AgyAgent);
   });
 
   it("creates AiderAgent for 'aider'", () => {
@@ -36,6 +36,7 @@ describe("agents/index createAgent", () => {
   });
 
   it("throws for unsupported agent name", () => {
+    expect(() => createAgent("gemini", config, logger)).toThrow("Unsupported agent: gemini");
     expect(() => createAgent("gpt5", config, logger)).toThrow("Unsupported agent: gpt5");
   });
 });
@@ -83,7 +84,7 @@ describe("agents/index getAvailableAgents", () => {
 
     expect(names).toContain("claude");
     expect(names).toContain("codex");
-    expect(names).toContain("gemini");
+    expect(names).toContain("agy");
     expect(names).toContain("aider");
   });
 

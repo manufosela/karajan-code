@@ -1,5 +1,5 @@
 /**
- * Base class for provider-specific agent adapters (claude, codex, gemini, ...).
+ * Base class for provider-specific agent adapters (claude, codex, agy, ...).
  * Every concrete agent must implement runTask() and may override reviewTask().
  *
  * @typedef {import("../types/config.js").KarajanConfig} KarajanConfig
@@ -25,7 +25,7 @@ import { deadModelRecord } from "./dead-models.js";
 
 export class BaseAgent {
   /**
-   * @param {string} name                    - agent slug (claude|codex|gemini|aider|opencode)
+   * @param {string} name                    - agent slug (claude|codex|agy|aider|opencode)
    * @param {KarajanConfig} config
    * @param {Logger} logger
    * @param {Environment} [environment]      - DI-friendly fs + runner bundle. Defaults

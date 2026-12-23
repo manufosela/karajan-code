@@ -6,7 +6,7 @@
 
 /**
  * @typedef {Object} RoleConfig
- * @property {string} [provider]    - claude | codex | gemini | opencode | aider | anthropic | openai | google
+ * @property {string} [provider]    - claude | codex | agy | opencode | aider | anthropic | openai | google
  * @property {string} [model]       - provider-specific model identifier
  */
 

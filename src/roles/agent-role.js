@@ -7,7 +7,7 @@
  * Conceptual mapping: `AgentRole` is a Karajan Role that delegates to an AI CLI
  * subprocess (not to a provider HTTP API). From the outside it plays the same
  * role as a Genkit Flow — named unit of work with a prompt and a parsed output —
- * but every invocation spawns a fresh `execa` subprocess (claude, codex, gemini,
+ * but every invocation spawns a fresh `execa` subprocess (claude, codex, agy,
  * aider, opencode) and the state lives in Karajan's session store, not in a
  * provider-side conversation. See `docs/COMPARISON.md`.
  *
