@@ -24,6 +24,10 @@ describe("utils/provider-env", () => {
   });
 
   describe("normalizeProvider", () => {
+    it("maps agy to google", () => {
+      expect(normalizeProvider("agy")).toBe("google");
+    });
+
     it("maps CLI names to canonical provider slugs", () => {
       expect(normalizeProvider("claude")).toBe("anthropic");
       expect(normalizeProvider("codex")).toBe("openai");
@@ -95,6 +99,11 @@ describe("utils/provider-env", () => {
   });
 
   describe("getRequiredProviderEnvs", () => {
+    it("requires the google entry for an agy coder", () => {
+      const config = { roles: { coder: { provider: "agy" } } };
+      expect(getRequiredProviderEnvs(config)).toContainEqual(PROVIDER_ENV.google);
+    });
+
     it("returns entries for each active provider", () => {
       const config = {
         roles: {

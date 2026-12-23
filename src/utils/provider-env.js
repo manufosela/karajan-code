@@ -109,7 +109,7 @@ export function normalizeProvider(name) {
   const lc = String(name || "").toLowerCase();
   if (lc === "claude" || lc === "anthropic") return "anthropic";
   if (lc === "codex" || lc === "openai") return "openai";
-  if (lc === "gemini" || lc === "google") return "google";
+  if (lc === "gemini" || lc === "google" || lc === "agy") return "google";
   if (lc === "opencode") return "opencode";
   if (lc === "aider") return "aider";
   return lc;

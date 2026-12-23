@@ -97,6 +97,17 @@ describe("checks/tokens — provider CLI availability (post-v2.7.4)", () => {
     expect(agentDetect.checkBinary).toHaveBeenCalledWith("agy");
   });
 
+  it("checks for the agy CLI when the coder uses agy", async () => {
+    agentDetect.checkBinary.mockResolvedValue({ ok: false });
+    const checks = mod.getTokenChecks({ roles: { coder: { provider: "agy" } } });
+    const google = checks.find((check) => check.name === "cli:google");
+    expect(google).toBeDefined();
+    const result = await google.detect({});
+    expect(agentDetect.checkBinary).toHaveBeenCalledWith("agy");
+    expect(result.ok).toBe(false);
+    expect(result.severity).toBe("fail");
+  });
+
   // regression-for: regression
   it("does NOT touch ANTHROPIC_API_KEY / OPENAI_API_KEY anywhere (regression guard)", async () => {
     // Set both env vars; the result must depend on the CLI, not on env.
