@@ -1,8 +1,31 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from '../public/stage/three-stage.min.js';
-import { bellows, buildArm } from '../public/stage/robot-joints.js';
+import { bellows, bolt, box, buildArm } from '../public/stage/robot-joints.js';
 import { createAgentFigure } from '../public/stage/agent-figure.js';
 import { typeOn } from '../public/stage/agents-floor.js';
+
+describe('bolt', () => {
+  it('builds a hexagonal steel head with the supplied material and transform', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const head = bolt(material, [1, 2, 3], [0.2, 0.3, 0.4]);
+    expect(head.isMesh).toBe(true);
+    expect(head.material).toBe(material);
+    expect(head.position.toArray()).toEqual([1, 2, 3]);
+    expect(head.rotation.toArray().slice(0, 3)).toEqual([0.2, 0.3, 0.4]);
+    expect(head.geometry.parameters).toMatchObject({ radiusTop: 0.035, radiusBottom: 0.035, height: 0.03, radialSegments: 6 });
+  });
+});
+
+describe('box', () => {
+  it('builds a rounded box with the requested dimensions', () => {
+    const geometry = box(1.8, 1.16, 0.3, 3, 0.14);
+    geometry.computeBoundingBox();
+    const size = geometry.boundingBox.getSize(new THREE.Vector3());
+    expect(size.x).toBeCloseTo(1.8);
+    expect(size.y).toBeCloseTo(1.16);
+    expect(size.z).toBeCloseTo(0.3);
+  });
+});
 
 describe('bellows geometry', () => {
   it('spans the requested heights and radii with the requested ridges and triangles', () => {

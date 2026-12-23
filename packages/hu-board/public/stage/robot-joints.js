@@ -12,6 +12,12 @@ export const mesh = (geometry, material, [x, y, z] = [0, 0, 0], [rx, ry, rz] = [
   return m;
 };
 
+/** A box with rounded edges: `segments` smooth each corner, `round` is its radius. */
+export const box = (w, h, d, segments, round) => new THREE.RoundedBoxGeometry(w, h, d, segments, round);
+
+/** A hex bolt head of `material`, lying as `rotation` turns it (a cylinder's axis is y). */
+export const bolt = (material, at, rotation) => mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 6), material, at, rotation);
+
 const points = (pairs) => pairs.map(([r, y]) => new THREE.Vector2(r, y));
 
 /** A solid of revolution from (radius, height) pairs: a turned part. */
