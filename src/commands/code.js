@@ -46,8 +46,9 @@ async function runCode({ task, config, logger, flags }) {
     // to whoever happens to be reachable.
     await assertAgentsAvailable([coderRole.provider]);
     const card = await resolveCardContext({ projectDir, ref: flags.card || null });
-    // HU-5985: a retry follows a pure rename of the tester's tests before the card's state is read; never one made by the coder.
-    if (flags.retry && flags.card && card && !card.external) followContractRenames(projectDir, card.huId, { logger });
+    // HU-5985: kj code --card, with or without --retry, follows a pure rename of the tester's tests before the step gate reads
+    // the card's state, so the legal step is judged on the followed contract; never a rename made by the coder while it runs.
+    if (flags.card && card && !card.external) followContractRenames(projectDir, card.huId, { logger });
     // HU-5830 (ADR 0087): with --card, only a step legal from the card's state runs; a refusal names the next one.
     const gate = flags.card && card && !card.external
       ? await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "code_retry" : "code", base: flags.base, config })

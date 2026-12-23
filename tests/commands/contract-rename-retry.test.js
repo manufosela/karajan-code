@@ -28,7 +28,7 @@ const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.e
 const config = () => ({ projectDir: repo, coder: "claude", roles: { coder: { provider: "claude" }, solomon: { provider: "agy" } }, development: { methodology: "tdd" } });
 const record = (files = [{ path: OLD, sha256: sha(CONTENT) }]) => put(CONTRACT, JSON.stringify({ card: "HU-7", ranBy: "codex", red: "verified", files }, null, 2));
 const run = (command, extraFlags = {}) => command === "code"
-  ? codeCommand({ task: "retry", config: config(), logger, flags: { card: "HU-7", retry: true, agentNote: "MARKER_FINDING" } })
+  ? codeCommand({ task: "retry", config: config(), logger, flags: { card: "HU-7", retry: true, agentNote: "MARKER_FINDING", ...extraFlags } })
   : testAuthorCommand({ config: config(), logger, flags: { card: "HU-7", retry: true, taskFile: join(repo, ".karajan/findings.md"), ...extraFlags }, deps: {
     resolveCardContext: async () => ({ huId: "HU-7", title: "rename", acceptanceTests: [{ content: "Then retry" }] }),
     assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(), pinnedCommands: async () => ({}), takeCard: vi.fn(),
@@ -46,6 +46,16 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(() => { process.exitCode = exitBefore; vi.restoreAllMocks(); rmSync(repo, { recursive: true, force: true }); });
+
+it("code without retry follows the unique renamed test and preserves the base file", async () => {
+  put(NEW, CONTENT);
+  const result = await run("code", { retry: false });
+  expect(result.ok).toBe(true);
+  expect(runTask).toHaveBeenCalled();
+  expect(JSON.parse(read(CONTRACT)).files).toContainEqual({ path: NEW, sha256: sha(CONTENT) });
+  expect(JSON.parse(read(CONTRACT)).files.map((file) => file.path)).not.toContain(OLD);
+  expect(read(OLD)).toBe(BASE);
+});
 
 it.each(["test", "code"])("%s retry follows the unique renamed test and preserves the base file", async (command) => {
   put(NEW, CONTENT);
