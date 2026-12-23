@@ -99,7 +99,9 @@ export function checkRagRequirement({ config = {}, stagedFiles = [], newFiles = 
   const evidence = { queries, covered, uncovered, twinsUntouched, excluded };
   if (uncovered.length > 0) {
     const list = `${uncovered.slice(0, 5).join(", ")}${uncovered.length > 5 ? "…" : ""}`;
-    return { ok: false, mode: "block", sources, ...evidence, reason: `${head} — no query of this session returned ${uncovered.length} of them (${list}): ask what they do and where else that concept lives, then run \`kj review --staged\` again. ${GRANT_HINT}` };
+    // HU-6043: a session that came from another lane keeps its record there: say where.
+    const kept = ledger?.records?.length ? ` (the session of this lane keeps its record in ${ledger.records.join(", ")})` : "";
+    return { ok: false, mode: "block", sources, ...evidence, reason: `${head} — no query of this session returned ${uncovered.length} of them (${list})${kept}: ask what they do and where else that concept lives, then run \`kj review --staged\` again. ${GRANT_HINT}` };
   }
   return { ok: true, mode: "pass", sources, ...evidence };
 }
