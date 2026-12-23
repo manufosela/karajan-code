@@ -39,6 +39,7 @@ import { loadGoldenSet, runGoldenSet } from '../evaluation/golden-runner.js';
 import { evaluateMultiJudge } from '../evaluation/multi-judge-evaluator.js';
 import { redactPII } from '../redaction/pii-redactor.js';
 import { createDefaultAdapterRegistry } from '../ai/adapter-registry.js';
+import { migrateProviderList } from '../ai/retired-providers.js';
 import { DEFAULT_SENSITIVITY, SENSITIVITY_LEVELS } from '../domain/document.js';
 import {
   createDefaultSensitivityPolicy,
@@ -575,11 +576,13 @@ export async function runEvalCommand(argv, io = {}) {
 
   /** @type {Record<string, import('../evaluation/multi-judge-evaluator.js').EvaluationReport>} */
   const judgeReports = {};
-  if (options.judges.length > 0) {
+  // HU-6021: un juez retirado (gemini) corre en su sucesor (agy), sin duplicarlo.
+  const judges = migrateProviderList(options.judges, (msg) => out(`eval: ${msg}`));
+  if (judges.length > 0) {
     // KJR-BUG-0006: los jueces son salidas a LLM — se validan contra la
     // policy con el nivel declarado del golden+corpus antes de enviar nada.
     const policy = createDefaultSensitivityPolicy();
-    const rejected = options.judges.filter(
+    const rejected = judges.filter(
       (judge) => !isProviderAllowed(policy, options.sensitivity, judge),
     );
     if (rejected.length > 0) {
@@ -596,7 +599,7 @@ export async function runEvalCommand(argv, io = {}) {
       // Mitigación KJR-BUG-0006: PII redactada antes de salir a los jueces.
       judgeReports[item.id] = await evaluateMultiJudge({
         registry: /** @type {never} */ (registry),
-        providers: options.judges,
+        providers: judges,
         input: {
           query: redactPII(item.question).text,
           answer: redactPII(item.expectedAnswer).text,
@@ -634,7 +637,7 @@ export async function runEvalCommand(argv, io = {}) {
   }
 
   out(report.passed ? 'eval: PASSED' : 'eval: FAILED');
-  const enriched = options.judges.length > 0 ? { ...report, judgeReports } : report;
+  const enriched = judges.length > 0 ? { ...report, judgeReports } : report;
   return modeComparison ? { ...enriched, modeComparison } : enriched;
 }
 

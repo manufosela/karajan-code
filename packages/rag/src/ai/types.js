@@ -9,7 +9,7 @@
  */
 
 /**
- * @typedef {"codex" | "claude" | "gemini" | "ollama" | string} ProviderName
+ * @typedef {"codex" | "claude" | "agy" | "ollama" | string} ProviderName
  *   Identificador textual del proveedor. Los tres iniciales son fijos;
  *   nuevos adapters (ollama, azure-openai, bedrock…) se añaden extendiendo
  *   la union en tiempo de uso sin necesidad de editar este typedef.

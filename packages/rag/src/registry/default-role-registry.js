@@ -102,7 +102,7 @@ export function createDefaultRoleRegistry(options) {
     }
     const evalProviders =
       options.evaluationProviders ??
-      (['claude', 'codex', 'gemini'].filter((p) =>
+      (['claude', 'codex', 'agy'].filter((p) =>
         options.adapterRegistry.has?.(p),
       ));
     if (evalProviders.length > 0) {

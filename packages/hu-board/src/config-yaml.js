@@ -88,6 +88,13 @@ export const CATEGORIES = [
 ];
 
 /**
+ * HU-6021: agents retired from the selectors (the Gemini CLI, succeeded by agy).
+ * A config that still names one is read and saved as is (kj runs it on agy and
+ * says so), but the board no longer offers it.
+ */
+const RETIRED_AGENTS = Object.freeze(['gemini']);
+
+/**
  * Whitelist of fields the board's modal exposes. Everything else
  * stays untouched in the yml. Each entry says where in the yml the
  * field lives (`path`) and how to render it for the UI (`type`,
@@ -104,7 +111,8 @@ export const EDITABLE_FIELDS = [
     type: 'select',
     label: 'Agente para el rol "coder"',
     help: 'Quién escribe el código. Claude es el más fiable, Codex es más rápido.',
-    options: ['claude', 'codex', 'gemini', 'aider'],
+    options: ['claude', 'codex', 'agy', 'aider'],
+    legacyOptions: RETIRED_AGENTS,
     default: 'claude',
   },
   {
@@ -114,7 +122,8 @@ export const EDITABLE_FIELDS = [
     type: 'select',
     label: 'Agente para el rol "reviewer"',
     help: 'Quién revisa el código del coder. Conviene que sea un agente distinto al coder para detectar errores.',
-    options: ['claude', 'codex', 'gemini', 'aider'],
+    options: ['claude', 'codex', 'agy', 'aider'],
+    legacyOptions: RETIRED_AGENTS,
     default: 'codex',
   },
   {
@@ -494,7 +503,7 @@ export function writeConfigPatch(patch, { scope = 'global', projectDir = null } 
     const field = EDITABLE_FIELDS.find((f) => f.key === key);
     if (!field) { errors.push(`Campo desconocido: ${key}`); continue; }
 
-    if (field.type === 'select' && !field.options.includes(val)) {
+    if (field.type === 'select' && !field.options.includes(val) && !field.legacyOptions?.includes(val)) {
       errors.push(`${key}: valor inválido "${val}". Permitidos: ${field.options.join(', ')}`);
       continue;
     }

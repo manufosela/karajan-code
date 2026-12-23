@@ -28,7 +28,7 @@
     "smoke": "RUN_SMOKE=1 node scripts/smoke.js",
     "smoke:codex": "RUN_SMOKE=1 node scripts/smoke.js codex",
     "smoke:claude": "RUN_SMOKE=1 node scripts/smoke.js claude",
-    "smoke:gemini": "RUN_SMOKE=1 node scripts/smoke.js gemini",
+    "smoke:agy": "RUN_SMOKE=1 node scripts/smoke.js agy",
     "smoke:ollama": "RUN_SMOKE=1 node scripts/smoke.js ollama",
     "prepublishOnly": "pnpm lint && pnpm test"
   },
