@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **`kj test --task-file` on a first run**: its text now reaches the tester as a note after the card and its criteria. Before, it was ignored in silence without `--retry`. A file that cannot be read is refused before the tester starts (#6006).
+- **A renamed test no longer blocks its card**: when the base brings its own file at the path of a tester's test, rename yours without editing it, and `kj code` (with or without `--retry`) and `kj test --retry` follow it. They do so only when exactly one other test file holds the recorded content (#5985).
 
 ## [5.59.0] - 2026-12-22
 
