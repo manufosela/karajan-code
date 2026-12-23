@@ -11,7 +11,7 @@ import { readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { readCardEvents } from "./card-events.js";
 import { assertStep } from "./step-gate.js";
-import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, stageByName, stagedDiff, stepOrAnomaly, treeSnapshot } from "./card-cycle.js";
+import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot } from "./card-cycle.js";
 
 /** The coder's rule in a cycle: it never edits a test; it disputes instead, and kj takes the dispute to Solomon. */
 export const DISPUTE_RULE = [
@@ -50,8 +50,8 @@ function codeIn(projectDir, cardId) {
 }
 
 /** The next step or, while implementation changes are not staged, the stop that names them: the review would miss them. */
-const unlessUnstaged = (cardId, next, unstaged) => (unstaged.length
-  ? { stop: anomaly(`the review would miss implementation changes that are not staged: ${unstaged.join(", ")}. kj cannot tell whether they are the card's: stage the card's files by name, then run ${CYCLE_COMMANDS[next](cardId)}`) }
+const unlessUnstaged = (cardId, next, unstaged, base) => (unstaged.length
+  ? { stop: anomaly(`the review would miss implementation changes that are not staged: ${unstaged.join(", ")}. kj cannot tell whether they are the card's: stage the card's files by name, then run ${stepArgs(next, cardId, base).join(" ")}`) }
   : { next });
 
 /** Why the branch is not the card's own (one per card, resolved as kj review --staged does) and what to do, or null when it is. */
@@ -87,7 +87,7 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
 export async function cycleTest({ config, flags, deps = {}, run }) {
   const [projectDir, cardId] = [config?.projectDir || process.cwd(), flags.card];
   const { provider: agent, model = null } = resolveTester(config);
-  const hop = { command: CYCLE_COMMANDS[flags.retry ? "test_retry" : "test"](cardId), agent, model };
+  const hop = { command: CYCLE_COMMANDS[flags.retry ? "test_retry" : "test"](cardId), agent, model, base: flags.base ?? null };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const res = await run();
     const route = res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res }) : { stop: anomaly(res.error) };
@@ -97,7 +97,7 @@ export async function cycleTest({ config, flags, deps = {}, run }) {
 }
 
 /** Where the coder's answer goes: Solomon on a dispute (an anomaly when it changed files), else its files are staged with the tester's for the review, or for the tester on an export gap (an anomaly while other code stays unstaged). */
-function afterCoder({ projectDir, cardId, agent, res, before }) {
+function afterCoder({ projectDir, cardId, agent, base, res, before }) {
   if (!res.ok) return { outcome: "failed", stop: anomaly(res.error) };
   const dispute = disputeIn(res.output);
   const changed = changedSince(projectDir, before);
@@ -109,20 +109,18 @@ function afterCoder({ projectDir, cardId, agent, res, before }) {
   stageByName(projectDir, [...new Set([...changed, ...contractPaths(projectDir, cardId)])]);
   const gap = readGap(projectDir, cardId).length; // HU-5953: the tester covers the new exports before the review
   const untested = gap ? `, ${gap} new export(s) no test names` : "";
-  return { outcome: `${changed.length} file(s) changed${untested}`, ...unlessUnstaged(cardId, gap ? "test_retry" : "review", codeIn(projectDir, cardId).unstaged) };
+  return { outcome: `${changed.length} file(s) changed${untested}`, ...unlessUnstaged(cardId, gap ? "test_retry" : "review", codeIn(projectDir, cardId).unstaged, base) };
 }
 
 export async function cycleCode({ config, flags, deps = {}, run }) {
   const [projectDir, cardId] = [config?.projectDir || process.cwd(), flags.card];
   const { provider: agent, model } = resolveRole(config, "coder");
-  const hop = { command: CYCLE_COMMANDS[flags.retry ? "code_retry" : "code"](cardId), agent, model };
+  const hop = { command: CYCLE_COMMANDS[flags.retry ? "code_retry" : "code"](cardId), agent, model, base: flags.base ?? null };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const foreign = await foreignBranch({ projectDir, cardId, config });
     const before = treeSnapshot(projectDir);
     const res = foreign ? { ok: false, error: `kj did not run ${cardId}'s coder: ${foreign}` } : await run();
-    const { outcome, ...route } = afterCoder({ projectDir, cardId, agent, res, before });
-    const ok = outcome !== "failed";
-    if (!ok) process.exitCode = 1; // as every refusal of kj code, also the ones the cycle finds
-    return { ...res, ok, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
+    const { outcome, ...route } = afterCoder({ projectDir, cardId, agent, base: flags.base, res, before });
+    return { ...res, ok: outcome !== "failed", cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
   } });
 }

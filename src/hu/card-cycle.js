@@ -24,6 +24,12 @@ export const CYCLE_COMMANDS = Object.freeze({
   commit: () => "git commit",
 });
 
+/** The step's arguments for the card: kj test and kj code count it from `base` when there is one; kj review and kj solomon take none. */
+export function stepArgs(step, cardId, base) {
+  const args = CYCLE_COMMANDS[step](cardId).split(" ");
+  return base && ["test", "code"].includes(args[1]) ? [...args, "--base", base] : args;
+}
+
 /** Runs a kj step as its own process on this terminal; the commit step, which no kj command takes yet, is said as what follows. */
 export function launchStep({ args, cwd }) {
   if (args[0] !== "kj") {
@@ -142,18 +148,21 @@ function workedBy(hop, { ranBy, ranModel }) {
  * Writes the step's hop (command, agent, model, outcome; `worked` says who ran) with the command `next` names, then launches it.
  * `stop` ends the chain instead; the commit step ends it as done. The same state twice in a chain after the same command stops as an
  * anomaly, and so does a launched step that ends, well or not, with no event of its own: whoever follows the card would wait for it forever.
+ * The next step counts the card from the `base` its last kj test or kj code had (null: kj's own), which the events carry past kj review and kj solomon.
  */
 export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = null, stop = null, launch = launchStep, extra = {} }) {
   const chain = currentChain(projectDir, cardId);
   const fingerprint = fingerprintOf(projectDir, [...chain, hop]);
   const twice = next && chain.some((e) => e.command === hop.command && e.fingerprint === fingerprint);
   const halt = twice ? anomaly(`the card is in the same state twice after ${hop.command}: this chain makes no progress`) : stop;
-  const command = halt ? null : CYCLE_COMMANDS[next](cardId);
+  const { base } = [...readCardEvents(projectDir, cardId), hop].findLast((e) => e.base !== undefined) ?? {};
+  const args = halt ? null : stepArgs(next, cardId, base);
+  const command = args?.join(" ") ?? null;
   const done = next === "commit" && !halt ? { stop: "done", reason: "approved: the reviewed diff is staged for its commit" } : {};
   appendCardEvent(projectDir, cardId, { ...workedBy(hop, worked), next: command, fingerprint, ...extra, ...done, ...halt });
   if (!command) return { next: null, ...halt };
   const written = readCardEvents(projectDir, cardId).length;
-  const end = endOf(await launch({ command, args: command.split(" "), cwd: projectDir }));
+  const end = endOf(await launch({ command, args, cwd: projectDir }));
   if (!end || readCardEvents(projectDir, cardId).length > written) return { next: command };
   const silent = anomaly(`${command} ${end}`);
   appendCardEvent(projectDir, cardId, silent);
@@ -163,11 +172,14 @@ export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = nu
 /**
  * Runs the step. A chain's first one writes its start before it works: whoever follows the card must not take the last
  * chain's stop for this one's. One that throws stops the chain as an anomaly with its error, and the error still propagates.
+ * Every process of a chain exits as the chain ended, whatever its own step left: 0 only when it reached the commit.
  */
 export async function stepOrAnomaly({ projectDir, cardId, hop, run }) {
   if (!currentChain(projectDir, cardId).length) appendCardEvent(projectDir, cardId, { start: true, ...hop });
   try {
-    return await run();
+    const res = await run();
+    process.exitCode = readCardEvents(projectDir, cardId).at(-1).stop === "done" ? 0 : 1;
+    return res;
   } catch (err) {
     appendCardEvent(projectDir, cardId, { ...hop, outcome: "failed", next: null, ...anomaly(err.message) });
     throw err;
