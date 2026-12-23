@@ -124,7 +124,16 @@ async function retryRun({ projectDir, base, changed, contract, drop = [], logger
   const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
   const testers = new Set([...paths, ...drop]); // HU-6024: the contract's files, the ones the tester changed and the validated drops
   const inPlace = treeChanges(projectDir, base).every((c) => testers.has(c.path)); // the original is the commit plus them: the red is checked in place; any other change, a test helper or fixture too, is not in the commit and sends it to the copy
-  return worked ? redAndUnchanged({ projectDir, base, paths, drop, logger, deps, inHeadCopy: !inPlace }) : { error: "the tester changed no test, nothing recorded" };
+  const failing = mustFail({ projectDir, base, paths, changed });
+  if (!worked) return { error: "the tester changed no test, nothing recorded" };
+  const ran = await redAndUnchanged({ projectDir, base, paths, failing, drop, logger, deps, inHeadCopy: !inPlace });
+  return ran.green ? { error: `${ran.error} (${failing.join(", ")})` } : ran; // a retry names the files it asked red of
+}
+function mustFail({ projectDir, base, paths, changed }) { // HU-6041: a test the commit already has passes by design, so a retry asks red of the files the commit lacks, else of the ones the tester changed, else (a --drop alone) of all
+  const missing = paths.filter((p) => spawnSync("git", ["cat-file", "-e", `${base}:./${p}`], { cwd: projectDir }).status !== 0); // ./: git reads the path from projectDir, which may sit inside the repository, not from its root
+  if (missing.length) return missing;
+  const touched = paths.filter((p) => changed.includes(p));
+  return touched.length ? touched : paths;
 }
 function touchedError({ projectDir, paths, contract }) { // HU-5986: a contract file deleted without --drop is named apart, with the way to let it go
   const inContract = new Set(contract.files.map((f) => f.path));
@@ -144,14 +153,14 @@ async function firstRun({ projectDir, base, logger, deps }) { // the tree was cl
   if (deleted.length) return { error: `the tester deleted test files, nothing recorded: ${deleted.join(", ")}` };
   return changes.length ? redAndUnchanged({ projectDir, base, paths: changes.map((c) => c.path), logger, deps }) : { error: "the tester wrote no test, nothing recorded" };
 }
-async function redAndUnchanged({ projectDir, base, paths, drop = [], logger, deps, inHeadCopy = false }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing
+async function redAndUnchanged({ projectDir, base, paths, failing = paths, drop = [], logger, deps, inHeadCopy = false }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing
   const files = paths.map((path) => ({ path, sha256: sha256Of(join(projectDir, path)) })); // each file as it is on disk now, never an old hash
-  const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base, paths, drop, logger, deps }) : checkRed({ projectDir, paths, logger, deps })));
+  const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base, paths, failing, drop, logger, deps }) : checkRed({ projectDir, paths: failing, logger, deps })));
   if (red.error) return red;
   const all = [...new Set([...(red.copyChanged ?? []), ...changed])].toSorted();
   return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files };
 }
-async function redInHeadCopy({ projectDir, base, paths, drop, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made), with only its files copied over, always removed
+async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made), with only its files copied over, always removed
   const [wt, git] = [fs.mkdtempSync(join(os.tmpdir(), "kj-red-head-")), (args) => spawnSync("git", args, { cwd: projectDir, encoding: "utf8" })];
   try {
     const added = git(["worktree", "add", "--detach", wt, base]);
@@ -162,7 +171,7 @@ async function redInHeadCopy({ projectDir, base, paths, drop, logger, deps }) { 
     if (why) return unverified(logger, why);
     const vendor = paths.some((p) => p.endsWith(".php")) ? mirrorVendor({ projectDir, wt, dumpAutoload: deps.dumpAutoload }) : null; // HU-5614: Composer's vendor/, its autoloader resolving the copy's classes; only a retry with PHP tests needs it
     if (vendor) return unverified(logger, vendor);
-    const [red, copyChanged] = await watching(wt, base, () => checkRed({ projectDir, cwd: wt, paths, logger, deps })); // the copy as the run finds it: a copied test or a source file the run changes is refused
+    const [red, copyChanged] = await watching(wt, base, () => checkRed({ projectDir, cwd: wt, paths: failing, logger, deps })); // the copy as the run finds it: a copied test or a source file the run changes is refused
     return { ...red, copyChanged };
   } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
 }
@@ -286,7 +295,8 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownVitest, logger,
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
     logger.error(lastLines(output));
-    return { error: verdict === "green" ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}` };
+    const green = verdict === "green"; // HU-6041: said by data, so a retry can name the files it asked red of
+    return { error: green ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}`, green };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 function noRunner(paths, has, list) {
