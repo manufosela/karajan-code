@@ -2,7 +2,7 @@
 
 ## Overview
 
-Karajan is a **local multi-agent coding orchestrator**. It coordinates a pipeline of AI agents (Claude, Codex, Gemini, Aider, OpenCode) through specialized roles to plan, implement, test, and review code.
+Karajan is a **local multi-agent coding orchestrator**. It coordinates a pipeline of AI agents (Claude, Codex, Antigravity, Aider, OpenCode) through specialized roles to plan, implement, test, and review code.
 
 From v2.0, Karajan introduces the **Karajan Brain** layer: an AI-powered orchestrator that routes all communication between roles, enriches feedback, verifies outputs, and consults Solomon (the AI judge) only on genuine dilemmas.
 
@@ -100,7 +100,7 @@ Every role is an ES class. Most extend `AgentRole` (base for LLM-backed roles).
 | `tester-role.js` | TesterRole | claude | Runs tests + measures coverage |
 | `security-role.js` | SecurityRole | claude | OWASP/CWE scan |
 | `sonar-role.js` | SonarRole | — | SonarQube quality gate (external) |
-| `solomon-role.js` | SolomonRole | gemini | AI judge for dilemmas |
+| `solomon-role.js` | SolomonRole | agy | AI judge for dilemmas |
 | `triage-role.js` | TriageRole | claude | Task classification |
 | `discover-role.js` | DiscoverRole | claude | Gap analysis (Mom Test, Wendel, JTBD) |
 | `audit-role.js` | AuditRole | claude | Final health check |
@@ -119,7 +119,7 @@ CLI adapters for AI providers.
 | `base-agent.js` | — | abstract base |
 | `claude-agent.js` | Claude Code | `claude` |
 | `codex-agent.js` | OpenAI Codex | `codex` |
-| `gemini-agent.js` | Google Gemini | `gemini` |
+| `agy-agent.js` | Google Antigravity | `agy` |
 | `aider-agent.js` | Aider | `aider` |
 | `opencode-agent.js` | OpenCode | `opencode` |
 | `host-agent.js` | Host process | — (delegates to current MCP host) |

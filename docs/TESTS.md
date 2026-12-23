@@ -54,7 +54,7 @@ tests/
 ├── orchestrator/         # Pipeline core — flow-runner, stage-executor, hu-board autostart
 ├── prompts/              # Prompt-template builders per role
 ├── roles/                # Each role's behaviour (coder, reviewer, tester, etc.)
-├── agents/               # Each provider agent (claude, codex, gemini, aider, opencode)
+├── agents/               # Each provider agent (claude, codex, agy, aider, opencode)
 ├── session/              # Journal — decisions.md, summary.md, iterations.md, tree.txt
 ├── skills/               # OpenSkills + addyosmani/agent-skills providers
 ├── support/              # Shared test utilities (opt-in helper, mocks)
@@ -98,7 +98,7 @@ tests/
                     ┌─────────────────────────────────────────────────┐
                     │  AGENTS  (subprocess wrappers — claude, codex…) │
                     │                                                 │
-   tests/agents/        base, create, claude, codex, gemini, aider,   │
+   tests/agents/        base, create, claude, codex, agy, aider,      │
                         opencode, agent-di                            │
    tests/infrastructure/ FileSystemService, CommandRunner mocks       │
                     └─────────────────────────────────────────────────┘
@@ -244,7 +244,7 @@ Top-level files cover: triage, researcher, architect, planner, refactorer, disco
 | `base-agent.test.js` | The `BaseAgent` contract (init, runTask, reviewTask, runtime budget). |
 | `claude-agent.test.js` | Claude CLI subprocess: 3 workarounds (strip `CLAUDECODE` env, `stdin: "ignore"`, read from stderr). |
 | `codex-agent.test.js` | Codex CLI subprocess. |
-| `gemini-agent.test.js` | Gemini CLI subprocess. |
+| `agy-agent.test.js` | Antigravity (`agy`) subprocess. |
 | `aider-agent.test.js` | Aider CLI subprocess. |
 | `opencode-agent.test.js` | OpenCode CLI + local model proxy. |
 | `create-agent.test.js` | Factory that picks the right agent per role. |

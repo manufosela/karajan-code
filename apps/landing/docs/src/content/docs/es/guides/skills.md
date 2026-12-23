@@ -133,7 +133,7 @@ Ejecuta scan de SonarQube (si disponible) o análisis estático manual:
 | Característica | Skills | Orchestrator |
 |---------------|--------|-------------|
 | Setup | `kj init` → slash commands | Registro de servidor MCP |
-| Agentes | Solo la IA host | Múltiples (Claude, Codex, Gemini, Aider, OpenCode) |
+| Agentes | Solo la IA host | Múltiples (Claude, Codex, Antigravity, Aider, OpenCode) |
 | Guardrails | En el prompt | En código (guards deterministas) |
 | SonarQube | Manual o si Docker corre | Quality gate integrado |
 | Gestión de sesiones | No | Completa (pausa, resume, budget) |

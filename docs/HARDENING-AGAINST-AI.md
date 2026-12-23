@@ -1,6 +1,6 @@
 # Hardening Your Dev Environment Against AI Tools
 
-When you delegate work to AI coding tools (Claude Code, Codex, Aider, Cursor, Gemini CLI, etc.), they run with **your full user privileges**. They can read, write, delete, push, force-push, and call any external API your shell can reach. This is by design — you want them to actually do work — but it means you need a defense strategy that does **not** rely on the AI behaving correctly.
+When you delegate work to AI coding tools (Claude Code, Codex, Aider, Cursor, Antigravity, etc.), they run with **your full user privileges**. They can read, write, delete, push, force-push, and call any external API your shell can reach. This is by design — you want them to actually do work — but it means you need a defense strategy that does **not** rely on the AI behaving correctly.
 
 This guide is **AI-agnostic and tool-agnostic**. It applies whether you use Karajan, raw Claude Code, raw Codex, or anything else. It works against current and future AI CLI tools alike.
 
@@ -90,12 +90,12 @@ setfacl -dR -m u:ia-user:rwX ~/projects/active-project
 # Run AI tools as ia-user
 sudo -i -u ia-user
 cd /home/$YOUR_USER/projects/active-project
-claude   # or codex, gemini, aider...
+claude   # or codex, agy, aider...
 ```
 
 The result: an AI running as `ia-user` reads your code freely but writes only to the project you've explicitly granted. Everything else returns `Permission Denied` at the kernel level.
 
-**One restricted user serves all AI CLIs.** Claude Code, Codex, Aider, Gemini CLI, Cursor (when launched from terminal) — they all run under the same UID and inherit the same restrictions. One configuration protects the whole ecosystem.
+**One restricted user serves all AI CLIs.** Claude Code, Codex, Aider, Antigravity, Cursor (when launched from terminal) — they all run under the same UID and inherit the same restrictions. One configuration protects the whole ecosystem.
 
 ---
 

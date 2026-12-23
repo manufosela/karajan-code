@@ -1,6 +1,6 @@
 # Karajan: move this machine to Node 24 (agent instructions)
 
-You are an AI agent (Claude Code, Codex, Gemini CLI, Cursor…). Your user wants this machine on
+You are an AI agent (Claude Code, Codex, Antigravity, Cursor…). Your user wants this machine on
 Node 24 with Karajan Code (`kj`) still working afterwards. Node 22 keeps working with kj today, but
 its support ends in April 2027 and kj 6.0 will require Node 24. Do the work, report in plain words in
 the user's language, and stop only when a step needs them.

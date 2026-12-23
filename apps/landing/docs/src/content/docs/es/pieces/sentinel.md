@@ -66,6 +66,6 @@ Dentro de la sesión no hay escape (ADR 0015). Una decisión que es del proyecto
 
 - **No juzga el código.** Comprueba el método (card, rama, revisión, tests tocados). Si el código está bien es cosa de la [revisión cruzada](/docs/es/pieces/cross-review/).
 - **No ejecuta tus tests** al terminar el turno, ni lee las revisiones.
-- **No funciona fuera de Claude Code.** Codex y Gemini CLI reciben las mismas reglas en `AGENTS.md`, y los hooks de git y el CI se les aplican, pero no el Sentinel.
+- **No funciona fuera de Claude Code.** Codex y Antigravity reciben las mismas reglas en `AGENTS.md`, y los hooks de git y el CI se les aplican, pero no el Sentinel.
 - **No protege un repositorio de alguien sin kj.** En la máquina de un compañero sin kj nada le para en local; en la pull request, el CI sí.
 - **No te cuelga la sesión por un fallo suyo.** Si una comprobación falla mientras juzga un comando que cambia algo, ese comando se para y dice por qué. Todo lo demás (el control de fin de turno, el que escribe el ledger) se aparta ante sus propios errores.

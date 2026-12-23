@@ -51,7 +51,7 @@ output plus the passage. The embedder self-configures from the manifest:
 querying with a vector space different from the indexed one is
 impossible.
 
-With an AI CLI installed (claude/codex/gemini/ollama…), add generation:
+With an AI CLI installed (claude/codex/agy/ollama…), add generation:
 
 ```bash
 karajan-rag query "how is billing calculated?" ./my-project --answer --adapter ollama

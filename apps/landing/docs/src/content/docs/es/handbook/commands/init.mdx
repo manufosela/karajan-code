@@ -7,7 +7,7 @@ description: Setup interactivo de una vez — detecta tus agentes, escribe karaj
 
 ## Qué hace
 
-`kj init` corre un wizard interactivo. Primero **detecta agentes disponibles** — sondea las CLIs de Claude, Codex, Gemini, Aider y OpenCode en tu `PATH` y reporta versiones. Si solo hay una, la usa silenciosamente para todo; si hay varias, te pide elegir un **coder** y un **reviewer** por defecto, luego recorre los roles secundarios (planner, researcher, architect, tester, security, solomon, refactorer, impeccable, perf, hu-reviewer) uno a uno, cada uno heredando por defecto de coder o reviewer.
+`kj init` corre un wizard interactivo. Primero **detecta agentes disponibles** — sondea las CLIs de Claude, Codex, Antigravity, Aider y OpenCode en tu `PATH` y reporta versiones. Si solo hay una, la usa silenciosamente para todo; si hay varias, te pide elegir un **coder** y un **reviewer** por defecto, luego recorre los roles secundarios (planner, researcher, architect, tester, security, solomon, refactorer, impeccable, perf, hu-reviewer) uno a uno, cada uno heredando por defecto de coder o reviewer.
 
 Luego maneja la fontanería de entorno: detecta el locale de tu OS para fijar el idioma del reporte, detecta si **RTK** (el proxy ahorra-tokens) está instalado y ofrece instalarlo, y prepara la integración SonarQube (bootstrapea un token y levanta el contenedor si Docker está disponible). El resultado se escribe en `karajan.config.yml` más las plantillas de reglas de review que Karajan usa en run time.
 
@@ -21,7 +21,7 @@ Tras `kj init` tienes un fichero de config, reglas de review, y (si Docker estab
 - **Un proyecto necesita defaults distintos** — corre `kj init` dentro del repo para escribir una config project-local que sobrescribe la global.
 - **Provisionar un runner de CI** — `kj init --no-interactive` escribe defaults con cero prompts.
 - **Adoptar Karajan en un repo existente con CI** — `kj init --scaffold-ci` además deja los ficheros de workflow.
-- **Instalaste una CLI de agente nueva** — re-corre `kj init` para que pille Codex/Gemini/etc. y reasigne roles.
+- **Instalaste una CLI de agente nueva** — re-corre `kj init` para que pille Codex/agy/etc. y reasigne roles.
 
 ## Cuándo NO usarlo
 

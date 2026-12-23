@@ -8,14 +8,14 @@ This document positions Karajan Code against the main AI orchestration framework
 ## One-line summary
 
 - **Genkit / Mastra / LangChain / Vercel AI SDK**: SDKs that sit between your app and a provider's HTTP API. Your app makes HTTP calls against `api.openai.com`, `api.anthropic.com`, etc. through the SDK.
-- **Karajan Code**: a CLI-first orchestrator that spawns the coding CLIs (`claude`, `codex`, `gemini`, `aider`, `opencode`) as subprocesses and coordinates them as specialized pipeline roles (coder, reviewer, planner, security, …). Karajan does not call `/v1/messages` itself.
+- **Karajan Code**: a CLI-first orchestrator that spawns the coding CLIs (`claude`, `codex`, `agy`, `aider`, `opencode`) as subprocesses and coordinates them as specialized pipeline roles (coder, reviewer, planner, security, …). Karajan does not call `/v1/messages` itself.
 
 ## Comparison table
 
 | Axis                       | Karajan Code                                  | Genkit                         | Mastra                        | LangChain (JS)                  | Vercel AI SDK                   |
 |----------------------------|-----------------------------------------------|--------------------------------|-------------------------------|---------------------------------|---------------------------------|
 | Calls `/v1/messages` / provider HTTP API | ❌ No. Delegates to CLIs.          | ✅ Yes                         | ✅ Yes                        | ✅ Yes                          | ✅ Yes                          |
-| Orchestrates existing AI CLIs | ✅ Yes (subprocess: claude, codex, gemini, aider, opencode) | ❌ No | ❌ No                         | ❌ No                           | ❌ No                           |
+| Orchestrates existing AI CLIs | ✅ Yes (subprocess: claude, codex, agy, aider, opencode) | ❌ No | ❌ No                         | ❌ No                           | ❌ No                           |
 | Depends on cloud infrastructure | ❌ Runs fully local. Your laptop.         | ⚠️ Works local, but Firebase-leaning | ⚠️ Works local, cloud optional | ❌ Not directly                | ❌ Not directly                |
 | Vanilla JS (no TS required)   | ✅ 100% vanilla JS (optional JSDoc typedefs) | ⚠️ TS-first                    | ⚠️ TS-first                   | ⚠️ TS-first                     | ⚠️ TS-first                     |
 | Self-hosted                   | ✅ Ships as an npm CLI + MCP server.        | ✅ Self-hostable              | ✅ Self-hostable              | ✅ Self-hostable                | ✅ Self-hostable                |
@@ -72,7 +72,7 @@ Frameworks that hold a live HTTP session or an in-memory chain have none of thes
 
 **Pick Karajan Code when:**
 - You want a **local dev-productivity tool** that drives the CLIs already on your machine.
-- Your devs are already paying for Claude / Codex / Gemini / Aider / OpenCode subscriptions and you want to **reuse those seats** instead of a separate API bill.
+- Your devs are already paying for Claude / Codex / Antigravity / Aider / OpenCode subscriptions and you want to **reuse those seats** instead of a separate API bill.
 - You want reviewable, SonarQube-gated, TDD-enforced code generation — not just raw model output.
 - You want **pipeline-shape output artifacts** (commits, PRs, review reports) on disk.
 

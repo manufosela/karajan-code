@@ -5,7 +5,7 @@ description: Las reglas, la skill, los hooks y el RAG que kj le da a tu agente. 
 
 ## Qué es
 
-Tu agente (Claude Code, Codex, Gemini CLI) no es parte de kj, pero kj le da lo que necesita para seguir el método:
+Tu agente (Claude Code, Codex, Antigravity) no es parte de kj, pero kj le da lo que necesita para seguir el método:
 
 | Qué | Dónde | Para qué agente |
 |---|---|---|
@@ -36,5 +36,5 @@ El bloque que gestiona kj en `AGENTS.md` es de kj: edita fuera de él y kj respe
 ## Qué no hace
 
 - **No instala tu agente** ni inicia tu sesión en él.
-- **No les da el Sentinel a Codex ni a Gemini CLI.** Reciben las reglas en `AGENTS.md`; los hooks de git y el CI se aplican a todos.
+- **No les da el Sentinel a Codex ni a Antigravity.** Reciben las reglas en `AGENTS.md`; los hooks de git y el CI se aplican a todos.
 - **No conecta tu agente en la configuración compartida.** Los hooks y el RAG van en tu configuración personal, para que un compañero que usa Claude Code sin kj no quede bloqueado.

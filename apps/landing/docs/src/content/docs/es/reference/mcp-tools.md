@@ -153,7 +153,7 @@ Inicializar configuración de karajan-code, reglas de revisión y SonarQube.
 
 ## kj_doctor
 
-Verificar dependencias del sistema y CLIs de agentes (claude, codex, gemini, aider).
+Verificar dependencias del sistema y CLIs de agentes (claude, codex, agy, aider).
 
 | Parámetro | Tipo | Requerido | Default | Descripción |
 |-----------|------|-----------|---------|-------------|
@@ -203,7 +203,7 @@ El humano confirma la configuración de agentes antes de que `kj_run`/`kj_code` 
 
 | Parámetro | Tipo | Requerido | Default | Descripción |
 |-----------|------|-----------|---------|-------------|
-| `humanResponse` | string | **Sí** | — | Respuesta del humano: `"ok"` para confirmar, o lenguaje natural para ajustar (ej: `"use gemini as coder"`) |
+| `humanResponse` | string | **Sí** | — | Respuesta del humano: `"ok"` para confirmar, o lenguaje natural para ajustar (ej: `"use codex as coder"`) |
 | `coder` | string | No | `null` | Override del agente coder |
 | `reviewer` | string | No | `null` | Override del agente reviewer |
 | `tester` | string | No | `null` | Override del agente tester |

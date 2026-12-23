@@ -15,7 +15,7 @@ Lo que se queda para el uso desatendido:
 
 | Situación | Usa |
 |---|---|
-| Trabajas CON un agente (Claude Code, Codex, Gemini, OpenCode) | El entorno: es lo normal |
+| Trabajas CON un agente (Claude Code, Codex, Antigravity, OpenCode) | El entorno: es lo normal |
 | Varias cards independientes a la vez | Un carril por card (`kj worktree start`), una sesión del agente por carril |
 | CI sin ningún agente | Los gates: `kj review --check`, `kj policy check`, `kj privacy scan` |
 

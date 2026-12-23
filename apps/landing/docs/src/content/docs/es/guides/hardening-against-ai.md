@@ -3,7 +3,7 @@ title: Blindar tu entorno frente a la IA
 description: Protege tu entorno de desarrollo de las herramientas de IA, funciona uses Karajan o no.
 ---
 
-Cuando delegas trabajo en herramientas de IA (Claude Code, Codex, Aider, Cursor, Gemini CLI, etc.), se ejecutan con **todos tus permisos de usuario**. Pueden leer, escribir, borrar, hacer push, force-push y llamar a cualquier API externa que tu shell pueda alcanzar. Es así por diseño, quieres que hagan trabajo de verdad, pero implica que necesitas una estrategia de defensa que **no** dependa de que la IA se comporte bien.
+Cuando delegas trabajo en herramientas de IA (Claude Code, Codex, Aider, Cursor, Antigravity, etc.), se ejecutan con **todos tus permisos de usuario**. Pueden leer, escribir, borrar, hacer push, force-push y llamar a cualquier API externa que tu shell pueda alcanzar. Es así por diseño, quieres que hagan trabajo de verdad, pero implica que necesitas una estrategia de defensa que **no** dependa de que la IA se comporte bien.
 
 Esta guía es **agnóstica a la IA y a la herramienta**. Sirve uses Karajan, Claude Code a pelo, Codex, o cualquier otra cosa.
 
@@ -103,10 +103,10 @@ setfacl -dR -m u:ia-user:rwX ~/projects/active-project
 # Ejecutar la IA como ia-user
 sudo -i -u ia-user
 cd /home/$TU_USUARIO/projects/active-project
-claude   # o codex, gemini, aider...
+claude   # o codex, agy, aider...
 ```
 
-**Un único usuario restringido sirve para todas las CLIs de IA.** Claude Code, Codex, Aider, Gemini CLI, Cursor, todas se ejecutan bajo el mismo UID y heredan las mismas restricciones. Una configuración protege todo el ecosistema.
+**Un único usuario restringido sirve para todas las CLIs de IA.** Claude Code, Codex, Aider, Antigravity, Cursor, todas se ejecutan bajo el mismo UID y heredan las mismas restricciones. Una configuración protege todo el ecosistema.
 
 ## Capa 3, Inmutabilidad para archivos críticos
 
@@ -239,4 +239,4 @@ Las capas fuertes (aislamiento por kernel + backups fiables) hacen el trabajo de
 
 ## Siguiente: los ficheros concretos para tu disco
 
-Esta página es el *por qué*. Para el *cómo*, config concreta de git hooks, permisos de agentes (Claude / Codex / Gemini) y SSH multi-cuenta, mira [Configuración Recomendada](/docs/es/guides/recommended-setup/).
+Esta página es el *por qué*. Para el *cómo*, config concreta de git hooks, permisos de agentes (Claude / Codex / Antigravity) y SSH multi-cuenta, mira [Configuración Recomendada](/docs/es/guides/recommended-setup/).

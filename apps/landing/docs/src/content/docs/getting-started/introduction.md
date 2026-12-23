@@ -13,7 +13,7 @@ Karajan Code (`kj`) orchestrates AI agents like a conductor orchestrates an orch
 
 **24 specialized roles.** Triage, planner, coder, reviewer, sonar, solomon, audit, and more across pre-loop, iteration and post-loop phases. See [Pipeline roles](/docs/handbook/pipeline-roles/) for the full catalogue.
 
-**5 AI agents.** Claude, Codex, Gemini, Aider, OpenCode. Mix and match freely.
+**5 AI agents.** Claude, Codex, Antigravity, Aider, OpenCode. Mix and match freely.
 
 **Zero extra cost.** Runs on your existing subscriptions — no API keys needed.
 
@@ -39,7 +39,7 @@ Karajan Code solves both problems by chaining **roles** with **quality gates** a
       <div class="pipeline-step-number">1</div>
       <div class="pipeline-step-icon">&#128187;</div>
       <h3>Coder</h3>
-      <p>The <strong>coder</strong> role writes code and tests — executed by the AI agent you choose (e.g. Claude, Codex, Gemini).</p>
+      <p>The <strong>coder</strong> role writes code and tests — executed by the AI agent you choose (e.g. Claude, Codex, Antigravity).</p>
     </div>
     <div class="pipeline-slide">
       <div class="pipeline-step-number">2</div>
@@ -92,7 +92,7 @@ Karajan Code solves both problems by chaining **roles** with **quality gates** a
     </div>
     <div class="carousel-slide">
       <h3>5 AI Agents</h3>
-      <p>Claude, Codex, Gemini, Aider, OpenCode — mix and match per role. Extensible via plugins in <code>.karajan/plugins/</code>.</p>
+      <p>Claude, Codex, Antigravity, Aider, OpenCode — mix and match per role. Extensible via plugins in <code>.karajan/plugins/</code>.</p>
     </div>
     <div class="carousel-slide">
       <h3>MCP Server — 23 Tools</h3>

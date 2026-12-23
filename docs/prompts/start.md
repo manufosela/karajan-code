@@ -1,6 +1,6 @@
 # Karajan — start here (agent instructions)
 
-You are an AI agent (Claude Code, Codex, Gemini CLI, Cursor…). Your user wants
+You are an AI agent (Claude Code, Codex, Antigravity, Cursor…). Your user wants
 to use Karajan Code (`kj`, karajancode.com) in the current project. Route
 yourself through these steps and report progress in the user's language.
 

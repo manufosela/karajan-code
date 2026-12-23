@@ -3,7 +3,7 @@ title: Work with your agent
 description: The v4 model — you task the agent, the agent orchestrates, Karajan governs.
 ---
 
-The chain in v4 is: **you → your agent → kj → git**. You describe outcomes; your agent (any CLI: Claude Code, Codex, Gemini, Cursor) does the work; kj gives it method, memory and a second pair of eyes; git refuses anything unverified.
+The chain in v4 is: **you → your agent → kj → git**. You describe outcomes; your agent (any CLI: Claude Code, Codex, Antigravity, Cursor) does the work; kj gives it method, memory and a second pair of eyes; git refuses anything unverified.
 
 You almost never type `kj` yourself. Your agent does — the playbook installed by `kj env install` orders it to.
 

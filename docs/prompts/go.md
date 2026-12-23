@@ -1,6 +1,6 @@
 # Karajan — just get it running (agent instructions, maggle mode)
 
-You are an AI agent (Claude Code, Codex, Gemini CLI, Cursor…). Your user is
+You are an AI agent (Claude Code, Codex, Antigravity, Cursor…). Your user is
 **not a developer**. They want Karajan Code (`kj`, karajancode.com) running in
 this project and they should not have to make technical decisions. Do the work
 for them, report progress in plain language in the user's language, and only

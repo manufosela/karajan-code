@@ -13,7 +13,7 @@ Karajan Code implementa un patrón de **Orquestación de IA basada en Roles**. E
 
 - **Roles de agente desacoplados.** Cada capacidad IA es un rol separado con sus propias instrucciones, agente y modelo
 - **Ciclo de vida estandarizado.** Todos los roles implementan la misma interfaz `BaseRole` (init, execute, report)
-- **CLI-first.** Envuelve CLIs existentes de agentes IA (Claude, Codex, Gemini, Aider, OpenCode) en lugar de llamar APIs directamente
+- **CLI-first.** Envuelve CLIs existentes de agentes IA (Claude, Codex, Antigravity, Aider, OpenCode) en lugar de llamar APIs directamente
 - **Zero-config.** Detecta automáticamente frameworks de test, arranca SonarQube, simplifica el pipeline para tareas triviales. No requiere configuración por proyecto
 - **Quality gates.** Análisis estático (SonarQube), revisión de código, TDD obligatorio y escaneo de inyección integrados
 - **Solomon como jefe del pipeline.** Cada rechazo del reviewer es evaluado por Solomon, que puede anular bloqueos por estilo y mediar conflictos
@@ -68,7 +68,7 @@ Karajan Code implementa un patrón de **Orquestación de IA basada en Roles**. E
   └──────┬──────┘ └───────────┘ └──────────────┘
          │
   ┌──────┴───────────────────────────────────┐
-  │ Claude │ Codex │ Gemini │ Aider │ OpenCode │ Plugins
+  │ Claude │ Codex │ Antigravity │ Aider │ OpenCode │ Plugins
   └──────────────────────────────────────────┘
 ```
 
@@ -136,7 +136,7 @@ src/
 │   ├── base-agent.js         #   Abstract base class
 │   ├── claude-agent.js       #   Claude CLI wrapper
 │   ├── codex-agent.js        #   Codex CLI wrapper
-│   ├── gemini-agent.js       #   Gemini CLI wrapper
+│   ├── agy-agent.js       #   Antigravity (agy) wrapper
 │   ├── aider-agent.js        #   Aider CLI wrapper
 │   ├── opencode-agent.js     #   OpenCode CLI wrapper
 │   ├── host-agent.js         #   Delegate to host AI agent (MCP mode)

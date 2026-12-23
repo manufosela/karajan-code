@@ -31,7 +31,7 @@ Each check ends as `OK`, `FIXED`, `WARN`, `FAIL`, `SKIPPED` or `TIMEOUT`, with a
 
 ```bash
 # Verify the binary is accessible
-which claude    # or codex, gemini, aider
+which claude    # or codex, agy, aider
 
 # If not found, install globally
 npm install -g @anthropic-ai/claude-code   # Claude
@@ -310,7 +310,7 @@ module.exports = { register(api) { ... } }
 
 ### What AI agents does Karajan Code support?
 
-Claude, Codex, Gemini, Aider, OpenCode, Qwen, Copilot, Kimi and agy out of the box (`kj agents` lists them, `kj doctor` shows which are installed). You can mix and match: use one as coder and another as reviewer. You can also create [custom agents via plugins](/docs/guides/plugins/).
+Claude, Codex, Antigravity, Aider, OpenCode, Qwen, Copilot, Kimi and agy out of the box (`kj agents` lists them, `kj doctor` shows which are installed). You can mix and match: use one as coder and another as reviewer. You can also create [custom agents via plugins](/docs/guides/plugins/).
 
 ### Can I choose which model each role uses?
 

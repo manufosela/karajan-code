@@ -13,7 +13,7 @@ Karajan Code (`kj`) orquesta agentes de IA como un director de orquesta dirige u
 
 **24 roles especializados.** Triage, planner, coder, reviewer, sonar, solomon, audit y más, repartidos entre las fases pre-loop, iteración y post-loop. Ver [Roles del pipeline](/docs/es/handbook/pipeline-roles/) para el catálogo completo.
 
-**5 agentes IA.** Claude, Codex, Gemini, Aider, OpenCode. Combínalos libremente.
+**5 agentes IA.** Claude, Codex, Antigravity, Aider, OpenCode. Combínalos libremente.
 
 **Sin coste adicional.** Funciona con tus suscripciones existentes — no necesitas API keys.
 
@@ -39,7 +39,7 @@ Karajan Code resuelve ambos problemas encadenando **roles** con **quality gates*
       <div class="pipeline-step-number">1</div>
       <div class="pipeline-step-icon">&#128187;</div>
       <h3>Coder</h3>
-      <p>El rol <strong>coder</strong> escribe código y tests — ejecutado por el agente IA que tú elijas (ej. Claude, Codex, Gemini).</p>
+      <p>El rol <strong>coder</strong> escribe código y tests — ejecutado por el agente IA que tú elijas (ej. Claude, Codex, Antigravity).</p>
     </div>
     <div class="pipeline-slide">
       <div class="pipeline-step-number">2</div>
@@ -92,7 +92,7 @@ Karajan Code resuelve ambos problemas encadenando **roles** con **quality gates*
     </div>
     <div class="carousel-slide">
       <h3>5 Agentes IA</h3>
-      <p>Claude, Codex, Gemini, Aider, OpenCode — combínalos por rol. Extensible via plugins en <code>.karajan/plugins/</code>.</p>
+      <p>Claude, Codex, Antigravity, Aider, OpenCode — combínalos por rol. Extensible via plugins en <code>.karajan/plugins/</code>.</p>
     </div>
     <div class="carousel-slide">
       <h3>Servidor MCP — 23 Herramientas</h3>

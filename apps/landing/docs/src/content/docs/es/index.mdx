@@ -20,7 +20,7 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 
 ## ¿Por qué Karajan Code?
 
-Tu agente de IA (Claude Code, Codex, Gemini CLI, Cursor…) escribe el código — Karajan gobierna cómo ocurre. `kj` instala un método que tu agente sigue en cada tarea (RAG antes de suponer, card primero, tests primero) y lo hace cumplir con gates de git: **cada commit exige el veredicto de una IA distinta**, los hallazgos de seguridad no los anula nadie, y la rama base solo se mueve por PR. El que hace nunca se califica a sí mismo — y el falso verde es estructuralmente imposible.
+Tu agente de IA (Claude Code, Codex, Antigravity, Cursor…) escribe el código — Karajan gobierna cómo ocurre. `kj` instala un método que tu agente sigue en cada tarea (RAG antes de suponer, card primero, tests primero) y lo hace cumplir con gates de git: **cada commit exige el veredicto de una IA distinta**, los hallazgos de seguridad no los anula nadie, y la rama base solo se mueve por PR. El que hace nunca se califica a sí mismo — y el falso verde es estructuralmente imposible.
 
 ## El método
 
@@ -45,7 +45,7 @@ Siete piezas, ninguna opinión. Mecanismo donde había opinión, evidencia donde
     Dile a tu agente: *"lee karajancode.com/start.md y haz lo que dice"*. Instala el stack completo, detecta si el proyecto es nuevo o existente, activa el entorno — y PARA a esperarte cuando un paso necesita sudo o una cuenta. [Instalación →](/docs/es/v4/install/)
   </Card>
   <Card title="Tu agente, gobernado" icon="approve-check">
-    El playbook aterriza en CLAUDE.md, AGENTS.md y GEMINI.md desde una única fuente: RAG primero, card primero (`kj hu`), TDD, ADRs en git (`kj adr`). Los briefs de rol (`kj brief`) dan a tu agente el método destilado de triage, planner, architect, tester, security y audit. [Trabaja con tu agente →](/docs/es/v4/working-with-your-agent/)
+    El playbook aterriza en AGENTS.md (y en CLAUDE.md para Claude Code) desde una única fuente: RAG primero, card primero (`kj hu`), TDD, ADRs en git (`kj adr`). Los briefs de rol (`kj brief`) dan a tu agente el método destilado de triage, planner, architect, tester, security y audit. [Trabaja con tu agente →](/docs/es/v4/working-with-your-agent/)
   </Card>
   <Card title="Revisión IA-cruzada + gates de git" icon="seti:lock">
     `kj review --staged` liga el veredicto de una IA *distinta* al diff exacto — cambia el código y hay que revisarlo de nuevo. ¿Discrepas? Una tercera IA arbitra (`kj solomon`); los hallazgos de seguridad no los anula nadie. El gate pre-commit lo convierte en ley. [Los gates →](/docs/es/v4/gates/)

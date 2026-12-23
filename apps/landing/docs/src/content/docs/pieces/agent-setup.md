@@ -5,7 +5,7 @@ description: The rules, the skill, the hooks and the RAG kj gives your agent. Wh
 
 ## What it is
 
-Your agent (Claude Code, Codex, Gemini CLI) is not part of kj, but kj gives it what it needs to follow the method:
+Your agent (Claude Code, Codex, Antigravity) is not part of kj, but kj gives it what it needs to follow the method:
 
 | What | Where | For which agent |
 |---|---|---|
@@ -36,5 +36,5 @@ The block kj manages in `AGENTS.md` is kj's: edit outside it, and kj keeps your 
 ## What it does not do
 
 - **It does not install your agent** or log you into it.
-- **It does not give Codex or Gemini CLI the Sentinel.** They get the rules in `AGENTS.md`; the git hooks and the CI apply to everyone.
+- **It does not give Codex or Antigravity the Sentinel.** They get the rules in `AGENTS.md`; the git hooks and the CI apply to everyone.
 - **It does not wire your agent in the shared configuration.** The hooks and the RAG go in your personal settings, so a teammate who uses Claude Code without kj is not blocked.

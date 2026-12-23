@@ -5,7 +5,7 @@ description: Cómo funciona el pipeline multi-agente de Karajan Code.
 
 ## Visión General del Pipeline
 
-Karajan orquesta **24 roles especializados** a través de un pipeline de tres fases (pre-loop · iteración · post-loop). Cada rol define *qué* hacer; tú eliges *qué agente de IA* (Claude, Codex, Gemini, Aider, OpenCode) lo ejecuta. La tabla siguiente cubre los roles respaldados por agente IA — para el catálogo completo incluyendo etapas deterministas (intent classifier, guards, TDD check, acceptance, skills, brain) ver [Roles del pipeline](/docs/es/handbook/pipeline-roles/).
+Karajan orquesta **24 roles especializados** a través de un pipeline de tres fases (pre-loop · iteración · post-loop). Cada rol define *qué* hacer; tú eliges *qué agente de IA* (Claude, Codex, Antigravity, Aider, OpenCode) lo ejecuta. La tabla siguiente cubre los roles respaldados por agente IA — para el catálogo completo incluyendo etapas deterministas (intent classifier, guards, TDD check, acceptance, skills, brain) ver [Roles del pipeline](/docs/es/handbook/pipeline-roles/).
 
 ```
 intent? → discover? → hu-reviewer? → triage → domain-curator? → researcher? → architect? → planner? → [coder → refactorer? → guards → TDD → sonar? → impeccable? → reviewer] → tester? → security? → audit? → commiter?
@@ -133,7 +133,7 @@ Cuando un coder o reviewer alcanza un rate limit, Karajan:
 
 Antes de que `kj_run` o `kj_code` se ejecuten, Karajan requiere una llamada a `kj_preflight` para confirmar la configuración de agentes. Esto previene que los agentes IA cambien silenciosamente tus asignaciones de coder/reviewer.
 
-El preflight soporta lenguaje natural: `"use gemini as coder"`, `"coder: claude"`, o `"set reviewer to codex"`.
+El preflight soporta lenguaje natural: `"use codex as coder"`, `"coder: claude"`, o `"set reviewer to codex"`.
 
 Los overrides de sesión se almacenan en memoria y mueren cuando el servidor MCP se reinicia.
 

@@ -3,13 +3,13 @@ title: kj agents
 description: List or change which AI provider backs each pipeline role — coder, reviewer, planner, and the rest.
 ---
 
-`kj agents` is the **role → provider map**. Every pipeline role (coder, reviewer, planner, …) is backed by some AI provider (Claude, Codex, Gemini, Aider, OpenCode); this command shows that mapping and changes it without re-running the `kj init` wizard.
+`kj agents` is the **role → provider map**. Every pipeline role (coder, reviewer, planner, …) is backed by some AI provider (Claude, Codex, Antigravity, Aider, OpenCode); this command shows that mapping and changes it without re-running the `kj init` wizard.
 
 ## What it does
 
 `kj agents` reads the role-to-provider assignments from your config and either lists them (`kj agents` / `kj agents list`) or sets one (`kj agents set <role> <provider>`). By default `kj agents set` writes the panel of the repo you are in, `.karajan/kj.config.yml` (`--local`); `--global` writes the shared `~/.karajan/kj.config.yml`, used by repos without a panel of their own. Outside a repo with a `.karajan/` folder, `kj agents set` without `--global` stops and says so.
 
-This is the "I want Gemini reviewing instead of Codex from now on" command.
+This is the "I want Codex reviewing instead of Codex from now on" command.
 
 ## A human act
 
@@ -19,7 +19,7 @@ The MCP tool `kj_agents` lists the panel; its `set` action refuses and names the
 
 ## When to use
 
-- **Switching a role's provider permanently** — `kj agents set reviewer gemini`.
+- **Switching a role's provider permanently** — `kj agents set reviewer agy`.
 - **Inspecting the current map** — `kj agents` before a run to confirm who's backing what.
 - **After installing a new agent CLI** — point a role at it without the full `kj init` wizard.
 - **Cost/quality tuning** — move the coder to a cheaper provider, keep the reviewer on a strong one.
@@ -56,10 +56,10 @@ What happens: prints the role→provider table (e.g. `coder → claude`, `review
 ### Permanently switch the reviewer
 
 ```bash
-kj agents set reviewer gemini
+kj agents set reviewer agy
 ```
 
-What happens: kj shows a code, you type it back, and this repo's `.karajan/kj.config.yml` gets `reviewer: gemini`; `kj review` in this repo uses Gemini until you change it again. No other role is touched.
+What happens: kj shows a code, you type it back, and this repo's `.karajan/kj.config.yml` gets `reviewer: agy`; `kj review` in this repo uses Antigravity until you change it again. No other role is touched.
 
 ### Cost tuning
 

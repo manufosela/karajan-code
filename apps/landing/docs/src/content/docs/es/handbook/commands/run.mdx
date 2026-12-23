@@ -7,7 +7,7 @@ description: El pipeline multi-agente completo — coder + reviewer + sonar por 
 
 ## Qué hace
 
-`kj run` orquesta un **pipeline multi-agente** que toma una descripción de tarea como entrada y produce código funcional como salida, pasando por cualquier subconjunto de 24 roles especializados (planner, coder, reviewer, sonar, tester, security…). Tú eliges el agente IA que respalda cada rol (Claude, Codex, Gemini, Aider, OpenCode) — la forma del pipeline no cambia.
+`kj run` orquesta un **pipeline multi-agente** que toma una descripción de tarea como entrada y produce código funcional como salida, pasando por cualquier subconjunto de 24 roles especializados (planner, coder, reviewer, sonar, tester, security…). Tú eliges el agente IA que respalda cada rol (Claude, Codex, Antigravity, Aider, OpenCode) — la forma del pipeline no cambia.
 
 El pipeline corre en tres fases:
 
@@ -58,7 +58,7 @@ Qué IA hace cada rol. Los defaults vienen de `karajan.config.yml` (`roles.<role
 | Flag | Default | Cuándo activarlo |
 | --- | --- | --- |
 | `--coder <name>` | `claude` (config) | Usa otro agente solo para este run: `--coder codex`. Útil para A/B testing o cuando Claude tiene rate-limit. |
-| `--reviewer <name>` | cross-provider del coder | Forzar reviewer concreto: `--reviewer gemini`. El default es "el otro provider principal" (claude↔codex) que da dos perspectivas. |
+| `--reviewer <name>` | cross-provider del coder | Forzar reviewer concreto: `--reviewer agy`. El default es "el otro provider principal" (claude↔codex) que da dos perspectivas. |
 | `--planner <name>` | config | Solo importa con `--enable-planner`. |
 | `--refactorer <name>` | config | Solo importa con `--enable-refactorer`. |
 | `--coder-fallback <name>` | desde `brain.fallback` | A qué cambia el coder primario cuando se agota cuota con `retryAfter > 12h`. Útil antes de periodos de limit conocido. |

@@ -82,7 +82,7 @@ The `<task>` argument accepts:
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
-| `--coder <name>` | string | from config | AI agent for coding (claude, codex, gemini, aider, opencode) |
+| `--coder <name>` | string | from config | AI agent for coding (claude, codex, agy, aider, opencode) |
 | `--reviewer <name>` | string | from config | AI agent for review |
 | `--planner <name>` | string | — | AI agent for planning |
 | `--refactorer <name>` | string | — | AI agent for refactoring |
@@ -201,7 +201,7 @@ kj code "<task>" [options]
 
 ```bash
 kj code "Add a loading spinner to the dashboard"
-kj code "Write unit tests for the auth service" --coder gemini
+kj code "Write unit tests for the auth service" --coder agy
 ```
 
 ---
@@ -348,7 +348,7 @@ kj doctor
 | Git repository | Inside a git repo |
 | Docker | Docker is installed |
 | SonarQube | Reachable at configured host |
-| Agent CLIs | Claude, Codex, Gemini, Aider respond to `--version` |
+| Agent CLIs | Claude, Codex, Antigravity, Aider respond to `--version` |
 | Core binaries | node, npm, git installed |
 | Serena MCP | `serena --version` (when enabled) |
 | Rule files | review-rules.md and coder-rules.md exist |
@@ -507,7 +507,7 @@ kj agents [subcommand] [role] [agent]
 ```bash
 kj agents                    # List current agent per role
 kj agents list               # Same as above
-kj agents set coder gemini   # Switch the coder role to Gemini
+kj agents set coder agy   # Switch the coder role to Antigravity
 kj agents set reviewer claude # Switch the reviewer role to Claude
 ```
 

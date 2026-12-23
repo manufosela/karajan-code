@@ -3,7 +3,7 @@ title: Trabaja con tu agente
 description: El modelo v4, tú encargas, el agente orquesta, Karajan gobierna.
 ---
 
-La cadena en v4 es: **tú → tu agente → kj → git**. Tú describes resultados; tu agente (cualquier CLI: Claude Code, Codex, Gemini, Cursor) hace el trabajo; kj le da método, memoria y un segundo par de ojos; git rechaza lo que no venga verificado.
+La cadena en v4 es: **tú → tu agente → kj → git**. Tú describes resultados; tu agente (cualquier CLI: Claude Code, Codex, Antigravity, Cursor) hace el trabajo; kj le da método, memoria y un segundo par de ojos; git rechaza lo que no venga verificado.
 
 Casi nunca tecleas `kj` tú. Lo hace tu agente, el playbook que instala `kj env install` se lo ordena.
 

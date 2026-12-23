@@ -50,7 +50,7 @@ Retrieval híbrido (vector + BM25 con dedupe) con salida `fichero:línea (score)
 y el pasaje. El embedder se autoconfigura desde el manifest: es imposible
 consultar con un espacio vectorial distinto al indexado.
 
-Con un CLI de IA instalado (claude/codex/gemini/ollama…), añade generación:
+Con un CLI de IA instalado (claude/codex/agy/ollama…), añade generación:
 
 ```bash
 karajan-rag query "¿cómo se calcula la facturación?" ./mi-proyecto --answer --adapter ollama

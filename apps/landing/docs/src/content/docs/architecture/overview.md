@@ -13,7 +13,7 @@ Karajan Code implements a **Role-Based AI Orchestration** pattern. The system co
 
 - **Decoupled agent roles.** Each AI capability is a separate role with its own instructions, agent, and model
 - **Standardized lifecycle.** All roles implement the same `BaseRole` interface (init, execute, report)
-- **CLI-first.** Wraps existing AI agent CLIs (Claude, Codex, Gemini, Aider, OpenCode) instead of calling APIs directly
+- **CLI-first.** Wraps existing AI agent CLIs (Claude, Codex, Antigravity, Aider, OpenCode) instead of calling APIs directly
 - **Zero-config.** Auto-detects test frameworks, starts SonarQube, simplifies pipeline for trivial tasks. No per-project configuration required
 - **Quality gates.** Static analysis (SonarQube), code review, TDD enforcement, and injection scanning are built-in
 - **Solomon as pipeline boss.** Every reviewer rejection is evaluated by Solomon, which overrides style-only blocks and mediates conflicts
@@ -68,7 +68,7 @@ Karajan Code implements a **Role-Based AI Orchestration** pattern. The system co
   └──────┬──────┘ └───────────┘ └──────────────┘
          │
   ┌──────┴───────────────────────────────────┐
-  │ Claude │ Codex │ Gemini │ Aider │ OpenCode │ Plugins
+  │ Claude │ Codex │ Antigravity │ Aider │ OpenCode │ Plugins
   └──────────────────────────────────────────┘
 ```
 
@@ -136,7 +136,7 @@ src/
 │   ├── base-agent.js         #   Abstract base class
 │   ├── claude-agent.js       #   Claude CLI wrapper
 │   ├── codex-agent.js        #   Codex CLI wrapper
-│   ├── gemini-agent.js       #   Gemini CLI wrapper
+│   ├── agy-agent.js       #   Antigravity (agy) wrapper
 │   ├── aider-agent.js        #   Aider CLI wrapper
 │   ├── opencode-agent.js     #   OpenCode CLI wrapper
 │   ├── host-agent.js         #   Delegate to host AI agent (MCP mode)
