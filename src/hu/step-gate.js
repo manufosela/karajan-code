@@ -5,6 +5,7 @@ import { baseBranchSource } from "../config/base-branch.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
 import { cardState, checkTransition, countingRef } from "./card-flow.js";
 import { describeNext, readPrState, testerContract } from "./next-command.js";
+import { consumeStepException, findStepException } from "./step-exception.js";
 
 const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const tryGit = (projectDir, args) => { try { return git(projectDir, args); } catch { return null; } };
@@ -13,6 +14,8 @@ const refExists = (projectDir, ref) => countingRef(projectDir, ref) !== null;
 
 // No remote, no PR: there is nothing gh could find, so the card's PR is known to be none.
 const hasRemote = (projectDir) => git(projectDir, ["remote"]) !== "";
+
+export const EXCEPTED_STEPS = Object.freeze(["test", "test_retry", "code", "code_retry", "review"]); // HU-5833: their commands read one
 
 /**
  * The branch the card's commits count from: --base, else as kj resolves it (lane base, base_branch, origin/HEAD). Only
@@ -52,7 +55,7 @@ async function nextOf(projectDir, cardId, state, { pr, base, warning }) {
  * that fails refuses with its error on a committed card, whose legal steps depend on the PR; on any other card the
  * step goes on and the result carries the warning, for the caller to print. Base: see gateBase; one not here refuses.
  */
-export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState }) {
+export async function tableStep({ projectDir, cardId, step, base, config = null, readPr = readPrState }) {
   const { ref: resolvedBase, name } = gateBase({ projectDir, base, config });
   if (!resolvedBase) return baseRefusal(cardId, step, name);
   const { pr, warning } = await prOf(projectDir, readPr);
@@ -61,5 +64,12 @@ export async function assertStep({ projectDir, cardId, step, base, config = null
   const check = checkTransition(state, step);
   if (check.legal) return warning ? { ...check, warning } : check;
   const lines = await nextOf(projectDir, cardId, state, { pr, base: resolvedBase, warning });
-  return { ...check, reason: [`${cardId}: ${check.reason}`, ...lines].join("\n") };
+  return { ...check, byTable: true, reason: [`${cardId}: ${check.reason}`, ...lines].join("\n") };
+}
+
+/** HU-5833: tableStep for kj test and kj code, which enforce its refusals where they read them: kj step-except admits one once. */
+export async function assertStep(opts) {
+  const gate = await tableStep(opts);
+  const exception = gate.byTable ? consumeStepException(opts.projectDir, findStepException(opts.projectDir, { card: opts.cardId, step: gate.step })) : null;
+  return exception ? { legal: true, state: gate.state, step: gate.step, next: gate.next, exception } : gate;
 }

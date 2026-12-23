@@ -34,7 +34,7 @@ export const ADVANCED_GROUPS = [
   { title: "Agentes y revisión", commands: ["code", "test", "notebook", "solomon", "agent", "scan", "tournament"] },
   { title: "Análisis previo", commands: ["discover", "spec", "onboard", "brief"] },
   { title: "Búsqueda / RAG", commands: ["rag", "qmd", "watch", "doc"] },
-  { title: "Calidad / auditoría", commands: ["audit", "check", "mutate", "webperf", "sonar", "privacy", "release", "policy", "rules", "rulesync", "claims", "continuation", "steward", "pr-size", "main-guard", "main-guard-except", "merge-gate", "gates", "hooks"] },
+  { title: "Calidad / auditoría", commands: ["audit", "check", "mutate", "webperf", "sonar", "privacy", "release", "policy", "rules", "rulesync", "claims", "continuation", "steward", "pr-size", "main-guard", "main-guard-except", "step-except", "merge-gate", "gates", "hooks"] },
   { title: "Sesión / board", commands: ["next", "report", "board", "stage", "adr", "worktree", "sentinel", "identity", "security", "handoff", "acts", "link", "login", "logout"] },
   { title: "Infra / setup", commands: ["install-tools", "ollama", "skills", "atril", "roles", "agents", "models", "account", "env", "trust"] },
   { title: "Mantenimiento", commands: ["clean", "sync", "telemetry", "report-issue", "uninstall"] },

@@ -44,6 +44,7 @@ import { policyFileHash, recordGateDecision } from "../policy/decisions.js";
 import { evaluatePolicyGate } from "../review/policy-gate.js";
 import { correctionNote, loopOfBranch, reviewCorrectionRounds, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
 import { reviewRefusal, solomonRefusal } from "../review/card-step.js";
+import { consumeStepException } from "../hu/step-exception.js";
 import { syncStep } from "../hu/board-sync.js";
 import { cooldownAdvisories, cooldownGate, DEFAULT_COOLDOWN_HOURS, formatCooldown } from "../review/dep-cooldown.js";
 import { branchOverlaps, formatOverlaps } from "../review/branch-overlap.js";
@@ -1106,7 +1107,9 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // HU-5831 (ADR 0087): the card's table says whether a review is legal (rejected_3: kj solomon; settled_by_solomon: git
   // commit); a branch without a card keeps HU-5492's gate, 3 rejections since its last approval or ruling call Solomon.
   // A settled diff (Solomon's ruling in the store) is refused below, where kj review --check would read that ruling.
-  const refusal = flags.staged && !flags.range && !flags.check ? await reviewRefusal({ config, projectDir, card, logger }) : null;
+  // HU-5833: a review the user excepted (kj step-except) runs past the table and Solomon's ruling, spent right before its reviewer.
+  const gated = flags.staged && !flags.range && !flags.check ? await reviewRefusal({ config, projectDir, card, logger }) : null;
+  const refusal = gated?.exception ? null : gated;
   if (refusal && !(refusal.settled && ruling)) return refuseReview(refusal);
 
   // KJC-TSK-1086: the Steward's block at commit too, not only where Edit starts work.
@@ -1177,12 +1180,14 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   }
   const cooldown = await cooldownStep({ diff: rendered, config, std });
   if (cooldown.rejection) return recorded(cooldown.rejection);
-  if (ruling) return settledBySolomon({ projectDir, stored, ruling, evidence: gateEvidence({ sonar: sonar.record, rag: rag.record, ui: uiRecord }) });
+  if (ruling && !gated?.exception) return settledBySolomon({ projectDir, stored, ruling, evidence: gateEvidence({ sonar: sonar.record, rag: rag.record, ui: uiRecord }) });
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note].reduce(withNote, flags.task);
 
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
   const reviewConfig = await reviewerModelFromCard({ config, projectDir, card });
   const contract = reviewContractNote({ projectDir, card, logger: logger ?? CONSOLE_SAY });
+  // HU-5833: spent only while the reviewer's diff is still the staged one, kj's state too (which the tree's hash leaves out).
+  if (gated?.exception && ((await rawDiff(flags.range)) !== diff || !consumeStepException(projectDir, gated.exception))) return refuseReview(gated);
   const record = await runOneShotReview({ diff, rendered, task: withNote(task, contract), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });

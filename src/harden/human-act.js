@@ -159,6 +159,8 @@ export const HUMAN_ACTS = Object.freeze({
   "gates-loosen": { label: "kj gates set (aflojar una regla)", module: "src/commands/gates.js" },
   // KJC-TSK-1402 (ADR 0037): a merge past its required checks passes main-guard only with this.
   "main-guard-except": { label: "kj main-guard-except", module: "src/commands/main-guard-except.js" },
+  // HU-5833 (ADR 0087): a step the card's table refuses runs once only with this.
+  "step-except": { label: "kj step-except", module: "src/commands/step-except.js" },
   // HU-3773 (ADR 0051): pinning or releasing a hook step replaces a quality step.
   "hooks-set": { label: "kj hooks set|unset", module: "src/commands/hooks.js" },
   // HU-4894 (ADR 0018): the panel is the person's, an agent never changes its own reviewer.
@@ -175,7 +177,7 @@ export const HUMAN_ACTS = Object.freeze({
  * KJC-TSK-1654 (ADR 0060): the acts that change who governs. At `critical` only these are signed
  * on the phone; the rest of the catalog is confirmed at the person's terminal. `max` signs them all.
  */
-export const CRITICAL_ACTS = Object.freeze(new Set(["phone-enroll", "security-level-down", "gates-loosen", "main-guard-except", "policy-grant", "agents-set"]));
+export const CRITICAL_ACTS = Object.freeze(new Set(["phone-enroll", "security-level-down", "gates-loosen", "main-guard-except", "step-except", "policy-grant", "agents-set"]));
 
 function traced(act, step, outcome, projectDir, fn, logOk = false) {
   try { fn(); } catch (err) { logAct({ act, step, outcome, reason: err.typed ? typedReason(err.typed) : err.message, projectDir }); throw err; }

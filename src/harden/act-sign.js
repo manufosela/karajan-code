@@ -38,6 +38,11 @@ const EXPLAIN = {
     "main-guard solo deja pasar ese merge con tu firma, y lo nombra en su informe con el motivo.",
     "Una excepción sin tu firma dejaría a cualquiera con tus credenciales saltarse los checks sin que saltara la alarma.",
   ],
+  "step-except": [
+    "Se firma una excepción de un solo uso para un paso que la tabla de la card rechaza, para esa card, ese paso, el diff actual y el motivo que ves.",
+    "La tabla de la card gobierna al agente: solo tú dejas pasar un paso que no prevé, y queda en el registro de gobierno con su motivo (ADR 0087).",
+    "Una excepción sin tu firma dejaría al agente saltarse el orden de la card (tests, código, revisión) con solo pedirlo.",
+  ],
   "release-approve": [
     "Se aprueba la publicación de una versión en el commit candidato que ves, y se crea su tag.",
     "Los agentes proponen y comprueban la release; publicarla solo puede una persona (ADR 0057).",
