@@ -1,0 +1,5 @@
+# Every next 15 release pins postcss to 8.4.31, which has known high
+# vulnerabilities. This forces a patched postcss under next only. Drop it
+# once next no longer pins a vulnerable postcss.
+overrides:
+  "next>postcss": "^8.5.23"
