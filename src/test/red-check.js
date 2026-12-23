@@ -93,10 +93,12 @@ function dartRunner(has, source, files, reportFile) {
 }
 
 const NODE_REPORTER = fileURLToPath(new URL("./node-test-reporter.js", import.meta.url));
+/** Whether a package's test script runs node --test. */
+const runsNodeTest = (pkg) => /\bnode\b[^&|;]*\s--test\b/.test(pkg?.scripts?.test ?? "");
+const nodeTestRunner = (files, reportFile) => ({ name: "node-test", command: "node", args: ["--test", `--test-reporter=${NODE_REPORTER}`, `--test-reporter-destination=${reportFile}`, ...asArgs(files)] });
 function mochaOrNodeRunner(pkg, files, reportFile) {
   if (hasDep(pkg, "mocha")) return { name: "mocha", command: "npx", args: ["mocha", "--reporter", "json", "--reporter-option", `output=${reportFile}`, ...asArgs(files)] };
-  if (!/\bnode\b[^&|;]*\s--test\b/.test(pkg?.scripts?.test ?? "")) return null;
-  return { name: "node-test", command: "node", args: ["--test", `--test-reporter=${NODE_REPORTER}`, `--test-reporter-destination=${reportFile}`, ...asArgs(files)] };
+  return runsNodeTest(pkg) ? nodeTestRunner(files, reportFile) : null;
 }
 
 function rspecRunner(has, source, files, reportFile) {
@@ -136,16 +138,22 @@ export function chooseRunner({ pkg = null, python = "", composer = null, has = (
 export const vitestRunner = (files, reportFile) => ({ name: "vitest", command: "npx", args: ["vitest", "run", "--reporter=json", `--outputFile=${reportFile}`, ...asArgs(files)] });
 const VITEST_CONFIGS = ["js", "mjs", "cjs", "ts", "mts", "cts"].map((ext) => `vitest.config.${ext}`);
 /** A package owns its vitest only by declaring it, a vitest dependency or a vitest config of its own: its scripts are never parsed. */
-const ownsVitest = (pkg, has) => hasDep(pkg, "vitest") || VITEST_CONFIGS.some(has);
-/** HU-5620: the directory ("" for the root) whose runner runs `file`: the nearest package.json's between the file and the root, when that package owns its vitest
- * (a vitest dependency or a vitest config). `pkgAt(dir)` gives a directory's package.json, null when none; `has(path)` whether a file exists. */
+export const ownsVitest = (pkg, has) => hasDep(pkg, "vitest") || VITEST_CONFIGS.some(has);
+/** HU-5620: the directory ("" for the root) whose runner runs `file`: the nearest package.json's between the file and the root, when that package owns its runner,
+ * its vitest (a vitest dependency or a vitest config) or, HU-6060, the node:test its test script runs. `pkgAt(dir)` gives a directory's package.json, null when none; `has(path)` whether a file exists. */
 export function testHome(file, { pkgAt, has }) {
   if (!/\.[cm]?[jt]sx?$/.test(file)) return ""; // only a file vitest runs
   for (let dir = dirname(file); dir !== "." && dir !== "/"; dir = dirname(dir)) {
     const pkg = pkgAt(dir);
-    if (pkg) return ownsVitest(pkg, (name) => has(`${dir}/${name}`)) ? dir : "";
+    if (pkg) return ownsVitest(pkg, (name) => has(`${dir}/${name}`)) || runsNodeTest(pkg) ? dir : "";
   }
   return "";
+}
+/** HU-6060: the runner of a package testHome chose, in its order: its vitest, else the node:test its test script runs, never a runner
+ * its other dependencies name (jest, mocha); null when it owns none. `has(name)` tells whether the package has that file. */
+export function packageRunner(pkg, has, files, reportFile) {
+  if (ownsVitest(pkg, has)) return vitestRunner(files, reportFile);
+  return runsNodeTest(pkg) ? nodeTestRunner(files, reportFile) : null;
 }
 const error = (reason) => ({ verdict: "error", reason }); const GREEN ={ verdict: "green", reason: "the run passed" };
 /** Each of the tester's files' report entry, by exact absolute path: vitest reads paths as filters, so other files may run. */
