@@ -41,7 +41,7 @@ describe('the role shader module', () => {
     expect(source).not.toMatch(/uniform vec3 roleColor/);
     const shader = physical();
     robot.patchRoleShader(shader, {});
-    expect(shader.fragmentShader).toContain('uniform vec3 roleColor[ 7 ]');
+    expect(shader.fragmentShader).toContain('uniform vec3 roleColor[ 8 ]');
   });
 
   it('needs no robot: the module imports nothing, it only rewrites shader source', () => {

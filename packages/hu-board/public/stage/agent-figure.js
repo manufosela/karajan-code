@@ -7,15 +7,13 @@
 import * as THREE from 'three';
 import { FIGURE } from './agent-figure-shape.js';
 import { createContactShadow } from './cast/props.js';
-import { bellows, buildArm, mesh } from './robot-joints.js';
+import { bellows, bolt, box, buildArm, mesh } from './robot-joints.js';
 
 const EYES_LIT = 0xf4f8ff;
 const FACING = [Math.PI / 2, 0, 0]; // a disc lying on the front, its face looking forward
 const SIDEWAYS = [0, 0, Math.PI / 2]; // a disc on the side, or a mouth lying down
 
 const paintOf = (color) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.2 });
-const box = (w, h, d, segments, round) => new THREE.RoundedBoxGeometry(w, h, d, segments, round);
-const bolt = (material, at, rotation) => mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 6), material, at, rotation);
 
 /** One foot of rubber and paint, a steel shin and a rubber knee, on each side. */
 function buildLegs(m) {
