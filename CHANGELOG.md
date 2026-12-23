@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A wrong contract can be swapped in one step**: `kj test --retry --drop` can name every file of the contract when `--task-file` says what the new tests must cover. A contract file the tester deletes without `--drop` is now refused by its name, with the way to let it go (#5986).
 - **A renamed test no longer blocks its card**: when the base brings its own file at the path of a tester's test, rename yours without editing it, and `kj code` (with or without `--retry`) and `kj test --retry` follow it. They do so only when exactly one other test file holds the recorded content (#5985).
 - **`kj test --retry` with the card's code already committed**: it asks for a failing test in the files the commit does not have, or in the ones the tester changed when there is none. Before, a test of the contract that already passed made it refuse a new one (#6041).
+- **`kj hu adopt` no longer reports a failure after adopting the issue**: it confirms the adoption on the issue itself, not in GitHub's list by label, which shows the new label a few seconds later (#6018).
 
 ## [5.59.0] - 2026-12-22
 

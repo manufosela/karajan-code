@@ -87,7 +87,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function launchChrome(binary, userDataDir) {
   return spawn(binary, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
-    '--window-size=1600,900', '--no-first-run', '--no-default-browser-check', 'about:blank',
+    '--window-size=1600,900', '--no-first-run', '--no-default-browser-check',
+    // Since Chrome 159 a headless Chrome without hardware WebGL does not fall back to software by itself.
+    // Safe here: the bench only opens the stage of this repo.
+    '--enable-unsafe-swiftshader', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
 }
 
@@ -185,6 +188,16 @@ function serveScene(socket, send, scene) {
   });
 }
 
+const WEBGL2_PROBE = "document.createElement('canvas').getContext('webgl2') !== null";
+
+/** Fails at once when the page Chrome starts with (about:blank) cannot give a WebGL2 context. */
+async function requireWebGL2(socket) {
+  const { result } = await evaluator(socket)(WEBGL2_PROBE, COMMAND_MS);
+  if (result?.result?.value !== true) {
+    throw new Error('the page has no WebGL2 context: the stage cannot be measured without WebGL2');
+  }
+}
+
 /** Opens the stage with ?bench=N, over the scene when one is given. */
 export async function openStage(socket, { url, frames, scene }) {
   const send = sender(socket);
@@ -221,6 +234,7 @@ async function measure({ url, frames, scene: file }) {
   const chrome = launchChrome(chromeBinary(process.env, existsSync), userDataDir);
   try {
     const socket = await pageSocket(await debuggingPort(chrome, 30_000));
+    await requireWebGL2(socket);
     await openStage(socket, { url, frames, scene });
     // The stage draws about 6 frames a second at rest.
     return await waitForSummary(evaluator(socket), (frames / 6 + 60) * 1000);

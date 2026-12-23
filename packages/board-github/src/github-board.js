@@ -98,17 +98,23 @@ export async function adoptHu({ repo, number, acceptanceCriteria = [], run = run
   await ensureLabels(repo, run);
   const body = [merged, "", "<!-- kj:hu -->"].join("\n").trimStart();
   await gh(run, ["issue", "edit", String(number), "-R", repo, "--body", body, "--add-label", HU_LABEL, "--add-label", statusLabel("pending")]);
-  const card = (await listHus({ repo, run })).find((h) => h.number === number);
-  if (!card) throw new BoardRejectedError(`issue #${number} was labelled but the board does not list it: check its labels by hand`);
-  return card;
+  // HU-6018: GitHub's label listing lags behind the edit, so the adopted issue is read directly.
+  const after = JSON.parse(await gh(run, ["api", `repos/${repo}/issues/${number}`]));
+  if (!after.labels.some((l) => l.name === HU_LABEL)) throw new BoardRejectedError(`issue #${number} was labelled but the board does not list it: check its labels by hand`);
+  return toCard(after);
 }
 
 /** Every HU of the repo, with its status and who holds it. */
 export async function listHus({ repo, run = runCommand }) {
   const issues = listOf(await gh(run, ["issue", "list", "-R", repo, "--label", HU_LABEL, "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,assignees,body"]));
+  return issues.map(toCard);
+}
+
+/** One issue as the card kj hu list shows for it. */
+function toCard(i) {
   // KJC-BUG-0443: the tracker reference kj hu add --ref wrote in the body.
   const refOf = (body) => /^Ref: (\S.*)$/m.exec(body ?? "")?.[1].trim() ?? null;
-  return issues.map((i) => ({
+  return {
     short_id: `HU-${i.number}`,
     number: i.number,
     title: i.title,
@@ -119,7 +125,7 @@ export async function listHus({ repo, run = runCommand }) {
     acceptance_criteria: bulletsOf(i.body, CRITERIA_TITLE),
     // HU-5531: the Tests section kj hu add --tests wrote, as the card's acceptance tests.
     acceptance_tests: bulletsOf(i.body, "Tests"),
-  }));
+  };
 }
 
 // HU-5419: the "- " bullets of a section createHu wrote (Acceptance criteria, Tests), up to its end.
