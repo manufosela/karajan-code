@@ -8,12 +8,9 @@ import { MAX_CHAIN_LINKS, withRoleModel } from "../brain/role-fallback-chain.js"
 
 /**
  * The config a backup arbitrates with: its provider and model. Naming no model, it runs on its provider's default, never the
- * coder's: without roles.solomon.model, getRoleModel("solomon") falls back to coder_options.model, so that legacy pin goes too.
+ * coder's: withRoleModel clears the coder_options.model pin that getRoleModel("solomon") would fall back to.
  */
-export const backupConfig = (config, { provider, model }) => {
-  const run = withRoleModel(config, "solomon", provider, model);
-  return model ? run : { ...run, coder_options: { ...config?.coder_options, model: null } };
-};
+export const backupConfig = (config, { provider, model }) => withRoleModel(config, "solomon", provider, model);
 
 /** Why a provider can never arbitrate, or null: it is the brain or a reviewer of the loop. */
 const barredAs = (provider, { hostAgent, reviewers }) => {

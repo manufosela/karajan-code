@@ -17,12 +17,19 @@ import { resolveRole } from "../config/role-resolver.js";
 /** A chain longer than this is a config smell, not a plan. */
 export const MAX_CHAIN_LINKS = 5;
 
-/** The config a link runs with: same project, this link's provider and model. */
+/**
+ * The config a link runs with: same project, this link's provider and model. Naming no model means the
+ * provider's own default, so the shared pin the role would otherwise inherit (BaseAgent.getRoleModel reads
+ * reviewer_options.model for the reviewer, coder_options.model for the rest) is cleared in the returned copy.
+ */
 export function withRoleModel(config, role, provider, model) {
-  return {
+  const run = {
     ...config,
     roles: { ...config?.roles, [role]: { ...config?.roles?.[role], provider, model: model ?? null } },
   };
+  if (model) return run;
+  const options = role === "reviewer" ? "reviewer_options" : "coder_options";
+  return { ...run, [options]: { ...config?.[options], model: null } };
 }
 
 const keyOf = (provider, model) => `${provider}::${model ?? ""}`;
