@@ -274,7 +274,9 @@ async function start(signal) {
   if (signal.aborted) return;
   tellState(live.settle().ordered);
   offerAvatarPanel(live);
-  // KJC-TSK-1893: 30 frames a second while something moves, about 6 at rest; the opening settles at full pace.
+  // KJC-TSK-1893, 2035: 30 frames a second while an event, the pointer or something travels, 20 while somebody
+  // gestures in the factory (a frame costs a third of what it did), about 6 when nobody is in it;
+  // the opening settles at full pace.
   const pacer = createPacer();
   pacer.wake(performance.now(), EVENT_BUSY_MS);
   const probe = benchProbe();
@@ -285,6 +287,7 @@ async function start(signal) {
   const play = (ms) => {
     if (scene.glideCamera(ms)) pacer.wake(ms, INPUT_BUSY_MS); // KJC-TSK-1655
     live.frame(ms);
+    pacer.moves(live.motion());
     const at = mailboxSpot(scene.hall.count());
     mailbox.group.position.set(at.x, 0, at.z);
     mailbox.group.scale.setScalar(at.scale);

@@ -48,7 +48,7 @@ export function createCoffeeFloor(scene) {
       const posed = trips.map((trip) => ({ trip, pose: cartAt(trip, now, door) })).filter((p) => p.pose);
       const offsets = avoidance(posed.map((p) => p.pose), obstacles);
       posed.forEach((p, i) => { p.pose = { ...p.pose, x: p.pose.x + offsets[i].dx, z: p.pose.z + offsets[i].dz }; });
-      bodies = posed.map(({ pose: { x, z, yaw, walking } }) => ({ x, z, yaw, walking }));
+      bodies = posed.map(({ pose: { x, z, yaw, walking, size } }) => ({ x, z, yaw, walking, size }));
       for (const { trip, pose } of posed) {
         const key = `${trip.host}@${trip.at}`;
         seen.add(key);

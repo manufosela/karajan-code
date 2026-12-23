@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { MARK_MS } from '../public/stage/marks.js';
+import * as pace from '../public/stage/frame-pace.js';
 import {
   BUSY_FPS, EVENT_BUSY_MS, IDLE_FPS, INPUT_BUSY_MS, MAX_PIXEL_RATIO, SHADOW_EVERY_MS, createPacer, shadowDue,
 } from '../public/stage/frame-pace.js';
@@ -21,9 +22,70 @@ const framesIn = (pacer, { hz, from = 0, ms = 1000, hidden = false }) => {
 
 describe('the pace', () => {
   it('names the rates the card asks for', () => {
-    expect([BUSY_FPS, IDLE_FPS, SHADOW_EVERY_MS, MAX_PIXEL_RATIO]).toEqual([30, 6, 100, 1.5]);
+    expect([BUSY_FPS, pace.GESTURE_FPS, IDLE_FPS, SHADOW_EVERY_MS, MAX_PIXEL_RATIO]).toEqual([30, 20, 6, 100, 1.5]);
     expect(EVENT_BUSY_MS).toBe(MARK_MS + 2000);
     expect(INPUT_BUSY_MS).toBe(1000);
+  });
+
+  it('classifies flight, walking and teleporting ahead of stationary gestures', () => {
+    expect(typeof pace.motionOf).toBe('function');
+    for (const [input, expected] of [
+      [{ bodies: [], flying: false }, null],
+      [{ bodies: [], flying: true }, 'travel'],
+      [{ bodies: [{ walking: false }], flying: false }, 'gesture'],
+      [{ bodies: [{ walking: false, size: 1 }], flying: false }, 'gesture'],
+      [{ bodies: [{ walking: true }], flying: false }, 'travel'],
+      [{ bodies: [{ walking: false, size: 0.5 }], flying: false }, 'travel'],
+      [{ bodies: [{ walking: false }, { walking: true }], flying: false }, 'travel'],
+    ]) expect(pace.motionOf(input)).toBe(expected);
+  });
+
+  it('does not count a still robot at its post as a gesture', () => {
+    expect(pace.motionOf({ bodies: [{ atPost: true, walking: false }], flying: false })).toBe(null);
+  });
+
+  it('counts a robot at its desk beside a still robot at its post', () => {
+    expect(pace.motionOf({ bodies: [{ atPost: true, walking: false }, { walking: false }], flying: false })).toBe('gesture');
+  });
+
+  it('counts a walking robot at its post as travel', () => {
+    expect(pace.motionOf({ bodies: [{ atPost: true, walking: true }], flying: false })).toBe('travel');
+  });
+
+  it('paces sustained travel and gestures without a wake on each screen', () => {
+    for (const [motion, min, max] of [['travel', 28, 30], ['gesture', 18, 20], [null, 5, 6]]) {
+      for (const hz of [60, 120, 144]) {
+        const pacer = createPacer();
+        expect(typeof pacer.moves).toBe('function');
+        pacer.moves(motion);
+        const drawn = framesIn(pacer, { hz });
+        expect(drawn).toBeGreaterThanOrEqual(min);
+        expect(drawn).toBeLessThanOrEqual(max);
+      }
+    }
+  });
+
+  it('keeps a wake at travel pace over gestures or rest, then honors the last motion', () => {
+    for (const motion of ['gesture', null]) {
+      const pacer = createPacer();
+      expect(typeof pacer.moves).toBe('function');
+      pacer.wake(0, 1000);
+      pacer.moves(motion);
+      expect(framesIn(pacer, { hz: 120, ms: 990 })).toBeGreaterThanOrEqual(28);
+      const after = framesIn(pacer, { hz: 120, from: 1000 });
+      expect(after).toBeGreaterThanOrEqual(motion === 'gesture' ? 18 : 5);
+      expect(after).toBeLessThanOrEqual(motion === 'gesture' ? 20 : 6);
+    }
+  });
+
+  it('never draws hidden frames for any motion', () => {
+    for (const motion of ['travel', 'gesture', null]) {
+      const pacer = createPacer();
+      expect(typeof pacer.moves).toBe('function');
+      pacer.moves(motion);
+      pacer.wake(0, 5000);
+      expect(framesIn(pacer, { hz: 144, hidden: true })).toBe(0);
+    }
   });
 
   it('draws about 6 frames a second at rest, on a 60 Hz and on a 120 Hz screen', () => {
@@ -99,5 +161,21 @@ describe('the factory page', () => {
   it('only draws the frames the pace lets through, and none while the tab is hidden', () => {
     expect(loop).toMatch(/pacer\.due\(ms, document\.hidden\)/);
     expect(loop).toMatch(/requestAnimationFrame\(frame\)/);
+  });
+
+  it('reports the motion of each played frame to the pacer', () => {
+    const play = main.slice(main.indexOf('const play = (ms) =>'), main.indexOf('play(performance.now());'));
+    expect(play).toMatch(/live\.frame\(ms\)[\s\S]*pacer\.moves\(live\.motion\(\)\)/);
+    expect(main.match(/pacer\.moves\(/g)).toHaveLength(1);
+  });
+
+  it('classifies the drawn bodies and flying drones in live motion', () => {
+    const live = readFileSync(new URL('../public/stage/live.js', import.meta.url), 'utf8');
+    expect(live).toMatch(/motion\(\)\s*\{[\s\S]*?motionOf\(\{\s*bodies,\s*flying\s*:/);
+  });
+
+  it('marks kaRAGan at its post from the drawn pose', () => {
+    const live = readFileSync(new URL('../public/stage/live.js', import.meta.url), 'utf8');
+    expect(live).toMatch(/raganBody\s*=\s*\{[^}]*\batPost\s*:\s*!\s*pose\.away\b/);
   });
 });
