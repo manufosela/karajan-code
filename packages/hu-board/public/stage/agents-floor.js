@@ -204,8 +204,10 @@ export function createAgentsFloor({ scene, camera, xOf, zOf, origin, avatar = nu
     robot.pose('L', settled.L[0], settled.L[1]);
     robot.pose('R', settled.R[0], settled.R[1]);
     const [forwardL, liftL, forwardR, liftR, bob] = settled.legs;
-    robot.step('L', forwardL, liftL);
-    robot.step('R', forwardR, liftR);
+    // KJC-TSK-2039: the legs hang from the hover, so each goes down by the bob the body goes up:
+    // the foot that supports it stays on the floor, and the body alone bobs.
+    robot.step('L', forwardL, liftL - bob);
+    robot.step('R', forwardR, liftR - bob);
     robot.hover.position.y = bob; // its feet stand on the floor: the hover rests at 0
   };
   /** A robot out of the scene, with its beam. */

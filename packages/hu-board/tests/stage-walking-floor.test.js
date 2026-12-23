@@ -15,6 +15,21 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); useFigureMaker(createAgentFigure); });
 
+it('keeps a foot on the floor while the walking body bobs', () => {
+  const floor = createAgentsFloor({ scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), xOf: () => 0, zOf: () => 0, still: true }, [], 0);
+  floor.push({ type: 'agent-activity', agent: 'claude', role: 'host', phase: 'start', id: 'a', lane: 'main' }, 0);
+  const heights = [];
+  for (let i = 0; i < 25; i += 1) {
+    floor.frame(BUD_MS + HOST_WALK_MS / 2 + i * 20);
+    const robot = robots[0];
+    const feet = [robot.legL, robot.legR].map((leg) => robot.hover.position.y + leg.position.y);
+    expect(Math.abs(Math.min(...feet))).toBeLessThanOrEqual(1e-6);
+    expect(Math.min(...feet)).toBeGreaterThanOrEqual(-1e-6);
+    heights.push(robot.hover.position.y);
+  }
+  expect(Math.max(...heights)).toBeGreaterThan(0);
+});
+
 it('takes steps while walking and rests both feet and hover when typing or waiting', () => {
   const floor = createAgentsFloor({ scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), xOf: () => 0, zOf: () => 0, still: true }, [], 0);
   const start = { type: 'agent-activity', agent: 'claude', role: 'host', phase: 'start', id: 'a', lane: 'main' };

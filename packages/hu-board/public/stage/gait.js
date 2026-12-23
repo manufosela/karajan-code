@@ -7,7 +7,9 @@ export const CYCLE = 2;
 const STRIDE = 0.3; // how far ahead and behind its rest a foot lands
 const LIFT = 0.14; // how high a foot rises while it comes back
 const SWING = 0.5; // the arm's swing, in radians, when its leg is at the end of its stride
-const BOB = 0.05; // how much the body rises between steps
+// How much the body rises between steps. The legs go down by as much (agents-floor.js), so the top of
+// a leg (0.44) sinks into the waist (0.42) by just this: with more, a gap would open between them.
+const BOB = 0.02;
 
 /** A leg at phase `k` (0..1): on the floor while k < 0.5, then in the air coming back ahead. */
 function legAt(k) {
