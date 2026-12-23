@@ -7,7 +7,7 @@ description: The full multi-agent pipeline — coder + reviewer + sonar by defau
 
 ## What it does
 
-`kj run` orchestrates a **multi-agent pipeline** that takes a task description as input and produces working code as output, going through any subset of 24 specialised roles (planner, coder, reviewer, sonar, tester, security…). You pick the AI agent backing each role (Claude, Codex, Gemini, Aider, OpenCode) — the pipeline shape doesn't change.
+`kj run` orchestrates a **multi-agent pipeline** that takes a task description as input and produces working code as output, going through any subset of 24 specialised roles (planner, coder, reviewer, sonar, tester, security…). You pick the AI agent backing each role (Claude, Codex, Antigravity, Aider, OpenCode) — the pipeline shape doesn't change.
 
 The pipeline runs in three phases:
 
@@ -58,7 +58,7 @@ Which AI does each role. Defaults come from your `karajan.config.yml` (`roles.<r
 | Flag | Default | When to flip it |
 | --- | --- | --- |
 | `--coder <name>` | `claude` (config) | Use a different agent for this run only: `--coder codex`. Useful for A/B testing or when Claude's API is rate-limited. |
-| `--reviewer <name>` | cross-provider of coder | Force a specific reviewer: `--reviewer gemini`. Default is "the other major provider" (claude↔codex) which gives two perspectives. |
+| `--reviewer <name>` | cross-provider of coder | Force a specific reviewer: `--reviewer agy`. Default is "the other major provider" (claude↔codex) which gives two perspectives. |
 | `--planner <name>` | config | Only matters when `--enable-planner`. |
 | `--refactorer <name>` | config | Only matters when `--enable-refactorer`. |
 | `--coder-fallback <name>` | from `brain.fallback` config | What to switch to when the primary coder hits `QUOTA_EXHAUSTED_*` with `retryAfter > 12h`. Useful before known Anthropic limit periods. |

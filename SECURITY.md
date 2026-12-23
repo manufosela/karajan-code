@@ -44,7 +44,7 @@ The following are in scope:
 - Forged or bypassed review verdicts
 
 The following are out of scope:
-- Vulnerabilities in third-party AI CLIs (claude, codex, gemini, aider)
+- Vulnerabilities in third-party AI CLIs (claude, codex, agy, aider)
 - Vulnerabilities inside the SonarQube image (report to SonarSource; how kj starts it is in scope)
 - Denial of service via resource exhaustion (long-running tasks)
 
@@ -98,7 +98,7 @@ Dentro del alcance:
 - Veredictos de review falsificados o eludidos
 
 Fuera del alcance:
-- Vulnerabilidades en CLIs de IA de terceros (claude, codex, gemini, aider)
+- Vulnerabilidades en CLIs de IA de terceros (claude, codex, agy, aider)
 - Vulnerabilidades dentro de la imagen de SonarQube (reportar a SonarSource; cómo la arranca kj está dentro del alcance)
 - Denegación de servicio por agotamiento de recursos (tareas de larga duración)
 

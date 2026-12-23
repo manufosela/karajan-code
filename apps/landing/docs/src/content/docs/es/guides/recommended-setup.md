@@ -5,7 +5,7 @@ description: Config concreta para git hooks, permisos de agentes, SSH multi-cuen
 
 Esta guía es el **complemento práctico** de [Blindar frente a IA](/es/guides/hardening-against-ai/). Esa guía explica *por qué* necesitas defensa en profundidad cuando delegas a IA; esta te da los *ficheros exactos para dejar en disco* y no tener que inventarte la config desde cero.
 
-Todo es **agnóstico al agente**: SSH y git hooks son comunes, luego una sección por agente (Claude Code, Codex, Gemini CLI) con el equivalente de permisos. Coge los que uses de verdad y salta el resto.
+Todo es **agnóstico al agente**: SSH y git hooks son comunes, luego una sección por agente (Claude Code, Codex, Antigravity) con el equivalente de permisos. Coge los que uses de verdad y salta el resto.
 
 > El final de cada sección tiene un bloque colapsable **"Setup real"** con la configuración de un mantenedor, ligeramente anonimizada. Útil como chequeo ("¿se me escapa algo obvio?") — no es dogma.
 
@@ -235,33 +235,16 @@ En `~/.codex/config.toml`, pin directorios sensibles a `trust_level = "untrusted
 trust_level = "untrusted"
 ```
 
-### 4c. Gemini CLI — `~/.gemini/settings.json`
+### 4c. Antigravity (`agy`)
 
-```json
-{
-  "security": {
-    "auth": { "selectedType": "oauth-personal" }
-  },
-  "mcpServers": {
-    "github": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-github"]
-    }
-  }
-}
-```
+No hay fichero de ajustes que escribir. `agy` lee `AGENTS.md` por sí solo, y sus ajustes y su sesión viven en `~/.gemini/antigravity-cli/`. Se controla con opciones:
 
-Acompáñalo con `~/.gemini/trustedFolders.json` para opt-in explícito de carpetas — todo lo que esté fuera dispara confirmación:
+- `agy --sandbox` lo ejecuta con restricciones de terminal.
+- `agy --mode plan|accept-edits|auto` fija cuánto puede hacer por su cuenta.
+- `--dangerously-skip-permissions` aprueba todo. No lo uses.
+- En modo impresión (`agy -p`) se deniegan las peticiones de permiso.
 
-```json
-{
-  "trustedFolders": [
-    "/home/me/proyectos/trabajo-actual"
-  ]
-}
-```
-
-Gemini CLI no expone un denylist tan rico como el de Claude, así que esta capa se apoya en **confianza por filesystem** más que en patrones de comando. Combínalo con el usuario restringido (sección siguiente) para seguridad real.
+Antigravity no expone un denylist tan rico como el de Claude, así que esta capa es fina. Ejecútalo con `--sandbox` y combínalo con el usuario restringido (sección siguiente) para seguridad real.
 
 ## 5. Usuario Linux restringido
 
@@ -279,7 +262,7 @@ setfacl -R -m u:ia-user:rwX ~/projects/actual
 
 # Lanzar cualquier CLI de IA como el usuario restringido
 sudo -i -u ia-user
-claude   # o codex, gemini, aider — mismo UID, mismas restricciones
+claude   # o codex, agy, aider — mismo UID, mismas restricciones
 ```
 
 Un usuario restringido sirve para todas las CLIs de IA. El kernel devuelve `EACCES` antes de que el agente pueda intentar la operación, por creativos que sean sus comandos.

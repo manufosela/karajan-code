@@ -15,7 +15,7 @@ What stays for unattended use:
 
 | Situation | Use |
 |---|---|
-| You are working WITH an agent (Claude Code, Codex, Gemini, OpenCode) | The environment: this is the default |
+| You are working WITH an agent (Claude Code, Codex, Antigravity, OpenCode) | The environment: this is the default |
 | Several independent cards at once | One lane per card (`kj worktree start`), one agent session per lane |
 | CI with no agent at all | The gates: `kj review --check`, `kj policy check`, `kj privacy scan` |
 

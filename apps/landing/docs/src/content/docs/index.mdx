@@ -20,7 +20,7 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 
 ## Why Karajan Code?
 
-Your AI agent (Claude Code, Codex, Gemini CLI, Cursor…) writes the code — Karajan governs how it happens. `kj` installs a method your agent follows on every task (RAG before assuming, card first, tests first) and enforces it with git gates: **every commit requires a verdict from a different AI**, security findings are never overridable, and the base branch only moves via PR. The maker never grades its own work — and a false green is structurally impossible.
+Your AI agent (Claude Code, Codex, Antigravity, Cursor…) writes the code — Karajan governs how it happens. `kj` installs a method your agent follows on every task (RAG before assuming, card first, tests first) and enforces it with git gates: **every commit requires a verdict from a different AI**, security findings are never overridable, and the base branch only moves via PR. The maker never grades its own work — and a false green is structurally impossible.
 
 ## The method
 
@@ -45,7 +45,7 @@ Seven pieces, no opinions. Mechanism where there was opinion, evidence where the
     Tell your agent: *"read karajancode.com/start.md and do what it says"*. It installs the full stack, detects new vs existing project, activates the environment — and stops to WAIT for you whenever a step needs sudo or an account. [Install →](/docs/v4/install/)
   </Card>
   <Card title="Your agent, governed" icon="approve-check">
-    The playbook lands in CLAUDE.md, AGENTS.md and GEMINI.md from one source: RAG first, card first (`kj hu`), TDD, ADRs in git (`kj adr`). Role briefs (`kj brief`) give your agent the distilled method of triage, planner, architect, tester, security and audit. [Work with your agent →](/docs/v4/working-with-your-agent/)
+    The playbook lands in AGENTS.md (and CLAUDE.md for Claude Code) from one source: RAG first, card first (`kj hu`), TDD, ADRs in git (`kj adr`). Role briefs (`kj brief`) give your agent the distilled method of triage, planner, architect, tester, security and audit. [Work with your agent →](/docs/v4/working-with-your-agent/)
   </Card>
   <Card title="Cross-AI review + git gates" icon="seti:lock">
     `kj review --staged` binds a verdict from a *different* AI to the exact diff — change the code and it must be reviewed again. Disagree? A third AI arbitrates (`kj solomon`); security findings nobody overrides. The pre-commit gate makes it law. [The gates →](/docs/v4/gates/)

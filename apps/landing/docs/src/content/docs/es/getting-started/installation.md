@@ -14,7 +14,7 @@ El binario `kj` incluye su propio runtime, pero **orquesta herramientas externas
 **Requerido** (kj no funciona sin esto):
 
 - **git** — Karajan trabaja sobre repositorios git
-- **Al menos un CLI de agente de IA** — Claude, Codex, Gemini, Aider u OpenCode (ver Paso 1)
+- **Al menos un CLI de agente de IA** — Claude, Codex, Antigravity, Aider u OpenCode (ver Paso 1)
 
 **Opcional** (cada uno habilita funciones extra):
 
@@ -29,7 +29,7 @@ Necesitas al menos un agente instalado antes de ejecutar `kj init`. Instala uno 
 |--------|-----|-------------|
 | **Claude** | `claude` | `npm install -g @anthropic-ai/claude-code` |
 | **Codex** | `codex` | `npm install -g @openai/codex` |
-| **Gemini** | `gemini` | Ver [Gemini CLI docs](https://github.com/google-gemini/gemini-cli) |
+| **Antigravity** | `agy` | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` (macOS, Linux) o `irm https://antigravity.google/cli/install.ps1 \| iex` (Windows), y luego `agy login`. Ver [antigravity.google](https://antigravity.google) |
 | **Aider** | `aider` | `pip install aider-chat` |
 | **OpenCode** | `opencode` | Ver [opencode.ai](https://opencode.ai) |
 

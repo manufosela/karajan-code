@@ -13,7 +13,7 @@ Intervienen tres actores, y cada pieza es de uno de ellos:
 
 | Actor | Qué hace |
 |---|---|
-| **Tu agente** (Claude Code, Codex, Gemini CLI) | Escribe el código y ejecuta los comandos. |
+| **Tu agente** (Claude Code, Codex, Antigravity) | Escribe el código y ejecuta los comandos. |
 | **kj** | Comprueba el método con código determinista, en la sesión y en git. Nunca le pregunta a un modelo si se ha seguido el método. |
 | **Tú** | Decides lo que es del proyecto: las reglas, el sello, las releases, las excepciones. |
 

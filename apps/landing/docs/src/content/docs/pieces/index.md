@@ -13,7 +13,7 @@ Three actors take part, and each piece belongs to one of them:
 
 | Actor | What it does |
 |---|---|
-| **Your agent** (Claude Code, Codex, Gemini CLI) | Writes the code and runs the commands. |
+| **Your agent** (Claude Code, Codex, Antigravity) | Writes the code and runs the commands. |
 | **kj** | Checks the method with deterministic code, in the session and in git. It never asks a model whether the method was followed. |
 | **You** | Decide what is the project's: the rules, the seal, the releases, the exceptions. |
 

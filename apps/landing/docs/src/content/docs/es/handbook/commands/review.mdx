@@ -34,7 +34,7 @@ Nada se commitea, nada se modifica. `kj review` es leer-y-juzgar puro.
 | --- | --- | --- | --- |
 | `[task]` (arg) | — | El intent que el diff debe satisfacer — el reviewer necesita saber qué significa "correcto" aquí. | — |
 | `--task-file <path>` | none | El intent es largo o vive en un `.md`. | Sobrescribe el `[task]` inline. |
-| `--reviewer <name>` | config (`roles.reviewer.provider`) | Fuerza un reviewer concreto: `--reviewer gemini`. Para segunda opinión, elige uno distinto al autor del código. | — |
+| `--reviewer <name>` | config (`roles.reviewer.provider`) | Fuerza un reviewer concreto: `--reviewer agy`. Para segunda opinión, elige uno distinto al autor del código. | — |
 | `--reviewer-model <name>` | tier-driven | Pinea el modelo del reviewer. | — |
 | `--base-ref <ref>` | diff del working-tree | Revisa el delta contra un ref concreto: `--base-ref origin/main`. | Cuando se fija, revisa el delta commiteado vs ese ref en vez de los cambios sin commitear. |
 

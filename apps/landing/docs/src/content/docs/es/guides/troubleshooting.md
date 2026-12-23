@@ -70,7 +70,7 @@ env -u CLAUDECODE claude -p "Reply PONG" --output-format json < /dev/null 2>&1
 ```
 
 :::note
-Este problema solo afecta a Claude Code 2.x cuando se lanza como subproceso. Otros agentes (Codex, Gemini, Aider) no se ven afectados. Corregido en Karajan v1.9.6.
+Este problema solo afecta a Claude Code 2.x cuando se lanza como subproceso. Otros agentes (Codex, Antigravity, Aider) no se ven afectados. Corregido en Karajan v1.9.6.
 :::
 
 ## El checkpoint detiene la sesión inesperadamente

@@ -3,13 +3,13 @@ title: kj agents
 description: Lista o cambia qué proveedor de IA respalda cada rol del pipeline — coder, reviewer, planner, y el resto.
 ---
 
-`kj agents` es el **mapa rol → proveedor**. Cada rol del pipeline (coder, reviewer, planner, …) está respaldado por algún proveedor de IA (Claude, Codex, Gemini, Aider, OpenCode); este comando muestra ese mapeo y lo cambia sin re-correr el wizard de `kj init`.
+`kj agents` es el **mapa rol → proveedor**. Cada rol del pipeline (coder, reviewer, planner, …) está respaldado por algún proveedor de IA (Claude, Codex, Antigravity, Aider, OpenCode); este comando muestra ese mapeo y lo cambia sin re-correr el wizard de `kj init`.
 
 ## Qué hace
 
 `kj agents` lee las asignaciones rol-a-proveedor de tu config y o las lista (`kj agents` / `kj agents list`) o fija una (`kj agents set <role> <provider>`). Por defecto `kj agents set` escribe el panel del repo en el que estás, `.karajan/kj.config.yml` (`--local`); `--global` escribe el compartido, `~/.karajan/kj.config.yml`, que usan los repos sin panel propio. Fuera de un repo con carpeta `.karajan/`, `kj agents set` sin `--global` se para y lo dice.
 
-Es el comando "quiero Gemini revisando en vez de Codex de ahora en adelante".
+Es el comando "quiero Antigravity revisando en vez de Codex de ahora en adelante".
 
 ## Un acto humano
 
@@ -19,7 +19,7 @@ La herramienta MCP `kj_agents` lista el panel; su acción `set` se niega y te no
 
 ## Cuándo usarlo
 
-- **Cambiar el proveedor de un rol permanentemente** — `kj agents set reviewer gemini`.
+- **Cambiar el proveedor de un rol permanentemente** — `kj agents set reviewer agy`.
 - **Inspeccionar el mapa actual** — `kj agents` antes de un run para confirmar quién respalda qué.
 - **Tras instalar una CLI de agente nueva** — apunta un rol a ella sin el wizard completo de `kj init`.
 - **Tuning de coste/calidad** — mueve el coder a un proveedor más barato, mantén el reviewer en uno fuerte.
@@ -56,10 +56,10 @@ Qué pasa: imprime la tabla rol→proveedor (p.ej. `coder → claude`, `reviewer
 ### Cambiar el reviewer permanentemente
 
 ```bash
-kj agents set reviewer gemini
+kj agents set reviewer agy
 ```
 
-Qué pasa: kj enseña un código, lo tecleas, y el `.karajan/kj.config.yml` de este repo queda con `reviewer: gemini`; `kj review` en este repo usa Gemini hasta que lo cambies otra vez. No se toca ningún otro rol.
+Qué pasa: kj enseña un código, lo tecleas, y el `.karajan/kj.config.yml` de este repo queda con `reviewer: agy`; `kj review` en este repo usa Antigravity hasta que lo cambies otra vez. No se toca ningún otro rol.
 
 ### Tuning de coste
 

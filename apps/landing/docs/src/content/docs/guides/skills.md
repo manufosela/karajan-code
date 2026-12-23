@@ -133,7 +133,7 @@ Runs SonarQube scan (if available) or manual static analysis:
 | Feature | Skills | Orchestrator |
 |---------|--------|-------------|
 | Setup | `kj init` → slash commands | MCP server registration |
-| Agents | Host AI only | Multiple (Claude, Codex, Gemini, Aider, OpenCode) |
+| Agents | Host AI only | Multiple (Claude, Codex, Antigravity, Aider, OpenCode) |
 | Guardrails | In the prompt | In code (deterministic guards) |
 | SonarQube | Manual or if Docker running | Integrated quality gate |
 | Session management | None | Full (pause, resume, budget) |

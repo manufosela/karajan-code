@@ -176,7 +176,9 @@ budget:
 
 ### Resolucion de Modelo/Provider (v1.57.2+)
 
-Cuando el campo `model` usa un formato con prefijo como `gemini/pro`, Karajan infiere automaticamente el provider del prefijo y lo elimina del nombre del modelo. Por ejemplo, `model: "gemini/pro"` se resuelve como `provider: gemini, model: pro`. Si se establece un provider explicitamente y el prefijo del modelo entra en conflicto (ej. `provider: claude` con `model: gemini/pro`), el modelo incompatible se descarta y se usa el modelo por defecto del provider. Esto hace la configuracion mas tolerante y reduce errores de misconfiguracion.
+Cuando el campo `model` usa un formato con prefijo como `codex/gpt-6.2-sol`, Karajan infiere automaticamente el provider del prefijo y lo elimina del nombre del modelo. Por ejemplo, `model: "codex/gpt-6.2-sol"` se resuelve como `provider: codex, model: gpt-6.2-sol`. Si se establece un provider explicitamente y el prefijo del modelo entra en conflicto (ej. `provider: claude` con `model: codex/gpt-6.2-sol`), el modelo incompatible se descarta y se usa el modelo por defecto del provider. Esto hace la configuracion mas tolerante y reduce errores de misconfiguracion.
+
+Una configuración de kj que todavía nombra `gemini` se ejecuta con `agy` (Antigravity), con un aviso de qué claves cambiar.
 
 ### Seleccion Inteligente de Modelos
 

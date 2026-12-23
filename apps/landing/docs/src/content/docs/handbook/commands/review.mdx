@@ -34,7 +34,7 @@ Nothing is committed, nothing is modified. `kj review` is pure read-and-judge.
 | --- | --- | --- | --- |
 | `[task]` (arg) | — | The intent the diff is meant to satisfy — the reviewer needs to know what "correct" means here. | — |
 | `--task-file <path>` | none | The intent is long or lives in a `.md`. | Supersedes the inline `[task]`. |
-| `--reviewer <name>` | config (`roles.reviewer.provider`) | Force a specific reviewer: `--reviewer gemini`. For a second opinion, pick one different from the code's author. | — |
+| `--reviewer <name>` | config (`roles.reviewer.provider`) | Force a specific reviewer: `--reviewer agy`. For a second opinion, pick one different from the code's author. | — |
 | `--reviewer-model <name>` | tier-driven | Pin the reviewer model. | — |
 | `--base-ref <ref>` | working-tree diff | Review the delta against a specific ref: `--base-ref origin/main`. | When set, reviews committed delta vs that ref instead of uncommitted changes. |
 

@@ -229,7 +229,7 @@ The built-in agents follow the same pattern as plugins:
 
 - `src/agents/claude-agent.js` — Anthropic Claude
 - `src/agents/codex-agent.js` — OpenAI Codex
-- `src/agents/gemini-agent.js` — Google Gemini
+- `src/agents/agy-agent.js` — Google Antigravity
 - `src/agents/aider-agent.js` — Aider
 - `src/agents/opencode-agent.js` — OpenCode CLI wrapper
 

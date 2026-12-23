@@ -70,7 +70,7 @@ env -u CLAUDECODE claude -p "Reply PONG" --output-format json < /dev/null 2>&1
 ```
 
 :::note
-This issue only affects Claude Code 2.x when spawned as a subprocess. Other agents (Codex, Gemini, Aider) are not affected. Fixed in Karajan v1.9.6.
+This issue only affects Claude Code 2.x when spawned as a subprocess. Other agents (Codex, Antigravity, Aider) are not affected. Fixed in Karajan v1.9.6.
 :::
 
 ## Checkpoint stops the session unexpectedly

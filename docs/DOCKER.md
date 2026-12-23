@@ -57,7 +57,7 @@ docker compose run --rm -i --entrypoint karajan-mcp kj
 
 ## Limitations
 
-- **No agent CLIs inside the container**: The image only includes `kj`, `kj-tail`, and `karajan-mcp`. Agent CLIs (claude, codex, aider, gemini) must be available on the host or configured to run externally.
+- **No agent CLIs inside the container**: The image only includes `kj`, `kj-tail`, and `karajan-mcp`. Agent CLIs (claude, codex, aider, agy) must be available on the host or configured to run externally.
 - **No SonarQube Docker-in-Docker**: Running SonarQube analysis from inside the container would require Docker-in-Docker, which is not supported. Run SonarQube on the host instead.
 - **No interactive wizards**: The container runs non-interactively. Commands that require TTY input may not work as expected.
 

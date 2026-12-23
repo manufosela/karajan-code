@@ -1,6 +1,6 @@
 # KJ Default Workflow
 
-The one file of agent rules for this repo: Claude Code, Codex and Gemini CLI all read it.
+The one file of agent rules for this repo: Claude Code, Codex and Antigravity (`agy`) all read it.
 
 ## Default rule
 You implement tasks and fix bugs yourself, following the Karajan method below

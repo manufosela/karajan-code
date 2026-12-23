@@ -176,7 +176,9 @@ budget:
 
 ### Model/Provider Resolution (v1.57.2+)
 
-When the `model` field uses a prefixed format like `gemini/pro`, Karajan automatically infers the provider from the prefix and strips it from the model name. For example, `model: "gemini/pro"` resolves to `provider: gemini, model: pro`. If a provider is set explicitly and the model prefix conflicts (e.g., `provider: claude` with `model: gemini/pro`), the incompatible model is dropped and the provider's default model is used instead. This makes configuration more forgiving and reduces misconfiguration errors.
+When the `model` field uses a prefixed format like `codex/gpt-6.2-sol`, Karajan automatically infers the provider from the prefix and strips it from the model name. For example, `model: "codex/gpt-6.2-sol"` resolves to `provider: codex, model: gpt-6.2-sol`. If a provider is set explicitly and the model prefix conflicts (e.g., `provider: claude` with `model: codex/gpt-6.2-sol`), the incompatible model is dropped and the provider's default model is used instead. This makes configuration more forgiving and reduces misconfiguration errors.
+
+A kj config that still names `gemini` runs on `agy` (Antigravity), with a notice of which keys to change.
 
 ### Smart Model Selection
 
