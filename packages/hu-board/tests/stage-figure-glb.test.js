@@ -39,7 +39,7 @@ describe('the agent figure glb', () => {
 
   it('is one skinned mesh per material, with all the triangles of the figure', () => {
     const skinned = found((o) => o.isSkinnedMesh);
-    expect(skinned.map((m) => m.material.name).toSorted()).toEqual(['dark', 'glow', 'paint', 'trim']);
+    expect(skinned.map((m) => m.material.name).toSorted()).toEqual(['dark', 'frame', 'glow', 'led', 'metal', 'paint', 'rubber', 'trim']);
     const triangles = (m) => m.geometry.index.count / 3;
     expect(skinned.reduce((n, m) => n + triangles(m), 0)).toBe(expected.parts.reduce((n, p) => n + p.index.length / 3, 0));
     expect(found((o) => o.isMesh && !o.isSkinnedMesh)).toEqual([]);

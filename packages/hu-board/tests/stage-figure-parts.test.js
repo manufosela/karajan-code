@@ -1,7 +1,7 @@
 // KJC-TSK-1944 (ADR 0081 phase 2): the agent figure (agent-figure.js, the hosts and their robots) goes
 // through the pilot's pipeline: figureParts lists what bpy needs from a figure, as robotParts does for the
 // family robot: the same nine bones the stage poses, every mesh's triangles with the bone that carries it,
-// and the look of each of its four materials by role (paint and trim in the agent's colour, the dark
+// and the look of each of its eight materials by role (paint and trim in the agent's colour, the dark
 // screen and hands, the lit eyes and mouth).
 import { describe, expect, it } from 'vitest';
 
@@ -39,16 +39,19 @@ describe('figureParts', () => {
     for (const bone of ['hover', 'head', 'eyes', 'armLSwing', 'armRHand']) expect(bonesOf, bone).toContain(bone);
   });
 
-  it('gives each of its four materials its role and look', () => {
+  it('gives each of its eight materials its role and look', () => {
     const figure = createAgentFigure(look);
     const { parts, materials } = figureParts(figure);
-    expect(Object.keys(materials).toSorted()).toEqual(['dark', 'glow', 'paint', 'trim']);
+    expect(Object.keys(materials).toSorted()).toEqual(['dark', 'frame', 'glow', 'led', 'metal', 'paint', 'rubber', 'trim']);
     expect(materials.paint.color).toBe(look.color);
     expect(materials.trim.color).toBe(new THREE.Color(look.color).multiplyScalar(0.62).getHex());
     expect(materials.dark.color).toBe(0x1b2029);
     expect(materials.glow.emissiveIntensity).toBeCloseTo(1.6);
+    expect(materials.metal.metalness).toBeCloseTo(0.75);
+    expect(materials.rubber.roughness).toBeCloseTo(0.85);
+    expect(materials.led.emissive).toBe(0x43f08a);
     expect(materials.paint.clearcoat).toBeCloseTo(0.8);
-    expect(new Set(parts.map((p) => p.material))).toEqual(new Set(['paint', 'trim', 'dark', 'glow']));
+    expect(new Set(parts.map((p) => p.material))).toEqual(new Set(['paint', 'trim', 'dark', 'glow', 'metal', 'rubber', 'frame', 'led']));
   });
 
   it('places the head and the hands where the figure has them', () => {

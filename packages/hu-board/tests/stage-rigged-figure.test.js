@@ -4,6 +4,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
+import { figureParts } from '../scripts/robot-parts.mjs';
 import { createAgentFigure } from '../public/stage/agent-figure.js';
 import { createRiggedFigure, parseRiggedFigure } from '../public/stage/board-only/rigged-robot.js';
 import { makeFigure, useFigureMaker } from '../public/stage/robot-maker.js';
@@ -64,6 +65,19 @@ describe('the rigged agent figure', () => {
     }
     expect(apart(rigged.head, primitive.head)).toBeLessThan(1e-4);
     expect(apart(rigged.eyes, primitive.eyes)).toBeLessThan(1e-4);
+  });
+
+  it('keeps every figure role and triangle in the parsed rig', () => {
+    const figure = createRiggedFigure(template, claude);
+    const expected = figureParts(createAgentFigure(claude));
+    const body = meshesOf(figure.root).find((mesh) => mesh.isSkinnedMesh);
+    const triangles = (body.geometry.index?.count ?? body.geometry.attributes.position.count) / 3;
+    expect(triangles).toBe(expected.parts.reduce((sum, part) => sum + part.index.length / 3, 0));
+    for (const role of ['paint', 'trim', 'dark', 'glow', 'metal', 'rubber', 'frame', 'led']) {
+      expect(() => figure.look(role), role).not.toThrow();
+      expect(figure.look(role), role).toBeDefined();
+      expect(expected.materials[role], role).toBeDefined();
+    }
   });
 
   it('draws in one skinned mesh and its shadow', () => {
