@@ -1,7 +1,7 @@
 {
   "name": "karajan-rag",
   "version": "1.8.0",
-  "description": "Orquestador multi-agente de CLIs de IA para pipelines RAG con routing por sensibilidad, policy de proveedores y CLIs intercambiables (Claude, Codex, Gemini, Ollama, Azure, Bedrock, Vertex).",
+  "description": "Orquestador multi-agente de CLIs de IA para pipelines RAG con routing por sensibilidad, policy de proveedores y CLIs intercambiables (Claude, Codex, agy, Ollama, Azure, Bedrock, Vertex).",
   "type": "module",
   "main": "index.js",
   "bin": {
@@ -42,7 +42,7 @@
     "orchestrator",
     "codex",
     "claude",
-    "gemini",
+    "agy",
     "ollama",
     "pgvector",
     "embeddings",

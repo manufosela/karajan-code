@@ -7,7 +7,7 @@
  *
  * Organización por capa:
  *   - Pipeline: runPipeline, Role, RoleRegistry, utilidades.
- *   - Adapters: Claude/Codex/Gemini/Ollama CLI, Azure OpenAI/Bedrock/Vertex HTTP/SDK,
+ *   - Adapters: Claude/Codex/agy/Ollama CLI, Azure OpenAI/Bedrock/Vertex HTTP/SDK,
  *     Ollama stream.
  *   - Ingestion: loaders + chunkers.
  *   - Embedding: Hash/OpenAI-compat/Ollama/Transformers + cache.

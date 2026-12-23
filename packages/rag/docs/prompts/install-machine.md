@@ -48,7 +48,7 @@ Typical optional pieces and when they matter:
   corpus will be confidential and Ollama is missing, installing it needs
   steps outside npm: STOP, point them to <https://ollama.com/download> for
   their OS, WAIT until they confirm.
-- **An AI CLI** (claude / codex / gemini) — only needed for `--answer` on
+- **An AI CLI** (claude / codex / agy) — only needed for `--answer` on
   `public` corpora and for `eval --judges`.
 
 Do not install any of these without asking. Retrieval itself (index +

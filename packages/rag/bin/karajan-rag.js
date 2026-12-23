@@ -170,7 +170,7 @@ function printUsage() {
   console.error('                        --embedder hash|transformers (default hash), --dimensions N.');
   console.error('  query "<pregunta>" [ruta]');
   console.error('                 Consulta el índice (híbrido vector+BM25). Flags: --top-k N,');
-  console.error('                 --store lancedb|pgvector, --answer --adapter claude|codex|gemini|ollama,');
+  console.error('                 --store lancedb|pgvector, --answer --adapter claude|codex|agy|ollama,');
   console.error('                 --mode rag|cag|hybrid (cag = corpus COMPLETO como contexto;');
   console.error('                 hybrid = ficheros completos elegidos por el retrieval; ambos');
   console.error('                 requieren --answer y respetan --max-context-chars).');

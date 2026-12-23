@@ -15,7 +15,7 @@ import { createDefaultAdapterRegistry } from './adapter-registry.js';
 /**
  * @typedef {Object} OrchestratorOptions
  * @property {AdapterRegistry} [registry] Registry de adapters inyectable. Si no se pasa,
- *   se crea uno por defecto con los 3 built-in (claude/codex/gemini).
+ *   se crea uno por defecto con los 3 built-in (claude/codex/agy).
  * @property {string[]} [providers] Subconjunto de providers a ejecutar. Por defecto todos los
  *   registrados en el registry.
  */

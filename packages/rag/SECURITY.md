@@ -39,7 +39,7 @@ cualquier reporte responsable de vulnerabilidades.
 
 ## Fuera de alcance
 
-- Vulnerabilidades en los CLIs de terceros (Claude, Codex, Gemini, Ollama).
+- Vulnerabilidades en los CLIs de terceros (Claude, Codex, agy, Ollama).
   Reporta a sus respectivos vendors.
 - DoS por mal uso del orquestador (p.ej. pipelines que consumen recursos
   desmesurados) — son cuestiones de diseño, no vulnerabilidad.
