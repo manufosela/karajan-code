@@ -46,7 +46,22 @@ export class AgyAgent extends BaseAgent {
       output: parsed?.response ?? res.stdout,
       error: ok ? res.stderr : parsed?.error || res.stderr || `agy status: ${parsed?.status || "unparseable"}`,
       exitCode: res.exitCode,
+      ...(ok ? {} : extractAgyError(res.stderr)),
     };
+  }
+}
+
+const AGY_ERROR_LINE = /^AGY_ERROR:\s*(\{.*\})\s*$/m;
+
+/** HU-6023: agy's structured `AGY_ERROR: {status, error_code}` stderr line as `{status, code}`, empty when absent or not JSON. */
+export function extractAgyError(stderr) {
+  const line = typeof stderr === "string" ? AGY_ERROR_LINE.exec(stderr) : null;
+  if (!line) return {};
+  try {
+    const { status, error_code: code } = JSON.parse(line[1]) ?? {};
+    return { ...(typeof status === "string" && { status }), ...(code != null && { code }) };
+  } catch {
+    return {};
   }
 }
 

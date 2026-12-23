@@ -7,7 +7,7 @@
  */
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { MAX_CHAIN_LINKS, withRoleModel } from "../brain/role-fallback-chain.js";
-import { isQuotaExhausted } from "./reviewer-fallback.js";
+import { hasQuotaStatus, isQuotaExhausted } from "./reviewer-fallback.js";
 
 /** A throw because every registered account is out of its limit reads as an out-of-quota answer; any other throw propagates. */
 export function quotaAnswerOf(err) {
@@ -15,8 +15,8 @@ export function quotaAnswerOf(err) {
   throw err;
 }
 
-/** True when the answer failed for lack of quota or a rate limit, told by its type or by its message. */
-export const outOfQuota = (answer) => !answer?.ok && (Boolean(answer?.thrown) || isQuotaExhausted(answer?.error));
+/** True when the answer failed for lack of quota or a rate limit, told by its type, its structured status or code (HU-6023), or its message. */
+export const outOfQuota = (answer) => !answer?.ok && (Boolean(answer?.thrown) || hasQuotaStatus(answer) || isQuotaExhausted(answer?.error));
 
 /** False with reviewer_options.auto_fallback: false, which turns every reviewer failover off: no backup, no candidate. */
 export const autoFallbackOn = (config) => config?.reviewer_options?.auto_fallback ?? true;

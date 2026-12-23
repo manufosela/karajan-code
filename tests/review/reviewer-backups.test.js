@@ -8,6 +8,7 @@ import { AccountsExhaustedError } from "../../src/accounts/exhausted.js";
 import { createAgent } from "../../src/agents/index.js";
 import { runOneShotReview } from "../../src/review/one-shot-review.js";
 import { outOfQuota, quotaAnswerOf } from "../../src/review/reviewer-backups.js";
+import { hasQuotaStatus } from "../../src/review/reviewer-fallback.js";
 import { createNoopLogger } from "../_fixtures/loggers.js";
 
 const QUOTA = { ok: false, error: "You've hit your usage limit" };
@@ -28,6 +29,24 @@ function review({ agents, fallback = CHAIN, autoFallback, statuses = authenticat
 }
 it.each([[QUOTA, true], [{ ok: false, error: "429 rate limit exceeded" }, true], [quotaAnswerOf(EXHAUSTED), true], [{ ok: false, error: "401 Unauthorized" }, false], [{ ok: true, output: "{}" }, false]])(
   "outOfQuota(%j) is %s", (answer, expected) => expect(outOfQuota(answer)).toBe(expected));
+it.each([
+  [{ ok: false, status: "RESOURCE_EXHAUSTED", error: "MARKER_HU6023_MESSAGE" }, true],
+  [{ ok: false, code: 429, error: "MARKER_HU6023_MESSAGE" }, true],
+  [{ ok: false, code: "429", error: "MARKER_HU6023_MESSAGE" }, true],
+  [{ ok: false, status: "UNAUTHENTICATED", code: 401, error: "Authentication failed" }, false],
+])("classifies agy's structured error %j as quota: %s (HU-6023)", (answer, expected) => {
+  expect(outOfQuota(answer)).toBe(expected);
+});
+it.each([
+  [{ status: "RESOURCE_EXHAUSTED", error: "MARKER_HU6023_MESSAGE" }, true],
+  [{ code: 429, error: "MARKER_HU6023_MESSAGE" }, true],
+  [{ code: "429", error: "MARKER_HU6023_MESSAGE" }, true],
+  [{ status: "UNAUTHENTICATED", code: 401, error: "Authentication failed" }, false],
+  [{ status: "ERROR", code: 400, error: "MARKER_HU6023_MESSAGE" }, false],
+  [null, false],
+])("hasQuotaStatus classifies structured answer %j as %s (HU-6023)", (answer, expected) => {
+  expect(hasQuotaStatus(answer)).toBe(expected);
+});
 describe("kj review walks the reviewer's configured backups from whoever answered (HU-5674)", () => {
   it.each([
     ["agy; the follow-up returns a quota error", CHAIN.fallback, { agy: [verdict(false, [GHOST]), QUOTA] }, [["agy", "g"]]],
