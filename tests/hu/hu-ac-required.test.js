@@ -47,7 +47,7 @@ function fakeGh({ issue = null } = {}) {
   const run = async (_cmd, args) => {
     calls.push(args);
     const key = args.slice(0, 2).join(" ");
-    if (key.startsWith(`api repos/${REPO}/issues/`)) return { exitCode: 0, stdout: JSON.stringify(issue) };
+    if (key.startsWith(`api repos/${REPO}/issues/`)) return { exitCode: 0, stdout: JSON.stringify(issue && edits.length ? { ...issue, assignees: [], body: currentBody, labels: [...issue.labels, ...addedLabels.map((name) => ({ name }))] } : issue) };
     if (key === "label list") return { exitCode: 0, stdout: JSON.stringify(ALL_LABELS) };
     if (key === "issue create") {
       const idx = args.indexOf("--body");
