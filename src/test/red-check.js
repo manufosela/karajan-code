@@ -463,12 +463,13 @@ const PYTEST_EXITS = { 3: "internal error", 4: "usage error", 5: "no tests colle
 const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytest.exit, Ctrl-C): its partial report says why a file did not run, never that all are red
 /** A JVM report (one entry per report directory) with every entry null is no report. */
 const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
-/** A run judged per file of the tester's `files` (`root` resolves relative ones; a missing module must be in `boundary`, the project, `root` by default), so no file rides on another's failure. */
-export function classify({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks }) {
+/** A run judged per file of the tester's `files` (`root` resolves relative ones; a missing module must be in `boundary`, the project, `root` by default), so no file rides on another's failure.
+ * HU-6014: with `proveGreen` a passed vitest, jest or pytest run is read from its report too: green then needs a passed test in every file. */
+export function classify({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks, proveGreen = false }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
   if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests, frameworks }); // a passed run is read from the report too
   const byReport = ["phpunit", "swift", "go", "mocha", "node-test", "rspec"].includes(runner) || runner in JVM || DART.has(runner); // their passed run is read from the report too
-  if (exitCode === 0 && !byReport) return GREEN;
+  if (exitCode === 0 && !byReport && !proveGreen) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
   const empty = isEmptyJvm(runner, report);
   if (empty && exitCode !== 0) return notRun(runner, files[0]); // the build failed before any test ran
@@ -477,13 +478,13 @@ export function classify({ runner = "vitest", exitCode, report, files, root = "/
   if (empty || !report) return error(`${runner} wrote no report (exit ${exitCode})`);
   if (runner === "rspec") return byExit(exitCode, files.map((file) => judgeRspec(file, root, report)));
   if (runner === "mocha" || runner === "node-test") return classifyMochaOrNode({ runner, exitCode, report, files, root });
-  if (runner === "vitest" || runner === "jest") return worst(ownEntries(report, files, root).map((f) => judgeEntry(f, root, boundary, runner)));
+  if (runner === "vitest" || runner === "jest") return byExit(exitCode, ownEntries(report, files, root).map((f) => judgeEntry(f, root, boundary, runner)));
   if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
   if (runner === "swift") return classifySwift({ exitCode, report, files, types });
   if (runner === "go") return classifyGo({ exitCode, report, files, tests });
   if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes });
   const cases = readTestcases(report);
-  const judged = worst(files.map((file) => judgePytest(file, cases, root)));
+  const judged = byExit(exitCode, files.map((file) => judgePytest(file, cases, root)));
   return exitCode === PYTEST_INTERRUPTED && judged.verdict === "red" ? error("pytest: interrupted") : judged;
 }
 export const lastLines = (text, count = 20) => text.trimEnd().split("\n").slice(-count).join("\n");

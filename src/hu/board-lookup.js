@@ -11,7 +11,21 @@ import { pinGhIdentity } from "./gh-identity.js";
 import { listWithCache } from "./team-board-cache.js";
 import { boardKey } from "./board-key.js";
 
-export async function findBoardHu(projectDir, ref, deps = {}) {
+/** HU-6014: ids the HU Board mints (HU-<n>); any other ref is a card of an external board (resolveCardContext). */
+export const HU_BOARD_ID = /^HU-/i;
+
+/** HU-6014: the card in the plan backlog (the local board and the shared boards' mirrors), by id or short id; null when none holds it. */
+export async function planHu(projectDir, ref, deps = {}) {
+  for (const meta of await (deps.listPlans ?? listPlans)(projectDir)) {
+    const plan = await (deps.loadPlan ?? loadPlan)(projectDir, meta.planId);
+    const hu = (plan.hus || []).find((h) => h.id === ref || h.short_id === ref);
+    if (hu) return hu;
+  }
+  return null;
+}
+
+/** HU-6014: the card as findBoardHu reads it, the shared board first; null when no board holds it. */
+export async function lookupBoardHu(projectDir, ref, deps = {}) {
   const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);
   // The id format is the manager's.
   const manager = board.backend === "local" ? null : (deps.manager ?? await loadManager(board, { projectDir, board: { listHus: deps.listTeamHus } }));
@@ -21,10 +35,11 @@ export async function findBoardHu(projectDir, ref, deps = {}) {
     const hu = rows.find((h) => h.short_id.toUpperCase() === ref.toUpperCase());
     if (hu) return hu;
   }
-  for (const meta of await (deps.listPlans ?? listPlans)(projectDir)) {
-    const plan = await (deps.loadPlan ?? loadPlan)(projectDir, meta.planId);
-    const hu = (plan.hus || []).find((h) => h.id === ref || h.short_id === ref);
-    if (hu) return hu;
-  }
-  throw new Error(`HU ${ref} is not on the HU Board — kj hu list shows its cards`);
+  return planHu(projectDir, ref, deps);
+}
+
+export async function findBoardHu(projectDir, ref, deps = {}) {
+  const hu = await lookupBoardHu(projectDir, ref, deps);
+  if (!hu) throw new Error(`HU ${ref} is not on the HU Board — kj hu list shows its cards`);
+  return hu;
 }

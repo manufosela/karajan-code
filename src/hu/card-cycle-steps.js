@@ -69,11 +69,20 @@ function coderPending(projectDir, cardId) {
   return routed?.coderPending === diffHash(stagedDiff(projectDir));
 }
 
-/** Where the tester's delivery goes: the coder while a rejection has findings left for it or no code is in the tree, else the review of the card's code. */
+/** An add-tests delivery that passes, with no code in the tree: on the card's own branch the tester's files are staged by name and go to the review. */
+async function addTestsToReview({ projectDir, cardId, config, res }) {
+  const foreign = await foreignBranch({ projectDir, cardId, config });
+  if (foreign) return { stop: anomaly(`kj cannot attribute the tester's passing tests to ${cardId} nor launch their review: ${foreign}`) };
+  stageByName(projectDir, res.files.map((f) => f.path));
+  return { next: "review" };
+}
+
+/** Where the tester's delivery goes: the coder while a rejection has findings left for it; with no code in the tree, the coder on a verified red, or the review on an add-tests card's green; else the review of the card's code. */
 async function afterTester({ projectDir, cardId, config, base, res }) {
   if (coderPending(projectDir, cardId)) return { next: "code_retry" }; // the tester's files stay unstaged: kj code --retry finds the rejection by the staged diff
   const { code, unstaged } = codeIn(projectDir, cardId);
   if (!code.length) {
+    if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, res }); // only an add-tests card records green: its passing tests are the delivery
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
     const { legal } = await assertStep({ projectDir, cardId, step: "code", base, config });
     return { next: legal ? "code" : "code_retry" }; // over code already delivered (a later round, an open PR) the card's table takes a retry
