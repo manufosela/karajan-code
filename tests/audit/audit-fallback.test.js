@@ -12,7 +12,7 @@ describe("buildAuditFallbackCandidates", () => {
     expect(buildAuditFallbackCandidates({ coder: "claude" })).toEqual([
       { provider: "claude", model: null },
       { provider: "codex", model: null },
-      { provider: "gemini", model: null },
+      { provider: "agy", model: null },
     ]);
   });
 
@@ -21,12 +21,12 @@ describe("buildAuditFallbackCandidates", () => {
       { provider: "claude", model: "claude-fable-5" },
       { provider: "claude", model: null },
       { provider: "codex", model: null },
-      { provider: "gemini", model: null },
+      { provider: "agy", model: null },
     ]);
   });
 
   it("defaults the primary to claude when config has no provider", () => {
-    expect(providersOf(buildAuditFallbackCandidates({}))).toEqual(["claude", "codex", "gemini"]);
+    expect(providersOf(buildAuditFallbackCandidates({}))).toEqual(["claude", "codex", "agy"]);
   });
 });
 
@@ -62,7 +62,7 @@ describe("runAuditWithFallback", () => {
     const res = await run(factory({
       claude: () => { throw new Error("model claude-fable-5 unavailable"); },
       codex: { ok: true, result: { summary: { overallHealth: "B" } } },
-    }), ["claude", "codex", "gemini"], onFallback, { coder: "claude", coder_options: { model: "claude-fable-5" } });
+    }), ["claude", "codex", "agy"], onFallback, { coder: "claude", coder_options: { model: "claude-fable-5" } });
     expect(res.ok).toBe(true);
     expect(res.provider).toBe("codex"); // claude(fable) throws → claude(default) throws → codex ok
     expect(res.attempts).toBe(3);
@@ -73,8 +73,8 @@ describe("runAuditWithFallback", () => {
     const res = await run(factory({
       claude: { ok: false, result: { error: "x" } },
       codex: { ok: false, result: { error: "y" } },
-      gemini: { ok: false, result: { error: "z" } },
-    }), ["claude", "codex", "gemini"]);
+      agy: { ok: false, result: { error: "z" } },
+    }), ["claude", "codex", "agy"]);
     expect(res.ok).toBe(false);
     expect(res.exhausted).toBe(true);
   });
@@ -88,6 +88,11 @@ describe("runAuditWithFallback", () => {
   });
 
   it("throws when no candidate provider is available", async () => {
-    await expect(run(factory({}), [])).rejects.toThrow(/no available audit provider/i);
+    let error;
+    try { await run(factory({}), []); } catch (caught) { error = caught; }
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toMatch(/no available audit provider/i);
+    expect(error.message).toMatch(/agy/i);
+    expect(error.message).not.toMatch(/gemini/i);
   });
 });

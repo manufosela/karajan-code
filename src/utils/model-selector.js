@@ -3,13 +3,13 @@
 // which follow the current version; codex takes the models its CLI lists
 // (models_cache.json: luna fast, terra balanced, sol the most capable). null
 // leaves the CLI's own default where no id could be verified: aider and
-// opencode run on each user's providers, gemini and qwen no longer serve
-// individuals, copilot publishes no list.
+// opencode run on each user's providers, agy takes its model from the config,
+// qwen no longer serves individuals, copilot publishes no list.
 const NO_MODEL = { trivial: null, simple: null, medium: null, complex: null };
 const DEFAULT_MODEL_TIERS = {
   claude: { trivial: "haiku", simple: "haiku", medium: "sonnet", complex: "opus" },
   codex: { trivial: "gpt-6-luna", simple: "gpt-6-luna", medium: "gpt-6.1-terra", complex: "gpt-6.2-sol" },
-  gemini: NO_MODEL,
+  agy: NO_MODEL,
   qwen: NO_MODEL,
   copilot: NO_MODEL,
   opencode: NO_MODEL,

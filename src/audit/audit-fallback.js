@@ -7,7 +7,7 @@
 import { resolveRole } from "../config.js";
 import { AuditRole } from "../roles/audit-role.js";
 
-const KNOWN_PROVIDERS = ["claude", "codex", "gemini"];
+const KNOWN_PROVIDERS = ["claude", "codex", "agy"];
 
 /** Ordered, de-duplicated fallback candidates for the audit role. */
 export function buildAuditFallbackCandidates(config) {
@@ -44,7 +44,7 @@ export async function runAuditWithFallback({
   const all = candidates || buildAuditFallbackCandidates(config);
   const usable = available ? all.filter((c) => available.includes(c.provider)) : all;
   if (usable.length === 0) {
-    throw new Error("No available audit provider — install claude, codex, or gemini, or set roles.audit.provider");
+    throw new Error("No available audit provider — install claude, codex, or agy, or set roles.audit.provider");
   }
 
   let last = null;

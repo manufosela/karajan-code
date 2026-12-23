@@ -18,15 +18,15 @@ describe("getDefaultModelTiers", () => {
 
   it("includes every agent provider kj ships", () => {
     const tiers = getDefaultModelTiers();
-    expect(Object.keys(tiers).sort()).toEqual(["aider", "claude", "codex", "copilot", "gemini", "opencode", "qwen"]);
+    expect(Object.keys(tiers).sort()).toEqual(["agy", "aider", "claude", "codex", "copilot", "opencode", "qwen"]);
   });
 
   // KJC-TSK-0699: ids verified 2026-10-16. Where the CLI has no models of its own
-  // (aider, opencode: per-user providers) or no longer serves individuals
-  // (gemini, qwen), or publishes no list (copilot), null leaves the CLI default.
+  // (aider, opencode: per-user providers), agy takes its model from the config,
+  // qwen no longer serves individuals, and copilot publishes no list.
   it("null wherever no id could be verified", () => {
     const tiers = getDefaultModelTiers();
-    for (const provider of ["aider", "opencode", "gemini", "qwen", "copilot"]) {
+    for (const provider of ["aider", "opencode", "agy", "qwen", "copilot"]) {
       for (const level of ["trivial", "simple", "medium", "complex"]) expect(tiers[provider][level]).toBeNull();
     }
   });
@@ -95,8 +95,8 @@ describe("resolveModelForRole", () => {
     expect(resolveModelForRole({ role: "coder", provider: "codex", level: "complex" })).toBe("gpt-6.2-sol");
   });
 
-  it("gemini has no default model any more", () => {
-    expect(resolveModelForRole({ role: "coder", provider: "gemini", level: "complex" })).toBeNull();
+  it("agy has no default model tier", () => {
+    expect(resolveModelForRole({ role: "coder", provider: "agy", level: "complex" })).toBeNull();
   });
 
   it("returns null for aider (no sub-models)", () => {

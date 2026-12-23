@@ -4,9 +4,9 @@
  * IMPORTANT — Karajan does NOT call provider APIs directly. There is no
  * `@anthropic-ai/sdk`, no `openai`, no `@google/generative-ai` in
  * package.json. Every active role spawns its agent CLI as a subprocess
- * (`claude`, `codex`, `gemini`, `opencode`, `aider`). The CLI handles its
+ * (`claude`, `codex`, `agy`, `opencode`, `aider`). The CLI handles its
  * own auth, typically via OAuth + on-disk token (Claude Code, Codex CLI,
- * Gemini CLI). The user does NOT need to set ANTHROPIC_API_KEY etc. for
+ * Antigravity). The user does NOT need to set ANTHROPIC_API_KEY etc. for
  * Karajan to work.
  *
  * Pre-v2.7.4 this module checked for ANTHROPIC_API_KEY / OPENAI_API_KEY /
@@ -31,7 +31,7 @@ import { STRATEGY } from "./types.js";
 const PROVIDER_TO_CLI = Object.freeze({
   anthropic: "claude",
   openai: "codex",
-  google: "gemini",
+  google: "agy",
   opencode: "opencode",
   aider: "aider",
 });
@@ -150,7 +150,7 @@ function createGhTokenCheck() {
 
 /**
  * Build the list of CLI/token checks for the active config.
- * - One CLI availability check per active provider (claude / codex / gemini / ...).
+ * - One CLI availability check per active provider (claude / codex / agy / ...).
  * - One GH token check, conditional on git.auto_pr.
  *
  * Function name kept as `getTokenChecks` for backward compat with

@@ -105,7 +105,7 @@ describe("commands/audit (post KJC-TSK-0357 — uses AuditRole)", () => {
     const { auditCommand } = await import("../../src/commands/audit.js");
     await auditCommand({ task: "audit codebase", config: makeConfig(), logger: noopLogger });
 
-    expect(filterAvailableAgents).toHaveBeenCalledWith(["claude", "codex", "gemini"]);
+    expect(filterAvailableAgents).toHaveBeenCalledWith(["claude", "codex", "agy"]);
   });
 
   it("invokes AuditRole.executeWithDeterministic with the task verbatim", async () => {

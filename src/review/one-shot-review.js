@@ -33,7 +33,7 @@ import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 import { batchDiff, MAX_REVIEW_BATCHES } from "./diff-batches.js";
 
 // Cross-AI preference when the configured reviewer IS the host or the panel coder.
-const CROSS_ORDER = ["codex", "claude", "gemini", "opencode", "aider"];
+const CROSS_ORDER = ["codex", "claude", "agy", "opencode", "aider"];
 
 // HU-4990: whose work is under review: the host's and the panel coder's (kj code).
 const authorsOf = (config, hostAgent) => [hostAgent, resolveRole(config, "coder").provider].filter(Boolean);
