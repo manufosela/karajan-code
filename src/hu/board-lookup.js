@@ -14,13 +14,23 @@ import { boardKey } from "./board-key.js";
 export const REF_SEPARATOR = " · "; // external_ref joins a tracker card and an issue (src/commands/hu.js)
 const refsOf = (ref) => String(ref ?? "").split(REF_SEPARATOR).filter(Boolean);
 
-/** Every HU of the project's plans as `{id, refs, status}`. */
+/**
+ * A plan's HU as `{id, name, refs, status}`. `id` is the canonical one; `name` is the short id the
+ * user sees and branches carry (HU-0001), so it is also a ref when it is not the id.
+ */
+const planCard = (h) => {
+  const name = h.short_id || h.id;
+  const refs = refsOf(h.external_ref);
+  return { id: h.id, name, refs: name === h.id ? refs : [name, ...refs], status: h.status };
+};
+
+/** Every HU of the project's plans as `{id, name, refs, status}`. */
 export async function planCards(projectDir) {
   const plans = await Promise.all((await listPlans(projectDir)).map((m) => loadPlan(projectDir, m.planId)));
-  return plans.flatMap((p) => (p?.hus ?? []).map((h) => ({ id: h.id, refs: refsOf(h.external_ref), status: h.status })));
+  return plans.flatMap((p) => (p?.hus ?? []).map(planCard));
 }
 
-/** HU-6032: the cards of the board the project uses, as `{id, refs, status}`; throws when the board was not read (a stale local copy is not). */
+/** HU-6032: the cards of the board the project uses, as `{id, name, refs, status}`; throws when the board was not read (a stale local copy is not). */
 export async function listBoardCards(projectDir, deps = {}) {
   const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);
   const cards = await planCards(projectDir);
@@ -29,10 +39,11 @@ export async function listBoardCards(projectDir, deps = {}) {
   (deps.pinGhIdentity ?? pinGhIdentity)({ projectDir });
   const { rows, source, updatedAt } = await (deps.cache?.list ?? listWithCache)({ projectDir, file: boardKey(board).cacheFile, list: manager.list });
   if (source === "cache") throw new Error(`the board could not be reached; only its local copy of ${updatedAt ?? "an unknown date"} is available`);
-  const shared = rows.map((h) => ({ id: h.short_id, refs: refsOf(h.ref), status: h.status }));
-  // The plans' mirror of the shared board can be stale: a shared card wins over a plan's card with its id.
+  const shared = rows.map((h) => ({ id: h.short_id, name: h.short_id, refs: refsOf(h.ref), status: h.status }));
+  // The plans' mirror of the shared board can be stale: a shared card wins over a plan's card with its id or short id.
   const sharedIds = new Set(shared.map((c) => c.id?.toUpperCase()).filter(Boolean));
-  return [...shared, ...cards.filter((c) => !sharedIds.has(c.id?.toUpperCase()))];
+  const mirrored = (c) => [c.id, c.name].some((key) => sharedIds.has(key?.toUpperCase()));
+  return [...shared, ...cards.filter((c) => !mirrored(c))];
 }
 
 export async function findBoardHu(projectDir, ref, deps = {}) {

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listBoardCards } from "../../src/hu/board-lookup.js";
+import { listBoardCards, planCards, REF_SEPARATOR } from "../../src/hu/board-lookup.js";
 import { savePlan } from "../../src/plan/plan-store.js";
 
 let dir, plansDir, previousPlansDir;
@@ -35,8 +35,8 @@ describe("listBoardCards", () => {
       { id: "MARKER_OTHER", status: "done" },
     ]);
     expect(await listBoardCards(dir, { boardConfig: async () => ({ backend: "local" }) })).toEqual([
-      { id: "MARKER_LOCAL", refs: ["MARKER_TRACKER", "MARKER_ISSUE"], status: "running" },
-      { id: "MARKER_OTHER", refs: [], status: "done" },
+      { id: "MARKER_LOCAL", name: "MARKER_LOCAL", refs: ["MARKER_TRACKER", "MARKER_ISSUE"], status: "running" },
+      { id: "MARKER_OTHER", name: "MARKER_OTHER", refs: [], status: "done" },
     ]);
   });
 
@@ -44,15 +44,28 @@ describe("listBoardCards", () => {
     await seed([{ id: "MARKER_LOCAL", external_ref: "MARKER_LOCAL_REF", status: "pending" }]);
     const deps = shared(async () => [{ short_id: "MARKER_SHARED", ref: "MARKER_SHARED_REF", status: "running" }]);
     expect(await listBoardCards(dir, deps)).toEqual([
-      { id: "MARKER_SHARED", refs: ["MARKER_SHARED_REF"], status: "running" },
-      { id: "MARKER_LOCAL", refs: ["MARKER_LOCAL_REF"], status: "pending" },
+      { id: "MARKER_SHARED", name: "MARKER_SHARED", refs: ["MARKER_SHARED_REF"], status: "running" },
+      { id: "MARKER_LOCAL", name: "MARKER_LOCAL", refs: ["MARKER_LOCAL_REF"], status: "pending" },
     ]);
   });
 
   it("uses the shared status once when a local mirror has the same id", async () => {
     await seed([{ id: "MARKER_CARD", external_ref: "MARKER_REF", status: "running" }]);
     const deps = shared(async () => [{ short_id: "MARKER_CARD", ref: "MARKER_REF", status: "done" }]);
-    expect(await listBoardCards(dir, deps)).toEqual([{ id: "MARKER_CARD", refs: ["MARKER_REF"], status: "done" }]);
+    expect(await listBoardCards(dir, deps)).toEqual([{ id: "MARKER_CARD", name: "MARKER_CARD", refs: ["MARKER_REF"], status: "done" }]);
+  });
+
+  it("uses the shared card when a stale local mirror has the same short id", async () => {
+    await seed([{ id: "MARKER_GENERATED", short_id: "HU-7", status: "running" }]);
+    const deps = shared(async () => [{ short_id: "HU-7", status: "done" }]);
+    expect(await listBoardCards(dir, deps)).toEqual([{ id: "HU-7", name: "HU-7", refs: [], status: "done" }]);
+  });
+
+  it("includes a local card's short id among its references and uses it as its name", async () => {
+    await seed([{ id: "MARKER_GENERATED", short_id: "HU-0001", external_ref: `MARKER_TRACKER${REF_SEPARATOR}MARKER_ISSUE`, status: "running" }]);
+    const cards = await planCards(dir);
+    expect(cards).toEqual([{ id: "MARKER_GENERATED", name: "HU-0001", refs: expect.arrayContaining(["HU-0001", "MARKER_TRACKER", "MARKER_ISSUE"]), status: "running" }]);
+    expect(await listBoardCards(dir, { boardConfig: async () => ({ backend: "local" }) })).toEqual(cards);
   });
 
   it("rejects a cached board and includes the copy date", async () => {

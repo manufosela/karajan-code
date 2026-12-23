@@ -56,8 +56,9 @@ async function runningCardReasons({ git, base, names, listCards }) {
   }
   const running = cards.filter((c) => c.status === "running");
   for (const b of bare) {
-    const ids = cardsOfLane({ branch: b }, running);
-    if (ids.length > 0) reasons.set(b, `its card ${ids.join(", ")} is in progress`);
+    // Named as the user knows the card (a local card's short id), by its id when it has no name.
+    const named = running.filter((c) => cardsOfLane({ branch: b }, [c]).length > 0).map((c) => c.name ?? c.id);
+    if (named.length > 0) reasons.set(b, `its card ${named.join(", ")} is in progress`);
   }
   return reasons;
 }

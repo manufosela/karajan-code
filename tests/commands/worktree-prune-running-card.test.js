@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { worktreeCommand } from "../../src/commands/worktree.js";
+import { branchesAtBase } from "../../src/hu/lane-prune.js";
+import { savePlan } from "../../src/plan/plan-store.js";
 
 let dir;
 const git = (...args) => execFileSync("git", ["-C", dir, ...args]).toString();
@@ -27,6 +29,34 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 describe("kj worktree prune protects running cards (HU-6032)", () => {
+  it("keeps a local plan card's short-id branch using the default board reader", async () => {
+    const previousPlansDir = process.env.KJ_PLANS_DIR;
+    const plansDir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-prune-plans-"));
+    process.env.KJ_PLANS_DIR = plansDir;
+    try {
+      await savePlan(dir, { planId: "plan-cards", version: 2, hus: [{ id: "MARKER_GENERATED", short_id: "HU-0001", status: "running" }] });
+      git("branch", "feat/HU-0001");
+      const result = await worktreeCommand({ config: { projectDir: dir }, action: "prune", flags: {}, deps: { processes: { cwds: new Set(), unseen: 0 } } });
+      expect(exists("feat/HU-0001")).toBe(true);
+      const reason = result.branchesKept.find((item) => item.branch === "feat/HU-0001")?.reason;
+      expect(reason).toContain("HU-0001");
+      expect(reason).not.toContain("MARKER_GENERATED");
+    } finally {
+      if (previousPlansDir === undefined) delete process.env.KJ_PLANS_DIR;
+      else process.env.KJ_PLANS_DIR = previousPlansDir;
+      fs.rmSync(plansDir, { recursive: true, force: true });
+    }
+  });
+
+  it("classifies first-parent branch tips and excludes a merged feature tip", async () => {
+    git("branch", "feat/MARKER-earlier");
+    git("commit", "-q", "--allow-empty", "-m", "base advances");
+    mergeBranch("feat/MARKER-merged");
+    const runGit = async (args) => ({ stdout: git(...args) });
+    expect(await branchesAtBase({ git: runGit, base: "main", branches: ["feat/MARKER-earlier", "feat/MARKER-merged", "feat/MARKER-earlier", "feat/MARKER-missing"] })).toEqual(["feat/MARKER-earlier"]);
+    expect(await branchesAtBase({ git: runGit, base: "main", branches: [] })).toEqual([]);
+  });
+
   it("keeps a branch at an earlier first-parent base commit for its running card and says why", async () => {
     git("branch", "feat/HU-6032");
     git("commit", "-q", "--allow-empty", "-m", "base advances");
