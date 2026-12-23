@@ -29,7 +29,7 @@
  *   - `onOutput` is shaped as `{ stream, line, kind }` to match the
  *     contract Claude's `createStreamJsonFilter` emits — so passing
  *     this reporter's `onOutput` into a runTask{…, onOutput} call Just
- *     Works with Claude, Codex, Gemini, Aider and OpenCode (each one's
+ *     Works with Claude, Codex, agy, Aider and OpenCode (each one's
  *     agent wrapper already normalizes its CLI's stream format into
  *     that shape).
  *   - `kind` is optional; when absent the default bullet is used.

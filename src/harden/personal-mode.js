@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { getConfigPath, getProjectConfigPath, loadConfig } from "../config.js";
 
 export const PERSONAL_REASON = "personal mode: the supervisor lives only in this clone, nothing to commit";
-export const PERSONAL_NOTICE = "kj harden: personal mode, the supervisor lives only in this clone: skipped the CI workflows, the agent guidelines (AGENTS.md, CLAUDE.md, GEMINI.md, .gemini/settings.json, the agent skill), the lint/format configs and .gitignore; .karajan/ goes to .git/info/exclude";
+export const PERSONAL_NOTICE = "kj harden: personal mode, the supervisor lives only in this clone: skipped the CI workflows, the agent guidelines (AGENTS.md, CLAUDE.md, GEMINI.md, the agent skill), the lint/format configs and .gitignore; .karajan/ goes to .git/info/exclude";
 export const PERSONAL_ENV_NOTICE = "kj env: personal mode, no team file is written: no playbook in AGENTS.md, no CLAUDE.md or GEMINI.md migration, no contract commit";
 export const PERSONAL_NO_INTERACTIVE = "personal mode writes no team-versioned file and --interactive only adopts those (lint/format configs, method pieces): run kj harden without --interactive";
 // HU-5124: the team contract (CI workflows, guidelines, configs, the .gitignore block) is not kj's here.

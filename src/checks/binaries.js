@@ -2,7 +2,7 @@
  * Binary / CLI availability checks.
  *
  * Covers:
- *   - Agent CLIs (claude, codex, gemini, aider, opencode)
+ *   - Agent CLIs (claude, codex, agy, aider, opencode)
  *   - Core binaries (node, npm, git)
  *   - Docker
  *   - Serena MCP (optional)
@@ -24,7 +24,7 @@ function unavailableDetail(bin, { found, path, reason }) {
 }
 
 /**
- * Check the presence of a named agent CLI (claude/codex/gemini/aider).
+ * Check the presence of a named agent CLI (claude/codex/agy/aider).
  */
 function createAgentCheck(agent) {
   return {

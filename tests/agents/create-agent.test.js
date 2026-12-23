@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createAgent, getAvailableAgents, getAgentMeta, registerAgent } from "../../src/agents/index.js";
 import { ClaudeAgent } from "../../src/agents/claude-agent.js";
 import { CodexAgent } from "../../src/agents/codex-agent.js";
-import { GeminiAgent } from "../../src/agents/gemini-agent.js";
+import { AgyAgent } from "../../src/agents/agy-agent.js";
 import { AiderAgent } from "../../src/agents/aider-agent.js";
 import { OpenCodeAgent } from "../../src/agents/opencode-agent.js";
 import { BaseAgent } from "../../src/agents/base-agent.js";
@@ -18,7 +18,7 @@ describe("createAgent factory", () => {
     it.each([
       ["claude",   ClaudeAgent],
       ["codex",    CodexAgent],
-      ["gemini",   GeminiAgent],
+      ["agy",   AgyAgent],
       ["aider",    AiderAgent],
       ["opencode", OpenCodeAgent]
     ])("createAgent('%s') returns the matching concrete agent + extends BaseAgent", (name, AgentClass) => {
@@ -32,6 +32,7 @@ describe("createAgent factory", () => {
   // collapsed; same throw contract, only the input + matched substring vary.
   describe("error handling", () => {
     it.each([
+      ["gemini", "Unsupported agent: gemini"],
       ["unknown",     "Unsupported agent: unknown"],
       ["",            "Unsupported agent: "],
       ["nonexistent", "nonexistent"]
@@ -55,7 +56,7 @@ describe("createAgent factory", () => {
       const names = agents.map(a => a.name);
       expect(names).toContain("claude");
       expect(names).toContain("codex");
-      expect(names).toContain("gemini");
+      expect(names).toContain("agy");
       expect(names).toContain("aider");
       expect(names).toContain("opencode");
     });
@@ -70,7 +71,7 @@ describe("createAgent factory", () => {
 
     it("each built-in agent entry includes bin metadata", () => {
       const agents = getAvailableAgents();
-      const builtIn = agents.filter(a => ["claude", "codex", "gemini", "aider", "opencode"].includes(a.name));
+      const builtIn = agents.filter(a => ["claude", "codex", "agy", "aider", "opencode"].includes(a.name));
       for (const agent of builtIn) {
         expect(agent.bin).toBeDefined();
         expect(typeof agent.bin).toBe("string");

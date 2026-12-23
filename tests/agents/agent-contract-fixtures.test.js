@@ -12,7 +12,6 @@ const FIXTURES = new URL("./fixtures/", import.meta.url);
 const logger = { info() {}, warn() {}, error() {}, debug() {} };
 // The reason each recorded failure gave, as the CLI wrote it.
 const FAILURE_REASONS = {
-  "gemini/review.json": /IneligibleTierError/,
   "opencode/review.json": /Unable to connect/,
 };
 
@@ -49,10 +48,10 @@ describe("coder contract fixtures", () => {
 });
 
 describe("agent contract fixtures", () => {
-  it("the recordings cover claude with and without hooks, codex, copilot, agy, gemini and opencode", () => {
+  it("the recordings cover claude with and without hooks, codex, copilot, agy and opencode", () => {
     expect(recorded).toEqual(expect.arrayContaining([
       "claude/review.json", "claude/review-hooks.json", "codex/review.json",
-      "copilot/review.json", "agy/review.json", "gemini/review.json", "opencode/review.json",
+      "copilot/review.json", "agy/review.json", "opencode/review.json",
     ]));
   });
 

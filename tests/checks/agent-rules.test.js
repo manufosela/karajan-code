@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -46,11 +46,10 @@ describe("agent-rules doctor check (KJC-TSK-1504)", () => {
     expect(res.fix).toMatch(/claude update/);
   });
 
-  it("warns when Gemini CLI is installed and its settings do not name AGENTS.md", async () => {
-    expect((await detect({ gemini: "0.54.0" })).detail).toMatch(/Gemini CLI.*\.gemini\/settings\.json/);
-    mkdirSync(join(dir, ".gemini"));
-    writeFileSync(join(dir, ".gemini", "settings.json"), JSON.stringify({ context: { fileName: ["AGENTS.md"] } }));
-    expect((await detect({ gemini: "0.54.0" })).ok).toBe(true);
+  it.each([{}, { gemini: "0.54.0" }])("does not report Gemini CLI settings", async (versions) => {
+    const result = await detect(versions);
+    expect(result.ok).toBe(true);
+    expect(result.detail).not.toMatch(/Gemini CLI|\.gemini\/settings\.json/i);
   });
 
   it("in a Rulesync repo it says Rulesync owns the agent files", async () => {

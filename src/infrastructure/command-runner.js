@@ -1,7 +1,7 @@
 /**
  * CommandRunner — DI-friendly adapter over execa / runCommand.
  *
- * Why: agent adapters (claude, codex, gemini, ...) all end up invoking
+ * Why: agent adapters (claude, codex, agy, ...) all end up invoking
  * src/utils/process.js -> runCommand. That makes unit-testing the agent layer
  * slow and flaky — every test either spins up a real child process or stubs
  * execa deep inside Vitest's module graph.

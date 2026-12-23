@@ -168,10 +168,10 @@ describe("Agent implementations", () => {
     });
   });
 
-  describe("GeminiAgent", () => {
+  describe("QwenAgent", () => {
     it("runs task with the prompt on stdin, never as an argument (KJC-BUG-0121)", async () => {
-      const { GeminiAgent } = await import("../../src/agents/gemini-agent.js");
-      const agent = new GeminiAgent("gemini", baseConfig, logger);
+      const { QwenAgent } = await import("../../src/agents/qwen-agent.js");
+      const agent = new QwenAgent("qwen", baseConfig, logger);
       await agent.runTask({ prompt: "build feature", role: "coder" });
 
       const args = runCommand.mock.calls[0][1];
@@ -181,8 +181,8 @@ describe("Agent implementations", () => {
     });
 
     it("reviews with --output-format json", async () => {
-      const { GeminiAgent } = await import("../../src/agents/gemini-agent.js");
-      const agent = new GeminiAgent("gemini", baseConfig, logger);
+      const { QwenAgent } = await import("../../src/agents/qwen-agent.js");
+      const agent = new QwenAgent("qwen", baseConfig, logger);
       await agent.reviewTask({ prompt: "review", role: "reviewer" });
 
       const args = runCommand.mock.calls[0][1];
@@ -192,8 +192,8 @@ describe("Agent implementations", () => {
 
     it("adds model when configured", async () => {
       const config = { ...baseConfig, roles: { coder: { model: "gemini-2" }, reviewer: {} } };
-      const { GeminiAgent } = await import("../../src/agents/gemini-agent.js");
-      const agent = new GeminiAgent("gemini", config, logger);
+      const { QwenAgent } = await import("../../src/agents/qwen-agent.js");
+      const agent = new QwenAgent("qwen", config, logger);
       await agent.runTask({ prompt: "test", role: "coder" });
 
       const args = runCommand.mock.calls[0][1];

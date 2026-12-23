@@ -85,7 +85,7 @@ export function buildSynthesizerPrompt({ task, husNeedingTests, stack = null, te
 
 /**
  * Run the focused second pass. Pass an `agent` with a `runTask`
- * method (Claude / Codex / Gemini wrappers all expose it).
+ * method (Claude / Codex / agy wrappers all expose it).
  *
  * @param {object} args
  * @param {object} args.agent

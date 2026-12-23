@@ -137,9 +137,9 @@ const RATE_LIMIT_PATTERNS = [
   // OpenAI / Codex CLI
   { pattern: /exceeded your current quota/i, agent: "codex" },
 
-  // Gemini CLI
-  { pattern: /resource exhausted/i, agent: "gemini" },
-  { pattern: /quota exceeded/i, agent: "gemini" },
+  // Google's quota errors: agy (Antigravity), since the Gemini CLI is retired (HU-6020)
+  { pattern: /resource exhausted/i, agent: "agy" },
+  { pattern: /quota exceeded/i, agent: "agy" },
 
   // Generic rate limits (match any agent)
   { pattern: /rate limit/i, agent: "unknown" },

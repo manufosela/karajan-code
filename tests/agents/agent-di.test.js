@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { BaseAgent } from "../../src/agents/base-agent.js";
 import { ClaudeAgent } from "../../src/agents/claude-agent.js";
 import { CodexAgent } from "../../src/agents/codex-agent.js";
-import { GeminiAgent } from "../../src/agents/gemini-agent.js";
+import { QwenAgent } from "../../src/agents/qwen-agent.js";
 import { AiderAgent } from "../../src/agents/aider-agent.js";
 import { OpenCodeAgent } from "../../src/agents/opencode-agent.js";
 import { createAgent } from "../../src/agents/index.js";
@@ -117,7 +117,7 @@ describe("agent adapters — DI smoke tests with MockCommandRunner", () => {
       }
     ],
     [
-      "GeminiAgent",  GeminiAgent,  "reviewTask", "reviewer",
+      "QwenAgent",  QwenAgent,  "reviewTask", "reviewer",
       { stdout: '{"ok":true}', stderr: "" },
       { prompt: "review" },
       (res, runner) => {

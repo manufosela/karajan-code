@@ -25,7 +25,6 @@ import { installGuidelines } from "../harden/guidelines-engine.js";
 import { migrationLine } from "../environment/agents-md.js";
 import { commitConventionOf } from "../gates/summary.js";
 import { detectRulesync, maybeRulesyncGenerate } from "../utils/rulesync.js";
-import { installGeminiContext } from "../harden/gemini-context.js";
 import { agentGuide } from "../harden/agent-guide.js";
 import { commandsForLanguage } from "../harden/hook-commands.js";
 import { hookTestCommands } from "../harden/hook-test-commands.js";
@@ -334,9 +333,6 @@ async function installSupervisor({ projectDir, profile, cmds, dryRun, baseBranch
   return result;
 }
 
-/** Gemini CLI reads AGENTS.md only when its settings say so; Rulesync writes its own agent files. */
-const geminiContext = (projectDir, dryRun) => (detectRulesync(projectDir) ? [] : [installGeminiContext({ projectDir, dryRun })]);
-
 /** The CI workflows (standard+). HU-4645: kj-quality gives way to the repo's own CI only once no required check needs it. */
 async function installCiWorkflows({ projectDir, baseBranch, pin, logger, ...opts }) {
   // KJC-BUG-0420: consumer CI installs kj from npm, so the workflows pin a published version.
@@ -363,9 +359,9 @@ async function installExtras({ projectDir, roots, profile, config, ci, guideline
   // KJC-BUG-0510: the guidelines name the commit convention the project really uses.
   const commitConvention = withGuidelines ? commitConventionOf({ config: kjConfig, projectDir }) : undefined;
   const gl = withGuidelines ? installGuidelines({ projectDir, language, dryRun, commitConvention }) : null;
-  // KJC-TSK-1504: with the guidelines, Gemini CLI is told to read AGENTS.md (skipped without them).
-  // HU-4574: and the guide to working with Karajan lands as a project skill (Rulesync owns those).
-  gl?.guidelines.push(...geminiContext(projectDir, dryRun), ...(detectRulesync(projectDir) ? [] : agentGuide(projectDir, dryRun)));
+  // HU-4574: the guide to working with Karajan lands as a project skill (Rulesync owns those).
+  // HU-6020: no .gemini/settings.json any more: agy reads AGENTS.md by itself.
+  gl?.guidelines.push(...(detectRulesync(projectDir) ? [] : agentGuide(projectDir, dryRun)));
   // KJC-TSK-0879: in a Rulesync repo, spread the rules only if the project opted in.
   if (withGuidelines && !dryRun) {
     maybeRulesyncGenerate({ projectDir, config: kjConfig, logger });

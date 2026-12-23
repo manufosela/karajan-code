@@ -84,7 +84,7 @@ export const tools = [
       properties: {
         action: { type: "string", enum: ["list", "set"], description: "Action: list current agents or set a role's provider" },
         role: { type: "string", description: "Role to change (e.g. coder, reviewer, planner, triage)" },
-        provider: { type: "string", description: "New provider to assign (e.g. claude, codex, gemini, aider)" },
+        provider: { type: "string", description: "New provider to assign (e.g. claude, codex, agy, aider)" },
         kjHome: { type: "string" }
       }
     }
@@ -96,7 +96,7 @@ export const tools = [
       type: "object",
       required: ["humanResponse"],
       properties: {
-        humanResponse: { type: "string", description: "The human's response: 'ok' to confirm defaults, or specific changes like 'use gemini as coder'" },
+        humanResponse: { type: "string", description: "The human's response: 'ok' to confirm defaults, or specific changes like 'use agy as coder'" },
         coder: { type: "string", description: "Override coder for this session" },
         reviewer: { type: "string", description: "Override reviewer for this session" },
         tester: { type: "string", description: "Override tester for this session" },

@@ -42,7 +42,7 @@ const OPTIMIZER_INSTALLERS = {
 };
 
 // The default pipeline is coder=claude, reviewer=codex, so `agent-cli` installs
-// exactly those two. gemini stays out of the default: it is a supported
+// exactly those two. agy stays out of the default: it is a supported
 // reviewer, not a required one. Both ship as global npm packages.
 const AGENT_CLIS = [
   { bin: "claude", pkg: "@anthropic-ai/claude-code", url: "https://docs.anthropic.com/en/docs/claude-code" },

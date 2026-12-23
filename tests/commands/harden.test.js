@@ -211,11 +211,10 @@ describe("hardenCommand", () => {
     expect(existsSync(join(repo, ".karajan", "hooks", "commit-msg"))).toBe(true);
   });
 
-  // KJC-TSK-1504: Gemini CLI reads GEMINI.md unless its settings name AGENTS.md.
-  it("names AGENTS.md in .gemini/settings.json with the guidelines", async () => {
+  it("does not write Gemini CLI settings", async () => {
     const res = await hardenCommand({ projectDir: repo, profile: "standard", ci: false, logger });
-    expect(res.guidelines).toContainEqual({ file: ".gemini/settings.json", action: "inserted" });
-    expect(JSON.parse(readFileSync(join(repo, ".gemini", "settings.json"), "utf8")).context.fileName).toEqual(["AGENTS.md"]);
+    expect(res.guidelines).not.toContainEqual(expect.objectContaining({ file: ".gemini/settings.json" }));
+    expect(existsSync(join(repo, ".gemini", "settings.json"))).toBe(false);
   });
 
   // HU-4393: a repo hardened by an older kj keeps its old .karajan block; harden completes it.

@@ -67,7 +67,7 @@ function pickMessage(combined, pattern) {
 
 /**
  * @param {object} args
- * @param {string} [args.provider] - claude|codex|gemini|opencode|aider
+ * @param {string} [args.provider] - claude|codex|agy|opencode|aider
  * @param {string} [args.stdout]
  * @param {string} [args.stderr]
  * @param {number|null} [args.exitCode]

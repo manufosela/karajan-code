@@ -58,7 +58,7 @@ async function loadFirstExisting(paths) {
  * `BaseRole` (and every subclass) is Karajan's equivalent of a **Flow** in the
  * Genkit sense — a named, composable unit of work with a prompt, an invocation
  * and a parsed output. The important difference: a Karajan Role executes over
- * a **subprocess CLI** (`claude`, `codex`, `gemini`, `aider`, `opencode`), not
+ * a **subprocess CLI** (`claude`, `codex`, `agy`, `aider`, `opencode`), not
  * by calling an HTTP provider API. No PTY, no long-lived session — each run
  * is a fresh subprocess with state on disk under `~/.karajan/sessions/`.
  *

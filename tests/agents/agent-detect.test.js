@@ -47,16 +47,16 @@ describe("agent-detect", () => {
     expect(claude.available).toBe(true);
     expect(claude.version).toBe("claude 2.0");
 
-    const gemini = agents.find((a) => a.name === "gemini");
-    expect(gemini.available).toBe(false);
-    expect(gemini.version).toBeNull();
+    const aider = agents.find((a) => a.name === "aider");
+    expect(aider.available).toBe(false);
+    expect(aider.version).toBeNull();
   });
 
-  it("KNOWN_AGENTS contains claude, codex, gemini, aider", () => {
+  it("KNOWN_AGENTS contains claude, codex, agy, aider", () => {
     const names = KNOWN_AGENTS.map((a) => a.name);
     expect(names).toContain("claude");
     expect(names).toContain("codex");
-    expect(names).toContain("gemini");
+    expect(names).toContain("agy");
     expect(names).toContain("aider");
   });
 });

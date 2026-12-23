@@ -1,6 +1,6 @@
 /**
  * Agent result / response typedefs. Every provider agent (claude, codex,
- * gemini, opencode, aider) returns a shape that's a superset of AgentResult.
+ * agy, opencode, aider) returns a shape that's a superset of AgentResult.
  *
  * AgentResponse<T> is the generic wrapper used when a caller has parsed
  * the raw output into a structured payload of type T.
