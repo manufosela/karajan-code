@@ -665,6 +665,47 @@ const GOVERNED_PIECE = /^(?:git|kj|(?:\/|\.\/|\.\.\/|~\/)(?:.*\/)?(?:git|kj))$/;
 /** Whether a word of a program the reader does not know names git or kj as a command (find -exec, busybox sh -c...). */
 const namesGoverned = (args) => args.some((word) => word.split(/[\s'"`;&|<>()]+/).some((piece) => GOVERNED_PIECE.test(piece)));
 
+/**
+ * The guarded variables a command of an unknown program gives a value to, before a piece that names git or kj: whatever
+ * its wrappers are, `mywrapper --env NAME=x git commit` hands NAME to the run. Programs that read or print, and git, kj
+ * and gh, take text as arguments.
+ */
+const valuesBeforeGoverned = (words) => {
+  const clean = withoutRedirections(words);
+  const at = clean.findIndex((word) => !ASSIGNMENT.test(word));
+  const head = at < 0 ? null : commandName(clean[at]);
+  if (head === null || PLAIN.has(head) || ["printf", "git", "kj", "gh"].includes(head)) return [];
+  const names = [];
+  for (const command of clean.slice(at).join(" ").split(/[;&|\n]+/)) {
+    const pieces = command.split(/[\s'"`<>()]+/);
+    const named = pieces.findLastIndex((piece) => GOVERNED_PIECE.test(piece));
+    for (const piece of pieces.slice(0, Math.max(named, 0))) {
+      const [, name, , value] = ASSIGNMENT.exec(piece) ?? [];
+      if (value && INJECTED_VARIABLES.has(name)) names.push(name);
+    }
+  }
+  return names;
+};
+
+/** Where exec's command starts: its options (-a NAME takes a word, -c and -l none, -- ends them) come first. -1 for none. */
+const execCommandAt = (args) => {
+  let i = 0;
+  while (/^-./.test(args[i] ?? "")) {
+    if (args[i++] === "--") break;
+    if (/^-[cl]*a$/.test(args[i - 1])) i++;
+  }
+  return i < args.length ? i : -1;
+};
+
+/** The words exec runs: its options (-a NAME=x names argv[0]) set nothing; none when it has no command. */
+const execRuns = (args) => {
+  const at = execCommandAt(args);
+  return at < 0 ? [] : args.slice(at);
+};
+
+/** The words to look for values before a git or kj piece in: exec's own options are no assignments. */
+const wordsAfterExec = (commandWords) => (commandName(commandWords[0]) === "exec" ? execRuns(commandWords.slice(1)) : commandWords);
+
 /** What `words` runs through env, command and the other runners (what they set goes into `sets`): its name, or the string a shell or eval runs. */
 const runsThrough = (words, sets) => {
   let rest = words;
@@ -673,10 +714,11 @@ const runsThrough = (words, sets) => {
     while (i < rest.length && assigns(rest[i], sets)) i++;
     const head = commandName(rest[i]);
     const args = rest.slice(i + 1);
-    if (head === "eval") return { payload: args.join(" ") };
+    if (head === "eval") return { payload: (args[0] === "--" ? args.slice(1) : args).join(" ") };
     if (SHELLS.has(head)) return { runs: head, ...shellPayload(args) };
     if (head === "env") rest = envRuns(args, sets);
     else if (head === "command") rest = commandRuns(args);
+    else if (head === "exec") rest = execRuns(args);
     else if (RUNNERS.has(head)) rest = runFrom(args, args.findIndex(launches), sets);
     // Programs that only read or print take text as arguments: a word `git` there is not a run of it.
     else return { runs: !PLAIN.has(head) && head !== "printf" && namesGoverned(args) ? "git" : head };
@@ -752,9 +794,9 @@ const readCommand = (allWords) => {
   if (head === null || DECLARERS.has(head)) {
     const args = words.slice(i + 1);
     for (const word of args) assigns(word, local);
-    return { persists: local, local: [], bare: head === null ? [] : bareNames(args) };
+    return { persists: local, local: [], bare: head === null ? [] : bareNames(args), commandWords: [] };
   }
-  return { persists: [], local, ...runsThrough(words.slice(i), local) };
+  return { persists: [], local, commandWords: words.slice(i), ...runsThrough(words.slice(i), local) };
 };
 
 // The judge of a string run as commands. A shell's -c string runs in a child shell: it starts with what this
@@ -781,13 +823,15 @@ const scan = (cmd, outer, judge, depth) => {
   // A shell reading its commands from its input (a heredoc, <<< or a pipe): any word of the whole command naming git or kj counts.
   const everyWord = shellSegments(text).flat();
   for (const words of afterPlainRun(text, judge.shell, judge.emptied, depth)) {
-    const { persists, local, runs, payload, stdin, bare } = readCommand(words);
+    const { persists, local, runs, payload, stdin, bare, commandWords } = readCommand(words);
     // read NAME, printf -v NAME, for NAME in: a command that is no declarer and has the name as a word may fill it.
     if (bare === undefined) for (const word of words) judge.emptied.delete(word);
     for (const name of persists) judge.shell.add(name);
     for (const name of bare ?? []) if (!judge.emptied.has(name)) judge.shell.add(name);
     const env = [...outer, ...local];
     if (payload !== undefined && depth < MAX_DEPTH) { scan(payload, env, nestedJudge(judge, runs), depth + 1); continue; }
+    // Only a string that is not read as commands: inside a read payload an echo is text.
+    for (const name of valuesBeforeGoverned(wordsAfterExec(commandWords))) judge.found.add(name);
     const reads = stdin && namesGoverned(everyWord);
     if (payload === undefined && !reads && !judge.governs(runs) && !substitutesGoverned(words)) continue;
     for (const name of [...judge.shell, ...env]) if (INJECTED_VARIABLES.has(name)) judge.found.add(name);

@@ -66,6 +66,20 @@ describe("Sentinel injection detection exports", () => {
   });
 
   it.each([
+    "exec -a NODE_OPTIONS=MARKER_VALUE git status",
+    "exec -ca NODE_OPTIONS=MARKER_VALUE git status",
+    "docker run -e NODE_OPTIONS=MARKER_VALUE img npm test",
+    "mywrapper 'NODE_OPTIONS=MARKER_VALUE npm run build; git status'",
+    "git commit -m 'fix: NODE_OPTIONS=MARKER_VALUE git commit is refused'",
+    "echo 'NODE_OPTIONS=MARKER_VALUE git commit'",
+    `sh -c 'echo "NODE_OPTIONS=MARKER_VALUE git commit"'`,
+    "grep -r 'NODE_OPTIONS=MARKER_VALUE git' docs",
+    "gh pr comment 1 --body 'NODE_OPTIONS=MARKER_VALUE git commit'",
+  ])("ignores assignment text outside governed execution: %s", (command) => {
+    expect(injectedVariables(command)).toEqual([]);
+  });
+
+  it.each([
     "NODE_OPTIONS=MARKER_VALUE command git commit",
     "NODE_OPTIONS=MARKER_VALUE command -p git commit",
     "sh -c 'NODE_OPTIONS=MARKER_VALUE git commit'",
@@ -152,6 +166,15 @@ describe("Sentinel rejects environment injection into git and kj", () => {
   });
 
   it.each([
+    "eval -- 'NODE_OPTIONS=MARKER_VALUE kj review --check'",
+    "eval -- 'export NODE_OPTIONS=MARKER_VALUE'; git commit -m m",
+    "exec -a git env NODE_OPTIONS=MARKER_VALUE kj review --check",
+    "exec -a kj env NODE_OPTIONS=MARKER_VALUE git commit -m m",
+    "mywrapper --env NODE_OPTIONS=MARKER_VALUE git commit -m m",
+    "docker run -e NODE_OPTIONS=MARKER_VALUE img kj review --check",
+    "busybox sh -c 'NODE_OPTIONS=MARKER_VALUE git commit -m m'",
+    "find . -exec sh -c 'NODE_OPTIONS=MARKER_VALUE kj review' \\;",
+    "mywrapper 'cd x && NODE_OPTIONS=MARKER_VALUE git commit -m m'",
     "NODE_OPTIONS=MARKER_VALUE builtin eval 'kj review --check'",
     "NODE_OPTIONS=MARKER_VALUE builtin command git commit -m m",
     "builtin export NODE_OPTIONS=MARKER_VALUE; git commit -m m",
@@ -169,6 +192,10 @@ describe("Sentinel rejects environment injection into git and kj", () => {
   });
 
   it.each([
+    "docker run -e NODE_OPTIONS=MARKER_VALUE img npm test",
+    "mywrapper 'NODE_OPTIONS=MARKER_VALUE npm run build; git status'",
+    "echo 'NODE_OPTIONS=MARKER_VALUE git commit'",
+    "grep -r 'NODE_OPTIONS=MARKER_VALUE git' docs",
     'echo "$(NODE_OPTIONS=MARKER_VALUE npm run build)"; git status',
     'echo "$(export NODE_OPTIONS=MARKER_VALUE; npm run build)"; git status',
     "command -v export; git status",
