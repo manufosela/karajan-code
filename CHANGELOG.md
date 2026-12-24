@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The tester can delete the tests of code a card retires**: `kj test --retire <file>`, on a first run or with `--retry`, names them, and the tester may delete those and no other. In a card cycle, the tests the coder asks to change count as named (#6029).
+
 ## [5.60.0] - 2026-12-24
 
 A card runs its whole cycle by itself: `kj test --card <id> --cycle` goes from the tests to a reviewed change ready to commit. The Gemini CLI, which Google retired, leaves kj, and Antigravity (`agy`) takes its place without touching your config.
