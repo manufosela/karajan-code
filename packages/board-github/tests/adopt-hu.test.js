@@ -53,3 +53,9 @@ describe("adoptHu", () => {
     await expect(adoptHu({ repo: REPO, number: 187, run })).rejects.toThrow(/does not exist/);
   });
 });
+
+
+it("adopts an issue with its manually written task type", async () => {
+  const { run } = fakeGh(answers(issue({ body: "Type: add-tests\n\n## Acceptance criteria\n- Tests pass" })));
+  expect(await adoptHu({ repo: REPO, number: 187, run })).toMatchObject({ short_id: "HU-187", task_type: "add-tests" });
+});

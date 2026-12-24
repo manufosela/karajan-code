@@ -20,6 +20,7 @@ A card runs its whole cycle by itself: `kj test --card <id> --cycle` goes from t
 - **`kj harden` no longer writes `.gemini/settings.json`**: agy reads `AGENTS.md` by itself. A file that exists stays as it is (#6020).
 - **The HU Board** checks agy and offers it for coder and reviewer. A config that says `gemini` still opens and saves (#6021).
 - **The docs** tell how to install and use agy (#6022).
+- **In a card cycle, the coder never decides a change in an existing test**: kj undoes the edit, keeps it as a patch and launches the tester, who reads it and decides. The coder can also ask for a change without editing. A test that already had changes before is never touched (#6026).
 - **`kj stage`**: the robots have more mechanical detail with fewer triangles, worn paint and smoother motion, and no emblems (#6019, #6037, #6045, #6053, #6059).
 
 ### Fixed
@@ -30,6 +31,7 @@ A card runs its whole cycle by itself: `kj test --card <id> --cycle` goes from t
 - **`kj test --retry` can prove that a corrected test fails** in a monorepo while only the tester's files changed (#6024).
 - **vitest tests written with `.resolves` or `.rejects`**: a failure in one of them now counts as a failed assertion (#6027).
 - **Workspace packages that use `node --test`** have their tests checked with that runner, also when the root uses vitest (#6060).
+- **`kj hu add --task-type` on a shared GitHub board**: the type was lost in silence, so a tests-only card could not take the `add-tests` path. The issue now keeps it in a `Type:` line, and `kj hu list --json` and `kj test` read it, also when written by hand. Any other value leaves the board readable: `kj test` says it and treats the card as one with no type (#6078).
 - **`kj worktree prune` keeps the branch of a card in progress**: a branch just cut from the base has no commits of its own, so prune took it for merged and deleted it. It now looks its card up on the board and keeps the branch, or the idle lane, saying why; it also keeps it when the board cannot be read (#6032).
 - **`kj test --task-file` on a first run**: its text now reaches the tester as a note after the card and its criteria. Before, it was ignored in silence without `--retry`. A file that cannot be read is refused before the tester starts (#6006).
 - **Bringing the base into a branch no longer sends the whole base to review**: with a merge of the base in progress, `kj review --staged` judges only what is added by hand over git's automatic merge, and only when the merged commits are in the remote base branch. That verdict counts only for that merge: the same diff staged without it, or a commit with other parents, needs its own review. Before, it asked for RAG queries on every file the base brought, and refused the merge when they did not fit in the review. In CI, `kj review --verify-pr` measures a merge commit the same way, from the commit itself, so one whose resolution touches no code passes with its `sonar n/a` (#6057).

@@ -29,7 +29,7 @@ import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cycleTest, rulingNote } from "../hu/card-cycle-steps.js";
-import { taskTypeOf } from "../hu/card-task-type.js";
+import { knownTaskType, taskTypeOf } from "../hu/card-task-type.js";
 import { forgetCardsClosedOnBoard, keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
 
 const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a file name is never interpolated
@@ -51,8 +51,8 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const card = await d.resolveCardContext({ projectDir, ref: flags.card || null });
   if (!/^[\w-]+$/.test(card?.huId ?? "")) return refuse(logger, `not a card id kj can name a file after: ${card?.huId}`);
   // HU-6014: only an add-tests card may record tests that already pass. Its type as kj next reads it (taskTypeOf): a board
-  // card's comes in its context, an external ref's from the plan that holds it.
-  const taskType = card.external ? await d.taskTypeOf(projectDir, card.huId) : card.task_type;
+  // card's comes in its context, an external ref's from the plan that holds it. HU-6078: a type kj does not know is said, read as none.
+  const taskType = card.external ? await d.taskTypeOf(projectDir, card.huId, { logger }) : knownTaskType(card.huId, card.task_type, logger);
   d.allowGreen = taskType === "add-tests";
   const drop = [...new Set([flags.drop ?? []].flat())]; // HU-5916: one path, or the several of a repeated --drop; HU-5986: each path counts once
   if (drop.length && !flags.retry) return refuse(logger, "--drop only works with --retry: it drops a contract file that moves to another card");

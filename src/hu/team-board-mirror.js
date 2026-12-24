@@ -8,6 +8,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import { plansDir, savePlan } from "../plan/plan-store.js";
 import { boardKey } from "./board-key.js";
+import { TASK_TYPES } from "./task-types.js";
 
 // KJC-BUG-0397: the board reads plan-*.json only and groups a plan by its projectDir;
 // the mirror was plan_github-board.json with no projectDir, so it was never shown.
@@ -28,6 +29,8 @@ export async function writeTeamMirror(projectDir, rows, { repo, key = boardKey({
       // KJC-BUG-0443: the tracker card it replicates too, so the gates find it by that reference.
       claimed_by: r.claimed_by ?? null, created_by: key.name, external_ref: [key.refOf(r), r.ref].filter(Boolean).join(" · "),
       acceptance_criteria: [], acceptance_tests: [], createdAt: now, updatedAt: now,
+      // HU-6078: a board's Type: line is free text; the plan keeps only a type kj knows, kj test says any other.
+      ...(TASK_TYPES.includes(r.task_type) ? { task_type: r.task_type } : {}),
       // HU-3533: the tier the manager keeps, as the complexity the coder routing reads.
       ...(r.tier ? { complexity: { tier: r.tier.level, reason: r.tier.reason ?? null } } : {}),
     })),

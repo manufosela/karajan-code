@@ -8,6 +8,12 @@ Since 1.1.0 it keeps each story's tier (story-contract's `tier` capability): a
 `Tier: <level> - <reason>` line in the body. The label wins: when someone changes it, the
 reason in the body no longer applies and the story is listed with `reason: null`.
 
+It also keeps each story's task type (story-contract's `taskType` capability): a `Type: <type>`
+line in the body, one of `sw`, `infra`, `doc`, `add-tests` or `refactor` when the manager writes it.
+Anyone can write that line by hand: `list()` gives back what it says, trimmed, as `task_type`, or
+`null` without one, and never refuses a value: where kj uses the type, it names a value it does not
+know and treats the story as one with no type.
+
 ## What it needs
 - The `gh` CLI, authenticated (`gh auth login`): it holds the login, so the manager asks for no credentials.
 - The repo as `owner/repo`.

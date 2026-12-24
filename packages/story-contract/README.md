@@ -22,6 +22,12 @@ tier, how much model it needs, judged when the story is planned. `create` receiv
 `list()` gives it back, or `null` when the story has none. `normalizeTier(tier)` checks and
 shapes it. kj code reads it to run each story with the coder model it was planned for.
 
+Optional capability `taskType` (absent means `false`): the manager keeps each story's task type.
+`create` receives `taskType`, one of `sw`, `infra`, `doc`, `add-tests` or `refactor`, and `list()`
+gives it back as `task_type`, as the board holds it, or `null` when the story has none. A person may
+write any text there: kj reads a value it does not know as no type, and says so. kj test reads it so
+that an `add-tests` story can record tests that already pass.
+
 The package also exports the errors a manager raises: `BoardOfflineError`,
 `BoardRejectedError`, `HuClaimedError`, `isOffline` and `isRefusal`.
 
