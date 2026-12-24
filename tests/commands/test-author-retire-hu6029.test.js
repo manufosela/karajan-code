@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
 import { registerPipeline } from "../../src/cli/register-pipeline.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
+import { saveVerdict } from "../../src/review/verdict-store.js";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
@@ -85,5 +86,23 @@ describe("HU-6029 tester retirements", () => {
   it("accepts a declared fixture retired with its test", async () => {
     const result = await run(deps(() => { remove(OLD, FIXTURE); put(NEW, BODY); }), { retire: [OLD, FIXTURE] });
     expect(result.ok).toBe(true); expect(readContract().retired).toEqual(expect.arrayContaining([OLD, FIXTURE]));
+  });
+  it.each([false, true])("sends retired-file findings to the tester on retry (mixed: %s)", async (mixed) => {
+    seedRetry([OLD]); remove(OLD); git("add", "-A");
+    const issues = [{ id: "R-1", severity: "high", file: OLD, line: 1, description: "MARKER_RETIRED_FINDING" }];
+    if (mixed) issues.push({ id: "R-2", severity: "high", file: NEW, line: 1, description: "MARKER_LIVE_FINDING" }, { id: "R-3", severity: "high", file: "src/feature.js", line: 1, description: "MARKER_CODE_FINDING" });
+    await saveVerdict(dir, git("diff", "--cached"), { verdict: "rejected", reviewer: "codex", issues, unanchored: [] });
+    const prompts = []; const d = deps(() => put(NEW, `${BODY}// MARKER_RETRY\n`));
+    d.createAgent.mockReturnValue({ runTask: vi.fn(async ({ prompt }) => { prompts.push(prompt); put(NEW, `${BODY}// MARKER_RETRY\n`); return { ok: true, provider: "agy" }; }) });
+    const result = await run(d, { retry: true });
+    expect(result.ok).toBe(true);
+    expect(prompts[0]).toContain("MARKER_RETIRED_FINDING");
+    if (mixed) { expect(prompts[0]).toContain("MARKER_LIVE_FINDING"); expect(prompts[0]).not.toContain("MARKER_CODE_FINDING"); }
+  });
+  it("rejects --drop of a retired path before starting the tester", async () => {
+    const taskFile = seedRetry([OLD]); remove(OLD);
+    const d = deps(() => {}); const result = await run(d, { retry: true, taskFile, drop: [OLD] });
+    expect(result.ok).toBe(false); expect(result.error).toContain(OLD); expect(result.error).toContain("--drop");
+    expect(d.createAgent).not.toHaveBeenCalled();
   });
 });

@@ -132,7 +132,7 @@ async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null
   const gap = gapSection(readGap(projectDir, cardId)); // HU-5953: exports no test names are findings of their own
   const withExtra = (text) => [text, gap, instruction].filter(Boolean).join("\n\n");
   if (taskFile || note) return { contract, findings: withExtra(taskFile ? fs.readFileSync(taskFile, "utf8") : note) }; // HU-5923: an explicit --task-file wins over Solomon's ruling
-  const review = await rejectedReview({ projectDir, files: recorded }).catch((err) => ({ count: 0, error: err.message }));
+  const review = await rejectedReview({ projectDir, files: [...recorded, ...(contract.retired ?? [])] }).catch((err) => ({ count: 0, error: err.message }));
   if (review.count) return { contract, findings: withExtra(review.section) };
   if (gap || (instruction && !whole)) return { contract, findings: withExtra(null) }; // the drop alone says enough only when some files stay
   if (whole) return { error: "--drop names every file of the tester's contract and nothing says what to write instead: pass a --task-file with what the new tests must cover" };

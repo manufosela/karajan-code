@@ -1,9 +1,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { deriveCardState } from "../../src/hu/card-flow.js";
 import { contractDrift } from "../../src/test/contract.js";
+import { stageByName } from "../../src/hu/card-cycle.js";
+import { cycleCode, cycleTest } from "../../src/hu/card-cycle-steps.js";
+import { savePlan } from "../../src/plan/plan-store.js";
+import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
 let dir;
 const OLD = "tests/old.test.js";
@@ -20,4 +25,45 @@ it("reports a retired file recreated after recording as contract drift", () => {
   expect(contractDrift(dir, contract)).toEqual([]);
   fs.mkdirSync(path.join(dir, "tests")); fs.writeFileSync(path.join(dir, OLD), "MARKER_RECREATED");
   expect(contractDrift(dir, contract)).toEqual([OLD]);
+});
+
+it("stages other named files when a retired deletion is already staged, but rejects a nonexistent name", () => {
+  const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
+  git("init", "-q"); fs.mkdirSync(path.join(dir, "tests")); fs.writeFileSync(path.join(dir, OLD), "MARKER_OLD");
+  git("add", OLD); git("commit", "-qm", "base"); fs.rmSync(path.join(dir, OLD)); git("add", OLD);
+  fs.writeFileSync(path.join(dir, "tests/new.test.js"), "MARKER_NEW");
+  stageByName(dir, [OLD, "tests/new.test.js"]);
+  expect(git("diff", "--cached", "--name-only")).toContain("tests/new.test.js");
+  expect(git("diff", "--cached", "--name-status")).toContain(`D\t${OLD}`);
+  expect(() => stageByName(dir, ["tests/missing.test.js"])).toThrow();
+});
+
+it.each(["coder", "tester", "add-tests"])("continues from %s to review with an already-staged retirement", async (step) => {
+  const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
+  const put = (file, body) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), body); };
+  const previousPlans = process.env.KJ_PLANS_DIR; const previousExit = process.exitCode;
+  const plans = fs.mkdtempSync(path.join(os.tmpdir(), "kj-retired-plans-")); process.env.KJ_PLANS_DIR = plans;
+  try {
+    git("init", "-q", "-b", "main"); put(".gitignore", ".karajan/\n"); put(OLD, "MARKER_OLD\n"); put("src/feature.js", "MARKER_BASE\n");
+    git("add", "-A"); git("commit", "-qm", "base"); git("checkout", "-qb", "feat/HU-6029");
+    await savePlan(dir, { planId: "p-6029", version: 2, hus: [{ id: "hu_6029", short_id: "HU-6029", title: "MARKER_CARD", status: "running", task_type: step === "add-tests" ? "add-tests" : "sw", acceptance_criteria: ["Given MARKER_AC"] }] });
+    fs.rmSync(path.join(dir, OLD)); git("add", OLD);
+    const files = [{ path: "tests/new.test.js", sha256: "unused" }];
+    put("tests/new.test.js", "MARKER_NEW\n");
+    put(".karajan/harness/test-contract/HU-6029.json", JSON.stringify({ card: "HU-6029", red: "verified", files, retired: [OLD] }));
+    if (step === "tester") { put("src/feature.js", "MARKER_CHANGED\n"); git("add", "src/feature.js"); }
+    const launch = vi.fn(async () => ({ ok: true }));
+    const options = { config: { projectDir: dir, coder: "claude", roles: { coder: { provider: "claude" }, solomon: { provider: "gemini" } } }, flags: { card: "HU-6029", base: "main" }, deps: { launch } };
+    const result = step === "coder"
+      ? await cycleCode({ ...options, run: async () => { put("src/feature.js", "MARKER_CHANGED\n"); return { ok: true }; } })
+      : await cycleTest({ ...options, run: async () => ({ ok: true, red: step === "add-tests" ? "green" : "verified", files, retired: [OLD] }) });
+    expect(result.cycle.stop).toBeUndefined();
+    const spec = launch.mock.calls[0]?.[0]; expect(typeof spec === "string" ? spec : spec?.command).toBe("kj review --staged --cycle");
+    expect(git("diff", "--cached", "--name-only")).toContain("tests/new.test.js");
+    expect(git("diff", "--cached", "--name-status")).toContain(`D\t${OLD}`);
+    if (step !== "add-tests") expect(git("diff", "--cached", "--name-only")).toContain("src/feature.js");
+  } finally {
+    process.exitCode = previousExit; if (previousPlans === undefined) delete process.env.KJ_PLANS_DIR; else process.env.KJ_PLANS_DIR = previousPlans;
+    fs.rmSync(plans, { recursive: true, force: true });
+  }
 });

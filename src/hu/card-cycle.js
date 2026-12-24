@@ -76,9 +76,11 @@ const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.s
 /** The state a hop leaves: the tree, the index and Solomon's last ruling in the chain, which is new input for the next step even over the same tree. */
 const fingerprintOf = (projectDir, hops) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), lastRuling(hops)]));
 
-/** Stages the paths by name, literally (no glob), never all at once. */
+/** Stages the paths by name, literally (no glob), never all at once. A deletion already staged has nothing left to add; any other missing path still fails. */
 export function stageByName(projectDir, paths) {
-  if (paths.length) execFileSync("git", ["--literal-pathspecs", "add", "--", ...paths], { cwd: projectDir, stdio: "pipe" });
+  const deleted = new Set(git(projectDir, "diff", "--cached", "--name-only", "--diff-filter=D", "-z").split("\0").filter(Boolean));
+  const todo = paths.filter((p) => !(deleted.has(p) && !fs.existsSync(join(projectDir, p))));
+  if (todo.length) execFileSync("git", ["--literal-pathspecs", "add", "--", ...todo], { cwd: projectDir, stdio: "pipe" });
 }
 
 /** The tester's files of the card, as kj recorded them (none without a contract). */
