@@ -47,7 +47,7 @@ describe('a rigged robot in one mesh', () => {
 
   it('keeps every triangle Blender wrote, still posed by the same bones', () => {
     const [body] = meshesOf(createRiggedRobot(template, conductor).root).filter((m) => m.isSkinnedMesh);
-    const triangles = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+    const triangles = (g) => (g.index ? Math.min(g.index.count - g.drawRange.start, g.drawRange.count) : g.attributes.position.count) / 3;
     const written = [...authored.values()].reduce((sum, m) => sum + triangles(m.geometry), 0);
     expect(triangles(body.geometry)).toBe(written);
     expect(body.skeleton.bones.map((b) => b.name)).toEqual(expect.arrayContaining(['hover', 'head', 'eyes', 'armRHand']));
