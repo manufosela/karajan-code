@@ -299,7 +299,7 @@ async function askSolomon({ solomon, runConfig: startConfig, sameAi: startMark =
  * which opens the gate for that diff; any other ruling keeps the rejection, with the arbitration on it.
  * HU-5497: so does an approval of a diff Solomon did not read (not kept): its arbitration restarts the loop.
  */
-function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read }) {
+function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read, sameAi }) {
   if (arbitration.ruling !== "approve" || !read) return { ...verdict, arbitration };
   if (remaining.length > 0) return { ...verdict, issues: remaining, arbitration };
   // KJC-BUG-0183: the arbiter judges the reviewer's objections, not the evidence bound to the diff (sonar, rag
@@ -311,7 +311,7 @@ function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, rea
   // HU-5492: the branch travels with the ruling, so it resets the branch's rejection count.
   return {
     verdict: "approved", reviewer: `solomon:${solomon}`, host: hostAgent || null, branch: verdict.branch,
-    issues: [], summary, arbitration, ...evidence, ...bound,
+    issues: [], summary, arbitration, ...(sameAi ? { same_ai: sameAi } : {}), ...evidence, ...bound,
   };
 }
 
@@ -327,9 +327,10 @@ async function recordRuling({ projectDir, dispute, parsed, all, disputed, findin
     originalVerdict: { reviewer: verdict.reviewer, issues: verdict.issues, unanchored: verdict.unanchored },
   };
   const remaining = parsed.ruling === "approve" && read ? all.filter((issue) => !disputed.includes(issue)) : all;
-  const record = await saveVerdictAt(projectDir, hash, rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read }));
+  const record = await saveVerdictAt(projectDir, hash, rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read, sameAi }));
   return {
     ruling: parsed.ruling, reasoning: arbitration.reasoning, approach: parsed.approach, recommendation: parsed.recommendation, solomon, record,
+    ...(sameAi ? { same_ai: sameAi } : {}),
     remaining: remaining.map((issue) => issue.id),
   };
 }
