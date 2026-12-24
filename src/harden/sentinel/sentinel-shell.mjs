@@ -677,6 +677,13 @@ const runsThrough = (words, sets) => {
   return { runs: null };
 };
 
+/** Whether a word of the command holds a substitution ($(, `, <(, >() that runs git or kj, even inside quotes. */
+const substitutesGoverned = (words) => words.some((word) => [...word.matchAll(/\$\(|<\(|>\(|`/g)].some((m) => {
+  const from = m.index + m[0].length;
+  const end = word.lastIndexOf(m[0] === "`" ? "`" : ")"); // The real close is never after the last one.
+  return namesGoverned([end < from ? word.slice(from) : word.slice(from, end)]);
+}));
+
 /** One simple command: the names it leaves set in the shell, the names set for the command it runs, and that command or string. */
 const readCommand = (allWords) => {
   const words = withoutRedirections(allWords);
@@ -715,7 +722,7 @@ const scan = (cmd, outer, judge, depth) => {
     for (const name of persists) judge.shell.add(name);
     const env = [...outer, ...local];
     if (payload !== undefined && depth < MAX_DEPTH) { scan(payload, env, nestedJudge(judge, runs), depth + 1); continue; }
-    if (payload === undefined && !judge.governs(runs)) continue;
+    if (payload === undefined && !judge.governs(runs) && !substitutesGoverned(words)) continue;
     for (const name of [...judge.shell, ...env]) if (INJECTED_VARIABLES.has(name)) judge.found.add(name);
   }
 };

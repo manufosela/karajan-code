@@ -124,8 +124,25 @@ describe("Sentinel rejects environment injection into git and kj", () => {
     "NODE_OPTIONS=MARKER_VALUE echo git status",
     "NODE_OPTIONS=MARKER_VALUE grep git package.json",
     "export NODE_OPTIONS=MARKER_VALUE; echo kj",
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(date) git"',
+    'echo "$(git status)"',
   ])("allows unrelated commands with a scoped assignment: %s", (command) => {
     expect(check(command).status).toBe(0);
+  });
+
+  it.each([
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(kj review --check)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(printf \')\'; kj review --check)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "`kj review --check`"',
+    'export NODE_OPTIONS=MARKER_VALUE; X="$(git commit -m m)"',
+    'export NODE_OPTIONS=MARKER_VALUE; X="$(git commit -m m)" npm test',
+    "export NODE_OPTIONS=MARKER_VALUE; cat <(git commit -m m)",
+    'export NODE_OPTIONS=MARKER_VALUE; echo x > "$(kj review --check)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "a $(cat "$(git commit -m m)")"',
+  ])("refuses injection in command substitutions: %s", (command) => {
+    const result = check(command);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("NODE_OPTIONS");
   });
 
   it.each([
