@@ -27,7 +27,7 @@ const CARD = "HU-6026";
 const SRC = "src/feature.js";
 const CONTRACT = "tests/card.test.js";
 const EXISTING = "tests/existing.test.js";
-const BASE_TEST = "import { expect, it } from 'vitest';\nit('MARKER_EXISTING', () => { expect(1).toBe(1); expect(2).toBe(2); });\n";
+const BASE_TEST = "import { expect, it } from 'vitest';\nit('MARKER_EXISTING', () => {\n  expect(1).toBe(1);\n  expect(2).toBe(2);\n});\n";
 const CONTRACT_TEST = "import { expect, it } from 'vitest';\nit('MARKER_CONTRACT', () => { expect(false).toBe(true); });\n";
 const SOURCE = "export const MARKER_VALUE = 'BASE';\n";
 const CHANGED_SOURCE = "export const MARKER_VALUE = 'CHANGED';\n";
@@ -306,6 +306,39 @@ describe("HU-6026: coder test changes go to the tester", () => {
     await codeCommand({ task: null, config: config(), logger, flags: { card: CARD }, deps: { launch } });
     expect(read(EXISTING)).toBe(edited);
     expect(read(SRC)).toBe(CHANGED_SOURCE);
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it.each(["removes an assertion", "deletes the test"])("hands off when the real cycle coder %s", async (change) => {
+    const original = BASE_TEST;
+    process.exitCode = 0;
+    createAgent.mockImplementation(() => ({ runTask: vi.fn(async () => {
+      put(SRC, CHANGED_SOURCE);
+      if (change === "deletes the test") fs.unlinkSync(path.join(dir, EXISTING));
+      else put(EXISTING, original.replace("  expect(2).toBe(2);\n", ""));
+      return { ok: true, exitCode: 0, output: "MARKER_CODER_REASON", provider: "claude" };
+    }) }));
+    const launch = vi.fn(async () => ({ ok: true }));
+    await codeCommand({ task: null, config: config(), logger, flags: { card: CARD, cycle: true }, deps: { launch } });
+    expect(launch.mock.calls[0]?.[0].command).toBe(`kj test --card ${CARD} --retry --cycle`);
+    expect(read(EXISTING)).toBe(original);
+    expect(read(SRC)).toBe(CHANGED_SOURCE);
+  });
+
+  it.each(["removes an assertion", "deletes the test"])("rejects when the non-cycle coder %s", async (change) => {
+    const original = BASE_TEST;
+    process.exitCode = 0;
+    createAgent.mockImplementation(() => ({ runTask: vi.fn(async () => {
+      put(SRC, CHANGED_SOURCE);
+      if (change === "deletes the test") fs.unlinkSync(path.join(dir, EXISTING));
+      else put(EXISTING, original.replace("  expect(2).toBe(2);\n", ""));
+      return { ok: true, exitCode: 0, output: "MARKER_CODER_REASON", provider: "claude" };
+    }) }));
+    const launch = vi.fn(async () => ({ ok: true }));
+    const result = await codeCommand({ task: null, config: config(), logger, flags: { card: CARD }, deps: { launch } });
+    expect(result.ok).toBe(false);
+    expect(logger.error.mock.calls.flat().join("\n")).toContain("it weakened an existing test");
+    expect(process.exitCode).toBe(1);
     expect(launch).not.toHaveBeenCalled();
   });
 });
