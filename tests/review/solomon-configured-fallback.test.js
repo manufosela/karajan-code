@@ -3,6 +3,7 @@
 // that are the brain (host) or any reviewer of the loop with a warning naming them, fails with arbiterFailure
 // on non-quota errors or when no usable backup remains, and changes nothing without a configured backup.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,7 +18,7 @@ import { AccountsExhaustedError } from "../../src/accounts/exhausted.js";
 import { MAX_CHAIN_LINKS } from "../../src/brain/role-fallback-chain.js";
 import { solomonCommand } from "../../src/commands/review-gate.js";
 import { defaultCommandRunner } from "../../src/infrastructure/command-runner.js";
-import { runSolomonArbitration } from "../../src/review/solomon-arbitration.js";
+import { arbitrateTestDispute, runSolomonArbitration } from "../../src/review/solomon-arbitration.js";
 import { checkVerdict, diffHash, loadVerdict, saveVerdict } from "../../src/review/verdict-store.js";
 import { withKarajanHome } from "../../src/utils/paths.js";
 import { createNoopLogger } from "../_fixtures/loggers.js";
@@ -67,7 +68,112 @@ function makeHarness({ agents, available, hostAgent = "claude", config }) {
   };
 }
 
+function prepareDisputedTest() {
+  const target = "tests/feature.test.js";
+  const body = "MARKER_TEST_CONTENT\n";
+  fs.mkdirSync(path.join(dir, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(dir, target), body);
+  const contractDir = path.join(dir, ".karajan/harness/test-contract");
+  fs.mkdirSync(contractDir, { recursive: true });
+  fs.writeFileSync(path.join(contractDir, "HU-5945.json"), JSON.stringify({ card: "HU-5945", files: [{ path: target, sha256: createHash("sha256").update(body).digest("hex") }] }));
+  return target;
+}
+
 describe("solomon configured fallback on quota exhaustion (HU-5675)", () => {
+  it.each(["review", "test dispute"])("skips an uninstalled first backup for a %s", async (kind) => {
+    const target = prepareDisputedTest();
+    const calls = [];
+    const config = makeConfig({ provider: "agy", fallback: chainOf([{ provider: "opencode" }, { provider: "codex" }]) });
+    const args = {
+      config, logger, projectDir: dir, hostAgent: "claude",
+      detectAgents: async () => ["claude", "codex"].map((name) => ({ name, available: true })),
+      createAgentFn: (provider) => ({ reviewTask: async () => { calls.push(provider); return { ok: true, output: JSON.stringify({ ruling: "reject", reasoning: "MARKER_RULING" }) }; } }),
+    };
+    const run = () => kind === "review"
+      ? runSolomonArbitration({ ...args, diff: DIFF, position: "MARKER_POSITION" })
+      : arbitrateTestDispute({ ...args, card: { huId: "HU-5945" }, dispute: { target, position: "MARKER_POSITION", by: "codex" } });
+    const result = await run().catch((error) => error);
+    expect(result).toMatchObject({ ruling: "reject", solomon: "codex", reasoning: "MARKER_RULING" });
+    expect(calls).toEqual(["codex"]);
+  });
+
+  it.each(["review", "test dispute"])("refuses a %s when no declared arbiter or backup is installed", async (kind) => {
+    const target = prepareDisputedTest();
+    const calls = [];
+    const config = makeConfig({ provider: "agy", fallback: chainOf([{ provider: "opencode" }, { provider: "kimi" }]) });
+    const args = {
+      config, logger, projectDir: dir, hostAgent: "claude",
+      detectAgents: async () => ["claude", "codex"].map((name) => ({ name, available: true })),
+      createAgentFn: (provider) => { calls.push(provider); return rulingAgent(); },
+    };
+    const run = () => kind === "review"
+      ? runSolomonArbitration({ ...args, diff: DIFF, position: "MARKER_POSITION" })
+      : arbitrateTestDispute({ ...args, card: { huId: "HU-5945" }, dispute: { target, position: "MARKER_POSITION", by: "codex" } });
+    await expect(run()).rejects.toThrow(/third AI/i);
+    expect(calls).toEqual([]);
+  });
+
+  it("asks each available backup once when the declared arbiter is unavailable for a review", async () => {
+    const calls = [];
+    const agents = Object.fromEntries(["claude", "codex"].map((provider) => [provider, {
+      reviewTask: vi.fn(async () => { calls.push(provider); return provider === "claude" ? { ok: false, error: QUOTA_ERROR } : { ok: true, output: JSON.stringify({ ruling: "approve", reasoning: "MARKER_REVIEW_RULING" }) }; }),
+    }]));
+    const fallback = chainOf([{ provider: "claude" }, { provider: "codex" }]);
+    const harness = makeHarness({ agents, available: ["claude", "codex"], config: makeConfig({ fallback }) });
+    await harness.run().catch(() => {});
+    expect(calls).toEqual(["claude", "codex"]);
+  });
+
+  it("asks each available backup once when the declared arbiter is unavailable for a test dispute", async () => {
+    const target = "tests/feature.test.js";
+    const body = "MARKER_TEST_CONTENT\n";
+    fs.mkdirSync(path.join(dir, "tests"), { recursive: true });
+    fs.writeFileSync(path.join(dir, target), body);
+    const contractDir = path.join(dir, ".karajan/harness/test-contract");
+    fs.mkdirSync(contractDir, { recursive: true });
+    fs.writeFileSync(path.join(contractDir, "HU-5945.json"), JSON.stringify({ card: "HU-5945", files: [{ path: target, sha256: createHash("sha256").update(body).digest("hex") }] }));
+    const calls = [];
+    const fallback = chainOf([{ provider: "claude" }, { provider: "codex" }]);
+    await arbitrateTestDispute({
+      config: makeConfig({ fallback }), logger, projectDir: dir, card: { huId: "HU-5945" }, hostAgent: "claude",
+      dispute: { target, position: "MARKER_POSITION", by: "codex" },
+      detectAgents: async () => ["claude", "codex"].map((name) => ({ name, available: true })),
+      createAgentFn: (provider) => ({ reviewTask: async () => { calls.push(provider); return provider === "claude" ? { ok: false, error: QUOTA_ERROR } : { ok: true, output: JSON.stringify({ ruling: "reject", reasoning: "MARKER_TEST_RULING" }) }; } }),
+    }).catch(() => {});
+    expect(calls).toEqual(["claude", "codex"]);
+  });
+
+  it("runs the configured reviewer first with its model and marks its ruling", async () => {
+    const agents = { codex: rulingAgent(), claude: rulingAgent() };
+    const config = makeConfig({ provider: "codex", model: "MARKER_CODEX_MODEL", fallback: { provider: "claude", model: "MARKER_CLAUDE_MODEL" } });
+    const harness = makeHarness({ agents, available: ["claude", "codex"], config });
+    const result = await harness.run().catch((error) => error);
+    const stored = await loadVerdict(dir, diffHash(DIFF));
+    expect(result).toMatchObject({ ruling: "approve", solomon: "codex", record: { arbitration: { same_ai: expect.stringMatching(/reviewer/i) } } });
+    expect(harness.calls).toEqual([["codex", "MARKER_CODEX_MODEL"]]);
+    expect(agents.claude.reviewTask).not.toHaveBeenCalled();
+    expect(warned(logger)).toMatch(/reviewer/i);
+    expect(warned(logger)).toMatch(/same AI/i);
+    expect(stored?.arbitration?.same_ai).toMatch(/reviewer/i);
+  });
+
+  it("runs the host backup only after the configured reviewer exhausts its quota", async () => {
+    const agents = { codex: failingAgent(QUOTA_ERROR), claude: rulingAgent() };
+    const config = makeConfig({ provider: "codex", model: "MARKER_CODEX_MODEL", fallback: { provider: "claude", model: "MARKER_CLAUDE_MODEL" } });
+    const harness = makeHarness({ agents, available: ["claude", "codex"], config });
+    const result = await harness.run().catch((error) => error);
+    expect(harness.calls).toEqual([["codex", "MARKER_CODEX_MODEL"], ["claude", "MARKER_CLAUDE_MODEL"]]);
+    expect(result).toMatchObject({ ruling: "approve", solomon: "claude", record: { arbitration: { same_ai: expect.stringMatching(/host/i) } } });
+    expect(warned(logger)).toMatch(/host/i);
+  });
+
+  it("refuses the configured reviewer without a backup when no third agent exists", async () => {
+    const agents = { codex: rulingAgent(), claude: rulingAgent() };
+    const harness = makeHarness({ agents, available: ["claude", "codex"], config: makeConfig({ provider: "codex" }) });
+    await expect(harness.run()).rejects.toThrow();
+    expect(agents.codex.reviewTask).not.toHaveBeenCalled();
+    expect(agents.claude.reviewTask).not.toHaveBeenCalled();
+  });
   it("does not mark an independent arbiter when single-agent mode is left in the config", async () => {
     const agent = rulingAgent();
     const config = { ...makeConfig(), panel: { single_agent: true } };

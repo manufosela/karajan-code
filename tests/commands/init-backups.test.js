@@ -2,6 +2,8 @@
 // does for the coder, never proposing the coder's agent for the tester or the reviewer,
 // nor the host or reviewer for Solomon.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getDefaultModelTiers } from "../../src/utils/model-selector.js";
+import { resolveRole, resolveTester } from "../../src/config/role-resolver.js";
 
 vi.mock("../../src/config.js", async (orig) => ({
   ...(await orig()),
@@ -71,7 +73,7 @@ function buildWizard(answers) {
     if (/language/i.test(question)) return "en";
     return "__default__";
   });
-  const confirm = vi.fn(async (q) => /advanced agent routing|fallback|backup/i.test(q));
+  const confirm = vi.fn(async (q) => /proposal/i.test(q) ? !answers.custom : /advanced agent routing|fallback|backup/i.test(q));
   const input = vi.fn(async (q, def = "") => (/hour|wait/i.test(q) ? String(answers.maxHours ?? "12") : def));
   return { wizard: { select, confirm, input, ask: vi.fn(async () => ""), close: vi.fn() }, selectCalls };
 }
@@ -103,125 +105,129 @@ describe("kj init backup offers for tester, reviewer and Solomon (HU-5688)", () 
     }
   });
 
-  async function runInit({ agents, hostEnv = {}, roles = {}, answers }) {
+  async function runInit({ agents, hostEnv = {}, roles = {}, panel, answers }) {
     Object.assign(process.env, hostEnv);
     detectAvailableAgents.mockResolvedValue(agentList(...agents));
-    loadConfig.mockImplementation(async () => ({ config: blankConfig(roles), exists: false }));
+    loadConfig.mockImplementation(async () => ({ config: { ...blankConfig(roles), ...(panel ? { panel } : {}) }, exists: Boolean(panel) }));
     const { wizard, selectCalls } = buildWizard(answers);
     createWizard.mockReturnValue(wizard);
-    await initCommand({ logger, flags: SKIP_FLAGS });
-    return { selectCalls, written: writeConfig.mock.calls.at(-1)?.[1] };
+    const error = await initCommand({ logger, flags: SKIP_FLAGS }).catch((e) => e);
+    return { selectCalls, wizard, written: writeConfig.mock.calls.at(-1)?.[1], error };
   }
 
-  it("offers backups for coder, reviewer, tester and Solomon, persists them, and excludes disallowed agents", async () => {
-    const { selectCalls, written } = await runInit({
-      agents: ["claude", "codex", "qwen", "opencode", "agy"],
-      hostEnv: { CLAUDECODE: "1" },
-      answers: {
-        coder: "claude", reviewer: "codex", tester: "agy", solomon: "agy", maxHours: 6,
-        fallbacks: { coder: "codex", reviewer: "opencode", tester: "qwen", solomon: "opencode" },
-      },
-    });
-    const coderOpts = proposedProviders(selectCalls, "coder");
-    const reviewerOpts = proposedProviders(selectCalls, "reviewer");
-    const testerOpts = proposedProviders(selectCalls, "tester");
-    const solomonOpts = proposedProviders(selectCalls, "solomon");
-
-    expect(coderOpts).not.toContain("claude");
-    expect(coderOpts).toContain("codex");
-    expect(reviewerOpts).not.toContain("codex");
-    expect(reviewerOpts).not.toContain("claude");
-    expect(reviewerOpts).toContain("opencode");
-    expect(testerOpts).not.toContain("agy");
-    expect(testerOpts).not.toContain("claude");
-    expect(testerOpts).toContain("qwen");
-    expect(solomonOpts).not.toContain("agy");
-    expect(solomonOpts).not.toContain("claude");
-    expect(solomonOpts).not.toContain("codex");
-    expect(solomonOpts).toContain("opencode");
-    expect(written.roles.coder.fallback).toEqual({ provider: "codex", max_wait_hours: 6 });
-    expect(written.roles.reviewer.fallback).toEqual({ provider: "opencode", max_wait_hours: 6 });
-    expect(written.roles.tester.fallback).toEqual({ provider: "qwen", max_wait_hours: 6 });
-    expect(written.roles.solomon.fallback).toEqual({ provider: "opencode", max_wait_hours: 6 });
-  });
-
-  it("excludes the detected host (distinct from coder) and reviewer when offering Solomon's backup", async () => {
-    const { selectCalls, written } = await runInit({
-      agents: ["claude", "codex", "qwen", "opencode", "agy"],
-      hostEnv: { OPENCODE: "1" },
-      answers: {
-        coder: "claude", reviewer: "codex", tester: "agy", solomon: "agy",
-        fallbacks: { coder: "codex", reviewer: "opencode", tester: "opencode", solomon: "opencode" },
-      },
-    });
-    const solomonOpts = proposedProviders(selectCalls, "solomon");
-    const testerOpts = proposedProviders(selectCalls, "tester");
-    const reviewerOpts = proposedProviders(selectCalls, "reviewer");
-
-    expect(solomonOpts).not.toContain("opencode");
-    expect(solomonOpts).not.toContain("codex");
-    expect(solomonOpts).not.toContain("agy");
-    expect(solomonOpts).toContain("qwen");
-    expect(testerOpts).not.toContain("claude");
-    expect(reviewerOpts).not.toContain("claude");
-    expect(written.roles.solomon.fallback).toEqual({ provider: "opencode", max_wait_hours: 12 });
-  });
-
-  it("still offers a backup for tester (never proposing coder or Solomon) when tester inherits Solomon's agent", async () => {
-    const { selectCalls, written } = await runInit({
-      agents: ["claude", "codex", "opencode", "agy"],
-      hostEnv: { CLAUDECODE: "1" },
-      answers: {
-        coder: "claude", reviewer: "codex", tester: "__default__", solomon: "agy",
-        fallbacks: { coder: "codex", reviewer: "opencode", tester: "opencode", solomon: "opencode" },
-      },
-    });
-    const testerOpts = proposedProviders(selectCalls, "tester");
-
-    expect(testerOpts).not.toContain("claude");
-    expect(testerOpts).not.toContain("agy");
-    expect(testerOpts).toContain("opencode");
-    expect(written.roles.tester.fallback).toEqual({ provider: "opencode", max_wait_hours: 12 });
-  });
-
-  it("never proposes disallowed agents even when only two agents are installed", async () => {
-    const { selectCalls } = await runInit({
-      agents: ["claude", "codex"],
-      hostEnv: { CLAUDECODE: "1" },
-      answers: { coder: "claude", reviewer: "codex", tester: "__default__", solomon: "__default__", fallbacks: { coder: "codex" } },
-    });
-    const coderOpts = proposedProviders(selectCalls, "coder");
-    const reviewerOpts = proposedProviders(selectCalls, "reviewer");
-    const testerOpts = proposedProviders(selectCalls, "tester");
-    const solomonOpts = proposedProviders(selectCalls, "solomon");
-
-    expect(coderOpts).toEqual(["codex"]);
-    expect(reviewerOpts).not.toContain("claude");
-    expect(reviewerOpts).not.toContain("codex");
-    expect(testerOpts).not.toContain("claude");
-    expect(solomonOpts).not.toContain("claude");
-    expect(solomonOpts).not.toContain("codex");
-  });
-
-  it("clears existing fallbacks for reviewer, tester and Solomon when the user declines each backup", async () => {
+  it("accepts one default proposal covering every role, even without advanced routing", async () => {
     const { written } = await runInit({
-      agents: ["claude", "codex", "qwen", "opencode", "agy"],
-      hostEnv: { CLAUDECODE: "1" },
-      roles: {
-        coder: { provider: null, fallback: { provider: "codex", max_wait_hours: 12 } },
-        reviewer: { provider: null, fallback: { provider: "opencode", max_wait_hours: 12 } },
-        tester: { provider: null, fallback: { provider: "qwen", max_wait_hours: 12 } },
-        solomon: { provider: null, fallback: { provider: "opencode", max_wait_hours: 12 } },
-      },
-      answers: {
-        coder: "claude", reviewer: "codex", tester: "agy", solomon: "agy",
-        fallbacks: { coder: "__none__", reviewer: "__none__", tester: "__none__", solomon: "__none__" },
-      },
+      agents: ["claude", "codex", "agy", "opencode"],
+      answers: { coder: "claude", reviewer: "codex" },
     });
+    expect(["coder", "reviewer", "tester", "planner", "solomon"].map((role) => written.roles[role]?.fallback?.provider)).toEqual(
+      expect.arrayContaining([expect.any(String), expect.any(String), expect.any(String), expect.any(String), expect.any(String)]),
+    );
+    expect(written.panel?.single_agent).toBeUndefined();
+  });
 
-    expect(written.roles.coder.fallback).toBeUndefined();
-    expect(written.roles.reviewer.fallback).toBeUndefined();
-    expect(written.roles.tester.fallback).toBeUndefined();
-    expect(written.roles.solomon.fallback).toBeUndefined();
+  it.each([false, true])("saves the displayed primary agents after proposal or custom backups (custom: %s)", async (custom) => {
+    const fallbacks = { coder: "codex", reviewer: "opencode", planner: "codex", tester: "opencode", solomon: "opencode" };
+    const { written } = await runInit({
+      agents: ["claude", "codex", "agy", "opencode"], hostEnv: { CLAUDECODE: "1" },
+      answers: { custom, coder: "claude", reviewer: "codex", fallbacks },
+    });
+    const keys = ["coder", "reviewer", "planner", "tester", "solomon"];
+    const displayed = Object.fromEntries(logger.info.mock.calls.flat().map(String).flatMap((line) => {
+      const match = line.match(/\b(coder|reviewer|planner|tester|solomon):\s*(\w+)\s*→/i);
+      return match ? [[match[1].toLowerCase(), match[2]]] : [];
+    }));
+    expect(keys.map((key) => displayed[key])).toEqual(["claude", "codex", "claude", "agy", "agy"]);
+    expect(keys.map((key) => resolveRole(written, key).provider)).toEqual(keys.map((key) => displayed[key]));
+    expect(resolveTester(written)).toMatchObject({ provider: "agy" });
+    expect(written.roles.planner?.provider).toBeUndefined();
+  });
+
+  it("drops another agent's prefixed model without a provider in single-agent mode", async () => {
+    const { written } = await runInit({ agents: ["claude"], roles: { planner: { model: "codex/gpt-5.4" } }, answers: {} });
+    expect(written.roles.planner.model).toBeUndefined();
+    expect(resolveRole(written, "planner").provider).toBe("claude");
+  });
+
+  it("warns and records single-agent mode when only one agent is installed", async () => {
+    const { written } = await runInit({ agents: ["claude"], answers: {} });
+    expect(written.panel?.single_agent).toBe(true);
+    const warning = logger.warn.mock.calls.flat().join(" ");
+    expect(warning).toMatch(/claude/i);
+    expect(warning).toMatch(/writ|cod/i);
+    expect(warning).toMatch(/review/i);
+  });
+
+  it("removes unavailable providers and backups on a single-agent re-run", async () => {
+    const keys = ["coder", "reviewer", "planner", "tester", "solomon"];
+    const roles = Object.fromEntries(keys.map((key) => [key, { provider: "codex", fallback: { provider: "claude", model: "MARKER_OTHER_MODEL", fallback: { provider: "agy" } } }]));
+    const { written } = await runInit({ agents: ["claude"], roles, answers: {} });
+    expect(keys.map((key) => resolveRole(written, key).provider)).toEqual(keys.map(() => "claude"));
+    expect(keys.map((key) => written.roles[key]?.fallback)).toEqual(keys.map(() => undefined));
+  });
+
+  it("shows each proposed role and backup and identifies repeated agents before asking", async () => {
+    const { wizard, written } = await runInit({ agents: ["claude", "codex"], hostEnv: { CLAUDECODE: "1" }, answers: { coder: "claude", reviewer: "codex" } });
+    const { panelRoles } = await import("../../src/commands/init-panel.js");
+    const roles = await panelRoles(written, agentList("claude", "codex"), "claude");
+    const question = wizard.confirm.mock.calls.find(([q]) => /proposal/i.test(q))?.[0] ?? "";
+    const atQuestion = wizard.confirm.mock.invocationCallOrder.find((_, i) => /proposal/i.test(wizard.confirm.mock.calls[i][0]));
+    const before = [...logger.info.mock.calls.map((c, i) => [logger.info.mock.invocationCallOrder[i], c[0]]), ...logger.warn.mock.calls.map((c, i) => [logger.warn.mock.invocationCallOrder[i], c[0]])].filter(([order]) => order < atQuestion).map(([, message]) => message).join("\n") + `\n${question}`;
+    for (const { key, primary } of roles) {
+      const line = before.split("\n").find((text) => new RegExp(`\\b${key}\\b`, "i").test(text) && text.includes(written.roles[key].fallback.provider)) ?? "";
+      expect(line).toContain(written.roles[key].fallback.provider);
+      expect(line).toContain(primary);
+    }
+    expect(before).toMatch(/reviewer[^\n]*claude[^\n]*(?:coder|same AI|repeat)/i);
+    expect(before).not.toMatch(/independent AI per role/i);
+  });
+
+  it.each(["claude", "codex"])("chooses distinct coder and reviewer models for single-agent %s", async (agent) => {
+    const unknown = await runInit({ agents: ["opencode"], answers: {} });
+    expect(unknown.written.roles.coder.model).toBeUndefined();
+    expect(unknown.written.roles.reviewer.model).toBeUndefined();
+    const { written } = await runInit({ agents: [agent], answers: {} });
+    const models = getDefaultModelTiers()[agent];
+    expect(written.roles.coder.model).toBeUndefined();
+    expect(Object.values(models)).toContain(written.roles.reviewer.model);
+    expect(written.roles.reviewer.model).not.toBe(models.medium);
+  });
+
+  it("offers and saves each role's chosen backup and wait, never its own agent or no fallback", async () => {
+    const choices = { coder: "codex", reviewer: "opencode", planner: "codex", tester: "opencode", solomon: "opencode" };
+    const { selectCalls, written } = await runInit({ agents: ["claude", "codex", "agy", "opencode"], hostEnv: { CLAUDECODE: "1" }, answers: { custom: true, coder: "claude", reviewer: "codex", tester: "agy", solomon: "agy", maxHours: 6, fallbacks: choices } });
+    for (const [role, own] of Object.entries({ coder: "claude", reviewer: "codex", planner: "claude", tester: "agy", solomon: "agy" })) {
+      const prompt = selectCalls.find(({ question }) => /fallback|backup/i.test(question) && new RegExp(`\\b${role}\\b`, "i").test(question));
+      expect(prompt?.options.map((option) => option.value)).not.toContain(own);
+      expect(prompt?.options.map((option) => option.value)).not.toContain("__none__");
+      expect(written?.roles?.[role]?.fallback).toEqual({ provider: choices[role], max_wait_hours: 6 });
+    }
+  });
+
+  it("proposes independent agents for reviewer, tester and Solomon", async () => {
+    const { written } = await runInit({ agents: ["claude", "codex", "agy", "opencode"], hostEnv: { CLAUDECODE: "1" }, answers: { coder: "claude", reviewer: "codex", tester: "agy", solomon: "agy" } });
+    expect(written?.roles?.reviewer?.fallback?.provider).toBe("agy");
+    expect(written?.roles?.tester?.fallback?.provider).toBe("codex");
+    expect(written?.roles?.solomon?.fallback?.provider).toBe("opencode");
+  });
+
+  it("labels the coder as reviewer's backup and warns that verdicts are marked", async () => {
+    const { selectCalls, written } = await runInit({ agents: ["claude", "codex"], hostEnv: { CLAUDECODE: "1" }, answers: { custom: true, coder: "claude", reviewer: "codex", fallbacks: { coder: "codex", reviewer: "claude", planner: "codex", tester: "claude", solomon: "claude" } } });
+    const option = selectCalls.find(({ question }) => /(?:fallback|backup).*reviewer/i.test(question))?.options.find((o) => o.value === "claude");
+    expect(option?.label ?? "").toMatch(/coder/i);
+    expect(written?.roles?.reviewer?.fallback?.provider).toBe("claude");
+    expect(logger.warn.mock.calls.flat().join(" ")).toMatch(/verdict.*mark|mark.*verdict/i);
+  });
+
+  it("refuses to write when a role has no backup", async () => {
+    const { error } = await runInit({ agents: ["claude", "codex"], answers: { custom: true, coder: "claude", reviewer: "codex", fallbacks: { coder: "codex", reviewer: "__none__", planner: "codex", tester: "claude", solomon: "claude" } } });
+    expect(String(error ?? logger.error.mock.calls.flat().join(" "))).toMatch(/reviewer/i);
+    expect(writeConfig).not.toHaveBeenCalled();
+  });
+
+  it("clears single-agent mode and replaces a backup equal to its role on re-run", async () => {
+    const { written } = await runInit({ agents: ["claude", "codex"], panel: { single_agent: true }, roles: { reviewer: { provider: "codex", fallback: { provider: "codex" } } }, answers: { coder: "claude", reviewer: "codex" } });
+    expect(written?.panel?.single_agent).toBeUndefined();
+    expect(written?.roles?.reviewer?.fallback?.provider).toBe("claude");
   });
 });

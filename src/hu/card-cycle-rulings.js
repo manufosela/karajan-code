@@ -110,7 +110,7 @@ function afterTestRuling(cardId, { command, dispute }, res) {
   const outcome = TEST_RULINGS[res.ruling];
   if (!outcome) return { stop: human(res.reasoning, res.recommendation) };
   const again = command === CYCLE_COMMANDS.code(cardId) ? "code" : "code_retry";
-  return { next: res.ruling === "approve" ? "test_retry" : again, extra: { testRuling: { target: dispute.target ?? null, outcome, reasoning: res.reasoning } } };
+  return { next: res.ruling === "approve" ? "test_retry" : again, extra: { testRuling: { target: dispute.target ?? null, outcome, reasoning: res.reasoning, ...(res.same_ai ? { same_ai: res.same_ai } : {}) } } };
 }
 
 /**

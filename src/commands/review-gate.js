@@ -374,6 +374,7 @@ function printRuling(res, { finding, stagedHash }) {
     console.log(`⚖ Solomon${who} rules for the reviewer — obey and fix:`);
   }
   if (res.reasoning) console.log(`  ${res.reasoning}`);
+  if (res.same_ai) console.log(`  ${sameAiLines({ same_ai: res.same_ai })[0]}`);
 }
 
 async function installGateAction(projectDir) {

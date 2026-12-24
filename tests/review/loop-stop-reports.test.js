@@ -11,6 +11,7 @@ import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 import { generatePlanId } from "../../src/plan/plan-id.js";
 import { savePlan } from "../../src/plan/plan-store.js";
 import { withKarajanHome } from "../../src/utils/paths.js";
+import { runSolomonArbitration } from "../../src/review/solomon-arbitration.js";
 
 vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
 vi.mock("../../src/utils/agent-detect.js", async (orig) => ({
@@ -151,6 +152,28 @@ afterEach(() => {
 });
 
 describe("pair notebook 5: loop-stop brief reports (HU-5722)", () => {
+  it.each([ ["backup", ["claude", "codex"], "claude", "MARKER_BACKUP_MODEL", true], ["independent arbiter", ["claude", "codex", "agy"], "agy", "gemini-3-pro", false] ])("records the %s report with its model and bias", async (_label, available, provider, model, biased) => {
+    const branch = await seedCard();
+    writeNotebook("HU-7", buildNotebookMd());
+    const [, , diff] = await seedRejections(branch);
+    const config = makeConfig();
+    config.roles.solomon.fallback = { provider: "claude", model: "MARKER_BACKUP_MODEL" };
+    const calls = [];
+    const createAgentFn = (name, cfg) => ({ reviewTask: async ({ role }) => {
+      calls.push({ name, role, model: cfg.roles.solomon.model });
+      return { ok: true, output: "MARKER_REPORT" };
+    } });
+    const result = await runSolomonArbitration({ diff, position: "MARKER_POSITION", config, projectDir: repo, card: { huId: "HU-7", tier: "standard" }, hostAgent: "claude", createAgentFn, detectAgents: async () => available.map((name) => ({ name, available: true })) });
+    const stored = await loadVerdict(repo, diffHash(diff));
+    expect(calls.find((call) => call.role === "solomon")).toMatchObject({ name: provider, model });
+    if (biased) {
+      expect(result.record.arbitration.same_ai).toMatch(/claude|host/i);
+      expect(stored.arbitration.same_ai).toMatch(/claude|host/i);
+    } else {
+      expect(result.record.arbitration).not.toHaveProperty("same_ai");
+      expect(stored.arbitration).not.toHaveProperty("same_ai");
+    }
+  });
   it("at the 3rd rejection on a card with a signed notebook, Solomon reports causes and coder and reviewer report their point of view, each with way forward and departures, shown to the person and kept in .karajan/reviews outlasting the notebook", async () => {
     const branch = await seedCard({ id: "HU-7", tier: "standard" });
     writeNotebook("HU-7", buildNotebookMd());

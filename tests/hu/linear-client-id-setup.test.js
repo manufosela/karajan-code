@@ -15,6 +15,7 @@ vi.mock("../../packages/board-linear/src/oauth-login.js", async (importOriginal)
   loginLinear: vi.fn(async () => ({ expires_at: Date.now() + 3_600_000 })),
 }));
 vi.mock("../../src/utils/agent-detect.js", () => ({
+  detectHostAgent: vi.fn(() => null),
   detectAvailableAgents: vi.fn(async () => [
     { name: "claude", available: true, version: "2.0.0", install: "" },
     { name: "codex", available: true, version: "1.0.0", install: "" },
@@ -94,7 +95,7 @@ function makeScriptedWizard({ boardChoice = "linear", teamKey = "TRI", clientId 
         onLoginConfirm?.();
         return acceptLogin;
       }
-      return /enable the hu board/i.test(q);
+      return /enable the hu board|accept this panel proposal/i.test(q);
     }),
     ask: vi.fn(async (question) => answerText(question)),
     input: vi.fn(async (question) => answerText(question)),
