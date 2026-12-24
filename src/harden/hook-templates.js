@@ -499,8 +499,16 @@ function hookChecks(hook, cmds, { baseBranch = null, commitConvention = "convent
         '  if [ -d "$kj_lock" ]; then',
         "    # HU-3936: set -e. A lock with no pid yet (another run wrote none) is the stale case below, not an exit.",
         '    kj_pid=$(cat "$kj_lock/pid" 2>/dev/null || true)',
-        '    if [ -n "$kj_pid" ]; then kill -0 "$kj_pid" 2>/dev/null || rm -rf "$kj_lock"',
-        '    else find "$kj_lock" -maxdepth 0 -mmin +60 -exec rm -rf {} \\; 2>/dev/null; fi',
+        ...(has("5.61.0")
+          ? [
+              "    # HU-6083: a lock freed by a finished indexer meanwhile must not end the hook under set -e.",
+              '    if [ -n "$kj_pid" ]; then kill -0 "$kj_pid" 2>/dev/null || rm -rf "$kj_lock" || true',
+              '    else find "$kj_lock" -maxdepth 0 -mmin +60 -exec rm -rf {} \\; 2>/dev/null || true; fi',
+            ]
+          : [
+              '    if [ -n "$kj_pid" ]; then kill -0 "$kj_pid" 2>/dev/null || rm -rf "$kj_lock"',
+              '    else find "$kj_lock" -maxdepth 0 -mmin +60 -exec rm -rf {} \\; 2>/dev/null; fi',
+            ]),
         "  fi",
         '  if mkdir "$kj_lock" 2>/dev/null; then',
         "    # HU-4819: a failing indexer must not end the subshell under set -e before the lock is freed.",

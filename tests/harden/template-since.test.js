@@ -57,9 +57,16 @@ describe("TEMPLATE_SINCE", () => {
   });
 
   it.each([["pre-push", "5.61.0", "1ac5f96f52a7a0b8a2f0b809d21f26687411a22ca613656cd9a3b19efab94075"],
-    ["pre-commit", "5.61.0", "76533cc9c9815149be7bcb1504acc1264f54a93967484e4a8382a650ab389c5b"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
+    ["pre-commit", "5.61.0", "76533cc9c9815149be7bcb1504acc1264f54a93967484e4a8382a650ab389c5b"],
+    ["post-merge", "5.61.0", "2d7962bff9be5d505bb3b6a5fbabe1935ff80226941c286503974f5dda9bd98e"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
     expect(sha256(renderCanonicalHook(hook, {}))).toBe(hash);
+  });
+
+  it("renders kj 5.60.0's post-merge template when the previous generation is requested", () => {
+    const previous = renderCanonicalHook("post-merge", { previousTemplate: { "post-merge": "5.61.0" } });
+    expect(sha256(previous)).toBe("419b4def5af5aa82c392320d00f085ab3f0b92f2b31451671c7b204e57907d48");
+    expect(renderCanonicalHook("post-merge", {})).not.toBe(previous);
   });
 
   // Computed with kj 5.40.0's own render (git show v5.40.0:src/harden/hook-templates.js).
@@ -77,6 +84,7 @@ describe("TEMPLATE_SINCE", () => {
     ["pre-commit", true, "5.54.0"],
     ["pre-push", true, "5.41.0"],
     ["pre-push", "5.41.0", "5.41.0"],
+    ["post-merge", "5.61.0", "5.61.0"],
     ["pre-commit", "5.55.0", null],
     ["pre-push", "5.40.0", null],
     ["commit-msg", true, null],
