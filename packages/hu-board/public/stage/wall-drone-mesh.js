@@ -2,7 +2,7 @@
 // light underneath and, while it carries a card, the card's note hanging under it. wall-drone.js
 // says where it is and what it holds.
 import * as THREE from 'three';
-import { buildHead } from './cast/robot-head.js';
+import { buildKarajanHead } from './karajan-head.js';
 import { NOTE, noteLines } from './wall-drone.js';
 import { DRONE_SHAPE, PAD } from './wall-drone-shape.js';
 import { mergeByRole } from './role-merge.js';
@@ -35,14 +35,15 @@ export function cardNote(id) {
   return new THREE.Mesh(new THREE.PlaneGeometry(NOTE.height * 1.6, NOTE.height), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
 }
 
-// KJC-TSK-1845: the same kind of materials cast/robot.js builds, in the given `{ shell, trim }` colours (KJC-TSK-1894).
+// KJC-TSK-1845, KJC-TSK-2044: the white, glow and accent in the given `{ shell, trim }` colours (KJC-TSK-1894); the grey and
+// the frame are the steel and the dark metal of Karajan's robot (assets/robot/karajan-robot.mjs).
 function droneMaterials(colours) {
   const { shell, trim } = colours;
   const coat = (color, extra = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.15, ...extra });
   return {
     white: coat(shell),
-    grey: coat(0xaab5c0),
-    frame: coat(0x2a3038, { roughness: 0.4 }),
+    grey: coat(0x9aa3ad, { roughness: 0.35, metalness: 0.75 }),
+    frame: coat(0x2a3038, { roughness: 0.4, metalness: 0.6 }),
     visor: coat(0x173247, { roughness: 0.08, clearcoatRoughness: 0.04 }),
     glow: new THREE.MeshStandardMaterial({ color: trim, emissive: trim, emissiveIntensity: 2.4 }),
     accent: new THREE.MeshStandardMaterial({ color: trim, roughness: 0.4, emissive: trim, emissiveIntensity: 0.12 }),
@@ -51,10 +52,10 @@ function droneMaterials(colours) {
 
 /** Karajan's head as the body (its helmet is about the body radius), with a green trim ring round it. */
 function buildBody(mats) {
-  const { head } = buildHead(mats);
+  const { head } = buildKarajanHead(mats);
   head.position.y = 0;
   head.scale.setScalar(DRONE_SHAPE.body.radius / 1.14); // the helmet is 0.98 * 1.16 wide
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(DRONE_SHAPE.body.radius * 1.05, 0.03, 8, 40), mats.accent);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(DRONE_SHAPE.body.radius * 1.05, 0.03, 6, 32), mats.accent);
   ring.rotation.x = Math.PI / 2;
   return [head, ring];
 }
@@ -67,7 +68,7 @@ function buildRotors(drone, fixed, mats) {
     const spoke = new THREE.Mesh(new THREE.BoxGeometry(reach * Math.SQRT2, 0.05, 0.05), mats.frame);
     spoke.position.set(sx * reach * 0.5, 0.1, sz * reach * 0.5);
     spoke.rotation.y = -Math.atan2(sz, sx);
-    const guard = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.02, 6, 28), mats.grey);
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.02, 5, 20), mats.grey);
     guard.rotation.x = Math.PI / 2;
     guard.position.set(sx * reach, 0.1, sz * reach);
     const blade = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.8, 0.015, 0.07), dark);
@@ -92,7 +93,7 @@ function buildGripper(mats) {
 export function buildPad(colours = DRONE_SHAPE.colours) {
   const pad = new THREE.Group();
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(PAD.radius, PAD.radius, PAD.height, 40), new THREE.MeshStandardMaterial({ color: 0x1b1f27, roughness: 0.6 }));
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(PAD.radius, 0.03, 8, 48), new THREE.MeshStandardMaterial({ color: colours.trim, emissive: colours.trim, emissiveIntensity: 0.4 }));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(PAD.radius, 0.03, 6, 32), new THREE.MeshStandardMaterial({ color: colours.trim, emissive: colours.trim, emissiveIntensity: 0.4 }));
   rim.rotation.x = Math.PI / 2;
   rim.position.y = PAD.height / 2;
   pad.add(disc, rim);

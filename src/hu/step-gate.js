@@ -5,6 +5,8 @@ import { baseBranchSource } from "../config/base-branch.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
 import { cardState, checkTransition, countingRef } from "./card-flow.js";
 import { describeNext, readPrState, testerContract } from "./next-command.js";
+import { CYCLE_COMMANDS } from "./card-cycle.js";
+import { readCardEvents } from "./card-events.js";
 
 const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const tryGit = (projectDir, args) => { try { return git(projectDir, args); } catch { return null; } };
@@ -47,6 +49,17 @@ async function nextOf(projectDir, cardId, state, { pr, base, warning }) {
   return [before && `first: ${before}`, run && `next: ${run}`, warning && `warning: ${warning}`].filter(Boolean);
 }
 
+// ADR 0090: when Solomon rules for the coder on a disputed test, the cycle launches the tester's retry from red_checked,
+// where the table has no such hop. The card's last event, a hop that did not stop and named that exact command, allows it.
+function cycleLaunchedTestRetry(projectDir, cardId) {
+  const last = readCardEvents(projectDir, cardId).at(-1);
+  if (!last || last.stop || typeof last.next !== "string") return false;
+  const command = CYCLE_COMMANDS.test_retry(cardId);
+  if (last.next === command) return true;
+  const base = last.next.startsWith(`${command} --base `) ? last.next.slice(`${command} --base `.length) : "";
+  return base !== "" && !/\s/.test(base);
+}
+
 /**
  * Whether `step` is legal for the card now. The PR is read first, as kj next does: a merged one leaves no step. A read
  * that fails refuses with its error on a committed card, whose legal steps depend on the PR; on any other card the
@@ -60,6 +73,9 @@ export async function assertStep({ projectDir, cardId, step, base, config = null
   if (warning && state === "committed") return { legal: false, state, step, reason: `${cardId}: cannot tell whether ${step} is legal, ${warning}` };
   const check = checkTransition(state, step);
   if (check.legal) return warning ? { ...check, warning } : check;
+  if (state === "red_checked" && step === "test_retry" && cycleLaunchedTestRetry(projectDir, cardId)) {
+    return { legal: true, state, step, next: step, ...(warning ? { warning } : {}) };
+  }
   const lines = await nextOf(projectDir, cardId, state, { pr, base: resolvedBase, warning });
   return { ...check, reason: [`${cardId}: ${check.reason}`, ...lines].join("\n") };
 }
