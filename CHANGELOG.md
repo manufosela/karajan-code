@@ -14,6 +14,7 @@ A card runs its whole cycle by itself: `kj test --card <id> --cycle` goes from t
 ### Added
 - **The card cycle runs itself**: with `--cycle`, `kj test`, `kj code`, `kj review --staged` and `kj solomon` launch the next step by their outcome: tests, code, review, retries, and Solomon on the third rejection or on a dispute. It ends with the reviewed change staged, or stops and says why. `kj hu events --card <id> --follow` shows each step as it happens, with the agent and the model that ran it (#5923).
 - **A card that only adds tests can be finished**: on an `add-tests` card, `kj test` accepts tests that already pass, because they cover code that already works, and the card goes to the review, the commit and the merge. The tester is told so (#6014).
+- **The usage table of the HU Board sorts by any column**: a click on a header sorts by it and a second one reverses it, also with the keyboard. A row with no figure goes last both ways (#6001).
 
 ### Changed
 - **The Gemini CLI is retired**: kj no longer detects, offers or installs it, and `agy` takes its place in the lists. A config that names `gemini` in a role, a fallback or a model runs on agy with its default model, and kj says once which keys to change. The other roles keep their agent and model (#6020).
