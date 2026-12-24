@@ -61,7 +61,51 @@ const world = (object) => {
 };
 const apart = (a, b) => world(a).distanceTo(world(b));
 
+// Read actual mesh vertices, including its transform, in the requested object's frame.
+const batonVertices = (robot, frame) => {
+  const baton = meshes(robot.armR.hand)[0];
+  robot.root.updateWorldMatrix(true, true);
+  const transform = frame.matrixWorld.clone().invert().multiply(baton.matrixWorld);
+  const positions = baton.geometry.attributes.position;
+  return Array.from({ length: positions.count }, (_, i) =>
+    new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(transform));
+};
+const ends = (vertices, hand) => vertices.toSorted((a, b) => a.distanceTo(hand) - b.distanceTo(hand));
+
 describe('the rigged robot', () => {
+  it('holds its baton by the thick end, pointing forward and slightly up at rest', () => {
+    const robot = createRiggedRobot(template, conductor);
+    const handMeshes = meshes(robot.armR.hand);
+    expect(handMeshes).toHaveLength(1);
+    expect(handMeshes[0].parent).toBe(robot.armR.hand);
+    const vertices = ends(batonVertices(robot, robot.armR.hand), new THREE.Vector3());
+    const thickEnd = vertices[0];
+    const tip = vertices.at(-1);
+    expect(thickEnd.length()).toBeLessThan(0.15);
+    expect(tip.length()).toBeGreaterThan(1.3);
+    expect(tip.length()).toBeLessThan(1.6);
+    expect(tip.z).toBeGreaterThan(1.2);
+    expect(tip.y).toBeGreaterThan(0);
+    expect(tip.y).toBeLessThan(0.5);
+  });
+
+  it('keeps every baton vertex above the floor at rest', () => {
+    const robot = createRiggedRobot(template, conductor);
+    const vertices = batonVertices(robot, robot.root);
+    expect(Math.min(...vertices.map((vertex) => vertex.y))).toBeGreaterThan(0);
+  });
+
+  it('keeps the baton in its hand and its tip above the hand when conducting', () => {
+    const robot = createRiggedRobot(template, conductor);
+    robot.pose('R', 1.5, 1.1);
+    const hand = robot.root.worldToLocal(world(robot.armR.hand));
+    const vertices = ends(batonVertices(robot, robot.root), hand);
+    expect(vertices[0].distanceTo(hand)).toBeLessThan(0.15);
+    expect(vertices.at(-1).distanceTo(hand)).toBeGreaterThan(1.3);
+    expect(vertices.at(-1).distanceTo(hand)).toBeLessThan(1.6);
+    expect(vertices.at(-1).y).toBeGreaterThan(hand.y);
+  });
+
   it('answers to the handles of the cast robot', () => {
     const robot = createRiggedRobot(template, conductor);
     expect(robot.root.name).toBe('Karajan Code');
