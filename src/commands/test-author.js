@@ -29,6 +29,7 @@ import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cycleTest, rulingNote } from "../hu/card-cycle-steps.js";
+import { requestNote } from "../hu/card-cycle-test-requests.js";
 import { taskTypeOf } from "../hu/card-task-type.js";
 import { forgetCardsClosedOnBoard, keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
 
@@ -64,7 +65,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   if (gate.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
   if (!flags.retry && !treeIsClean(projectDir)) return refuse(logger, "kj test needs a clean tree: commit or set aside your changes first"); // HU-5466: a retry works on the coder's dirty tree
   if (!card.acceptanceTests?.length) return refuse(logger, "the card has no acceptance criteria: write them first");
-  const note = flags.cycle ? rulingNote(projectDir, card.huId) : null; // HU-5923: Solomon's ruling on a test dispute is the tester's findings
+  const note = flags.cycle ? [rulingNote(projectDir, card.huId), requestNote(projectDir, card.huId)].filter(Boolean).join("\n\n") || null : null; // HU-5923: Solomon's ruling on a test dispute is the tester's findings
   const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile, drop, note }) : null;
   if (prior?.error) return refuse(logger, prior.error);
   const first = flags.retry ? { text: null } : readFirstNote(flags.taskFile); // HU-6006: on a first run --task-file is the orchestrating agent's note for the tester
