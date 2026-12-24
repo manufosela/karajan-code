@@ -1,6 +1,6 @@
 # kaRAGan — start here (agent instructions)
 
-You are an AI agent (Claude Code, Codex, Gemini CLI, Cursor…). Your user wants
+You are an AI agent (Claude Code, Codex, Antigravity (agy), Cursor…). Your user wants
 a RAG over their code, docs or data using karajan-rag (kaRAGan,
 rag.karajancode.com). Route yourself through these steps and report progress
 in the user's language.

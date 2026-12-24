@@ -4,6 +4,7 @@ import { execSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { runPreflight } from '../src/preflight.js';
+import { EDITABLE_FIELDS, readConfig, writeConfigPatch } from '../src/config-yaml.js';
 
 let tmpProject;
 let tmpKjHome;
@@ -124,7 +125,8 @@ describe('runPreflight', () => {
     const ids = result.checks.map(c => c.id);
     expect(ids).toContain('agent_claude');
     expect(ids).toContain('agent_codex');
-    expect(ids).toContain('agent_gemini');
+    expect(ids).toContain('agent_agy');
+    expect(ids).not.toContain('agent_gemini');
     expect(ids).toContain('agent_aider');
   });
 
@@ -161,5 +163,31 @@ describe('runPreflight', () => {
         expect(aider.consequence).toMatch(/instálalo o cambia el agente/i);
       }
     });
+  });
+});
+
+
+describe('agent configuration migration', () => {
+  it('offers agy in the agent selectors', () => {
+    for (const key of ['coder', 'reviewer']) {
+      const field = EDITABLE_FIELDS.find(f => f.key === key);
+      expect(field.options).toContain('agy');
+      expect(field.options).not.toContain('gemini');
+    }
+  });
+
+  it('reads a legacy config without error', () => {
+    mkdirSync(join(tmpProject, '.karajan'), { recursive: true });
+    writeFileSync(join(tmpProject, '.karajan', 'kj.config.yml'), 'coder: gemini\n');
+    let config;
+    expect(() => { config = readConfig({ scope: 'project', projectDir: tmpProject }); }).not.toThrow();
+    expect(config.exists).toBe(true);
+    expect(config.fields.find(f => f.key === 'coder').value).toBe('gemini');
+    const result = writeConfigPatch({ coder: 'gemini', sonarEnabled: true }, { scope: 'project', projectDir: tmpProject });
+    expect(result.written).toBe(true);
+    expect(result.errors).toEqual([]);
+    const saved = readConfig({ scope: 'project', projectDir: tmpProject });
+    expect(saved.fields.find(f => f.key === 'coder').value).toBe('gemini');
+    expect(saved.fields.find(f => f.key === 'sonarEnabled').value).toBe(true);
   });
 });

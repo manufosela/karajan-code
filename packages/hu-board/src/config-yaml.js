@@ -104,7 +104,7 @@ export const EDITABLE_FIELDS = [
     type: 'select',
     label: 'Agente para el rol "coder"',
     help: 'Quién escribe el código. Claude es el más fiable, Codex es más rápido.',
-    options: ['claude', 'codex', 'gemini', 'aider'],
+    options: ['claude', 'codex', 'agy', 'aider'],
     default: 'claude',
   },
   {
@@ -114,7 +114,7 @@ export const EDITABLE_FIELDS = [
     type: 'select',
     label: 'Agente para el rol "reviewer"',
     help: 'Quién revisa el código del coder. Conviene que sea un agente distinto al coder para detectar errores.',
-    options: ['claude', 'codex', 'gemini', 'aider'],
+    options: ['claude', 'codex', 'agy', 'aider'],
     default: 'codex',
   },
   {
@@ -426,6 +426,17 @@ function applyModelMode(parsed, mode) {
 }
 
 /**
+ * A select whose saved value is not among its options (an agent kj retired or
+ * one the board does not list) offers that value as one more option, so the
+ * modal selects it and saving does not change what nobody touched.
+ * EDITABLE_FIELDS is not written: the field is a copy.
+ */
+function withSavedOption(field, saved) {
+  if (field.type !== 'select' || typeof saved !== 'string' || field.options.includes(saved)) return field;
+  return { ...field, options: [...field.options, saved] };
+}
+
+/**
  * Read the current config + flatten it into the shape the UI wants:
  *   {
  *     path: "/abs/path",
@@ -457,7 +468,7 @@ export function readConfig({ scope = 'global', projectDir = null } = {}) {
     if (f.key === 'modelMode') value = deriveModelMode(parsed);
     else value = getDeep(parsed, f.path);
     if (value === undefined) value = f.default;
-    return { ...f, value };
+    return withSavedOption({ ...f, value }, getDeep(parsed, f.path));
   });
   // v2.30.0 — also expose CATEGORIES so the modal can render grouped
   // sections without re-importing the constant client-side. Ordered
@@ -494,7 +505,7 @@ export function writeConfigPatch(patch, { scope = 'global', projectDir = null } 
     const field = EDITABLE_FIELDS.find((f) => f.key === key);
     if (!field) { errors.push(`Campo desconocido: ${key}`); continue; }
 
-    if (field.type === 'select' && !field.options.includes(val)) {
+    if (field.type === 'select' && !field.options.includes(val) && !(typeof val === 'string' && val === getDeep(parsed, field.path))) {
       errors.push(`${key}: valor inválido "${val}". Permitidos: ${field.options.join(', ')}`);
       continue;
     }

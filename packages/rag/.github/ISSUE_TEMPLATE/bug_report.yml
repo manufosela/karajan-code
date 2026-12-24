@@ -75,7 +75,7 @@ body:
     id: context
     attributes:
       label: Contexto adicional
-      description: Provider usado (ollama/claude/codex/gemini/azure/bedrock/vertex), config relevante, etc.
+      description: Provider usado (ollama/claude/codex/agy/azure/bedrock/vertex), config relevante, etc.
 
   - type: checkboxes
     id: terms

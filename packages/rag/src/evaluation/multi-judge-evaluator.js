@@ -1,4 +1,5 @@
 // @ts-check
+import { routeProviders } from '../ai/retired-providers.js';
 
 /**
  * @typedef {import('../ai/types.js').AdapterResult} AdapterResult
@@ -72,14 +73,15 @@ function extractScore(result) {
  * @returns {Promise<EvaluationReport>}
  */
 export async function evaluateMultiJudge(params) {
-  const { registry, providers, input } = params;
+  const { registry, input } = params;
   const threshold = params.disagreementThreshold ?? 0.3;
   if (!registry || typeof registry.get !== 'function') {
     throw new Error('evaluateMultiJudge: registry requerido.');
   }
-  if (!Array.isArray(providers) || providers.length === 0) {
+  if (!Array.isArray(params.providers) || params.providers.length === 0) {
     throw new Error('evaluateMultiJudge: providers array no vacío requerido.');
   }
+  const providers = routeProviders(registry, params.providers);
   const prompt = buildJudgePrompt(input);
 
   const settled = await Promise.allSettled(

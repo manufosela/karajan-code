@@ -46,6 +46,22 @@ describe('readConfig', () => {
     expect(cfg.fields.find(f => f.key === 'maxIterationMinutes').value).toBe(5);
   });
 
+  it.each([
+    ['coder', 'gemini', 'reviewer'],
+    ['reviewer', 'opencode', 'coder'],
+  ])('includes the saved %s value only in its own options', (role, agent, otherRole) => {
+    const originalFields = structuredClone(EDITABLE_FIELDS);
+    writeYml(`${role}: ${agent}\n`);
+    const cfg = readConfig();
+    const field = cfg.fields.find(f => f.key === role);
+    const other = cfg.fields.find(f => f.key === otherRole);
+    expect(field.value).toBe(agent);
+    expect(field.options).toContain('agy');
+    expect(field.options).toContain(agent);
+    expect(other.options).not.toContain(agent);
+    expect(EDITABLE_FIELDS).toEqual(originalFields);
+  });
+
   it('derives modelMode=auto when no roles.<r>.model is set', () => {
     writeYml('coder: claude\n');
     const cfg = readConfig();
@@ -60,6 +76,26 @@ describe('readConfig', () => {
 });
 
 describe('writeConfigPatch', () => {
+  it('preserves an unlisted coder when the modal saves all fields', () => {
+    writeYml('coder: opencode\nsession:\n  max_iteration_minutes: 5\n');
+    const fields = readConfig().fields;
+    const patch = Object.fromEntries(fields.map(f => [f.key, f.value]));
+    patch.maxIterationMinutes = 10;
+    const result = writeConfigPatch(patch);
+    expect(result.written).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(readYmlBack().coder).toBe('opencode');
+    expect(readYmlBack().session.max_iteration_minutes).toBe(10);
+  });
+
+  it('rejects changing the saved coder to an unlisted value', () => {
+    writeYml('coder: claude\n');
+    const result = writeConfigPatch({ coder: 'opencode' });
+    expect(result.written).toBe(false);
+    expect(result.errors).toHaveLength(1);
+    expect(readYmlBack().coder).toBe('claude');
+  });
+
   it('writes a fresh yml when the file does not exist', () => {
     const r = writeConfigPatch({ coder: 'codex', maxIterationMinutes: 10 });
     expect(r.written).toBe(true);

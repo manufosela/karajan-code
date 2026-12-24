@@ -64,7 +64,7 @@ describe("config-yaml — scope toggle (v2.30.0 PR4)", () => {
     expect(w1.scope).toBe("global");
     expect(w1.path).toBe(join(kjHome, "kj.config.yml"));
 
-    const w2 = writeConfigPatch({ coder: "gemini" }, { scope: "project" });
+    const w2 = writeConfigPatch({ coder: "agy" }, { scope: "project" });
     expect(w2.written).toBe(true);
     expect(w2.scope).toBe("project");
     expect(w2.path).toBe(join(projectDir, ".karajan", "kj.config.yml"));
@@ -74,14 +74,14 @@ describe("config-yaml — scope toggle (v2.30.0 PR4)", () => {
       readFileSync(join(projectDir, ".karajan", "kj.config.yml"), "utf8"),
     );
     expect(globalYml.coder).toBe("claude");
-    expect(projectYml.coder).toBe("gemini");
+    expect(projectYml.coder).toBe("agy");
 
     const readGlobal = readConfig({ scope: "global" });
     const readProject = readConfig({ scope: "project" });
     const fGlobal = readGlobal.fields.find((f) => f.key === "coder");
     const fProject = readProject.fields.find((f) => f.key === "coder");
     expect(fGlobal.value).toBe("claude");
-    expect(fProject.value).toBe("gemini");
+    expect(fProject.value).toBe("agy");
   });
 
   it("project scope creates the .karajan directory on demand", () => {

@@ -9,13 +9,13 @@
  * Uso:
  *   RUN_SMOKE=1 node scripts/smoke.js codex
  *   RUN_SMOKE=1 node scripts/smoke.js claude
- *   RUN_SMOKE=1 node scripts/smoke.js gemini
+ *   RUN_SMOKE=1 node scripts/smoke.js agy
  *   RUN_SMOKE=1 node scripts/smoke.js ollama
  *
  * O vía pnpm (los scripts de package.json ya exportan RUN_SMOKE=1):
  *   pnpm smoke:codex
  *   pnpm smoke:claude
- *   pnpm smoke:gemini
+ *   pnpm smoke:agy
  *   pnpm smoke:ollama
  *
  * Motivo: los smoke tests hacen spawn real de los CLIs de cada proveedor
@@ -33,14 +33,14 @@ if (process.env.RUN_SMOKE !== '1') {
 
 import { runCodexCli } from '../src/ai/adapters/codex-cli-adapter.js';
 import { runClaudeCli } from '../src/ai/adapters/claude-cli-adapter.js';
-import { runGeminiCli } from '../src/ai/adapters/gemini-cli-adapter.js';
+import { runAgyCli } from '../src/ai/adapters/agy-cli-adapter.js';
 import { runOllamaCli } from '../src/ai/adapters/ollama-cli-adapter.js';
 
 /** @type {Record<string, (prompt: string, opts?: any) => Promise<unknown>>} */
 const adapters = {
   codex: runCodexCli,
   claude: runClaudeCli,
-  gemini: runGeminiCli,
+  agy: runAgyCli,
   ollama: runOllamaCli,
 };
 
@@ -56,7 +56,7 @@ async function main(argv) {
 
   if (!adapters[provider]) {
     console.error(`[smoke] Proveedor inválido: "${provider}".`);
-    console.error('[smoke] Usa uno de: codex, claude, gemini');
+    console.error(`[smoke] Usa uno de: ${Object.keys(adapters).join(', ')}`);
     process.exit(2);
   }
 
