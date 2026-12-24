@@ -23,6 +23,12 @@ describe("assertManager", () => {
     expect(() => assertManager({ ...complete, capabilities: { ...capabilities, tier: true } })).not.toThrow();
     expect(() => assertManager({ ...complete, capabilities: { ...capabilities, tier: "yes" } })).toThrow(/tier.*"yes"/);
   });
+  it("accepts an optional boolean taskType capability and rejects other values", () => {
+    expect(() => assertManager(complete)).not.toThrow();
+    expect(() => assertManager({ ...complete, capabilities: { ...capabilities, taskType: true } })).not.toThrow();
+    expect(() => assertManager({ ...complete, capabilities: { ...capabilities, taskType: false } })).not.toThrow();
+    expect(() => assertManager({ ...complete, capabilities: { ...capabilities, taskType: "yes" } })).toThrow(/taskType.*"yes"/);
+  });
   it("takes credentials as a list of variable names, or none", () => {
     expect(() => assertManager({ ...complete, credentials: undefined })).not.toThrow();
     expect(() => assertManager({ ...complete, credentials: [""] })).toThrow(/credentials/);

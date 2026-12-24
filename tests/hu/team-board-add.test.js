@@ -150,3 +150,64 @@ describe("kj hu list and move on the shared board", () => {
     await expect(hu("move", ["HU-7", "running"], {}, { ...deps, who: "a@b.c" })).rejects.toThrow(/GitHub login/);
   });
 });
+
+describe("HU-6078 shared board task types", () => {
+  const setup = (keepsType) => {
+    const created = [];
+    const mirrored = [];
+    const manager = {
+      capabilities: { taskType: keepsType },
+      list: async () => [],
+      create: async (args) => { created.push(args); return { short_id: "HU-42", title: args.title, status: "pending" }; },
+    };
+    return { created, mirrored, deps: { ...team().deps, manager, writeMirror: async (_dir, rows) => mirrored.push(rows) } };
+  };
+
+  it("passes the type to a capable manager and includes it in the mirror", async () => {
+    const { created, mirrored, deps } = setup(true);
+    await add("Add coverage", { ac: ["tests pass"], taskType: "add-tests" }, deps);
+    expect(created[0]).toMatchObject({ taskType: "add-tests" });
+    expect(mirrored[0]).toContainEqual(expect.objectContaining({ short_id: "HU-42", task_type: "add-tests" }));
+  });
+
+  it("warns and creates the card without passing a type to an incapable manager", async () => {
+    const { created, deps } = setup(false);
+    const result = await add("Add coverage", { ac: ["tests pass"], taskType: "add-tests" }, deps);
+    expect(result.short_id).toBe("HU-42");
+    expect(created[0]).not.toHaveProperty("taskType");
+    expect(console.warn.mock.calls.flat().join(" ")).toMatch(/(?:does not|cannot|without|not kept|not keep).*type|type.*(?:does not|cannot|without|not kept|not keep)/i);
+  });
+
+  it("rejects an invalid type before creating or mirroring anything", async () => {
+    const { created, mirrored, deps } = setup(true);
+    await expect(add("Add coverage", { ac: ["tests pass"], taskType: "MARKER_INVALID" }, deps)).rejects.toThrow(/invalid.*task-type/i);
+    expect(created).toEqual([]);
+    expect(mirrored).toEqual([]);
+  });
+
+  it("accepts exactly the GitHub board's task types", async () => {
+    const { TASK_TYPES } = await import("../../packages/board-github/src/github-board.js");
+    const { deps } = setup(true);
+    let message;
+    try { await add("Add coverage", { ac: ["tests pass"], taskType: "MARKER_INVALID" }, deps); } catch (error) { message = error.message; }
+    expect(message).toMatch(/valid:/i);
+    expect(message.split(/valid:\s*/i)[1].split(/\s*,\s*/).toSorted()).toEqual([...TASK_TYPES].toSorted());
+    for (const taskType of TASK_TYPES) {
+      await expect(add("Add coverage", { ac: ["tests pass"], taskType }, deps)).resolves.toMatchObject({ short_id: "HU-42" });
+    }
+  });
+
+  it("lists a shared card with its task type", async () => {
+    const { deps } = team([{ short_id: "HU-7", number: 7, title: "Tests", status: "pending", task_type: "add-tests" }]);
+    const rows = await huCommand({ config: { projectDir: dir }, action: "list", args: [], flags: { json: true }, deps });
+    expect(rows).toContainEqual(expect.objectContaining({ id: "HU-7", task_type: "add-tests" }));
+  });
+});
+
+it("kj test reads the type of a shared board card", async () => {
+  const { taskTypeOf } = await import("../../src/hu/card-task-type.js");
+  const { listHus } = await import("../../packages/board-github/src/github-board.js");
+  const run = async () => ({ exitCode: 0, stdout: JSON.stringify([{ number: 7, title: "Tests", state: "OPEN", labels: [{ name: "kj:hu" }, { name: "kj:pending" }], assignees: [], body: "Type: add-tests" }]) });
+  const manager = { isId: () => true, list: () => listHus({ repo: "acme/app", run }) };
+  expect(await taskTypeOf(dir, "HU-7", { boardConfig: async () => ({ backend: "github", repo: "acme/app" }), manager, pinGhIdentity: () => {} })).toBe("add-tests");
+});

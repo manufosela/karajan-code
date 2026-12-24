@@ -99,8 +99,8 @@ describe("listHus", () => {
     const { run, calls } = fakeGh({ "issue list": { exitCode: 0, stdout: JSON.stringify(issues) } });
     // KJC-BUG-0443: the tracker reference kj hu add --ref wrote in the body comes back.
     expect(await listHus({ repo: REPO, run })).toEqual([
-      { short_id: "HU-7", number: 7, title: "A", status: "running", claimed_by: "jorgecasar", ref: null, tier: null, acceptance_criteria: [], acceptance_tests: [] },
-      { short_id: "HU-8", number: 8, title: "B", status: "done", claimed_by: null, ref: "KJC-TSK-0042", tier: null, acceptance_criteria: [], acceptance_tests: ["t"] },
+      { short_id: "HU-7", number: 7, title: "A", status: "running", claimed_by: "jorgecasar", ref: null, tier: null, task_type: null, acceptance_criteria: [], acceptance_tests: [] },
+      { short_id: "HU-8", number: 8, title: "B", status: "done", claimed_by: null, ref: "KJC-TSK-0042", tier: null, task_type: null, acceptance_criteria: [], acceptance_tests: ["t"] },
     ]);
     expect(calls[0]).toEqual(expect.arrayContaining(["--label", "kj:hu", "--state", "all"]));
   });
@@ -240,5 +240,55 @@ describe("claim", () => {
     expect(await claim({ repo: REPO, number: 7, who: "jorgecasar", run: winner.run })).toEqual({ claimed_by: "jorgecasar" });
     expect(winner.calls).toContainEqual(expect.arrayContaining(["--remove-assignee", "manufosela"]));
     await expect(claim({ repo: REPO, number: 7, who: "jorgecasar", run: race(["jorgecasar", "manufosela"]).run })).rejects.toThrow(/after a concurrent claim/);
+  });
+});
+
+
+describe("HU-6078 task type in GitHub issues", () => {
+  const issue = (body) => ({ number: 73, title: "Tests", state: "OPEN", labels: [{ name: "kj:hu" }, { name: "kj:pending" }], assignees: [], body });
+  const listing = (body) => listHus({ repo: REPO, run: fakeGh({ "issue list": { exitCode: 0, stdout: JSON.stringify([issue(body)]) } }).run });
+
+  it("writes a type only when supplied and reads the created type back", async () => {
+    const created = fakeGh({ "issue create": { exitCode: 0, stdout: "https://github.com/acme/app/issues/73" }, "issue view": LABELLED });
+    await createHu({ repo: REPO, title: "Tests", acceptanceCriteria: ["works"], taskType: "add-tests", run: created.run });
+    const args = created.calls.find((a) => a[0] === "issue" && a[1] === "create");
+    const body = args[args.indexOf("--body") + 1];
+    expect(body).toMatch(/^Type: add-tests$/m);
+    expect((await listing(body))[0].task_type).toBe("add-tests");
+    const untyped = fakeGh({ "issue create": { exitCode: 0, stdout: "https://github.com/acme/app/issues/73" }, "issue view": LABELLED });
+    await createHu({ repo: REPO, title: "Tests", run: untyped.run });
+    const plain = untyped.calls.find((a) => a[0] === "issue" && a[1] === "create");
+    expect(plain[plain.indexOf("--body") + 1]).not.toMatch(/^Type:/m);
+    expect((await listing(plain[plain.indexOf("--body") + 1]))[0].task_type).toBeNull();
+  });
+
+  it("reads a manually written type line, not text in a sentence or a criterion", async () => {
+    expect((await listing(`Description
+
+Type: add-tests
+
+<!-- kj:hu -->`))[0].task_type).toBe("add-tests");
+    expect((await listing(`Mention Type: add-tests here
+
+## Acceptance criteria
+- Type: add-tests
+
+<!-- kj:hu -->`))[0].task_type).toBeNull();
+  });
+
+  it("lists unknown and valid types together without rejecting the board", async () => {
+    const issues = [{ ...issue("Type: Bug"), number: 73 }, { ...issue("Type: add-tests"), number: 74 }];
+    const run = fakeGh({ "issue list": { exitCode: 0, stdout: JSON.stringify(issues) } }).run;
+    expect(await listHus({ repo: REPO, run })).toEqual([
+      expect.objectContaining({ short_id: "HU-73", task_type: "Bug" }),
+      expect.objectContaining({ short_id: "HU-74", task_type: "add-tests" }),
+    ]);
+    expect((await listing("Type:   \n"))[0].task_type).toBeNull();
+  });
+
+  it("rejects an unknown type before creating anything", async () => {
+    const { run, calls } = fakeGh({});
+    await expect(createHu({ repo: REPO, title: "Tests", taskType: "MARKER_INVALID", run })).rejects.toThrow();
+    expect(calls).toEqual([]);
   });
 });
