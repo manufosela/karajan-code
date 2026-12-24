@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **The coder of `kj code` is no longer asked for a test it may not write** when the branch carries the id of another tracker: the stop gate looked for the tester's contract by the branch's id, and now `kj code` tells it which card it runs (#6091).
 - **The Chrome DevTools MCP server is pinned to one version** (1.17.0) in the repo's MCP configs and in `scripts/install.js`, which ran whatever npm had as `latest`. An install that already has the server keeps its own entry (#6095, thanks to @rivendale).
+- **The post-merge hook no longer ends early** when the indexer of an earlier merge frees its lock while the hook looks at it: the repo's own post-merge was skipped. It changes the template, so run `kj harden` in each repo (#6083).
 
 ## [5.60.0] - 2026-12-24
 
