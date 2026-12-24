@@ -27,14 +27,16 @@ it("reports a retired file recreated after recording as contract drift", () => {
   expect(contractDrift(dir, contract)).toEqual([OLD]);
 });
 
-it("stages other named files when a retired deletion is already staged, but rejects a nonexistent name", () => {
+it("stages named files when an already-staged retirement is detected as a rename, but rejects a nonexistent name", () => {
   const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
   git("init", "-q"); fs.mkdirSync(path.join(dir, "tests")); fs.writeFileSync(path.join(dir, OLD), "MARKER_OLD");
   git("add", OLD); git("commit", "-qm", "base"); fs.rmSync(path.join(dir, OLD)); git("add", OLD);
-  fs.writeFileSync(path.join(dir, "tests/new.test.js"), "MARKER_NEW");
+  fs.writeFileSync(path.join(dir, "tests/new.test.js"), "MARKER_OLD");
+  git("add", "tests/new.test.js");
+  expect(git("diff", "--cached", "--name-status")).toContain(`R100\t${OLD}\ttests/new.test.js`);
   stageByName(dir, [OLD, "tests/new.test.js"]);
   expect(git("diff", "--cached", "--name-only")).toContain("tests/new.test.js");
-  expect(git("diff", "--cached", "--name-status")).toContain(`D\t${OLD}`);
+  expect(git("diff", "--cached", "--no-renames", "--name-status")).toContain(`D\t${OLD}`);
   expect(() => stageByName(dir, ["tests/missing.test.js"])).toThrow();
 });
 
@@ -49,6 +51,16 @@ it("stages project-relative names when a retirement is already staged in a repos
   stageByName(project, [OLD, "tests/new.test.js"]);
   expect(git("diff", "--cached", "--name-status")).toContain("D\tapp/tests/old.test.js");
   expect(git("diff", "--cached", "--name-status")).toContain("A\tapp/tests/new.test.js");
+});
+
+it("stages the deletion of a modified and staged retired file", () => {
+  const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
+  git("init", "-q"); fs.mkdirSync(path.join(dir, "tests")); fs.writeFileSync(path.join(dir, OLD), "MARKER_OLD");
+  git("add", OLD); git("commit", "-qm", "base");
+  fs.writeFileSync(path.join(dir, OLD), "MARKER_CHANGED"); git("add", OLD); fs.rmSync(path.join(dir, OLD));
+  expect(git("status", "--porcelain")).toContain(`MD ${OLD}`);
+  stageByName(dir, [OLD]);
+  expect(git("ls-files", "--", OLD)).toBe("");
 });
 
 it.each(["coder", "tester", "add-tests"])("continues from %s to review with an already-staged retirement", async (step) => {
