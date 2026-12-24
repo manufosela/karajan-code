@@ -624,12 +624,12 @@ const envOption = (word, queue) => {
 
 /** What env runs (its assignments into `sets`): options read as getopt does, -S strings split in place; any word with = assigns. */
 const envRuns = (args, sets) => {
-  const words = [...args];
+  let words = [...args];
   while (words[0]?.startsWith("-") && words[0] !== "-") {
     const word = words.shift();
     if (word === "--") break;
     const [option, value] = envOption(word, words);
-    if (option === "S") words.unshift(...splitString(value ?? ""));
+    if (option === "S") words = [...splitString(value ?? ""), ...words];
   }
   if (words[0] === "-") words.shift();
   return runFrom(words, words.findIndex((word) => !word.includes("=")), sets);
@@ -728,21 +728,28 @@ const runsThrough = (words, sets) => {
   return { runs: null };
 };
 
+/** The character after `i` and its place: bash joins the lines first, so backslash-newline pairs between them are nothing. */
+const nextAt = (text, i) => {
+  let at = i + 1;
+  while (text[at] === "\\" && text[at + 1] === "\n") at += 2;
+  return [text[at], at];
+};
+
 /** Where the body of a substitution opened at `i` starts: after $( or ` (<( and >( only outside double quotes); -1 for none. */
 const bodyStart = (text, i, quoted) => {
   if (text[i] === "`") return i + 1;
-  // Bash joins the lines first: backslash-newline pairs between `$` and `(` still open a substitution.
-  let next = i + 1;
-  while (text[next] === "\\" && text[next + 1] === "\n") next += 2;
-  return text[next] === "(" && (text[i] === "$" || (!quoted && (text[i] === "<" || text[i] === ">"))) ? next + 1 : -1;
+  const [next, at] = nextAt(text, i);
+  return next === "(" && (text[i] === "$" || (!quoted && (text[i] === "<" || text[i] === ">"))) ? at + 1 : -1;
 };
 
-const ANSI_C_PIECE = /\$'((?:[^'\\]|\\[\s\S])*)'/y;
+// The quoted part of a $'...' piece, read from the quote after the `$`.
+const ANSI_C_PIECE = /'((?:[^'\\]|\\[\s\S])*)'/y;
 const ANSI_C_ESCAPE = /\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|c[\s\S]|[\s\S])/g;
 const ANSI_C_SIMPLE = { n: "\n", t: "\t", r: "\r", a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", v: "\v", "\\": "\\", "'": "'", '"': '"', "?": "?" };
 
 const decodeAnsiCEscape = (whole, code) => {
   if (code in ANSI_C_SIMPLE) return ANSI_C_SIMPLE[code];
+  if (code === "c?") return "\x7f";
   if (code.length === 2 && code[0] === "c") return String.fromCharCode(code.charCodeAt(1) & 0x1f);
   const value = /^[xuU]./.test(code) ? Number.parseInt(code.slice(1), 16) : /^[0-7]/.test(code) ? Number.parseInt(code, 8) & 0xff : -1;
   return value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : whole;
@@ -788,7 +795,15 @@ const closesBody = (frame, text, i) => {
   return false;
 };
 
-const bodyFrame = (from, tick) => ({ from, tick, quoted: false, open: 0, params: 0, word: "", cmd: true, cases: 0, want: 0, pat: false, grp: 0, cuts: [] });
+// A heredoc opening (`<<` or `<<-`, never the `<<<` of a here-string) and its delimiter: quoted anywhere, the body expands nothing.
+const HEREDOC_OPEN = /(?<!<)<<(?!<)-?[ \t]*([^\s;&|<>()]*)/g;
+// An arithmetic context: $(( )), (( )) or $[ ].
+const ARITHMETIC_OPEN = /\(\(|\$\[/;
+
+/** Whether the text holds a context where what looks like a comment is data: an expanding heredoc or arithmetic. */
+const expandsComments = (text) => ARITHMETIC_OPEN.test(text) || [...text.matchAll(HEREDOC_OPEN)].some(([, word]) => !/['"\\]/.test(word));
+
+const bodyFrame = (from, tick) =>({ from, tick, quoted: false, open: 0, params: 0, word: "", cmd: true, cases: 0, want: 0, pat: false, grp: 0, cuts: [] });
 
 /**
  * A text read once as the shell does. → { text, bodies }. `bodies`: the raw bodies of the substitutions it runs, never
@@ -799,7 +814,7 @@ const bodyFrame = (from, tick) => ({ from, tick, quoted: false, open: 0, params:
  * and parentheses nest, a backtick body ends at the next backtick; one left open runs to the end. The open bodies are
  * a stack, each with its own quotes: a quote inside one never moves the state outside it.
  */
-const readText = (text) => {
+const readText = (text, asData = false) => {
   const bodies = [];
   const frames = [bodyFrame(0, false)];
   let out = "";
@@ -822,31 +837,48 @@ const readText = (text) => {
   for (let i = 0; i < text.length; i++) {
     const top = frames.at(-1);
     const ch = text[i];
+    // Read as data (a heredoc's body), the outer level has no quotes nor comments: only a backslash, a $( and a backtick count there.
+    const data = asData && frames.length === 1;
     // A backslash before a newline is nothing: it leaves the word as it was, before any mark is added.
     if (ch === "\\" && text[i + 1] === "\n") { cut(i, i + 2); i++; continue; }
-    const from = top.tick ? -1 : bodyStart(text, i, top.quoted);
+    const from = top.tick ? -1 : bodyStart(text, i, top.quoted || data);
     const outer = frames.length === 1 && !top.quoted;
-    ANSI_C_PIECE.lastIndex = i;
-    const piece = !top.tick && !top.quoted && ch === "$" && ANSI_C_PIECE.exec(text);
+    const [next, after] = nextAt(text, i);
+    ANSI_C_PIECE.lastIndex = after;
+    const piece = !top.tick && !top.quoted && ch === "$" && next === "'" && ANSI_C_PIECE.exec(text);
     // Every frame, the outer one too, follows its words: a # where one starts opens a comment up to its newline.
     const words = !top.tick && !top.quoted;
     // A word with a quoted, escaped or expanded part is no keyword.
     if (words && /[\\$'"`]/.test(ch)) top.word += "\0";
     // Inside a ${...} a # opens no comment: each frame counts the expansions open in it.
-    if (words && ch === "$" && text[i + 1] === "{") top.params++;
+    if (words && ch === "$" && next === "{") top.params++;
     else if (words && ch === "}" && top.params > 0) top.params--;
     if (ch === "\\") i++;
     else if (top.tick) { if (ch === "`") close(i); }
-    else if (from >= 0) { if (words) top.word += "\0"; for (let j = i + 1; j < from - 1; j += 2) cut(j, j + 2); frames.push(bodyFrame(from, ch === "`")); i = from - 1; }
-    else if (piece) { if (outer) swap(i, i + piece[0].length, requoteAnsiC(piece[1])); i += piece[0].length - 1; }
-    else if (ch === "$" && outer && text[i + 1] === '"') swap(i, i + 1, "");
-    else if (ch === "$" && !top.quoted && text[i + 1] === "'") i = text.length;
+    // Read as data, a $(( )) is arithmetic: its text stays at the outer level, where a # or a quote opens nothing.
+    else if (data && ch === "$" && next === "(" && nextAt(text, after)[0] === "(") i = nextAt(text, after)[1];
+    else if (from >= 0) {
+      if (words) top.word += "\0";
+      for (let j = i + 1; j < from - 1; j += 2) cut(j, j + 2);
+      frames.push(bodyFrame(from, ch === "`"));
+      i = from - 1;
+    }
+    else if (data && /['"$]/.test(ch)) continue;
+    else if (piece) { if (outer) swap(i, after + piece[0].length, requoteAnsiC(piece[1])); i = after + piece[0].length - 1; }
+    else if (ch === "$" && outer && next === '"') { swap(i, after, ""); i = after - 1; }
+    else if (ch === "$" && !top.quoted && next === "'") i = text.length;
     else if (ch === "'" && !top.quoted) i = text.includes("'", i + 1) ? text.indexOf("'", i + 1) : text.length;
     else if (ch === '"') top.quoted = !top.quoted;
-    else if (words && ch === "#" && top.word === "" && top.params === 0) { const nl = text.indexOf("\n", i); const end = nl < 0 ? text.length : nl; cut(i, end); i = end - 1; }
+    else if (!data && words && ch === "#" && top.word === "" && top.params === 0) { const nl = text.indexOf("\n", i); const end = nl < 0 ? text.length : nl; cut(i, end); i = end - 1; }
     else if (words && closesBody(top, text, i) && frames.length > 1) close(i);
   }
   if (frames.length > 1) { frames.length = 2; close(text.length); }
+  // A heredoc's body or an arithmetic expansion runs its substitutions whatever its quotes or # marks, which this reader
+  // does not follow: with one in the text, the whole text is read once more as data, and the doubt refuses.
+  if (!asData && expandsComments(text)) {
+    const given = new Set(bodies);
+    for (const body of readText(text, true).bodies) if (!given.has(body)) bodies.push(body);
+  }
   return { text: out + text.slice(at), bodies };
 };
 
@@ -929,7 +961,7 @@ const scan = (cmd, outer, judge, depth) => {
       readBodies(word, [...outer, ...before]);
       const sets = [];
       assigns(unmarked(word), sets);
-      before.push(...sets);
+      for (const name of sets) before.push(name);
       if (end < 0) for (const name of sets) judge.shell.add(name);
     }
     readBodies(raw.slice(heads.length).join(" "));

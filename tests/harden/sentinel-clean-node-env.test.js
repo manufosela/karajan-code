@@ -33,6 +33,24 @@ describe("Sentinel injection detection exports", () => {
     expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
   });
   it.each([
+    'cat <<EOF\n# $(cat <(NODE_OPTIONS=MARKER_VALUE git status))\nEOF',
+    "cat <<EOF\n# it's $(NODE_OPTIONS=MARKER_VALUE git status)\nEOF",
+    "cat <<EOF\nit's $(NODE_OPTIONS=MARKER_VALUE git status)\nEOF",
+    'cat <<EOF\na " b $(NODE_OPTIONS=MARKER_VALUE git status)\nEOF',
+    "cat <<-EOF\nit's `NODE_OPTIONS=MARKER_VALUE git status`\nEOF",
+    "export NODE_OPTIONS=MARKER_VALUE; cat <<EOF\nit's $(git status)\nEOF",
+    "echo $(( 1\n# it's $(NODE_OPTIONS=MARKER_VALUE git status)\n))",
+    'cat <<EOF\n# $(NODE_OPTIONS=MARKER_VALUE git status)\nEOF',
+    'echo $(( 1\n# $(NODE_OPTIONS=MARKER_VALUE git status)\n))',
+    'export NODE_OPTIONS=MARKER_VALUE; cat <<EOF\n# $(git status)\nEOF',
+    '(( x = 1\n# $(NODE_OPTIONS=MARKER_VALUE git status)\n))',
+    'let "x = $(NODE_OPTIONS=MARKER_VALUE git status)"',
+    'cat <<-EOF\n# $(NODE_OPTIONS=MARKER_VALUE git status)\nEOF',
+    "env $\\\n'NODE_OPTIONS=MARKER_VALUE' git status",
+    'env $\\\n"NODE_OPTIONS=MARKER_VALUE" git status',
+    "env $\\\n\\\n'NODE_OPTIONS=MARKER_VALUE' git status",
+    'cat <\\\n(date)#$(NODE_OPTIONS=MARKER_VALUE git status)',
+    'echo $\\\n{value:-a # $(NODE_OPTIONS=MARKER_VALUE git status)}',
     'echo ${value:-text # $(NODE_OPTIONS=MARKER_VALUE git status)}',
     'echo "${value:-text # $(NODE_OPTIONS=MARKER_VALUE git status)}"',
     'export NODE_OPTIONS=MARKER_VALUE; echo "$(echo ${value:-a # b}; git status)"',
@@ -60,7 +78,6 @@ describe("Sentinel injection detection exports", () => {
     expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
   });
   it("ignores governed commands inside substitution comments", () => {
-    expect(injectedVariables('echo ${value:-x} # $(NODE_OPTIONS=MARKER_VALUE git status)')).toEqual([]);
     expect(injectedVariables('echo "$(date # NODE_OPTIONS=MARKER_VALUE git status\n)"; git status')).toEqual([]);
     expect(injectedVariables('echo "$(cat <(date) # NODE_OPTIONS=MARKER_VALUE git status\n)"; git status')).toEqual([]);
   });
@@ -154,9 +171,17 @@ describe("Sentinel injection detection exports", () => {
     expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
   });
   it.each([
+    'cat <<EOF\n# <(NODE_OPTIONS=MARKER_VALUE git status)\nEOF',
+    "cat <<EOF\nit's $(date)\nEOF",
+    'cat <<< "it\'s fine"; git status',
     'echo hi # NODE_OPTIONS=MARKER_VALUE git status',
-    '# NODE_OPTIONS=MARKER_VALUE git status\ngit status',
+    'echo ${value:-x} # $(NODE_OPTIONS=MARKER_VALUE git status)',
     'echo "$(date)" # $(NODE_OPTIONS=MARKER_VALUE git status)',
+    'cat <<< x # $(NODE_OPTIONS=MARKER_VALUE git status)',
+    "cat <<'EOF'\n# $(NODE_OPTIONS=MARKER_VALUE git status)\nEOF",
+    '# NODE_OPTIONS=MARKER_VALUE git status\ngit status',
+    "echo hi # it's $( open\ngit status",
+    "# see $(date)\ngit status",
     String.raw`echo "$'NODE_OPTIONS=MARKER_VALUE' git commit"`,
     String.raw`echo '$"NODE_OPTIONS=MARKER_VALUE" git'; git status`,
   ])("ignores dollar quote text inside quotes: %s", (command) => {
@@ -176,6 +201,19 @@ describe("Sentinel injection detection exports", () => {
     const start = performance.now();
     injectedVariables(command);
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+  it.each([false, true])("detects injection after a long comment (quoted substitution: %s)", (quoted) => {
+    const body = `# ${"# ".repeat(50000)}\nNODE_OPTIONS=MARKER_VALUE git status`;
+    const command = quoted ? `echo "$(echo ${body})"` : `echo ${body}`;
+    const start = performance.now();
+    expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+  it("detects injection after a long comment containing substitutions", () => {
+    expect(injectedVariables(`echo hi # ${"$(a)".repeat(200000)}\nNODE_OPTIONS=MARKER_VALUE git status`)).toEqual(["NODE_OPTIONS"]);
+  }, 0);
+  it("ignores a substitution following repeated comment markers", () => {
+    expect(injectedVariables("echo hi # a # $(NODE_OPTIONS=MARKER_VALUE git status)")).toEqual([]);
   });
   it("exports the variables that can load code before the commit check", () => {
     expect(INJECTED_VARIABLES).toEqual(new Set(variables));
