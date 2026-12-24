@@ -1,5 +1,8 @@
 // HU-4593 (ADR 0064): the usage page. Reads /api/usage, shows totals and one row per period,
 // project and account, and downloads /api/usage/export for one project and month.
+// HU-6001: a click (or Enter/Space) on a column header sorts the rows by it; again, reversed.
+import { folder, headerRow, nextSort, sortRows } from "./usage-sort.js";
+
 const TOKEN = new URLSearchParams(location.search).get("token") || localStorage.getItem("kj_board_token") || "";
 const HEADERS = TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {};
 const ESC = (s) => String(s).replaceAll(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -10,7 +13,8 @@ const num = (n) => (n === null ? "–" : n.toLocaleString("en"));
 const lines = (added, removed) => (added === null && removed === null ? "–" : `+${num(added ?? 0)} / −${num(removed ?? 0)}`);
 const usd = (n) => (n === null ? "–" : `$${n.toFixed(2)}`);
 const minutes = (ms) => (ms === null ? "–" : `${(ms / 60000).toFixed(1)} min`);
-const folder = (project) => project.split(/[\\/]/).findLast(Boolean) ?? project;
+let usage = null;
+let sort = null;
 
 /** The column totals of every row; a figure no row reported stays null. */
 function totals(rows) {
@@ -39,8 +43,8 @@ function render(root, data) {
     ${card("Tokens", num(t.tokensIn === null && t.tokensOut === null ? null : (t.tokensIn ?? 0) + (t.tokensOut ?? 0)), `${num(t.cachedTokens)} cached`)}
     ${card("Lines", lines(t.linesAdded, t.linesRemoved), "written by kj code's coder")}
     <div class="rag-card rag-card--wide"><table class="usage-table">
-      <thead><tr><th>Period</th><th>Project</th><th>Account</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Cached</th><th>Cost (est.)</th><th>Time</th><th>Lines</th></tr></thead>
-      <tbody>${data.rows.map(row).join("")}</tbody>
+      <thead>${headerRow(sort)}</thead>
+      <tbody>${sortRows(data.rows, sort).map(row).join("")}</tbody>
     </table></div>
   </section>`;
 }
@@ -63,10 +67,20 @@ async function load() {
     const data = await r.json();
     if (!r.ok) throw new Error(data.error ?? `HTTP ${r.status}`);
     fillProjects(data.projects);
+    usage = data;
     render(app, data);
   } catch (e) {
     app.innerHTML = `<div class="rag-card rag-card--error"><strong>Error:</strong> ${ESC(e.message)}</div>`;
   }
+}
+
+/** Sorts the table by the clicked header and keeps the focus on it, for keyboard users. */
+function onHeaderClick(event) {
+  const key = event.target.closest("button[data-sort-key]")?.dataset.sortKey;
+  if (!key || !usage) return;
+  sort = nextSort(sort, key);
+  render($("usage-app"), usage);
+  $("usage-app").querySelector(`button[data-sort-key="${key}"]`)?.focus();
 }
 
 async function exportCsv() {
@@ -88,4 +102,5 @@ $("usage-to").value = thisMonth;
 $("usage-filters").addEventListener("change", load);
 $("usage-refresh").addEventListener("click", load);
 $("usage-export").addEventListener("click", exportCsv);
+$("usage-app").addEventListener("click", onHeaderClick);
 document.addEventListener("DOMContentLoaded", load);

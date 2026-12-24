@@ -419,7 +419,12 @@ export default [
   {
     // kj stage (ADR 0046): the board's stage page and its copy of the film cast are
     // BROWSER ES modules, unlike the rest of the board's classic scripts.
-    files: ["packages/hu-board/public/stage/**/*.js"],
+    // The usage page (HU-6001) is a browser ES module too: it imports usage-sort.js.
+    files: [
+      "packages/hu-board/public/stage/**/*.js",
+      "packages/hu-board/public/usage.js",
+      "packages/hu-board/public/usage-sort.js",
+    ],
     languageOptions: { ecmaVersion: 2025, sourceType: "module", globals: { ...globals.browser } },
     rules: { "no-undef": "error", "no-console": ["error", { allow: ["warn"] }] },
   },
