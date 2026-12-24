@@ -140,6 +140,50 @@ test('a migrated policy resolves retired preferences but authorizes exact names'
   assert.equal(isProviderAllowed(policy, 'internal', 'gemini'), false);
 });
 
+test('redaction authorizes the routed generation provider under a migrated policy', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const policy = validateSensitivityPolicy({ public: ['claude', 'gemini'], internal: ['claude'], confidential: ['ollama'] });
+  warn.mock.resetCalls();
+  const registry = makeRegistry([]);
+  const roles = createDefaultRoleRegistry({ logger, adapterRegistry: registry, policy, generationProvider: 'gemini' });
+  let result;
+  await assert.doesNotReject(async () => {
+    result = await roles.resolve('redaction').run({ query: 'MARKER_QUERY', contextChunks: [{ id: 'MARKER_CHUNK', score: 1, vector: [], metadata: { content: 'MARKER_CONTENT', sensitivity: 'public' } }] }, {});
+  });
+  assert.equal(result.contextChunks[0].metadata.content, 'MARKER_CONTENT');
+  assert.equal(roles.resolve('generator').adapter, registry.get('agy'));
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments.join(' '), /gemini.*retired/i);
+});
+
+test('redaction authorizes the routed explicit target provider under a migrated policy', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const policy = validateSensitivityPolicy({ public: ['claude', 'gemini'], internal: ['claude'], confidential: ['ollama'] });
+  warn.mock.resetCalls();
+  const registry = makeRegistry([]);
+  const roles = createDefaultRoleRegistry({ logger, adapterRegistry: registry, policy, generationProvider: 'gemini', targetProvider: 'gemini', evaluationProviders: ['gemini'] });
+  let result;
+  await assert.doesNotReject(async () => {
+    result = await roles.resolve('redaction').run({ query: 'MARKER_QUERY', contextChunks: [{ id: 'MARKER_CHUNK', score: 1, vector: [], metadata: { content: 'MARKER_CONTENT', sensitivity: 'public' } }] }, {});
+  });
+  assert.equal(result.contextChunks[0].metadata.content, 'MARKER_CONTENT');
+  assert.equal(roles.resolve('generator').adapter, registry.get('agy'));
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments.join(' '), /gemini.*retired/i);
+});
+
+test('redaction blocks a caller registered gemini adapter when only agy is authorized', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const registry = makeRegistry([]);
+  const custom = async () => ({});
+  registry.register('gemini', custom);
+  const policy = validateSensitivityPolicy({ public: ['agy'], internal: ['agy'], confidential: ['agy'] });
+  const roles = createDefaultRoleRegistry({ logger, adapterRegistry: registry, policy, generationProvider: 'gemini' });
+  assert.equal(roles.resolve('generator').adapter, custom);
+  await assert.rejects(() => roles.resolve('redaction').run({ query: 'MARKER_QUERY', contextChunks: [{ id: 'MARKER_CHUNK', score: 1, vector: [], metadata: { content: 'MARKER_CONTENT', sensitivity: 'public' } }] }, {}), /policy.*gemini/i);
+  assert.equal(warn.mock.callCount(), 0);
+});
+
 test('a retired preference invokes the authorized adapter, not a custom gemini adapter', async (t) => {
   const calls = [];
   const registry = makeRegistry(calls);

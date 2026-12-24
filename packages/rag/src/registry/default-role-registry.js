@@ -5,7 +5,7 @@ import { RerankerRole } from '../retrieval/reranker-role.js';
 import { GeneratorRole } from '../generation/generator-role.js';
 import { EvaluatorRole } from '../evaluation/evaluator-role.js';
 import { RedactionRole } from '../redaction/redaction-role.js';
-import { routeProviders } from '../ai/retired-providers.js';
+import { retiredProviderNotice, routeProvider } from '../ai/retired-providers.js';
 
 /**
  * @typedef {import('../embedding/embedder.js').Embedder} Embedder
@@ -53,6 +53,16 @@ export function createDefaultRoleRegistry(options) {
   }
   const logger = options.logger;
   const registry = new RoleRegistry();
+  const requestedGeneration = options.generationProvider ?? 'claude';
+  const requestedTarget = options.targetProvider ?? requestedGeneration;
+  const routing = options.adapterRegistry ?? {};
+  const genProvider = routeProvider(routing, requestedGeneration);
+  const target = routeProvider(routing, requestedTarget);
+  const requestedEval = options.evaluationProviders ?? [];
+  const moved = [requestedGeneration, requestedTarget, ...requestedEval].find(
+    (n) => routeProvider(routing, n) !== n,
+  );
+  if (moved !== undefined) console.warn(`[karajan-rag] ${retiredProviderNotice(moved)}`);
 
   if (options.embedder && options.store) {
     registry.register(
@@ -73,9 +83,6 @@ export function createDefaultRoleRegistry(options) {
   }
 
   if (options.adapterRegistry) {
-    const genProvider = routeProviders(options.adapterRegistry, [
-      options.generationProvider ?? 'claude',
-    ])[0];
     registry.register(
       'reranker-score',
       () => new RerankerRole({ name: 'reranker-score', logger, mode: 'score' }),
@@ -104,7 +111,7 @@ export function createDefaultRoleRegistry(options) {
       );
     }
     const evalProviders = options.evaluationProviders
-      ? routeProviders(options.adapterRegistry, options.evaluationProviders)
+      ? [...new Set(requestedEval.map((n) => routeProvider(routing, n)))]
       : ['claude', 'codex', 'agy'].filter((p) => options.adapterRegistry.has?.(p));
     if (evalProviders.length > 0) {
       registry.register(
@@ -121,7 +128,6 @@ export function createDefaultRoleRegistry(options) {
   }
 
   if (options.policy) {
-    const target = options.targetProvider ?? options.generationProvider ?? 'claude';
     registry.register(
       'redaction',
       () =>
