@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **The tester can delete the tests of code a card retires**: `kj test --retire <file>`, on a first run or with `--retry`, names them, and the tester may delete those and no other. In a card cycle, the tests the coder asks to change count as named (#6029).
 
+### Fixed
+- **The coder of `kj code` is no longer asked for a test it may not write** when the branch carries the id of another tracker: the stop gate looked for the tester's contract by the branch's id, and now `kj code` tells it which card it runs (#6091).
+
 ## [5.60.0] - 2026-12-24
 
 A card runs its whole cycle by itself: `kj test --card <id> --cycle` goes from the tests to a reviewed change ready to commit. The Gemini CLI, which Google retired, leaves kj, and Antigravity (`agy`) takes its place without touching your config.
