@@ -6,6 +6,7 @@ import { avoidance } from './avoid.js';
 import { createCoffeeCart, createCup } from './cast/coffee-cart.js';
 import { cartAt, cupOnDesk, hasCup, waitsSince, withCoffee } from './coffee.js';
 import { SCALE } from './layout.js';
+import { createFloater } from './floating.js';
 import { teleportLook } from './teleport.js';
 
 /** KJC-TSK-1813: how big a cup left on a desk is, and how far below its centre its saucer is (cast/coffee-cart.js). */
@@ -13,7 +14,7 @@ const DESK_CUP = SCALE.crew * 1.2;
 const SAUCER_DROP = 0.23;
 
 /** The carts mounted on `scene`: `update(hosts, now)` as the hosts wait or work, `frame(now, door)` every frame. */
-export function createCoffeeFloor(scene) {
+export function createCoffeeFloor(scene, { still = false } = {}) {
   let trips = [];
   let since = {};
   let seated = [];
@@ -53,18 +54,18 @@ export function createCoffeeFloor(scene) {
         const key = `${trip.host}@${trip.at}`;
         seen.add(key);
         if (!robots.has(key)) {
-          robots.set(key, { ...createCoffeeCart(), beam: beamOf() });
+          robots.set(key, { ...createCoffeeCart(), beam: beamOf(), floater: createFloater({ still }), fresh: true }); // HU-6094: its floater goes with it
           scene.add(robots.get(key).root, robots.get(key).beam);
         }
         const robot = robots.get(key);
         const look = teleportLook(pose.size);
         robot.root.position.set(pose.x, 0, pose.z);
-        robot.root.rotation.y = pose.yaw;
         robot.root.scale.set(SCALE.crew * look.across, SCALE.crew * look.up, SCALE.crew * look.across);
         robot.beam.visible = look.beam > 0;
         robot.beam.material.opacity = 0.45 * look.beam;
         robot.beam.position.set(pose.x, BEAM_HEIGHT / 2, pose.z);
-        robot.hover.position.y = 0.1 + (pose.walking ? 0.06 * Math.abs(Math.sin(now / 110)) : 0);
+        robot.floater.draw(robot, { yaw: pose.yaw, doing: 'cart', moving: Boolean(pose.walking), fresh: robot.fresh || pose.size < 1 }, now);
+        robot.fresh = false;
         robot.cup.visible = pose.cup;
       }
       // Deleting the entry being visited is safe while iterating a Map.
