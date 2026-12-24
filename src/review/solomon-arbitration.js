@@ -263,11 +263,13 @@ function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, rea
   // KJC-BUG-0183: the arbiter judges the reviewer's objections, not the evidence bound to the diff (sonar, rag
   // blocks): computed for this exact hash, it travels with the overriding verdict, or `kj review --check` refuses it.
   const evidence = { ...(verdict.sonar ? { sonar: verdict.sonar } : {}), ...(verdict.rag ? { rag: verdict.rag } : {}) };
+  // HU-6057: so does the merge a review of a merge's resolution is bound to, or the ruling would open any commit of that diff.
+  const bound = verdict.merge === undefined ? {} : { merge: verdict.merge };
   const summary = `Arbitration overrode ${verdict.reviewer}'s rejection: ${arbitration.reasoning}`.trim();
   // HU-5492: the branch travels with the ruling, so it resets the branch's rejection count.
   return {
     verdict: "approved", reviewer: `solomon:${solomon}`, host: hostAgent || null, branch: verdict.branch,
-    issues: [], summary, arbitration, ...evidence,
+    issues: [], summary, arbitration, ...evidence, ...bound,
   };
 }
 

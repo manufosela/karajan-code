@@ -13,6 +13,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { judgeAutomaticReview, BOT } from "./automatic-review.js";
 import { isCodexStateComment, parseCodexState } from "./codex-state.js";
 import { isCleanMerge } from "./clean-merge.js";
+import { commitBaseline } from "./merge-scope.js";
 import { verifiedSupervisorFiles } from "../policy/supervisor-verify.js";
 import { isSealCommit } from "./seal-commit.js";
 import { isRosterCommit } from "./roster-commit.js";
@@ -54,9 +55,13 @@ function listedCommits(kjReviews) {
   return listed;
 }
 
-/** Whether a commit touches code, by the extension rule and config the commit gate uses. */
+/**
+ * Whether a commit touches code, by the extension rule and config the commit gate uses. HU-6057: measured from the
+ * commit itself, never from what the published review says: a merge by what it adds over git's automatic merge.
+ */
 export async function touchesCode(projectDir, sha, run, config, layout, base) {
-  const { files, generated } = await commitFiles(projectDir, sha, run, base);
+  const { from } = await commitBaseline(projectDir, sha, run);
+  const { files, generated } = await commitFiles(projectDir, sha, run, base, from);
   return sonarSourcesOf({ config, files, generated, layout }).length > 0;
 }
 
