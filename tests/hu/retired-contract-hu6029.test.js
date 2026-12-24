@@ -38,6 +38,19 @@ it("stages other named files when a retired deletion is already staged, but reje
   expect(() => stageByName(dir, ["tests/missing.test.js"])).toThrow();
 });
 
+it("stages project-relative names when a retirement is already staged in a repository subfolder", () => {
+  const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
+  const project = path.join(dir, "app");
+  git("init", "-q"); fs.mkdirSync(path.join(project, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(project, OLD), "MARKER_OLD");
+  git("add", "app/tests/old.test.js"); git("commit", "-qm", "base");
+  fs.rmSync(path.join(project, OLD)); git("add", "app/tests/old.test.js");
+  fs.writeFileSync(path.join(project, "tests/new.test.js"), "MARKER_NEW");
+  stageByName(project, [OLD, "tests/new.test.js"]);
+  expect(git("diff", "--cached", "--name-status")).toContain("D\tapp/tests/old.test.js");
+  expect(git("diff", "--cached", "--name-status")).toContain("A\tapp/tests/new.test.js");
+});
+
 it.each(["coder", "tester", "add-tests"])("continues from %s to review with an already-staged retirement", async (step) => {
   const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
   const put = (file, body) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), body); };

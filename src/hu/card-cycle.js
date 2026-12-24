@@ -78,7 +78,7 @@ const fingerprintOf = (projectDir, hops) => sha(JSON.stringify([[...treeSnapshot
 
 /** Stages the paths by name, literally (no glob), never all at once. A deletion already staged has nothing left to add; any other missing path still fails. */
 export function stageByName(projectDir, paths) {
-  const deleted = new Set(git(projectDir, "diff", "--cached", "--name-only", "--diff-filter=D", "-z").split("\0").filter(Boolean));
+  const deleted = new Set(git(projectDir, "diff", "--cached", "--relative", "--name-only", "--diff-filter=D", "-z").split("\0").filter(Boolean));
   const todo = paths.filter((p) => !(deleted.has(p) && !fs.existsSync(join(projectDir, p))));
   if (todo.length) execFileSync("git", ["--literal-pathspecs", "add", "--", ...todo], { cwd: projectDir, stdio: "pipe" });
 }
