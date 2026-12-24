@@ -92,6 +92,12 @@ function pendingRequest(projectDir, cardId) {
   return at >= 0 && !events.slice(at + 1).some(decides(cardId)) ? events[at].testRequest : null;
 }
 
+/** HU-6029: the tests the coder's pending request names (what it changed and what it asked for): the tester may delete them without --retire. */
+export function requestedFiles(projectDir, cardId) {
+  const request = pendingRequest(projectDir, cardId);
+  return request ? [...new Set([...request.files.map((f) => f.file), ...request.asked.map((a) => a.file)])] : [];
+}
+
 /** The coder's test request for the tester, as findings, or null: the one that waits for a tester to decide it. */
 export function requestNote(projectDir, cardId) {
   const request = pendingRequest(projectDir, cardId);

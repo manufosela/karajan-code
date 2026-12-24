@@ -268,6 +268,8 @@ export const ConfigSchema = v.looseObject({
   })),
   base_branch: v.optional(v.string()),
   harden: v.optional(v.looseObject({ personal: v.optional(v.boolean()), strict_status_checks: v.optional(v.boolean()) })),
+  // HU-5945 (ADR 0090): one agent for every role, accepted with a warning; its verdicts are marked as the same AI.
+  panel: v.optional(v.looseObject({ single_agent: v.optional(v.boolean()) })),
   coder_options: CoderOptions,
   reviewer_options: ReviewerOptions,
   development: Development,

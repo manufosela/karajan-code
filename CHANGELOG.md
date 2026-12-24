@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The tester can delete the tests of code a card retires**: `kj test --retire <file>`, on a first run or with `--retry`, names them, and the tester may delete those and no other. In a card cycle, the tests the coder asks to change count as named (#6029).
+
+### Changed
+- **`kj init` gives every role an agent and a backup**: it shows the whole panel in one question, saves what it shows, and refuses a role left without a backup. With one agent installed it warns that the same AI writes and reviews, and goes on (#5945).
+- **A declared backup that repeats another agent of the step now runs**, only when no independent one is left. Before, it was skipped. The verdict, the ruling or the tests it gives are marked as `same AI`, also on the pull request (#5945).
+
 ### Fixed
 - **The commit check runs with a clean Node environment** (ADR 0090): the pre-commit, commit-msg, pre-push and post-merge hooks unset `NODE_OPTIONS`, `NODE_PATH`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `BASH_ENV` and `ENV` before they start kj or a chained hook, so a preload set there no longer reaches kj's check, and the Sentinel refuses a tool call that gives one of them a value for git or kj. A value emptied again (`NODE_OPTIONS=`) among the plain assignments that open the command no longer counts; behind a quote, an operator or another command the emptying may not run, so it still does. A hook cleans only what it starts: a library preloaded into git or into the hook's own shell has loaded before the hook's first line, and no hook can undo that (#5943).
 - **The coder of `kj code` is no longer asked for a test it may not write** when the branch carries the id of another tracker: the stop gate looked for the tester's contract by the branch's id, and now `kj code` tells it which card it runs (#6091).

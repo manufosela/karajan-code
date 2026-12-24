@@ -14,7 +14,7 @@ import { syncStep } from "../hu/board-sync.js";
 import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
-import { MAX_CHAIN_LINKS, withRoleModel } from "../brain/role-fallback-chain.js";
+import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { outOfQuota } from "../review/reviewer-backups.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
@@ -22,7 +22,8 @@ import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines, packageRunner, testHome } from "../test/red-check.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
-import { contractDrift, followContractRenames, insideProject, readContract } from "../test/contract.js";
+import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
+import { requestedFiles } from "../hu/card-cycle-test-requests.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { gapSection, narrowGap, readGap } from "./export-gap.js";
 import { rejectedReview } from "../review/retry-findings.js";
@@ -57,6 +58,10 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   d.allowGreen = taskType === "add-tests";
   const drop = [...new Set([flags.drop ?? []].flat())]; // HU-5916: one path, or the several of a repeated --drop; HU-5986: each path counts once
   if (drop.length && !flags.retry) return refuse(logger, "--drop only works with --retry: it drops a contract file that moves to another card");
+  const retire = [...new Set([flags.retire ?? []].flat())]; // HU-6029: the tests the card retires, which the tester may delete
+  const invalid = unretirable(projectDir, retire, card.huId);
+  if (invalid.length) return refuse(logger, `--retire names files that are not tests of the base commit, or lie outside the project: ${invalid.join(", ")}`);
+  if (flags.cycle && flags.retry) retire.push(...requestedRetirements(projectDir, card.huId, retire, logger)); // a coder's request the tester decides may end in a deletion
   // HU-5985: a retry follows a pure rename of the contract's tests before the card's state is read; a dropped path is leaving it.
   if (flags.retry) followContractRenames(projectDir, card.huId, { leaving: drop, logger });
   // HU-5830 (ADR 0087): only a step legal from the card's state runs; a refusal names the next one.
@@ -82,22 +87,37 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   try {
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
-    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, logger, deps: d, findings: prior?.findings, orchestratorNote: first.text, notebook, packages: guard.section, projectDir, base })))
+    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, logger, deps: d, findings: prior?.findings, orchestratorNote: retireNote(first.text, retire), notebook, packages: guard.section, projectDir, base })))
       .finally(() => keepCardQueriesOrWarn(projectDir, card.huId, logger)); // HU-6054: whatever the run's result
     const { result, violation } = run;
     const ranBy = result?.provider ?? tester.provider; // no result: the tester threw, and the violation tells its error
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who ran, a backup with its own model, also when kj refuses its work
     if (violation) return refuse(logger, `The tester failed: ${violation}`, who);
     if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`, who);
-    if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`, who);
-    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drop, logger, deps: d }) : await firstRun({ projectDir, base, logger, deps: d });
+    const sameAi = ranBy === resolveRole(config, "coder").provider ? { same_ai: `${ranBy} is also the coder` } : {}; // HU-5945: allowed (a declared backup, or a single-agent panel), never silent
+    if (sameAi.same_ai && config?.panel?.single_agent === true) logger.warn(`Single-agent panel: the tester ${ranBy} is also the coder; the contract is marked as the same AI.`);
+    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drop, retire, logger, deps: d }) : await firstRun({ projectDir, base, retire, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error, who);
-    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString() } });
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     return { ...recorded, ...who };
   } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
 }
+// HU-6029: a retired path is a test file (or a fixture under a test folder) the base commit has, inside the project; a folder is no file
+const unretirable = (projectDir, paths, cardId) => {
+  if (!paths.length) return [];
+  const tests = new Set(testFiles([...new Set([...workingTreeFiles(projectDir), ...paths.filter(insideProject)])], readContract(projectDir, cardId))); // the shared classifier reads the tree's evidence
+  return paths.filter((p) => !insideProject(p) || !tests.has(p) || gitObjectType(projectDir, p) !== "blob");
+};
+const gitObjectType = (projectDir, p) => spawnSync("git", ["cat-file", "-t", `HEAD:./${p}`], { cwd: projectDir, encoding: "utf8" }).stdout?.trim();
+function requestedRetirements(projectDir, cardId, retire, logger) { // HU-6029: the paths of the coder's pending request pass --retire's checks too; one that fails them is left out, and said
+  const requested = requestedFiles(projectDir, cardId).filter((p) => !retire.includes(p));
+  const invalid = unretirable(projectDir, requested, cardId);
+  if (invalid.length) logger.warn(`The coder's request names files the tester may not delete, as they are not tests of the base commit or lie outside the project: ${invalid.join(", ")}`);
+  return requested.filter((p) => !invalid.includes(p));
+}
+const retireNote = (text, retire) => [text, retire.length ? `The card retires these test files: you may delete ${retire.join(", ")}, and no other test.` : null].filter(Boolean).join("\n\n") || null;
 function readFirstNote(taskFile) { // HU-6006: no file, no note; an unreadable one is refused naming the path as given
   if (!taskFile) return { text: null };
   try { return { text: fs.readFileSync(taskFile, "utf8") }; } catch (err) { return { error: `cannot read --task-file ${taskFile}: ${err.code ?? err.message}` }; }
@@ -118,26 +138,27 @@ async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null
   const gap = gapSection(readGap(projectDir, cardId)); // HU-5953: exports no test names are findings of their own
   const withExtra = (text) => [text, gap, instruction].filter(Boolean).join("\n\n");
   if (taskFile || note) return { contract, findings: withExtra(taskFile ? fs.readFileSync(taskFile, "utf8") : note) }; // HU-5923: an explicit --task-file wins over Solomon's ruling
-  const review = await rejectedReview({ projectDir, files: recorded }).catch((err) => ({ count: 0, error: err.message }));
+  const review = await rejectedReview({ projectDir, files: [...recorded, ...(contract.retired ?? [])] }).catch((err) => ({ count: 0, error: err.message }));
   if (review.count) return { contract, findings: withExtra(review.section) };
   if (gap || (instruction && !whole)) return { contract, findings: withExtra(null) }; // the drop alone says enough only when some files stay
   if (whole) return { error: "--drop names every file of the tester's contract and nothing says what to write instead: pass a --task-file with what the new tests must cover" };
   return { error: review.error ?? "the last rejected review has no findings on the tester's files: nothing to send back (or pass --task-file)" };
 }
-async function retryRun({ projectDir, base, changed, contract, drop = [], logger, deps }) { // only test files change; the red check runs in place while the tree holds only the tester's files (HU-6024), else in a throwaway copy of the commit the tester started from, never in the coder's tree
+async function retryRun({ projectDir, base, changed, contract, drop = [], retire = [], logger, deps }) { // only test files change; the red check runs in place while the tree holds only the tester's files (HU-6024), else in a throwaway copy of the commit the tester started from, never in the coder's tree
   const left = drop.filter((p) => fs.existsSync(join(projectDir, p)));
   if (left.length) return { error: `the tester did not delete the dropped files, nothing recorded: ${left.join(", ")}` };
-  const paths = [...new Set(contract.files.map((f) => f.path)).union(new Set(changed))].filter((p) => !drop.includes(p)).toSorted();
+  const retired = [...new Set([...(contract.retired ?? []), ...retire])].filter((p) => !fs.existsSync(join(projectDir, p))).toSorted(); // HU-6029: the declared tests the tester deleted, with the ones already recorded
+  const paths = [...new Set(contract.files.map((f) => f.path)).union(new Set(changed))].filter((p) => !drop.includes(p) && !retired.includes(p)).toSorted();
   const touched = touchedError({ projectDir, paths, contract });
   if (touched) return { error: touched };
   if (!paths.length) return { error: "the tester left no test file for the contract: nothing to record" }; // HU-5986: a whole --drop needs its replacement
   const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
-  const testers = new Set([...paths, ...drop]); // HU-6024: the contract's files, the ones the tester changed and the validated drops
+  const testers = new Set([...paths, ...drop, ...retired]); // HU-6024: the contract's files, the ones the tester changed and the validated drops
   const inPlace = treeChanges(projectDir, base).every((c) => testers.has(c.path)); // the original is the commit plus them: the red is checked in place; any other change, a test helper or fixture too, is not in the commit and sends it to the copy
   const failing = mustFail({ projectDir, base, paths, changed });
   if (!worked) return { error: "the tester changed no test, nothing recorded" };
-  const ran = await redAndUnchanged({ projectDir, base, paths, failing, drop, logger, deps, inHeadCopy: !inPlace });
-  return ran.green ? { error: `${ran.error} (${failing.join(", ")})` } : ran; // a retry names the files it asked red of
+  const ran = await redAndUnchanged({ projectDir, base, paths, failing, drop: [...drop, ...retired], logger, deps, inHeadCopy: !inPlace });
+  return ran.green ? { error: `${ran.error} (${failing.join(", ")})` } : { ...ran, retired }; // a retry names the files it asked red of
 }
 function mustFail({ projectDir, base, paths, changed }) { // HU-6041: a test the commit already has passes by design, so a retry asks red of the files the commit lacks, else of the ones the tester changed, else (a --drop alone) of all
   const missing = paths.filter((p) => spawnSync("git", ["cat-file", "-e", `${base}:./${p}`], { cwd: projectDir }).status !== 0); // ./: git reads the path from projectDir, which may sit inside the repository, not from its root
@@ -150,18 +171,22 @@ function touchedError({ projectDir, paths, contract }) { // HU-5986: a contract 
   const gone = paths.filter((p) => inContract.has(p) && isTestFile(p) && !fs.existsSync(join(projectDir, p)));
   const refused = paths.filter((p) => !gone.includes(p) && (!isTestFile(p) || !fs.existsSync(join(projectDir, p))));
   const errors = [
-    refused.length && `the tester touched non-test files or deleted tests, nothing recorded: ${refused.join(", ")}`,
+    refused.length && `the tester touched non-test files or deleted tests, nothing recorded: ${refused.join(", ")}; a test the card retires is passed with --retire`,
     gone.length && `the tester deleted contract files, nothing recorded: ${gone.join(", ")}; pass them with --drop when they must leave the contract`,
   ].filter(Boolean);
   return errors.length ? errors.join(". ") : null;
 }
-async function firstRun({ projectDir, base, logger, deps }) { // the tree was clean: every change since base is the tester's
+async function firstRun({ projectDir, base, retire = [], logger, deps }) { // the tree was clean: every change since base is the tester's
   const changes = treeChanges(projectDir, base);
   const notTests = changes.filter((c) => !isTestFile(c.path)).map((c) => c.path);
   if (notTests.length) return { error: `the tester touched non-test files, nothing recorded: ${notTests.join(", ")}` };
   const deleted = changes.filter((c) => c.status === "D").map((c) => c.path);
-  if (deleted.length) return { error: `the tester deleted test files, nothing recorded: ${deleted.join(", ")}` };
-  return changes.length ? redAndUnchanged({ projectDir, base, paths: changes.map((c) => c.path), logger, deps }) : { error: "the tester wrote no test, nothing recorded" };
+  const undeclared = deleted.filter((p) => !retire.includes(p)); // HU-6029: a deletion nobody declared with --retire
+  if (undeclared.length) return { error: `the tester deleted test files nobody retired, nothing recorded: ${undeclared.join(", ")}; pass them with --retire when the card retires them` };
+  const written = changes.filter((c) => c.status !== "D").map((c) => c.path);
+  if (!written.length) return { error: "the tester wrote no test, nothing recorded" };
+  const ran = await redAndUnchanged({ projectDir, base, paths: written, logger, deps });
+  return ran.error ? ran : { ...ran, retired: deleted.toSorted() };
 }
 async function redAndUnchanged({ projectDir, base, paths, failing = paths, drop = [], logger, deps, inHeadCopy = false }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing
   const files = paths.map((path) => ({ path, sha256: sha256Of(join(projectDir, path)) })); // each file as it is on disk now, never an old hash
@@ -186,12 +211,13 @@ async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, d
   } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
 }
 
-function* usableBackups(link, coder, logger) { // HU-5672: roles.tester.fallback's links in order, never the coder's agent (skipped, said); at most MAX_CHAIN_LINKS in the whole command, a skipped one counted
-  for (let depth = 1; link?.provider && depth <= MAX_CHAIN_LINKS; depth++, link = link.fallback) {
-    if (link.provider !== coder) yield link;
-    else logger.warn(`Skipped the tester's backup ${link.provider}: it is the coder's agent, and the tests must be written by a different AI than the code.`);
+function* usableBackups(link, coder, logger) { // HU-5672: roles.tester.fallback's links in order; HU-5945 (ADR 0090): the coder's agent too, said and marked as the same AI; at most MAX_CHAIN_LINKS in the whole command
+  const { ordered, overflow } = orderedChain(link, (provider) => (provider === coder ? "coder" : null)); // the independent backups first
+  for (const { link: backup, bias } of ordered) {
+    if (bias) logger.warn(`The tester's backup ${backup.provider} is the coder's agent: it writes the tests, and the contract is marked as the same AI.`);
+    yield backup;
   }
-  if (link?.provider) logger.warn(`The tester's backups after the first ${MAX_CHAIN_LINKS} are ignored: a longer chain is a config smell, not a plan.`);
+  if (overflow) logger.warn(`The tester's backups after the first ${MAX_CHAIN_LINKS} are ignored: a longer chain is a config smell, not a plan.`);
 }
 const outOfAccounts = (err) => { if (err instanceof AccountsExhaustedError) return { ok: false, error: err.message, accountsExhausted: true }; throw err; }; // HU-5672: every registered account of the agent out of its limit, no rescue key: its quota, told by its type; any other throw propagates
 async function runTesterWithBackups({ tester, config, logger, deps, projectDir, base, ...rest }) { // HU-5672: out of quota on a tree it left as it found it, the next configured backup runs in the same command; none left, or a tree it changed, and its error (with its reset time) stands

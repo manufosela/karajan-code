@@ -22,6 +22,41 @@ beforeEach(() => { dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 describe("arbitrateTestDispute symlink guard and human ruling recommendation validation", () => {
+  it.each([
+    ["host", "codex", "codex"],
+    ["coder", "claude", "codex"],
+  ])("marks the declared %s backup that arbitrates a test dispute", async (_role, backup, host) => {
+    put(TEST, TEST_V1);
+    put(`.karajan/harness/test-contract/${CARD_ID}.json`, JSON.stringify({ card: CARD_ID, files: [{ path: TEST, sha256: sha(TEST_V1) }] }));
+    const config = { roles: { coder: { provider: "claude" }, solomon: { fallback: { provider: backup } } } };
+    const createAgentFn = vi.fn(() => ({ reviewTask: async () => ({ ok: true, output: JSON.stringify({ ruling: "reject", reasoning: "MARKER_RULING" }) }) }));
+    const result = await arbitrateTestDispute({
+      config, logger: noopLogger, projectDir: dir, card: { huId: CARD_ID },
+      dispute: { target: TEST, position: "MARKER_POSITION", by: "claude" }, hostAgent: host, createAgentFn,
+      detectAgents: async () => ["claude", "codex"].map((name) => ({ name, available: true })),
+    });
+    expect(result.solomon).toBe(backup);
+    expect(result.same_ai).toEqual(expect.any(String));
+    expect(result.same_ai).not.toBe("");
+  });
+
+  it.each([true, false])("marks a single agent but not an independent arbiter (single agent: %s)", async (single) => {
+    put(TEST, TEST_V1);
+    put(`.karajan/harness/test-contract/${CARD_ID}.json`, JSON.stringify({ card: CARD_ID, files: [{ path: TEST, sha256: sha(TEST_V1) }] }));
+    const config = single
+      ? { panel: { single_agent: true }, roles: { coder: { provider: "claude" }, reviewer: { provider: "claude" }, solomon: { provider: "claude" } } }
+      : arbCfg();
+    const result = await arbitrateTestDispute({
+      config, logger: noopLogger, projectDir: dir, card: { huId: CARD_ID },
+      dispute: { target: TEST, position: "MARKER_POSITION", by: "claude" }, hostAgent: "claude",
+      createAgentFn: () => ({ reviewTask: async () => ({ ok: true, output: JSON.stringify({ ruling: "reject", reasoning: "MARKER_RULING" }) }) }),
+      detectAgents: single ? async () => [{ name: "claude", available: true }] : agentsUp,
+    });
+    expect(result.solomon).toBe(single ? "claude" : "gemini");
+    if (single) expect(result.same_ai).toEqual(expect.any(String));
+    else expect(result).not.toHaveProperty("same_ai");
+  });
+
   it("never reads or sends a contract test whose file or parent folder is a symlink outside the project, rejecting with the path and skipping the agent", async () => {
     const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kj-arb-outside-")));
     try {

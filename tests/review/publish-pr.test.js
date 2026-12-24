@@ -8,6 +8,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { publishPrReview } from "../../src/review/publish-pr.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
+import { runSolomonArbitration } from "../../src/review/solomon-arbitration.js";
 import { runCommand } from "../../src/utils/process.js";
 import { typeChangeCommit } from "./_type-change.js";
 import { verifiedSupervisorFiles } from "../../src/policy/supervisor-verify.js";
@@ -53,6 +54,29 @@ function fakeRun({ reviews = [], posted = [], ghDirs = [], pr = PR, labels = [] 
 }
 
 describe("publishPrReview", () => {
+  it("publishes the repeated Solomon's bias on its commit, naming the arbiter", async () => {
+    await saveVerdict(dir, DIFFS.aaa1111, { verdict: "rejected", reviewer: "codex", sonar: SONAR, issues: [{ id: "R-1", severity: "medium", category: "style", description: "MARKER_FINDING" }] });
+    const config = { roles: { coder: { provider: "claude" }, solomon: { provider: "agy", fallback: { provider: "claude" } } } };
+    const result = await runSolomonArbitration({ diff: DIFFS.aaa1111, position: "MARKER_POSITION", config, projectDir: dir, hostAgent: "claude", detectAgents: async () => ["agy", "claude", "codex"].map((name) => ({ name, available: true })), createAgentFn: (who) => ({ reviewTask: async () => who === "agy" ? { ok: false, error: "429 rate limit exceeded" } : { ok: true, output: JSON.stringify({ ruling: "approve", reasoning: "MARKER_RULING" }) } }) });
+    await saveVerdict(dir, DIFFS.bbb2222, { verdict: "approved", reviewer: "codex", sonar: SONAR });
+    const posted = [];
+    await publishPrReview({ projectDir: dir, pr: 42, run: fakeRun({ posted }) });
+    const lines = posted[0].find((arg) => arg.startsWith("body=")).split("\n");
+    const line = lines.find((entry) => entry.includes("aaa1111"));
+    expect(result.record.reviewer).toBe("solomon:claude");
+    expect(line).toMatch(/same AI[^\n]*claude/i);
+    expect(line).not.toMatch(/same AI[^\n]*codex/i);
+    expect(lines.find((entry) => entry.includes("bbb2222"))).not.toMatch(/same AI/i);
+  });
+  it("marks only the commit whose verdict is from the same AI in the published body", async () => {
+    await saveVerdict(dir, DIFFS.aaa1111, { verdict: "approved", reviewer: "claude", sonar: SONAR, same_ai: "claude is also coder" });
+    await saveVerdict(dir, DIFFS.bbb2222, { verdict: "approved", reviewer: "codex", sonar: SONAR });
+    const posted = [];
+    await publishPrReview({ projectDir: dir, pr: 42, run: fakeRun({ posted }) });
+    const lines = posted[0].find((arg) => arg.startsWith("body=")).split("\n");
+    expect(lines.find((line) => line.includes("bbb2222"))).not.toMatch(/same AI/i);
+    expect(lines.find((line) => line.includes("aaa1111"))).toMatch(/same AI/i);
+  });
   it("every commit with an approved verdict: one review with event COMMENT, each commit, reviewer and diff hash", async () => {
     for (const diff of Object.values(DIFFS)) await saveVerdict(dir, diff, { verdict: "approved", reviewer: "codex", sonar: SONAR, summary: "looks right" });
     const posted = [];
