@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -48,6 +49,8 @@ function makeConfig(overrides = {}) {
 }
 
 const noopLogger = createNoopLoggerWithContext();
+const linesForAgent = (file, agent) => (existsSync(file) ? readFileSync(file, "utf8") : "")
+  .split("\n").filter((line) => line.includes(`"agent":${JSON.stringify(agent)}`));
 // The run log writes inside projectDir, so a real directory it is.
 let repo;
 
@@ -88,10 +91,27 @@ describe("commands/code", () => {
   // KJC-BUG-0539: the suite must leave no agent activity in the checkout's real traces.
   it("leaves the checkout's real agent-activity trace untouched", async () => {
     const real = join(process.cwd(), ".karajan/traces/agent-activity.jsonl");
-    const read = () => (existsSync(real) ? readFileSync(real, "utf8") : "");
-    const before = read();
-    await codeCommandWith({});
-    expect(read()).toBe(before);
+    const isolated = join(repo, ".karajan/traces/agent-activity.jsonl");
+    const provider = `MARKER_CODE_HU6044_${randomUUID()}`;
+
+    await codeCommandWith({ roles: { coder: { provider } } });
+
+    expect(linesForAgent(real, provider)).toEqual([]);
+    expect(linesForAgent(isolated, provider).map((line) => JSON.parse(line).phase)).toEqual(["start", "end"]);
+  });
+
+  it("keeps another agent's activity separate in the temporary trace", async () => {
+    const isolated = join(repo, ".karajan/traces/agent-activity.jsonl");
+    const provider = `MARKER_CODE_HU6044_${randomUUID()}`;
+    const other = `MARKER_OTHER_HU6044_${randomUUID()}`;
+    const otherLine = JSON.stringify({ agent: other, phase: "start" });
+    mkdirSync(join(repo, ".karajan/traces"), { recursive: true });
+    writeFileSync(isolated, `${otherLine}\n`);
+
+    await codeCommandWith({ roles: { coder: { provider } } });
+
+    expect(linesForAgent(isolated, provider).map((line) => JSON.parse(line).phase)).toEqual(["start", "end"]);
+    expect(linesForAgent(isolated, other)).toEqual([otherLine]);
   });
 
   it("asserts coder provider is available", async () => {
