@@ -8,6 +8,7 @@ import { Command } from "commander";
 import { registerPipeline } from "../../src/cli/register-pipeline.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
+import { appendCardEvent } from "../../src/hu/card-events.js";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
@@ -78,6 +79,21 @@ describe("HU-6029 tester retirements", () => {
   it.each(["tests/missing.test.js", "src/feature.js", "../outside.test.js"])("refuses invalid path %s before the tester starts", async (invalid) => {
     const d = deps(() => put(NEW, BODY)); const result = await run(d, { retire: [invalid] });
     expect(result.ok).toBe(false); expect(result.error).toContain(invalid); expect(d.createAgent).not.toHaveBeenCalled();
+  });
+  it("refuses production code under src/test before the tester starts", async () => {
+    const file = "src/test/contract.js"; put(file, "export const MARKER_CODE = 1;\n"); git("add", file); git("commit", "-qm", "production file"); git("branch", "-f", "main", "HEAD");
+    const d = deps(() => put(NEW, BODY)); const result = await run(d, { retire: [file] });
+    expect(result.ok).toBe(false); expect(result.error).toContain(file); expect(result.error).toContain("--retire");
+    expect(d.createAgent).not.toHaveBeenCalled();
+  });
+  it("does not allow a coder's request to retire production code under src/test", async () => {
+    const file = "src/test/contract.js"; put(file, "export const MARKER_CODE = 1;\n"); git("add", file); git("commit", "-qm", "production file"); git("branch", "-f", "main", "HEAD");
+    const taskFile = seedRetry();
+    appendCardEvent(dir, CARD, { testRequest: { files: [], asked: [{ file, why: "MARKER_REASON" }] } });
+    const d = deps(() => { remove(file); put(NEW, `${BODY}// MARKER_RETRY\n`); });
+    const result = await run(d, { retry: true, cycle: true, taskFile });
+    expect(logger.warn.mock.calls.flat().join("\n")).toContain(file);
+    expect(result.ok).toBe(false); expect(result.error).toContain(file);
   });
   it("does not record a declared file the tester kept", async () => {
     const result = await run(deps(() => put(NEW, BODY)), { retire: [OLD] });

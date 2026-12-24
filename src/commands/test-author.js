@@ -22,7 +22,7 @@ import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines, packageRunner, testHome } from "../test/red-check.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
-import { contractDrift, followContractRenames, insideProject, readContract } from "../test/contract.js";
+import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { requestedFiles } from "../hu/card-cycle-test-requests.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { gapSection, narrowGap, readGap } from "./export-gap.js";
@@ -59,7 +59,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const drop = [...new Set([flags.drop ?? []].flat())]; // HU-5916: one path, or the several of a repeated --drop; HU-5986: each path counts once
   if (drop.length && !flags.retry) return refuse(logger, "--drop only works with --retry: it drops a contract file that moves to another card");
   const retire = [...new Set([flags.retire ?? []].flat())]; // HU-6029: the tests the card retires, which the tester may delete
-  const invalid = unretirable(projectDir, retire);
+  const invalid = unretirable(projectDir, retire, card.huId);
   if (invalid.length) return refuse(logger, `--retire names files that are not tests of the base commit, or lie outside the project: ${invalid.join(", ")}`);
   if (flags.cycle && flags.retry) retire.push(...requestedRetirements(projectDir, card.huId, retire, logger)); // a coder's request the tester decides may end in a deletion
   // HU-5985: a retry follows a pure rename of the contract's tests before the card's state is read; a dropped path is leaving it.
@@ -104,10 +104,15 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
 }
 // HU-6029: a retired path is a test file (or a fixture under a test folder) the base commit has, inside the project; a folder is no file
-const unretirable = (projectDir, paths) => paths.filter((p) => !insideProject(p) || !isTestFile(p) || spawnSync("git", ["cat-file", "-t", `HEAD:./${p}`], { cwd: projectDir, encoding: "utf8" }).stdout?.trim() !== "blob");
+const unretirable = (projectDir, paths, cardId) => {
+  if (!paths.length) return [];
+  const tests = new Set(testFiles([...new Set([...workingTreeFiles(projectDir), ...paths.filter(insideProject)])], readContract(projectDir, cardId))); // the shared classifier reads the tree's evidence
+  return paths.filter((p) => !insideProject(p) || !tests.has(p) || gitObjectType(projectDir, p) !== "blob");
+};
+const gitObjectType = (projectDir, p) => spawnSync("git", ["cat-file", "-t", `HEAD:./${p}`], { cwd: projectDir, encoding: "utf8" }).stdout?.trim();
 function requestedRetirements(projectDir, cardId, retire, logger) { // HU-6029: the paths of the coder's pending request pass --retire's checks too; one that fails them is left out, and said
   const requested = requestedFiles(projectDir, cardId).filter((p) => !retire.includes(p));
-  const invalid = unretirable(projectDir, requested);
+  const invalid = unretirable(projectDir, requested, cardId);
   if (invalid.length) logger.warn(`The coder's request names files the tester may not delete, as they are not tests of the base commit or lie outside the project: ${invalid.join(", ")}`);
   return requested.filter((p) => !invalid.includes(p));
 }
