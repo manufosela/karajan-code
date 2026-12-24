@@ -235,7 +235,7 @@ function coderLinesMeasure(projectDir, logger) {
 /** HU-4872: assertions existing tests lost, read off the tree against HEAD; throws when git cannot diff. */
 function weakenedAssertions(projectDir, contract) {
   // HU-5422: the tester's contract files may drop assertions on purpose; contractDrift guards them.
-  const contractFiles = new Set((contract?.files ?? []).map((f) => f.path));
+  const contractFiles = new Set([...(contract?.files ?? []).map((f) => f.path), ...(contract?.retired ?? [])]);
   return diffFacts(treeDiff(projectDir)).filter((f) => f.kind === "test-weakened" && !contractFiles.has(f.file));
 }
 

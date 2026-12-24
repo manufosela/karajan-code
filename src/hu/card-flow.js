@@ -85,7 +85,7 @@ function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamed
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
   if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
   if (rejections >= SOLOMON_AFTER_REJECTIONS) return "rejected_3";
-  const tests = new Set((contract?.files ?? []).map((f) => f.path));
+  const tests = new Set([...(contract?.files ?? []).map((f) => f.path), ...(contract?.retired ?? [])]); // HU-6029: a retired test deleted is the tester's work
   const renamed = new Set(renamedPaths);
   const isCode = (file) => !tests.has(file) && !renamed.has(file);
   // HU-6014: code the card's commits already made counts too, so a later test-only commit cannot skip the red it needs.
@@ -175,7 +175,7 @@ async function stagedVerdict(projectDir) {
  */
 function unreviewedPaths(projectDir, contract, driftedFiles) {
   const drifted = new Set(driftedFiles);
-  const recorded = new Set((contract?.files ?? []).map((f) => f.path).filter((p) => !drifted.has(p)));
+  const recorded = new Set([...(contract?.files ?? []).map((f) => f.path), ...(contract?.retired ?? [])].filter((p) => !drifted.has(p)));
   const staged = new Set(stagedPaths(projectDir));
   return unstagedPaths(projectDir).filter((p) => staged.has(p) || !recorded.has(p));
 }

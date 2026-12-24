@@ -82,7 +82,10 @@ export function stageByName(projectDir, paths) {
 }
 
 /** The tester's files of the card, as kj recorded them (none without a contract). */
-export const contractPaths = (projectDir, cardId) => (readContract(projectDir, cardId)?.files ?? []).map((f) => f.path);
+export const contractPaths = (projectDir, cardId) => { // HU-6029: the tests the tester retired are its changes too
+  const contract = readContract(projectDir, cardId);
+  return [...(contract?.files ?? []).map((f) => f.path), ...(contract?.retired ?? [])];
+};
 
 // expect and its members that assert by themselves, assertThing, assert.equal, assert.strict.equal; never a matcher: expect.any() sits inside an assertion already counted.
 const ASSERTION = /\b(?:expect(?:\.(?:soft|poll|element|unreachable|fail))?|assert(?:\w*|(?:\.\w+){1,2}))\s*\(/g;

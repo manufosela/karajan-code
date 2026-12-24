@@ -155,7 +155,10 @@ describe("kj test --card", () => {
     const touch = () => { mv("src/a.js", "src/moved.js"); put("src/b.js", "x\n"); put("README.md", "x\n"); put("tests/t.test.js", TEST); commit(); };
     expect((await run(deps(agentDoing(touch)))).error).toBe("the tester touched non-test files, nothing recorded: README.md, src/a.js, src/b.js, src/moved.js");
     const drop = () => { rmSync(join(repo, "tests/old.test.js")); mv("tests/kept.test.js", "tests/new.test.js"); }; git("reset", "-q", "--hard", "HEAD~1");
-    expect((await run(deps(agentDoing(drop)))).error).toBe("the tester deleted test files, nothing recorded: tests/kept.test.js, tests/old.test.js");
+    const error = (await run(deps(agentDoing(drop)))).error;
+    expect(error).toContain("tests/kept.test.js");
+    expect(error).toContain("tests/old.test.js");
+    expect(error).toContain("--retire");
     expect(existsSync(MANIFEST())).toBe(false);
   });
   it("credits the test files added or modified; a test left as it was is not credited and none fails", async () => {

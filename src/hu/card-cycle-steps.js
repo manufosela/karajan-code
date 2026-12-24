@@ -78,7 +78,7 @@ function coderPending(projectDir, cardId) {
 async function addTestsToReview({ projectDir, cardId, config, res }) {
   const foreign = await foreignBranch({ projectDir, cardId, config });
   if (foreign) return { stop: anomaly(`kj cannot attribute the tester's passing tests to ${cardId} nor launch their review: ${foreign}`) };
-  stageByName(projectDir, res.files.map((f) => f.path));
+  stageByName(projectDir, [...res.files.map((f) => f.path), ...(res.retired ?? [])]);
   return { next: "review" };
 }
 
@@ -94,7 +94,7 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
   }
   const foreign = await foreignBranch({ projectDir, cardId, config });
   if (foreign) return { stop: anomaly(`kj cannot attribute the repository's implementation changes (${code.join(", ")}) to ${cardId} nor launch their review: ${foreign}`) };
-  stageByName(projectDir, res.files.map((f) => f.path)); // kj recorded them as the card's: staged even when unstaged code stops the chain
+  stageByName(projectDir, [...res.files.map((f) => f.path), ...(res.retired ?? [])]); // kj recorded them as the card's: staged even when unstaged code stops the chain
   return unlessUnstaged(cardId, "review", unstaged);
 }
 
