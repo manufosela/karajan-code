@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { createContactShadow } from '../cast/props.js';
 import { foldable, mergeAdditions } from '../merge-static.js';
 import { patchRoleShader as patchRoles } from '../role-shader.js';
+import { addShadowDouble, drawnIndex, hookShadowDouble } from './shadow-double.js';
 
 const ROBOT_URL = '/stage/board-only/robot.glb';
 const FIGURE_URL = '/stage/board-only/agent-figure.glb';
@@ -124,6 +125,7 @@ function mergeBody(root, kind) {
   const bones = [];
   const geometry = THREE.BufferGeometryUtils.mergeGeometries(meshes.map((m) => partGeometry(m, bones, m.material.name, kind.roles)));
   if (!geometry) throw new Error(`kj stage: the rigged ${kind.noun}'s parts could not be merged into one mesh`);
+  addShadowDouble(geometry);
   const authored = Object.fromEntries(meshes.map((m) => [m.material.name, authoredLook(m.material)]));
   const [first] = meshes;
   const body = new THREE.SkinnedMesh(geometry, roleMaterial(liveLooks(authored, kind), kind));
@@ -321,7 +323,7 @@ function plain(geometry, colored) {
     out.setAttribute(name, new THREE.BufferAttribute(values, size));
   }
   if (colored && !out.attributes.color) out.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
-  out.setIndex(Array.from(geometry.index.array));
+  out.setIndex(Array.from(drawnIndex(geometry))); // what it draws, never an old shadow double
   return out;
 }
 
@@ -333,6 +335,7 @@ function takeIn(body, clothes, roles) {
   const colored = parts.some((part) => part.attributes.color);
   const merged = THREE.BufferGeometryUtils.mergeGeometries(parts.map((part) => plain(part, colored)));
   if (!merged) throw new Error('kj stage: the clothes could not be merged into the rigged robot body');
+  addShadowDouble(merged); // the double again, with the clothes in it
   if (body.userData.ownGeometry) body.geometry.dispose();
   body.geometry = merged;
   body.userData.ownGeometry = true;
@@ -416,6 +419,7 @@ export function createRiggedRobot(template, { accent, bow = accent, name }) {
   const glow = looks.glow;
   const body = root.getObjectByName('body');
   body.material = roleMaterial(looks, KINDS.robot);
+  hookShadowDouble(body); // SkeletonUtils.clone does not copy the hooks
   body.castShadow = true;
   body.frustumCulled = false; // its bounds stay where the bones were at rest
   const accentColor = new THREE.Color(accent);
@@ -481,6 +485,7 @@ export function createRiggedFigure(template, { color, name }) {
   const looks = dressFigure(template.userData.roleLooks, color);
   const body = root.getObjectByName('body');
   body.material = roleMaterial(looks, KINDS.figure);
+  hookShadowDouble(body); // SkeletonUtils.clone does not copy the hooks
   body.castShadow = true;
   body.frustumCulled = false; // its bounds stay where the bones were at rest
   const bones = bonesOf(root, KINDS.figure);
