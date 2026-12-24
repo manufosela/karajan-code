@@ -20,6 +20,7 @@ A card runs its whole cycle by itself: `kj test --card <id> --cycle` goes from t
 - **`kj harden` no longer writes `.gemini/settings.json`**: agy reads `AGENTS.md` by itself. A file that exists stays as it is (#6020).
 - **The HU Board** checks agy and offers it for coder and reviewer. A config that says `gemini` still opens and saves (#6021).
 - **The docs** tell how to install and use agy (#6022).
+- **In a card cycle, the coder never decides a change in an existing test**: kj undoes the edit, keeps it as a patch and launches the tester, who reads it and decides. The coder can also ask for a change without editing. A test that already had changes before is never touched (#6026).
 - **`kj stage`**: the robots have more mechanical detail with fewer triangles, worn paint and smoother motion, and no emblems (#6019, #6037, #6045, #6053, #6059).
 
 ### Fixed
