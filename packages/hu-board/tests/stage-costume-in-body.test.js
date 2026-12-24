@@ -34,7 +34,7 @@ const drawn = (root) => {
   return found;
 };
 const bodyOf = (root) => drawn(root).find((m) => m.isSkinnedMesh);
-const triangles = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+const triangles = (g) => (g.index ? Math.min(g.index.count - g.drawRange.start, g.drawRange.count) : g.attributes.position.count) / 3;
 /** The same arms and head on both robots, so held props have moved off their rest place. */
 const strike = (robot) => {
   robot.pose('L', 0.8, 0.4);

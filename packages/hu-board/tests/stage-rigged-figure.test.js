@@ -71,7 +71,8 @@ describe('the rigged agent figure', () => {
     const figure = createRiggedFigure(template, claude);
     const expected = figureParts(createAgentFigure(claude));
     const body = meshesOf(figure.root).find((mesh) => mesh.isSkinnedMesh);
-    const triangles = (body.geometry.index?.count ?? body.geometry.attributes.position.count) / 3;
+    const { index, drawRange } = body.geometry;
+    const triangles = (index ? Math.min(index.count - drawRange.start, drawRange.count) : body.geometry.attributes.position.count) / 3;
     expect(triangles).toBe(expected.parts.reduce((sum, part) => sum + part.index.length / 3, 0));
     for (const role of ['paint', 'trim', 'dark', 'glow', 'metal', 'rubber', 'frame', 'led']) {
       expect(() => figure.look(role), role).not.toThrow();

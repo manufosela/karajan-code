@@ -113,7 +113,7 @@ function assertsLess(path, head, now) {
 }
 
 /** A file's text at HEAD, null only when HEAD holds no file there (a new one, a submodule); one git cannot read throws, so the cycle stops instead of skipping the check. */
-function atHead(projectDir, path) {
+export function atHead(projectDir, path) {
   const held = /^\d+ blob /.test(git(projectDir, "--literal-pathspecs", "ls-tree", "HEAD", "--", path));
   return held ? git(projectDir, "show", `HEAD:./${path}`) : null; // ./ : the paths are the project's, which may be a folder of the repo
 }

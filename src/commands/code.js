@@ -142,7 +142,8 @@ async function runCode({ task, config, logger, flags }) {
       try { sealPanel({ projectDir, coder: coderRole.provider, host: ranBy, honoured: ranBy === coderRole.provider }); }
       catch (err) { logger.warn(`panel: no se pudo sellar quién escribió (${err.message}) — el trabajo del coder no se toca`); }
     }
-    const weakened = weakenedByCoder({ projectDir, logger, contract, baseline });
+    // HU-6026: in a cycle afterCoder holds back every change to an existing test (it goes to the tester) and runs fewerAssertions on the rest.
+    const weakened = flags.cycle ? [] : weakenedByCoder({ projectDir, logger, contract, baseline });
     if (weakened.length > 0) {
       const listed = weakened.map((f) => `  ${factLine(f)}`).join("\n");
       const cardFlag = card ? ` --card ${card.huId}` : "";
