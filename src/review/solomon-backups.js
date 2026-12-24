@@ -1,10 +1,10 @@
 /**
  * HU-5675: roles.solomon.fallback, connected to kj solomon. When Solomon's agent runs out of quota, hits a
  * rate limit or has every account out of its limit, the declared backups arbitrate in the same command, in
- * order, each with its own provider and model. A backup that is the brain (host) or any reviewer of the loop
- * is skipped and said: the arbiter is always a third AI.
+ * order, each with its own provider and model. A backup that is the brain (host) or a reviewer of the loop
+ * still arbitrates (ADR 0090): it is said and the ruling is marked as the same AI.
  */
-import { MAX_CHAIN_LINKS, withRoleModel } from "../brain/role-fallback-chain.js";
+import { orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 
 /**
  * The config a backup arbitrates with: its provider and model. Naming no model, it runs on its provider's default, never the
@@ -18,12 +18,14 @@ const barredAs = (provider, { hostAgent, reviewers }) => {
   return reviewers.includes(provider) ? "a reviewer of the loop" : null;
 };
 
-/** The configured backups in order, at most MAX_CHAIN_LINKS links (a skipped one counted), never the brain nor a reviewer. */
+/**
+ * The configured backups in order, at most MAX_CHAIN_LINKS links. A backup that repeats the brain or a reviewer
+ * still arbitrates (ADR 0090): it is said, and carries `sameAi` so the ruling is marked as bias.
+ */
 export function* solomonBackups(config, { hostAgent, reviewers, logger }) {
-  let link = config?.roles?.solomon?.fallback;
-  for (let depth = 1; link?.provider && depth <= MAX_CHAIN_LINKS; depth++, link = link.fallback) {
-    const barred = barredAs(link.provider, { hostAgent, reviewers });
-    if (barred) logger?.warn?.(`⚠ skipped the solomon backup ${link.provider}: it is ${barred}, and the arbiter is never one of them (a third AI)`);
-    else yield { provider: link.provider, model: link.model ?? null };
+  const { ordered } = orderedChain(config?.roles?.solomon?.fallback, (provider) => barredAs(provider, { hostAgent, reviewers }));
+  for (const { link, bias: barred } of ordered) { // the independent backups first; a repeated AI only once they are spent
+    if (barred) logger?.warn?.(`⚠ the solomon backup ${link.provider} is ${barred}: it arbitrates, and its ruling is marked as the same AI`);
+    yield { provider: link.provider, model: link.model ?? null, ...(barred ? { sameAi: `${link.provider} is also ${barred}` } : {}) };
   }
 }

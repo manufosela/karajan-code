@@ -140,8 +140,8 @@ describe("reviewer configured fallback on quota exhaustion (HU-5674)", () => {
     expect(harness.calls).toEqual([["codex", "gpt-5.4-mini"], ...links.slice(0, MAX_CHAIN_LINKS).map((l) => [l.provider, l.model]), ["copilot", null]]);
   });
 
-  it("skips a configured backup that is the coder's agent, says so, and continues with the next link", async () => {
-    const agents = { codex: failingAgent(QUOTA_ERROR), claude: approvingAgent(), agy: approvingAgent("MARKER_HU5674_AFTER_CODER_SKIP") };
+  it("runs a configured coder backup and marks its verdict", async () => {
+    const agents = { codex: failingAgent(QUOTA_ERROR), claude: approvingAgent(), agy: failingAgent(QUOTA_ERROR) };
     const harness = makeHarness({
       agents,
       hostAgent: "gemini",
@@ -151,16 +151,16 @@ describe("reviewer configured fallback on quota exhaustion (HU-5674)", () => {
     const record = await harness.run();
     const logs = logged(logger, "warn", "info");
 
-    expect(record).toMatchObject({ verdict: "approved", reviewer: "agy", summary: "MARKER_HU5674_AFTER_CODER_SKIP" });
-    expect(agents.claude.reviewTask).not.toHaveBeenCalled();
-    expect(harness.calls).toEqual([["codex", "gpt-5.4-mini"], ["agy", "gemini-3-pro"]]);
+    expect(record).toMatchObject({ verdict: "approved", reviewer: "claude", same_ai: expect.stringMatching(/coder/i) });
+    expect(agents.claude.reviewTask).toHaveBeenCalledOnce();
+    expect(harness.calls).toEqual([["codex", "gpt-5.4-mini"], ["agy", "gemini-3-pro"], ["claude", expect.any(String)]]);
     expect(logs).toContain("claude");
     expect(logs).toMatch(/coder/i);
-    expect(logs).toMatch(/skip|ignor|omiti|salta|never|refus|own work/i);
+    expect(logs).toMatch(/same AI/i);
   });
 
-  it("skips a configured backup that is the host agent, says so, and continues with the next link", async () => {
-    const agents = { codex: failingAgent(QUOTA_ERROR), claude: approvingAgent(), agy: approvingAgent("MARKER_HU5674_AFTER_HOST_SKIP") };
+  it("runs a configured host backup and marks its verdict", async () => {
+    const agents = { codex: failingAgent(QUOTA_ERROR), claude: approvingAgent(), agy: failingAgent(QUOTA_ERROR) };
     const harness = makeHarness({
       agents,
       hostAgent: "claude",
@@ -170,15 +170,15 @@ describe("reviewer configured fallback on quota exhaustion (HU-5674)", () => {
     const record = await harness.run();
     const logs = logged(logger, "warn", "info");
 
-    expect(record).toMatchObject({ verdict: "approved", reviewer: "agy", summary: "MARKER_HU5674_AFTER_HOST_SKIP" });
-    expect(agents.claude.reviewTask).not.toHaveBeenCalled();
-    expect(harness.calls).toEqual([["codex", "gpt-5.4-mini"], ["agy", "gemini-3-pro"]]);
+    expect(record).toMatchObject({ verdict: "approved", reviewer: "claude", same_ai: expect.stringMatching(/host/i) });
+    expect(agents.claude.reviewTask).toHaveBeenCalledOnce();
+    expect(harness.calls).toEqual([["codex", "gpt-5.4-mini"], ["agy", "gemini-3-pro"], ["claude", expect.any(String)]]);
     expect(logs).toContain("claude");
     expect(logs).toMatch(/host/i);
-    expect(logs).toMatch(/skip|ignor|omiti|salta|never|refus|own work/i);
+    expect(logs).toMatch(/same AI/i);
   });
 
-  it("falls back to the first authenticated candidate when every configured link is skipped or also out of quota", async () => {
+  it("runs a biased backup or falls back to a candidate when backups are out of quota", async () => {
     const skippedAgents = { codex: failingAgent(QUOTA_ERROR), claude: approvingAgent(), opencode: approvingAgent(), copilot: approvingAgent("MARKER_HU5674_AFTER_SKIPS") };
     const skippedHarness = makeHarness({
       agents: skippedAgents,
@@ -188,10 +188,10 @@ describe("reviewer configured fallback on quota exhaustion (HU-5674)", () => {
     });
     const afterSkips = await skippedHarness.run();
 
-    expect(afterSkips).toMatchObject({ verdict: "approved", reviewer: "copilot", summary: "MARKER_HU5674_AFTER_SKIPS" });
-    expect(skippedAgents.claude.reviewTask).not.toHaveBeenCalled();
+    expect(afterSkips).toMatchObject({ verdict: "approved", reviewer: "claude", same_ai: expect.stringMatching(/host/i) });
+    expect(skippedAgents.claude.reviewTask).toHaveBeenCalledOnce();
     expect(skippedAgents.opencode.reviewTask).not.toHaveBeenCalled();
-    expect(skippedHarness.calls).toEqual([["codex", "gpt-5.4-mini"], ["copilot", null]]);
+    expect(skippedHarness.calls).toEqual([["codex", "gpt-5.4-mini"], ["claude", null]]);
 
     const exhaustedAgents = { codex: failingAgent(QUOTA_ERROR), agy: failingAgent(QUOTA_ERROR), copilot: approvingAgent("MARKER_HU5674_AFTER_QUOTA") };
     const exhaustedHarness = makeHarness({
@@ -206,8 +206,8 @@ describe("reviewer configured fallback on quota exhaustion (HU-5674)", () => {
     expect(exhaustedHarness.calls).toEqual([["codex", "gpt-5.4-mini"], ["agy", "gemini-3-pro"], ["copilot", null]]);
   });
 
-  it("shows the candidate menu when every configured link is skipped or out of quota and no authenticated candidate remains", async () => {
-    const agents = { codex: failingAgent(QUOTA_ERROR), claude: approvingAgent(), agy: failingAgent(RATE_LIMIT_ERROR) };
+  it("shows the candidate menu when every configured link is out of quota and no authenticated candidate remains", async () => {
+    const agents = { codex: failingAgent(QUOTA_ERROR), claude: failingAgent(QUOTA_ERROR), agy: failingAgent(RATE_LIMIT_ERROR) };
     const harness = makeHarness({
       agents,
       hostAgent: "claude",
@@ -219,7 +219,7 @@ describe("reviewer configured fallback on quota exhaustion (HU-5674)", () => {
     });
 
     await expect(harness.run()).rejects.toThrow(/candidato[\s\S]*copilot[\s\S]*copilot login/i);
-    expect(agents.claude.reviewTask).not.toHaveBeenCalled();
+    expect(agents.claude.reviewTask).toHaveBeenCalledOnce();
   });
 
   it("does not switch on non-quota errors from the primary or a configured backup", async () => {

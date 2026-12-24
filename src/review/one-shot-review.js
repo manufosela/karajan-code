@@ -27,7 +27,7 @@ import { detectWorkspace } from "./workspace.js";
 import { branchOf } from "./correction-rounds.js";
 import { candidateStatus, pickQuotaFallback, formatCandidateMenu, reviewerFailureMessage } from "./reviewer-fallback.js";
 import { recordRoleActing } from "./active-panel.js";
-import { autoFallbackOn, outOfQuota, quotaAnswerOf, reviewerChain, withoutLegacyPin } from "./reviewer-backups.js";
+import { authorOf, autoFallbackOn, outOfQuota, quotaAnswerOf, reviewerChain, sameAiMark, withoutLegacyPin } from "./reviewer-backups.js";
 import { projectFileReader, splitFindings, unanchoredNote } from "./unanchored-findings.js";
 import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 import { batchDiff, MAX_REVIEW_BATCHES } from "./diff-batches.js";
@@ -46,6 +46,11 @@ export async function pickCrossReviewer({ config, hostAgent, logger, detectAgent
   const configured = resolveRole(config, "reviewer").provider;
   const authors = authorsOf(config, hostAgent);
   if (configured && !authors.includes(configured)) return configured;
+  // HU-5945 (ADR 0090): one agent for every role is allowed; the verdict is marked, not substituted.
+  if (configured && config?.panel?.single_agent === true) {
+    logger?.warn?.(`⚠ single-agent panel: reviewer ${configured} is also the ${configured === hostAgent ? "host" : "panel coder"}; its verdict is marked as the same AI`);
+    return configured;
+  }
 
   const agents = await detectAgents();
   const candidates = agents
@@ -168,7 +173,9 @@ export async function runOneShotReview({
 
   // HU-5674: roles.reviewer.fallback over the whole review. Who answered is kept as its link (provider, model and
   // place in the chain): out of quota, it hands over to the links after its own, the declared reviewer to the first.
-  const chain = reviewerChain(config, { reviewer, hostAgent, coder: resolveRole(config, "coder").provider, logger });
+  const coder = resolveRole(config, "coder").provider;
+  const declaredSameAi = reviewerOverride ? null : sameAiMark(reviewer, authorOf(reviewer, { hostAgent, coder }));
+  const chain = reviewerChain(config, { reviewer, hostAgent, coder, logger, declaredSameAi });
 
   // HU-4837: every question to the reviewer, the one asked again included, fails over the same
   // way on exhausted quota, and its verdict names the reviewer that actually answered it.
@@ -202,16 +209,17 @@ export async function runOneShotReview({
       ({ link, parsed } = await ask(link, unanchoredNote(split.unanchored), text, batch));
       split = splitOf(parsed);
     }
-    return { activeReviewer: link.provider, parsed, split };
+    return { activeReviewer: link.provider, sameAi: link.sameAi ?? null, parsed, split };
   };
 
   // HU-4907: a diff larger than one prompt is reviewed whole, in batches of whole files.
   const plan = shown ? null : planBatches(shownText, logger);
-  const { activeReviewer, parsed, split } = plan
+  const { activeReviewer, sameAi, parsed, split } = plan
     ? mergeBatches(await reviewEach(plan.batches, reviewText), plan.coverage, reviewer)
     : await reviewText(shownText);
 
   const record = await verdictRecord(parsed, { reviewer: activeReviewer, hostAgent, projectDir, sonar, rag, ui, merge });
+  if (sameAi) record.same_ai = sameAi;
   if (!parsed.approved) {
     record.issues = split.blocking;
     record.unanchored = split.unanchored;
@@ -284,7 +292,7 @@ function mergeBatches(results, coverage, reviewer) {
     blocking: [...results.flatMap((r) => r.split.blocking), ...unreviewed],
     unanchored: results.flatMap((r) => r.split.unanchored),
   };
-  return { activeReviewer: results.at(-1)?.activeReviewer ?? reviewer, parsed, split };
+  return { activeReviewer: results.at(-1)?.activeReviewer ?? reviewer, sameAi: results.find((r) => r.sameAi)?.sameAi ?? null, parsed, split };
 }
 
 // HU-5441: only the word reaches the usage record, never the reviewer's prose.

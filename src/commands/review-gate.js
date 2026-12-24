@@ -223,7 +223,14 @@ const rejectionLines = (record) => [
   "Fix the issues and run `kj review --staged` again — the verdict is tied to the exact diff.",
 ];
 
+// HU-5945 (ADR 0090): a verdict given by an AI that also wrote the work says so.
+const sameAiLines = (record) => (record.same_ai ? [`⚠ same AI: ${record.same_ai}; this verdict is marked as bias`] : []);
+
 export function verdictLines(record, rounds = 0) {
+  return [...verdictBody(record, rounds), ...sameAiLines(record)];
+}
+
+function verdictBody(record, rounds) {
   if (record.verdict !== "approved") return rejectionLines(record);
   const ws = record.workspace ? ` [${record.workspace}]` : "";
   const lines = [`✓ APPROVED by ${record.reviewer} (diff ${record.diffHash.slice(0, 12)})${ws}`];

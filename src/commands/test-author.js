@@ -14,7 +14,7 @@ import { syncStep } from "../hu/board-sync.js";
 import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
-import { MAX_CHAIN_LINKS, withRoleModel } from "../brain/role-fallback-chain.js";
+import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { outOfQuota } from "../review/reviewer-backups.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
@@ -89,10 +89,11 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who ran, a backup with its own model, also when kj refuses its work
     if (violation) return refuse(logger, `The tester failed: ${violation}`, who);
     if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`, who);
-    if (ranBy === resolveRole(config, "coder").provider) return refuse(logger, `the coder's agent (${ranBy}) wrote the tests, nothing recorded`, who);
+    const sameAi = ranBy === resolveRole(config, "coder").provider ? { same_ai: `${ranBy} is also the coder` } : {}; // HU-5945: allowed (a declared backup, or a single-agent panel), never silent
+    if (sameAi.same_ai && config?.panel?.single_agent === true) logger.warn(`Single-agent panel: the tester ${ranBy} is also the coder; the contract is marked as the same AI.`);
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drop, logger, deps: d }) : await firstRun({ projectDir, base, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error, who);
-    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString() } });
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, at: new Date().toISOString(), ...sameAi } });
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     return { ...recorded, ...who };
@@ -186,12 +187,13 @@ async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, d
   } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
 }
 
-function* usableBackups(link, coder, logger) { // HU-5672: roles.tester.fallback's links in order, never the coder's agent (skipped, said); at most MAX_CHAIN_LINKS in the whole command, a skipped one counted
-  for (let depth = 1; link?.provider && depth <= MAX_CHAIN_LINKS; depth++, link = link.fallback) {
-    if (link.provider !== coder) yield link;
-    else logger.warn(`Skipped the tester's backup ${link.provider}: it is the coder's agent, and the tests must be written by a different AI than the code.`);
+function* usableBackups(link, coder, logger) { // HU-5672: roles.tester.fallback's links in order; HU-5945 (ADR 0090): the coder's agent too, said and marked as the same AI; at most MAX_CHAIN_LINKS in the whole command
+  const { ordered, overflow } = orderedChain(link, (provider) => (provider === coder ? "coder" : null)); // the independent backups first
+  for (const { link: backup, bias } of ordered) {
+    if (bias) logger.warn(`The tester's backup ${backup.provider} is the coder's agent: it writes the tests, and the contract is marked as the same AI.`);
+    yield backup;
   }
-  if (link?.provider) logger.warn(`The tester's backups after the first ${MAX_CHAIN_LINKS} are ignored: a longer chain is a config smell, not a plan.`);
+  if (overflow) logger.warn(`The tester's backups after the first ${MAX_CHAIN_LINKS} are ignored: a longer chain is a config smell, not a plan.`);
 }
 const outOfAccounts = (err) => { if (err instanceof AccountsExhaustedError) return { ok: false, error: err.message, accountsExhausted: true }; throw err; }; // HU-5672: every registered account of the agent out of its limit, no rescue key: its quota, told by its type; any other throw propagates
 async function runTesterWithBackups({ tester, config, logger, deps, projectDir, base, ...rest }) { // HU-5672: out of quota on a tree it left as it found it, the next configured backup runs in the same command; none left, or a tree it changed, and its error (with its reset time) stands

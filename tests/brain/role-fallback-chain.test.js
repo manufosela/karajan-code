@@ -6,10 +6,23 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { buildRoleFallbackChain, MAX_CHAIN_LINKS, withRoleModel } from "../../src/brain/role-fallback-chain.js";
+import { buildRoleFallbackChain, MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../../src/brain/role-fallback-chain.js";
 
 const fakeAgent = (name) => ({ name, runTask: vi.fn(async () => ({ ok: true })), reviewTask: vi.fn(async () => ({ ok: true })) });
 const logger = () => ({ info: vi.fn(), warn: vi.fn() });
+
+describe("orderedChain", () => {
+  it("orders independent declared links first within the cap and reports overflow", () => {
+    const providers = ["coder", "first", "second", "coder", "third", "beyond"];
+    const first = providers.reduceRight((fallback, provider) => ({ provider, fallback }), undefined);
+    const result = orderedChain(first, (provider) => provider === "coder" ? "coder" : null);
+    expect(result.ordered.map(({ link, bias }) => [link.provider, bias])).toEqual([
+      ["first", null], ["second", null], ["third", null], ["coder", "coder"], ["coder", "coder"],
+    ]);
+    expect(result.overflow).toBe(true);
+    expect(orderedChain({ provider: "first" }, () => null).overflow).toBe(false);
+  });
+});
 
 describe("withRoleModel", () => {
   it("swaps provider and model for the role, leaving the rest of the config alone", () => {

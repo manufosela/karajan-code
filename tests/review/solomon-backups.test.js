@@ -24,18 +24,18 @@ describe("solomonBackups (HU-5675)", () => {
     expect([...solomonBackups(config, scope)]).toEqual([{ provider: "a", model: null }, { provider: "b", model: "mb" }]);
   });
 
-  it("skips the brain and the reviewers, warning with their name", () => {
+  it("uses declared brain and reviewer backups in order and warns about each", () => {
     const logger = { warn: vi.fn() };
     const out = [...solomonBackups(configOf(["claude", "codex", "opencode"]), { ...scope, logger })];
-    expect(out.map((l) => l.provider)).toEqual(["opencode"]);
+    expect(out.map((l) => l.provider)).toEqual(["opencode", "claude", "codex"]);
     expect(logger.warn.mock.calls[0][0]).toMatch(/claude.*brain/);
     expect(logger.warn.mock.calls[1][0]).toMatch(/codex.*reviewer/);
   });
 
-  it("stops after MAX_CHAIN_LINKS links, a skipped one counted", () => {
+  it("stops after MAX_CHAIN_LINKS links, including a repeated agent", () => {
     const names = Array.from({ length: MAX_CHAIN_LINKS + 2 }, (_, i) => `b${i}`);
     const out = [...solomonBackups(configOf(["claude", ...names]), scope)];
-    expect(out).toHaveLength(MAX_CHAIN_LINKS - 1);
+    expect(out).toHaveLength(MAX_CHAIN_LINKS);
   });
 });
 
@@ -43,6 +43,20 @@ describe("the model each arbiter runs on, as its agent resolves it (HU-5675)", (
   const DIFF = "diff --git a/x.js b/x.js\n+const ok = true;\n";
   const RATE_LIMIT = { ok: false, error: "429 rate limit exceeded" };
   const answers = { agy: RATE_LIMIT, opencode: RATE_LIMIT, kimi: { ok: true, output: JSON.stringify({ ruling: "approve", reasoning: "r" }) } };
+
+  it("runs a reviewer as a declared backup and marks the saved ruling", async () => {
+    const projectDir = mkdtempSync(join(tmpdir(), "kj-sol-bias-"));
+    try {
+      await saveVerdict(projectDir, DIFF, { verdict: "rejected", reviewer: "codex", issues: [{ id: "C1", severity: "medium", category: "style", description: "naming" }] });
+      const calls = [];
+      const config = { roles: { coder: { provider: "claude" }, reviewer: { provider: "codex" }, solomon: { provider: "agy", fallback: { provider: "codex" } } } };
+      const result = await runSolomonArbitration({ diff: DIFF, position: "p", config, logger: createNoopLogger(), projectDir, hostAgent: "claude", detectAgents: async () => [{ name: "agy", available: true }], createAgentFn: (who) => ({ reviewTask: async () => { calls.push(who); return who === "agy" ? RATE_LIMIT : { ok: true, output: JSON.stringify({ ruling: "approve", reasoning: "MARKER_HU5945" }) }; } }) }).catch((error) => error);
+      expect(result).not.toBeInstanceOf(Error);
+      expect(calls).toEqual(["agy", "codex"]);
+      expect(result.solomon).toBe("codex");
+      expect(result.record.arbitration.same_ai).toMatch(/codex.*reviewer/i);
+    } finally { rmSync(projectDir, { recursive: true, force: true }); }
+  });
 
   it("a backup naming no model runs on its provider's default, never the coder's coder_options.model; one naming a model, on it", async () => {
     const [projectDir, models] = [mkdtempSync(join(tmpdir(), "kj-sol-pin-")), []];

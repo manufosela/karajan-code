@@ -53,6 +53,15 @@ function fakeRun({ reviews = [], posted = [], ghDirs = [], pr = PR, labels = [] 
 }
 
 describe("publishPrReview", () => {
+  it("marks only the commit whose verdict is from the same AI in the published body", async () => {
+    await saveVerdict(dir, DIFFS.aaa1111, { verdict: "approved", reviewer: "claude", sonar: SONAR, same_ai: "claude is also coder" });
+    await saveVerdict(dir, DIFFS.bbb2222, { verdict: "approved", reviewer: "codex", sonar: SONAR });
+    const posted = [];
+    await publishPrReview({ projectDir: dir, pr: 42, run: fakeRun({ posted }) });
+    const lines = posted[0].find((arg) => arg.startsWith("body=")).split("\n");
+    expect(lines.find((line) => line.includes("bbb2222"))).not.toMatch(/same AI/i);
+    expect(lines.find((line) => line.includes("aaa1111"))).toMatch(/same AI/i);
+  });
   it("every commit with an approved verdict: one review with event COMMENT, each commit, reviewer and diff hash", async () => {
     for (const diff of Object.values(DIFFS)) await saveVerdict(dir, diff, { verdict: "approved", reviewer: "codex", sonar: SONAR, summary: "looks right" });
     const posted = [];

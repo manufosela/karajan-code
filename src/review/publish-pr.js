@@ -126,7 +126,8 @@ export async function publishPrReview({ projectDir, pr, run = runCommand, sealed
     ...rows.map((r) => {
       // One line per commit, so the Sonar mark CI reads stays at its end.
       const summary = r.v.summary ? ". " + r.v.summary.replaceAll(/\s+/g, " ").trim() : "";
-      return `- \`${r.oid.slice(0, 7)}\` ${r.messageHeadline}: approved by ${r.v.reviewer} (diff ${r.v.diffHash.slice(0, 12)})${summary}${r.mark}`;
+      const sameAi = r.v.same_ai ? ` (same AI: ${r.v.same_ai})` : ""; // HU-5945: a verdict marked as bias says so
+      return `- \`${r.oid.slice(0, 7)}\` ${r.messageHeadline}: approved by ${r.v.reviewer}${sameAi} (diff ${r.v.diffHash.slice(0, 12)})${summary}${r.mark}`;
     }),
     ...seals.map((s) => `- \`${s.oid.slice(0, 7)}\` ${s.messageHeadline}: the owner's sealed act (kj harden --commit, signed), not an AI review`),
     "",

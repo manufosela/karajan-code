@@ -185,7 +185,20 @@ export async function pickThirdParty({ config, hostAgent, reviewerAgent, reviewe
   const agents = await detectAgents();
   const candidates = agents.filter((a) => a.available && !excluded.has(a.name)).map((a) => a.name);
   if (configured && candidates.includes(configured)) return configured;
-  return candidates[0] || null;
+  return candidates[0] || soleAgent(config, agents);
+}
+
+/** HU-5945 (ADR 0090): in single-agent mode the only installed agent arbitrates too. */
+function soleAgent(config, agents) {
+  const installed = agents.filter((a) => a.available);
+  return config?.panel?.single_agent === true && installed.length === 1 ? installed[0].name : null;
+}
+
+/** The ruling of a single agent is the same AI as the host or a reviewer of the loop: said in the record, naming which. */
+function singleAgentMark({ config, solomon, hostAgent, reviewers }) {
+  if (config?.panel?.single_agent !== true) return null;
+  const same = [solomon === hostAgent && "the host", reviewers.includes(solomon) && "a reviewer of the loop"].filter(Boolean);
+  return same.length ? `${solomon} is also ${same.join(" and ")} (single agent)` : null;
 }
 
 /** HU-5497: the arbiter is neither the brain nor any reviewer of the loop: without a third AI, no arbitration. */
@@ -236,20 +249,20 @@ async function tryArbiter({ solomon, prompt, config, logger, projectDir, createA
 /** HU-5675: Solomon, then while out of quota each configured backup; the answer carries who gave it. */
 async function askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents }) {
   const backups = solomonBackups(config, { hostAgent, reviewers, logger });
-  let [arbiter, runConfig, switched] = [solomon, config, false];
+  let [arbiter, runConfig, switched, sameAi] = [solomon, config, false, null];
   let result;
   for (;;) {
     result = await tryArbiter({ solomon: arbiter, prompt, config: runConfig, logger, projectDir, createAgentFn });
     const backup = result?.ok || !outOfQuota(result) ? null : backups.next().value;
     if (!backup) break;
     logger?.warn?.(`⚠ solomon ${arbiter} hit its quota or rate limit → its configured backup ${backup.provider}${backup.model ? ` (${backup.model})` : ""} arbitrates in this command`);
-    [arbiter, runConfig, switched] = [backup.provider, backupConfig(config, backup), true];
+    [arbiter, runConfig, switched, sameAi] = [backup.provider, backupConfig(config, backup), true, backup.sameAi ?? null];
   }
   if (!result?.ok) {
     if (result?.thrown && !switched) throw result.thrown;
     throw await arbiterFailure({ solomon: arbiter, result, hostAgent, reviewers, detectAgents });
   }
-  return { parsed: parseRuling(result, arbiter), solomon: arbiter };
+  return { parsed: parseRuling(result, arbiter), solomon: arbiter, sameAi };
 }
 
 /**
@@ -274,10 +287,11 @@ function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, rea
 }
 
 /** HU-5497: records Solomon's ruling on the review under dispute, by its hash, and says which findings still block. */
-async function recordRuling({ projectDir, dispute, parsed, all, disputed, findingId, position, solomon, hostAgent }) {
+async function recordRuling({ projectDir, dispute, parsed, all, disputed, findingId, position, solomon, hostAgent, sameAi }) {
   const { verdict, hash, read } = dispute;
   const arbitration = {
     position, ruling: parsed.ruling, reasoning: parsed.reasoning || "", solomon,
+    ...(sameAi ? { same_ai: sameAi } : {}),
     ...(parsed.approach ? { approach: parsed.approach } : {}),
     ...(parsed.recommendation ? { recommendation: parsed.recommendation } : {}),
     ...(findingId ? { findingId } : {}),
@@ -340,7 +354,7 @@ export async function runSolomonArbitration({
   const prompt = solomonPrompt({ verdict, disputed, findingId, earlier, criteria, position, shown: dispute.shown });
   logger?.info?.(`kj solomon: brain=${hostAgent || "?"} vs reviewer=${verdict.reviewer} → arbiter=${solomon}`);
   const answer = await askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });
-  return recordRuling({ projectDir, dispute, parsed: answer.parsed, all, disputed, findingId, position, solomon: answer.solomon, hostAgent });
+  return recordRuling({ projectDir, dispute, parsed: answer.parsed, all, disputed, findingId, position, solomon: answer.solomon, hostAgent, sameAi: answer.sameAi ?? singleAgentMark({ config, solomon: answer.solomon, hostAgent, reviewers }) });
 }
 
 /**

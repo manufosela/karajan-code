@@ -68,6 +68,33 @@ function makeHarness({ agents, available, hostAgent = "claude", config }) {
 }
 
 describe("solomon configured fallback on quota exhaustion (HU-5675)", () => {
+  it("does not mark an independent arbiter when single-agent mode is left in the config", async () => {
+    const agent = rulingAgent();
+    const config = { ...makeConfig(), panel: { single_agent: true } };
+    const harness = makeHarness({ agents: { agy: agent }, available: ["claude", "codex", "agy"], config });
+    const result = await harness.run();
+    const stored = await loadVerdict(dir, diffHash(DIFF));
+    expect(result).toMatchObject({ ruling: "approve", solomon: "agy" });
+    expect(agent.reviewTask).toHaveBeenCalledOnce();
+    expect(result.record.arbitration).not.toHaveProperty("same_ai");
+    expect(stored.arbitration).not.toHaveProperty("same_ai");
+  });
+
+  it("allows a sole Claude to arbitrate only in single-agent mode and records the bias", async () => {
+    await saveVerdict(dir, DIFF, { verdict: "rejected", reviewer: "claude", issues: [ISSUE] });
+    const agent = rulingAgent();
+    const config = { panel: { single_agent: true }, roles: { coder: { provider: "claude" }, reviewer: { provider: "claude" }, solomon: { provider: "claude" } } };
+    const withoutMode = makeHarness({ agents: { claude: agent }, available: ["claude"], config: { roles: config.roles } });
+    await expect(withoutMode.run()).rejects.toThrow();
+    expect(agent.reviewTask).not.toHaveBeenCalled();
+    const harness = makeHarness({ agents: { claude: agent }, available: ["claude"], config });
+    const result = await harness.run().catch((error) => error);
+    const stored = await loadVerdict(dir, diffHash(DIFF));
+    expect(result).toMatchObject({ ruling: "approve", solomon: "claude" });
+    expect(agent.reviewTask).toHaveBeenCalledOnce();
+    expect(stored?.arbitration?.same_ai).toMatch(/claude|same AI/i);
+  });
+
   it("has the backup arbitrate when agy's AI credits are too low (HU-6023)", async () => {
     const agents = { agy: failingAgent("Your AI credits balance is too low to continue"), opencode: rulingAgent("reject", "MARKER_HU6023_RULING") };
     const harness = makeHarness({ agents, config: makeConfig({ fallback: { provider: "opencode" } }) });
@@ -157,8 +184,8 @@ describe("solomon configured fallback on quota exhaustion (HU-5675)", () => {
     expect(harness.calls).toEqual([["agy", "gemini-3-pro"], ...links.slice(0, MAX_CHAIN_LINKS).map((l) => [l.provider, l.model])]);
   });
 
-  it("skips a backup that is the brain (host), warns naming it, and continues with the next link", async () => {
-    const agents = { agy: failingAgent(QUOTA_ERROR), claude: rulingAgent("approve"), opencode: rulingAgent("approve", "MARKER_HU5675_AFTER_HOST_SKIP") };
+  it("runs a host backup and marks its ruling", async () => {
+    const agents = { agy: failingAgent(QUOTA_ERROR), claude: rulingAgent("approve"), opencode: failingAgent(QUOTA_ERROR) };
     const harness = makeHarness({
       agents,
       hostAgent: "claude",
@@ -168,15 +195,15 @@ describe("solomon configured fallback on quota exhaustion (HU-5675)", () => {
     const res = await harness.run();
     const warnings = warned(logger);
 
-    expect(res).toMatchObject({ ruling: "approve", solomon: "opencode", reasoning: "MARKER_HU5675_AFTER_HOST_SKIP" });
-    expect(agents.claude.reviewTask).not.toHaveBeenCalled();
-    expect(harness.calls).toEqual([["agy", "gemini-3-pro"], ["opencode", "o-fast"]]);
+    expect(res).toMatchObject({ ruling: "approve", solomon: "claude", record: { arbitration: { same_ai: expect.stringMatching(/host/i) } } });
+    expect(agents.claude.reviewTask).toHaveBeenCalledOnce();
+    expect(harness.calls).toEqual([["agy", "gemini-3-pro"], ["opencode", "o-fast"], ["claude", "opus"]]);
     expect(warnings).toContain("claude");
     expect(warnings).toMatch(/brain|host/i);
-    expect(warnings).toMatch(/skip|ignor|omiti|salta|never|refus|third/i);
+    expect(warnings).toMatch(/same AI/i);
   });
 
-  it("skips backups that are the disputed reviewer or an earlier reviewer of the loop, warns naming each, and continues with the next link", async () => {
+  it("runs reviewer backups and marks the ruling", async () => {
     const branch = "feat/hu-5675-solomon-backup";
     const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: isolatedGitEnv() });
     git("init", "-q", "-b", branch);
@@ -187,9 +214,9 @@ describe("solomon configured fallback on quota exhaustion (HU-5675)", () => {
 
     const agents = {
       agy: failingAgent(QUOTA_ERROR),
-      codex: rulingAgent("approve"),
+      codex: failingAgent(QUOTA_ERROR),
       gemini: rulingAgent("approve"),
-      opencode: rulingAgent("approve", "MARKER_HU5675_AFTER_REVIEWERS_SKIP"),
+      opencode: failingAgent(QUOTA_ERROR),
     };
     const fallback = chainOf([
       { provider: "codex", model: "gpt-5.4" },
@@ -201,14 +228,14 @@ describe("solomon configured fallback on quota exhaustion (HU-5675)", () => {
     const res = await harness.run();
     const warnings = warned(logger);
 
-    expect(res).toMatchObject({ ruling: "approve", solomon: "opencode", reasoning: "MARKER_HU5675_AFTER_REVIEWERS_SKIP" });
-    expect(agents.codex.reviewTask).not.toHaveBeenCalled();
-    expect(agents.gemini.reviewTask).not.toHaveBeenCalled();
-    expect(harness.calls).toEqual([["agy", "gemini-3-pro"], ["opencode", "o-fast"]]);
+    expect(res).toMatchObject({ ruling: "approve", solomon: "gemini", record: { arbitration: { same_ai: expect.stringMatching(/reviewer/i) } } });
+    expect(agents.codex.reviewTask).toHaveBeenCalledOnce();
+    expect(agents.gemini.reviewTask).toHaveBeenCalledOnce();
+    expect(harness.calls).toEqual([["agy", "gemini-3-pro"], ["opencode", "o-fast"], ["codex", "gpt-5.4"], ["gemini", "gemini-2.5-pro"]]);
     expect(warnings).toContain("codex");
     expect(warnings).toContain("gemini");
     expect(warnings).toMatch(/reviewer/i);
-    expect(warnings).toMatch(/skip|ignor|omiti|salta|never|refus|third/i);
+    expect(warnings).toMatch(/same AI/i);
   });
 
   it("does not switch on non-quota failures from the primary or a configured backup and fails with arbiterFailure", async () => {
@@ -235,17 +262,17 @@ describe("solomon configured fallback on quota exhaustion (HU-5675)", () => {
     expect(backupFail.copilot.reviewTask).not.toHaveBeenCalled();
   });
 
-  it("fails with arbiterFailure and its hint when every configured backup is skipped or out of quota", async () => {
-    const allSkipped = { agy: failingAgent(QUOTA_ERROR), claude: rulingAgent("approve"), codex: rulingAgent("approve") };
+  it("fails with arbiterFailure and its hint when every configured backup is out of quota", async () => {
+    const allSkipped = { agy: failingAgent(QUOTA_ERROR), claude: failingAgent(QUOTA_ERROR), codex: failingAgent(QUOTA_ERROR) };
     const skippedHarness = makeHarness({
       agents: allSkipped,
       available: ["claude", "codex", "agy"],
       hostAgent: "claude",
       config: makeConfig({ fallback: chainOf([{ provider: "claude" }, { provider: "codex" }]) }),
     });
-    await expect(skippedHarness.run()).rejects.toThrow(/solomon agy failed:.*usage limit[\s\S]*install a third agent CLI or fix agy/i);
-    expect(allSkipped.claude.reviewTask).not.toHaveBeenCalled();
-    expect(allSkipped.codex.reviewTask).not.toHaveBeenCalled();
+    await expect(skippedHarness.run()).rejects.toThrow(/solomon codex failed:.*usage limit[\s\S]*roles\.solomon\.provider/i);
+    expect(allSkipped.claude.reviewTask).toHaveBeenCalledOnce();
+    expect(allSkipped.codex.reviewTask).toHaveBeenCalledOnce();
     expect(warned(logger)).toContain("claude");
     expect(warned(logger)).toContain("codex");
 

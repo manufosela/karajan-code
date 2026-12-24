@@ -144,7 +144,9 @@ export function resolveTester(config) {
   const source = declared.provider ? "tester" : "solomon";
   const { provider, model } = declared.provider ? declared : resolveDeclaredRole(config, "solomon");
   if (!provider) return { provider: null, refused: "no agent resolves for the tester (roles.tester nor roles.solomon)" };
-  if (provider === resolveDeclaredRole(config, "coder").provider) return { provider: null, refused: `the tester (${source}: ${provider}) is the coder's agent` };
+  // HU-5945 (ADR 0090): a single-agent panel allows the coder as tester; kj test marks the contract as the same AI.
+  const singleAgent = config?.panel?.single_agent === true;
+  if (!singleAgent && provider === resolveDeclaredRole(config, "coder").provider) return { provider: null, refused: `the tester (${source}: ${provider}) is the coder's agent` };
   return { provider, model, source };
 }
 
