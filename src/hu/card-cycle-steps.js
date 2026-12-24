@@ -11,6 +11,7 @@ import { readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { readCardEvents } from "./card-events.js";
 import { assertStep } from "./step-gate.js";
+import { takeTestRequests } from "./card-cycle-test-requests.js";
 import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot } from "./card-cycle.js";
 
 /** The coder's rule in a cycle: it never edits a test; it disputes instead, and kj takes the dispute to Solomon. */
@@ -19,6 +20,10 @@ export const DISPUTE_RULE = [
   "Never edit a tester's test. Answer only with one JSON object, and change no file:",
   '{"dispute":{"against":"tester","target":"<test file>","position":"<why the test is wrong>"}} or',
   '{"dispute":{"against":"reviewer","finding":"<finding id>","position":"<why the finding is wrong>"}}',
+  "## If an existing test has to change because of the card",
+  "Do not edit it (kj undoes any edit to a test that is not the tester's of this card). Keep working on the implementation and edit no test.",
+  "Then end your answer with one JSON object, after any prose, and kj takes it to the tester, who decides the change:",
+  '{"tests":[{"file":"<path>","why":"<why>"}]}',
 ].join("\n");
 
 /** The coder's dispute in its answer, or null: its position against the test or the finding it names. Naming none is no dispute: the ruling would cover them all. */
@@ -112,10 +117,15 @@ function afterCoder({ projectDir, cardId, agent, base, res, before }) {
   const changed = changedSince(projectDir, before);
   if (dispute && changed.length) return { outcome: "failed", stop: anomaly(`the coder's dispute against the ${dispute.against} came with file changes, and a dispute changes no file: ${changed.join(", ")}`) };
   if (dispute) return { outcome: `dispute against the ${dispute.against}`, next: "solomon", extra: { dispute: { ...dispute, by: res.ranBy ?? agent } } };
-  if (!changed.length) return { outcome: "no change", stop: anomaly("kj code left the card's state unchanged: the coder changed no file") };
-  const weakened = fewerAssertions(projectDir, changed, cardId);
+  const asked = takeTestRequests({ projectDir, cardId, changed, output: res.output, dirty: new Set(before.keys()) }); // HU-6026: a test it had to change goes to the tester, never to the review
+  if (asked?.failed) return { outcome: "failed", stop: anomaly(asked.failed) };
+  if (asked?.dirty) return { outcome: "failed", stop: anomaly(`the coder edited tests that already had changes, and kj undid nothing: ${asked.dirty.join(", ")}. Commit or set aside their changes, then run the step again`) };
+  if (!changed.length && !asked) return { outcome: "no change", stop: anomaly("kj code left the card's state unchanged: the coder changed no file") };
+  const kept = asked ? asked.kept : changed;
+  const weakened = fewerAssertions(projectDir, kept, cardId);
   if (weakened.length) return { outcome: "failed", stop: anomaly(`the coder weakened existing tests, they lost assertions: ${weakened.join(", ")}`) };
-  stageByName(projectDir, [...new Set([...changed, ...contractPaths(projectDir, cardId)])]);
+  stageByName(projectDir, [...new Set([...kept, ...contractPaths(projectDir, cardId)])]);
+  if (asked) return { outcome: `${kept.length} file(s) changed, tests for the tester`, extra: { testRequest: asked.request }, ...unlessUnstaged(cardId, "test_retry", codeIn(projectDir, cardId).unstaged, base) };
   const gap = readGap(projectDir, cardId).length; // HU-5953: the tester covers the new exports before the review
   const untested = gap ? `, ${gap} new export(s) no test names` : "";
   return { outcome: `${changed.length} file(s) changed${untested}`, ...unlessUnstaged(cardId, gap ? "test_retry" : "review", codeIn(projectDir, cardId).unstaged, base) };

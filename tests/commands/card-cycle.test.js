@@ -275,7 +275,7 @@ describe("AC4: failures stop as an anomaly with their reason, never a silent ret
     expect(evGate.text).toContain("kj test");
   });
 
-  it("stops as an anomaly when the coder touches a tester file or weakens an existing assertion", async () => {
+  it("stops when the coder touches a tester file and routes a weakened existing test to the tester", async () => {
     writeContract();
     const [lTouch, lWeak] = [mkLaunch(), mkLaunch()];
     coderReply = async () => { put(TEST, TEST_V2); return { ok: true, exitCode: 0, provider: "claude", output: JSON.stringify({ dispute: { against: "tester", target: TEST, position: "MARKER_EDITED_ANYWAY" } }) }; };
@@ -284,14 +284,13 @@ describe("AC4: failures stop as an anomaly with their reason, never a silent ret
     writeContract();
     coderReply = async () => { put(EXISTING, "import { expect, it } from 'vitest';\nit('MARKER_KEEP', () => { expect(1).toBe(1); });\n"); return { ok: true, output: "done", exitCode: 0, provider: "claude" }; };
     await runCode({}, lWeak);
-    const evWeak = await readEvents();
     expect(lTouch).not.toHaveBeenCalled();
     expect(evTouch.ok).toBe(true);
     expect(evTouch.text).toContain("anomaly");
     expect(evTouch.text).toContain(TEST);
-    expect(lWeak).not.toHaveBeenCalled();
-    expect(evWeak.text).toContain("anomaly");
-    expect(evWeak.text).toMatch(/weaken/i);
+    expect(firstCmd(lWeak)).toBe(`kj test --card ${CARD_ID} --retry --cycle`);
+    expect(fs.readFileSync(path.join(dir, EXISTING), "utf8")).toBe(EXISTING_TEST);
+    expect(stagedList()).not.toContain(EXISTING);
   });
 
   it("stops as an anomaly when the same step leaves the card in the same state twice", async () => {
