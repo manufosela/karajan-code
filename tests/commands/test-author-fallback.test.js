@@ -188,10 +188,10 @@ describe("kj test tester backup on quota exhaustion (HU-5672)", () => {
     expect(existsSync(contractPath())).toBe(false);
   });
 
-  it("skips a backup that is the coder's agent, says so, and uses the next non-coder backup", async () => {
+  it("runs a declared backup that is the coder and marks the contract", async () => {
     const agy = failingAgent(`You've hit your usage limit · resets at ${futureIso(6)}`);
     const claude = writingAgent();
-    const codex = writingAgent();
+    const codex = failingAgent(`daily usage limit, resets at ${futureIso(6)}`);
     const { deps } = makeDeps({ agy, claude, codex });
     const config = makeConfig({
       tester: {
@@ -204,17 +204,17 @@ describe("kj test tester backup on quota exhaustion (HU-5672)", () => {
     const res = await runKjTest(config, deps);
     const logs = logged(logger, "info", "warn", "error");
 
-    expect(res).toMatchObject({ ok: true, card: CARD_ID, ranBy: "codex", red: "verified" });
-    expect(claude.runTask).not.toHaveBeenCalled();
-    expect(codex.runTask).toHaveBeenCalledTimes(1);
-    expect(readContractFile().ranBy).toBe("codex");
+    expect(res).toMatchObject({ ok: true, card: CARD_ID, ranBy: "claude", red: "verified" });
+    expect(claude.runTask).toHaveBeenCalledTimes(1);
+    expect(codex.runTask).toHaveBeenCalledOnce();
+    expect(codex.runTask.mock.invocationCallOrder[0]).toBeLessThan(claude.runTask.mock.invocationCallOrder[0]);
+    expect(readContractFile().same_ai).toMatch(/claude.*coder/i);
     expect(logs).toContain("claude");
     expect(logs).toMatch(/coder/i);
-    expect(logs).toMatch(/skip|never|refus|ignor|different/i);
-    expect(logs).toContain("codex");
+    expect(logs).toMatch(/tester/i);
   });
 
-  it("never uses the coder's agent when it is the only configured backup, says it skipped it, and stops with the reset time", async () => {
+  it("uses a coder backup even when it is the only declared backup", async () => {
     const resetAt = futureIso(6);
     const agy = failingAgent(`You've hit your usage limit · resets at ${resetAt}`);
     const codex = writingAgent();
@@ -226,14 +226,21 @@ describe("kj test tester backup on quota exhaustion (HU-5672)", () => {
     const res = await runKjTest(config, deps);
     const logs = logged(logger, "info", "warn", "error");
 
-    expect(res.ok).toBe(false);
-    expect(process.exitCode).toBe(1);
-    expect(codex.runTask).not.toHaveBeenCalled();
-    expect(existsSync(contractPath())).toBe(false);
-    expect(logs).toContain("codex");
+    expect(res).toMatchObject({ ok: true, ranBy: "codex" });
+    expect(codex.runTask).toHaveBeenCalledOnce();
+    expect(readContractFile().same_ai).toMatch(/codex.*coder/i);
     expect(logs).toMatch(/coder/i);
-    expect(logs).toMatch(/skip|never|refus|ignor|different/i);
-    expect(`${res.error ?? ""}\n${logged(logger, "error")}`).toContain(resetAt);
+    expect(logs).toMatch(/tester/i);
+  });
+
+  it("allows a declared tester equal to the coder in single-agent mode and marks the contract", async () => {
+    const claude = writingAgent();
+    const { deps } = makeDeps({ claude });
+    const config = { ...makeConfig({ tester: { provider: "claude" } }), panel: { single_agent: true } };
+    const result = await runKjTest(config, deps);
+    expect(result).toMatchObject({ ok: true, ranBy: "claude" });
+    expect(claude.runTask).toHaveBeenCalledOnce();
+    expect(readContractFile().same_ai).toMatch(/claude.*coder/i);
   });
 
   it("without roles.tester.fallback configured, stops on quota exhaustion, runs no other agent, and says when the quota resets", async () => {

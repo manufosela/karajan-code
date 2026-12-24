@@ -103,6 +103,42 @@ describe("rejectionsBeforeApproval with Solomon rulings (HU-5492)", () => {
   });
 });
 
+describe("Solomon bias visibility (HU-5945)", () => {
+  it.each(["approve", "reject"])("prints the repeated arbiter's same AI mark for %s", async (ruling) => {
+    writeVerdict(stageCode("MARKER_BIAS_COMMAND"));
+    createAgent.mockImplementation((provider) => provider === "gemini"
+      ? { reviewTask: async () => ({ ok: false, error: "429 rate limit exceeded" }) }
+      : solomonAgent(ruling));
+    const config = baseCfg({ roles: { coder: { provider: "claude" }, solomon: { provider: "gemini", fallback: { provider: "claude" } } } });
+    const result = await capture(() => solomonCommand({ config, flags: { position: "MARKER_POSITION" } }));
+    expect(result.result?.ruling).toBe(ruling);
+    expect(result.output).toMatch(/same AI[^\n]*claude/i);
+  });
+
+  it("shows the arbiter's mark on the stored approval read by verdictLines", async () => {
+    const diff = stageCode("MARKER_BIAS_APPROVAL");
+    writeVerdict(diff);
+    const config = baseCfg({ roles: { coder: { provider: "claude" }, solomon: { provider: "gemini", fallback: { provider: "claude" } } } });
+    const result = await runSolomonArbitration({ diff, position: "MARKER_POSITION", config, projectDir: dir, hostAgent: "claude", detectAgents: agentsUp("claude", "codex", "gemini"), createAgentFn: (who) => who === "gemini" ? { reviewTask: async () => ({ ok: false, error: "429 rate limit exceeded" }) } : solomonAgent("approve") });
+    const { verdictLines } = await import("../../src/commands/review-gate.js");
+    const stored = await loadVerdict(dir, diffHash(diff));
+    expect(result.record.reviewer).toBe("solomon:claude");
+    expect(verdictLines(stored).join("\n")).toMatch(/same AI[^\n]*claude/i);
+    expect(stored.same_ai).not.toMatch(/codex/i);
+  });
+
+  it("does not give an independent Solomon approval the reviewer's bias mark", async () => {
+    const diff = stageCode("MARKER_INDEPENDENT_APPROVAL");
+    await saveVerdict(dir, diff, { verdict: "rejected", reviewer: "codex", same_ai: "codex is also coder", issues: [ISSUE] });
+    const result = await arbitrate(diff, "approve");
+    const stored = await loadVerdict(dir, diffHash(diff));
+    const { verdictLines } = await import("../../src/commands/review-gate.js");
+    expect(result.record.reviewer).toBe("solomon:gemini");
+    expect(verdictLines(stored).join("\n")).not.toMatch(/same AI/i);
+    expect(stored).not.toHaveProperty("same_ai");
+  });
+});
+
 describe("three-rejection Solomon gate on kj review --staged and kj code --retry (HU-5492)", () => {
   it("allows 2 rejections on the branch (ignoring other branches), refuses on the 3rd, and resets after approval", async () => {
     for (const k of ["o1", "o2", "o3"]) writeVerdict(`other-${k}`, { branch: "feat/other" });

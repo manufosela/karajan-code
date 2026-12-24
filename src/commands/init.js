@@ -11,8 +11,7 @@ import { ensureContractBlockPresent, ensureGateTrackable, excludeLocalArtifacts,
 import { getKarajanHome } from "../utils/paths.js";
 import { getTemplatesRoot } from "../utils/templates-root.js";
 import { detectAvailableAgents, detectHostAgent } from "../utils/agent-detect.js";
-import { resolveRole, resolveTester } from "../config/role-resolver.js";
-import { pickThirdParty } from "../review/solomon-arbitration.js";
+import { applySingleAgent, askBackups, clearSingleAgent, panelLines, panelRoles, proposePanel } from "./init-panel.js";
 import { createWizard, isTTY } from "../utils/wizard.js";
 import { detectRulesync } from "../utils/rulesync.js";
 import { offerRulesyncAdoption } from "../utils/rulesync-adopt.js";
@@ -171,72 +170,33 @@ async function askPerRoleProviders(wizard, available, config, { coder, reviewer 
 }
 
 /**
- * HU-5688: the roles that get a backup offer, each on the agent its own command runs it on (kj test's tester
- * through resolveTester, kj solomon's arbiter through pickThirdParty over the agents installed here), and the
- * agents never proposed: its own, and the ones its run skips as a backup (the coder's for the reviewer and the
- * tester, the host for the reviewer and Solomon, the reviewer for Solomon). No agent runs the role: primary null.
- */
-async function fallbackRoles(config, available, host) {
-  const [coder, reviewer] = [resolveRole(config, "coder").provider, resolveRole(config, "reviewer").provider];
-  const solomon = await pickThirdParty({ config, hostAgent: host, reviewers: [reviewer], detectAgents: async () => available });
-  const role = (key, primary, skipped) => ({ key, primary, exclude: new Set([primary, ...skipped]) });
-  return [
-    role("coder", coder, []),
-    role("reviewer", reviewer, [coder, host]),
-    role("planner", resolveRole(config, "planner").provider, []),
-    role("tester", resolveTester(config).provider, [coder]),
-    role("solomon", solomon, [reviewer, host]),
-  ];
-}
-
-/**
- * HU-5688: one role's backup question. With nothing to back up, or no agent its run would take as a backup, it asks
- * nothing and drops any backup saved before, as the "No fallback" answer does.
- */
-async function askRoleFallback(wizard, available, roleConfig, role, maxHours, logger) {
-  const opts = [{ label: "No fallback (hibernate)", value: "__none__", available: true }];
-  for (const a of available) {
-    if (role.exclude.has(a.name)) continue;
-    opts.push({ label: a.name, value: a.name, available: true });
-  }
-  const eligible = Boolean(role.primary) && opts.length > 1;
-  const choice = eligible ? await wizard.select(`  Fallback for ${role.key} when ${role.primary} runs out of credits:`, opts) : "__none__";
-  if (choice === "__none__") {
-    delete roleConfig.fallback;
-    logger.info(`    -> ${role.key}: no fallback (${eligible ? "will hibernate" : "no eligible backup"})`);
-  } else {
-    roleConfig.fallback = { provider: choice, max_wait_hours: maxHours };
-    logger.info(`    -> ${role.key}: ${role.primary} → ${choice} (after ${maxHours}h)`);
-  }
-}
-
-/**
- * KJC-TSK-0415: Plan B — fallback chain. Cuando el provider primario se
- * queda sin créditos (QUOTA_EXHAUSTED_DAILY/MONTHLY) y el cooldown excede
- * max_wait_hours, Brain switchea al fallback en vez de hibernar.
- *
- * Solo pregunta si hay >= 2 providers disponibles (sin alternativas reales
- * no tiene sentido el fallback).
+ * KJC-TSK-0415 + HU-5945 (ADR 0090): Plan B, now mandatory. When a role's agent runs out of credits its backup takes
+ * over: every role has one, and kj init refuses a role left without it. The user's own choice for each role.
  */
 async function askFallbackChain(wizard, available, config, logger, host = detectHostAgent()) {
-  if (available.length < 2) return;
-
   logger.info("");
-  logger.info("Plan B — automatic fallback when a provider runs out of credits:");
-  const enable = await wizard.confirm(
-    "  Configure a fallback? (default 12h; if the cooldown exceeds it, switch to the alternate provider)",
-    true
-  );
-  if (!enable) return;
+  logger.info("Plan B — every role has a backup for when its agent runs out of credits:");
+  await askBackups(wizard, available, config, await panelRoles(config, available, host), logger);
+}
 
-  const maxHoursRaw = await wizard.input("  Max wait before falling back (hours):", "12");
-  const maxHours = Number.parseFloat(maxHoursRaw) || 12;
+const PANEL_PROPOSAL = "Accept this panel proposal (every role has its backup, shown above)? Answer no to choose them yourself.";
 
-  config.roles = config.roles || {};
-  for (const role of await fallbackRoles(config, available, host)) {
-    config.roles[role.key] = config.roles[role.key] || {};
-    await askRoleFallback(wizard, available, config.roles[role.key], role, maxHours, logger);
-  }
+/**
+ * HU-5945 (ADR 0090): with one agent installed, every role runs on it, said and marked as the same AI; with two or
+ * more, the proposal (or the user's own choice) gives every role a backup, and a re-run leaves single-agent mode.
+ */
+async function askPanel(wizard, available, config, picks, logger) {
+  if (available.length < 2) return applySingleAgent(config, available[0].name, logger);
+  clearSingleAgent(config);
+  const host = detectHostAgent();
+  const roles = await panelRoles(config, available, host);
+  logger.info("");
+  logger.info("Proposed panel (agent → backup):");
+  for (const line of panelLines(roles, available)) logger.info(line);
+  const accepted = await wizard.confirm(PANEL_PROPOSAL, true);
+  await askPerRoleProviders(wizard, available, config, picks, logger, !accepted);
+  if (!accepted) return askFallbackChain(wizard, available, config, logger, host);
+  proposePanel(config, roles, available, logger);
 }
 
 async function askMethodology(wizard, config, logger) {
@@ -446,19 +406,9 @@ async function runWizard(config, logger) {
     logger.info(`  -> HU Board: ${enableHuBoard ? "enabled (start it with kj board start)" : "disabled"}`);
     if (enableHuBoard) await askBoardBackend(wizard, logger, { personal: config.harden?.personal === true });
 
-    // KJC-TSK-0571: per-role providers + fallback chains are advanced and
-    // collapse a newcomer's first run by ~12 questions. Ask one gate; default
-    // off → every role inherits from coder/reviewer.
-    const advancedRouting =
-      available.length > 1 &&
-      (await wizard.confirm(
-        "Configure advanced agent routing (a different AI per role + fallback chains)? Most users don't need this.",
-        false
-      ));
-    await askPerRoleProviders(wizard, available, config, { coder, reviewer }, logger, advancedRouting);
-    if (advancedRouting) {
-      await askFallbackChain(wizard, available, config, logger);
-    }
+    // KJC-TSK-0571 + HU-5945: one gate. Default: the panel proposal (every role inherits its agent, each with a
+    // backup); answering no is the advanced path, a different AI per role and the backup of each.
+    await askPanel(wizard, available, config, { coder, reviewer }, logger);
     await askMethodology(wizard, config, logger);
     await askLanguages(wizard, config, logger);
 

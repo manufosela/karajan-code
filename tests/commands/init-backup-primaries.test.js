@@ -12,23 +12,23 @@ async function offers(config, installed, host) {
   const select = vi.fn(async (question, options) => {
     const [, role, primary] = /Fallback for (\w+) when (\S+) runs out/.exec(question);
     asked[role] = { primary, offered: options.map((o) => o.value).filter((v) => v !== "__none__") };
-    return "__none__";
+    return options[0]?.value;
   });
   const wizard = { select, confirm: vi.fn(async () => true), input: vi.fn(async () => "12") };
-  await __test__.askFallbackChain(wizard, agents(...installed), config, { info: vi.fn() }, host);
+  await __test__.askFallbackChain(wizard, agents(...installed), config, { info: vi.fn(), warn: vi.fn() }, host);
   return asked;
 }
 
 describe("kj init backup offers name the agent each role runs on (HU-5688)", () => {
   it("a tester inheriting Solomon's agent: names it, and offers neither it nor the coder's", async () => {
     const { tester } = await offers(panel({ solomon: { provider: "agy" } }), ["claude", "codex", "gemini", "agy"], "claude");
-    expect(tester).toEqual({ primary: "agy", offered: ["codex", "gemini"] });
+    expect(tester).toEqual({ primary: "agy", offered: ["codex", "gemini", "claude"] });
   });
 
   it("Solomon unset: names the third AI kj solomon picks, and asks nothing for a tester that would be the coder", async () => {
     const asked = await offers(panel(), ["claude", "codex", "gemini", "opencode"], "claude");
-    expect(asked.solomon).toEqual({ primary: "gemini", offered: ["opencode"] });
-    expect(asked.tester).toBeUndefined();
+    expect(asked.solomon).toEqual({ primary: "gemini", offered: ["opencode", "claude", "codex"] });
+    expect(asked.tester).toBeDefined();
   });
 
   it("a planner on its own agent: names it, and never offers it as its own backup", async () => {
@@ -38,13 +38,14 @@ describe("kj init backup offers name the agent each role runs on (HU-5688)", () 
 
   it("never offers the host as the reviewer's backup", async () => {
     const { reviewer } = await offers(panel(), ["claude", "codex", "gemini", "opencode"], "gemini");
-    expect(reviewer).toEqual({ primary: "codex", offered: ["opencode"] });
+    expect(reviewer).toEqual({ primary: "codex", offered: ["opencode", "claude", "gemini"] });
   });
 
   it("re-running init drops a saved backup the role can no longer take", async () => {
     const stale = { fallback: { provider: "claude" } };
     const config = panel({ reviewer: { provider: "codex", ...stale }, tester: { ...stale } });
-    expect(Object.keys(await offers(config, ["claude", "codex"], "claude"))).toEqual(["coder", "planner"]);
-    expect([config.roles.reviewer, config.roles.tester]).toStrictEqual([{ provider: "codex" }, {}]);
+    expect(Object.keys(await offers(config, ["claude", "codex"], "claude"))).toEqual(["coder", "reviewer", "planner", "tester", "solomon"]);
+    expect(config.roles.reviewer.fallback.provider).toBe("claude");
+    expect(config.roles.tester.fallback.provider).toBeDefined();
   });
 });
