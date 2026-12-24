@@ -63,6 +63,40 @@ it("stages the deletion of a modified and staged retired file", () => {
   expect(git("ls-files", "--", OLD)).toBe("");
 });
 
+it.each(["", "app"])("stages other changes when a retirement was committed in project %s", (subfolder) => {
+  const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
+  const project = path.join(dir, subfolder);
+  git("init", "-q"); fs.mkdirSync(path.join(project, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(project, OLD), "MARKER_OLD"); git("add", "-A"); git("commit", "-qm", "base");
+  fs.rmSync(path.join(project, OLD)); git("add", "-A"); git("commit", "-qm", "retire");
+  fs.writeFileSync(path.join(project, "tests/new.test.js"), "MARKER_NEW");
+  expect(() => stageByName(project, [OLD, "tests/new.test.js"])).not.toThrow();
+  expect(git("diff", "--cached", "--name-only")).toContain(path.posix.join(subfolder, "tests/new.test.js"));
+});
+
+it("continues from coder to review when the retirement was committed", async () => {
+  const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
+  const put = (file, body) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), body); };
+  const previousPlans = process.env.KJ_PLANS_DIR; const previousExit = process.exitCode;
+  const plans = fs.mkdtempSync(path.join(os.tmpdir(), "kj-retired-plans-")); process.env.KJ_PLANS_DIR = plans;
+  try {
+    git("init", "-q", "-b", "main"); put(".gitignore", ".karajan/\n"); put(OLD, "MARKER_OLD\n"); put("src/feature.js", "MARKER_BASE\n");
+    git("add", "-A"); git("commit", "-qm", "base"); git("checkout", "-qb", "feat/HU-6029");
+    await savePlan(dir, { planId: "p-6029", version: 2, hus: [{ id: "hu_6029", short_id: "HU-6029", title: "MARKER_CARD", status: "running", task_type: "sw", acceptance_criteria: ["Given MARKER_AC"] }] });
+    fs.rmSync(path.join(dir, OLD)); git("add", OLD); git("commit", "-qm", "retire");
+    const files = [{ path: "tests/new.test.js", sha256: "unused" }]; put("tests/new.test.js", "MARKER_NEW\n");
+    put(".karajan/harness/test-contract/HU-6029.json", JSON.stringify({ card: "HU-6029", red: "verified", files, retired: [OLD] }));
+    const launch = vi.fn(async () => ({ ok: true }));
+    const result = await cycleCode({ config: { projectDir: dir, coder: "claude", roles: { coder: { provider: "claude" }, solomon: { provider: "gemini" } } }, flags: { card: "HU-6029", base: "main" }, deps: { launch }, run: async () => { put("src/feature.js", "MARKER_CHANGED\n"); return { ok: true }; } });
+    expect(result.cycle.stop).toBeUndefined();
+    const spec = launch.mock.calls[0]?.[0]; expect(typeof spec === "string" ? spec : spec?.command).toBe("kj review --staged --cycle");
+    expect(git("diff", "--cached", "--name-only")).toContain("src/feature.js");
+  } finally {
+    process.exitCode = previousExit; if (previousPlans === undefined) delete process.env.KJ_PLANS_DIR; else process.env.KJ_PLANS_DIR = previousPlans;
+    fs.rmSync(plans, { recursive: true, force: true });
+  }
+});
+
 it.each(["coder", "tester", "add-tests"])("continues from %s to review with an already-staged retirement", async (step) => {
   const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
   const put = (file, body) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), body); };

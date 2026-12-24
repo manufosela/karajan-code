@@ -76,10 +76,19 @@ const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.s
 /** The state a hop leaves: the tree, the index and Solomon's last ruling in the chain, which is new input for the next step even over the same tree. */
 const fingerprintOf = (projectDir, hops) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), lastRuling(hops)]));
 
-/** Stages the paths by name, literally (no glob), never all at once. A deletion already staged has nothing left to add; any other missing path still fails. */
+const gitLiteral = (projectDir, ...args) => git(projectDir, "--literal-pathspecs", ...args);
+
+/** A path gone from disk and from the index that HEAD's history has: its deletion is staged or committed, nothing is left to add. */
+function deletionDone(projectDir, missing) {
+  const indexed = new Set(gitLiteral(projectDir, "ls-files", "-z", "--", ...missing).split("\0").filter(Boolean));
+  return new Set(missing.filter((p) => !indexed.has(p) && gitLiteral(projectDir, "rev-list", "-1", "HEAD", "--", p).trim()));
+}
+
+/** Stages the paths by name, literally (no glob), never all at once. A deletion already staged or committed has nothing left to add; any other missing path still fails. */
 export function stageByName(projectDir, paths) {
-  const deleted = new Set(git(projectDir, "diff", "--cached", "--no-renames", "--relative", "--name-only", "--diff-filter=D", "-z").split("\0").filter(Boolean));
-  const todo = paths.filter((p) => !(deleted.has(p) && !fs.existsSync(join(projectDir, p))));
+  const missing = paths.filter((p) => !fs.existsSync(join(projectDir, p)));
+  const done = missing.length ? deletionDone(projectDir, missing) : new Set();
+  const todo = paths.filter((p) => !done.has(p));
   if (todo.length) execFileSync("git", ["--literal-pathspecs", "add", "--", ...todo], { cwd: projectDir, stdio: "pipe" });
 }
 
