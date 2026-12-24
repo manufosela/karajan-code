@@ -13,6 +13,7 @@ import {
   isProviderAllowed,
   resolveAdapterFor,
 } from '../policy/sensitivity-policy.js';
+import { migrateProviderList } from '../ai/retired-providers.js';
 
 /**
  * @typedef {import('../domain/document.js').Sensitivity} Sensitivity
@@ -68,6 +69,7 @@ export function effectiveSensitivityOfHits(hits) {
 /**
  * Aplica la sensitivity policy al adapter elegido en la capa easy.
  *
+ * - Un provider retirado (gemini) corre en su sucesor (agy), avisando por el log.
  * - Permitido → se usa tal cual.
  * - No permitido y elegido EXPLÍCITAMENTE (--adapter) → error accionable:
  *   el usuario pidió algo que la policy prohíbe y no se degrada en silencio.
@@ -84,9 +86,10 @@ export function effectiveSensitivityOfHits(hits) {
  * @returns {string} Nombre del adapter a usar.
  */
 export function enforceEasyAdapterPolicy(params) {
-  const { sensitivity, adapter, explicit = false } = params;
+  const { sensitivity, explicit = false } = params;
   const policy = params.policy ?? createDefaultSensitivityPolicy();
   const log = params.log ?? (() => {});
+  const [adapter] = migrateProviderList([params.adapter], log);
   if (isProviderAllowed(policy, sensitivity, adapter)) return adapter;
   const allowed = policy[sensitivity] ?? [];
   if (explicit) {

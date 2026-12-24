@@ -19,6 +19,7 @@ const REQUIRED_EXPORTS = [
   'runMultiCli',
   'runClaudeCli',
   'runCodexCli',
+  'runAgyCli',
   'runGeminiCli',
   'runOllamaCli',
   'runAzureOpenAi',
@@ -184,4 +185,40 @@ test('public API: SolomonRole se instancia desde el barrel', () => {
     logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   assert.equal(s.name, 's');
+});
+
+test('agy adapter unwraps its headless response and passes the required flags', async () => {
+  const calls = [];
+  const runner = async (binary, options) => {
+    calls.push({ binary, args: options.args });
+    return { stdout: JSON.stringify({ status: 'SUCCESS', response: '{"answer":"MARKER_ANSWER"}', usage: {} }), stderr: '', exitCode: 0, signal: null, timedOut: false };
+  };
+  let result;
+  await assert.doesNotReject(async () => { result = await api.runAgyCli('MARKER_PROMPT', { runner }); });
+  assert.equal(calls[0].binary, 'agy');
+  assert.ok(calls[0].args.includes('-p'));
+  assert.ok(calls[0].args.some(arg => arg.includes('MARKER_PROMPT')));
+  assert.ok(calls[0].args.includes('--disable-slash-commands'));
+  assert.equal(calls[0].args[calls[0].args.indexOf('--output-format') + 1], 'json');
+  assert.equal(result.provider, 'agy');
+  assert.deepEqual(result.parsedOutput.json, { answer: 'MARKER_ANSWER' });
+});
+
+test('agy adapter rejects an unsuccessful envelope even when the process exits zero', async () => {
+  assert.equal(typeof api.runAgyCli, 'function');
+  const runner = async () => ({ stdout: JSON.stringify({ status: 'ERROR', response: 'MARKER_FAILURE', usage: {} }), stderr: '', exitCode: 0, signal: null, timedOut: false });
+  await assert.rejects(() => api.runAgyCli('MARKER_PROMPT', { runner }), /ERROR|failure|failed/i);
+});
+
+test('deprecated runGeminiCli alias invokes agy and unwraps its response', async () => {
+  const calls = [];
+  const runner = async (binary) => {
+    calls.push(binary);
+    return { stdout: JSON.stringify({ status: 'SUCCESS', response: '{"answer":"MARKER_ALIAS"}', usage: {} }), stderr: '', exitCode: 0, signal: null, timedOut: false };
+  };
+  let result;
+  await assert.doesNotReject(async () => { result = await api.runGeminiCli('MARKER_PROMPT', { runner }); });
+  assert.deepEqual(calls, ['agy']);
+  assert.equal(result.provider, 'agy');
+  assert.deepEqual(result.parsedOutput.json, { answer: 'MARKER_ALIAS' });
 });

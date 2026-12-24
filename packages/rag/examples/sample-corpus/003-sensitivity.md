@@ -5,6 +5,6 @@ Karajan RAG etiqueta cada Document y Chunk con una sensibilidad: public, interna
 Por defecto:
 - confidential → solo Ollama on-premise.
 - internal → Ollama u otros proveedores con garantía de no-training.
-- public → Claude, Codex o Gemini públicos.
+- public → Claude, Codex o agy públicos.
 
 Además, el RedactionRole aplica un redactor PII basado en regex (email, teléfono, NIF, NIE, tarjeta de crédito) antes de enviar cualquier chunk al LLM, como defensa en profundidad.

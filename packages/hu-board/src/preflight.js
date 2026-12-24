@@ -147,7 +147,7 @@ function checkKarajanVersion() {
 const AGENT_BINS = [
   { id: 'agent_claude', bin: 'claude', label: 'Claude CLI', versionFlag: '--version' },
   { id: 'agent_codex',  bin: 'codex',  label: 'Codex CLI',  versionFlag: '--version' },
-  { id: 'agent_gemini', bin: 'gemini', label: 'Gemini CLI', versionFlag: '--version' },
+  { id: 'agent_agy',    bin: 'agy',    label: 'Antigravity CLI (agy)', versionFlag: '--version' },
   { id: 'agent_aider',  bin: 'aider',  label: 'Aider',      versionFlag: '--version' },
 ];
 
@@ -158,7 +158,9 @@ const AGENT_BINS = [
  * just "not installed" — informational, not a warning.
  *
  * Reads the same yml the editor modal writes (~/.karajan/kj.config.yml).
- * Returns a Set of bin names ("claude", "codex", "gemini", "aider").
+ * Returns a Set of bin names ("claude", "codex", "agy", "aider"). A config
+ * that still names the retired Gemini CLI declares agy, which kj runs in its
+ * place (HU-6021).
  */
 function detectDeclaredAgents() {
   const declared = new Set();
@@ -186,6 +188,7 @@ function detectDeclaredAgents() {
       break;
     }
   } catch { /* config unreadable → declare nothing, every absence is just info */ }
+  if (declared.has('gemini')) declared.add('agy');
   return declared;
 }
 

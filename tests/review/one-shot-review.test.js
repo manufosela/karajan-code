@@ -84,6 +84,19 @@ describe("runOneShotReview", () => {
     expect(agent.reviewTask).toHaveBeenCalledOnce();
   });
 
+  it("records merge parents in both the verdict and its review event, and omits them for an ordinary review", async () => {
+    const merge = { parents: ["MARKER_PARENT_ONE", "MARKER_PARENT_TWO"] };
+    const args = { config, projectDir: dir, hostAgent: "claude", createAgentFn: () => fakeAgent(reviewOutput(true)), detectAgents: agentsUp("claude", "codex") };
+    const merged = await runOneShotReview({ ...args, diff: DIFF, merge });
+    const ordinary = await runOneShotReview({ ...args, diff: `${DIFF}+const MARKER_ORDINARY = 1;\n` });
+    const eventsDir = path.join(dir, ".karajan", "reviews", "events");
+    const events = fs.readdirSync(eventsDir).map((file) => JSON.parse(fs.readFileSync(path.join(eventsDir, file), "utf8")));
+    expect((await loadVerdict(dir, merged.diffHash)).merge).toEqual(merge);
+    expect(events.find((event) => event.eventId === merged.eventId).merge).toEqual(merge);
+    expect(await loadVerdict(dir, ordinary.diffHash)).not.toHaveProperty("merge");
+    expect(events.find((event) => event.eventId === ordinary.eventId)).not.toHaveProperty("merge");
+  });
+
   // HU-4833: the schema is checked by default; reviewer_options.require_schema: false keeps the old path.
   it("refuses a verdict that breaks its schema unless require_schema is false", async () => {
     const broken = reviewOutput(false, [{ id: "R-1", severity: "urgent", category: "correctness", file: "x.js", line: 1, description: "d", suggested_fix: "f" }]);

@@ -137,6 +137,8 @@ export async function runOneShotReview({
   recordActive = recordRoleActing,
   // HU-5708: the task carries the card's signed contract, so each blocking finding must carry its contract mark.
   contract = false,
+  // HU-6057: the merge whose resolution is reviewed ({ parents }), saved with the verdict and its event; null for none.
+  merge = null,
 }) {
   if (!diff || !diff.trim()) {
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
@@ -209,7 +211,7 @@ export async function runOneShotReview({
     ? mergeBatches(await reviewEach(plan.batches, reviewText), plan.coverage, reviewer)
     : await reviewText(shownText);
 
-  const record = await verdictRecord(parsed, { reviewer: activeReviewer, hostAgent, projectDir, sonar, rag, ui });
+  const record = await verdictRecord(parsed, { reviewer: activeReviewer, hostAgent, projectDir, sonar, rag, ui, merge });
   if (!parsed.approved) {
     record.issues = split.blocking;
     record.unanchored = split.unanchored;
@@ -310,7 +312,7 @@ function verdictProblems(parsed, { config, contract }) {
   return contract ? contractMarkProblems(parsed) : [];
 }
 
-async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, rag, ui }) {
+async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, rag, ui, merge }) {
   return {
     verdict: parsed.approved ? "approved" : "rejected",
     reviewer,
@@ -327,6 +329,8 @@ async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, r
     // BOOT-D (KJC-TSK-0863): the walkthrough of what a person sees travels with
     // the verdict, bound to this diff, like the other two proofs.
     ...(ui ? { ui } : {}),
+    // HU-6057: born bound to its merge, so no approval of a merge's resolution ever exists without it.
+    ...(merge ? { merge } : {}),
     confidence: parsed.confidence ?? null,
   };
 }

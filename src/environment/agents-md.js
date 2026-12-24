@@ -1,6 +1,7 @@
 /**
  * One file of agent rules: AGENTS.md (KJC-TSK-1504). Claude Code reads it when
- * the project has no CLAUDE.md, and Gemini CLI once .gemini/settings.json names
+ * the project has no CLAUDE.md, and Antigravity (agy) reads it with no setting, so
+ * nobody has to point at
  * it. kj no longer writes CLAUDE.md or GEMINI.md: this moves what a person wrote
  * in them into AGENTS.md and removes the old file, so no copy is left to drift.
  */

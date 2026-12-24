@@ -71,7 +71,7 @@ test('enforceEasyAdapterPolicy: respeta una policy custom', () => {
 test('parseQueryArgs distingue adapter explícito de default/config', () => {
   assert.equal(parseQueryArgs(['q', '--adapter', 'claude']).adapterExplicit, true);
   assert.equal(parseQueryArgs(['q']).adapterExplicit, false);
-  assert.equal(parseQueryArgs(['q'], { adapter: 'gemini' }).adapterExplicit, false);
+  assert.equal(parseQueryArgs(['q'], { adapter: 'agy' }).adapterExplicit, false);
 });
 
 test('parseEvalArgs: --sensitivity con default seguro y validación', () => {
@@ -178,4 +178,35 @@ test('eval --judges: juez no permitido para el nivel declarado → error acciona
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('legacy explicit Gemini adapter runs on agy and emits one retirement notice', () => {
+  const logs = [];
+  let resolved;
+  assert.doesNotThrow(() => { resolved = enforceEasyAdapterPolicy({
+    sensitivity: 'public', adapter: 'gemini', explicit: true, log: msg => logs.push(msg),
+  }); });
+  assert.equal(resolved, 'agy');
+  assert.equal(logs.filter(msg => /gemini/i.test(msg) && /retir|retired/i.test(msg)).length, 1);
+});
+
+test('query --adapter gemini routes the answer to agy', async () => {
+  let options;
+  assert.doesNotThrow(() => { options = parseQueryArgs(['MARKER_QUESTION', '--adapter', 'gemini']); });
+  const called = [];
+  const logs = [];
+  let result;
+  await assert.doesNotReject(async () => { result = await generateAnswerForHits({
+    question: 'MARKER_QUESTION',
+    hits: [{ id: 'MARKER_HIT', content: 'MARKER_CONTENT', source: 'doc.md', score: 1, sensitivity: 'public' }],
+    adapter: options.adapter, adapterExplicit: options.adapterExplicit,
+    registry: {
+      has: name => name === 'agy',
+      get: name => { called.push(name); return async () => ({ parsedOutput: { text: 'MARKER_RESPONSE' } }); },
+    },
+    log: msg => logs.push(msg),
+  }); });
+  assert.deepEqual(called, ['agy']);
+  assert.equal(result.adapter, 'agy');
+  assert.equal(logs.filter(msg => /gemini/i.test(msg) && /retir/i.test(msg)).length, 1);
 });

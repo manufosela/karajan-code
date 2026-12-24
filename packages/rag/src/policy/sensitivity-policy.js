@@ -1,5 +1,6 @@
 // @ts-check
 import { SENSITIVITY_LEVELS } from '../domain/document.js';
+import { migrateProviderList, successorOf } from '../ai/retired-providers.js';
 
 /**
  * @typedef {import('../domain/document.js').Sensitivity} Sensitivity
@@ -27,12 +28,14 @@ export function createDefaultSensitivityPolicy() {
   return {
     confidential: ['ollama'],
     internal: ['ollama', 'azure-openai', 'bedrock', 'vertex-ai'],
-    public: ['claude', 'codex', 'gemini', 'openai', 'anthropic'],
+    public: ['claude', 'codex', 'agy', 'openai', 'anthropic'],
   };
 }
 
 /**
  * Valida que una policy cubra los 3 niveles y todos los providers sean strings.
+ * Una policy que aún nombra un provider retirado (gemini) se devuelve con su
+ * sucesor (agy) en su lugar, avisando una sola vez por console.warn.
  *
  * @param {unknown} raw
  * @returns {SensitivityPolicy}
@@ -51,7 +54,20 @@ export function validateSensitivityPolicy(raw) {
       throw new Error(`SensitivityPolicy: nivel "${level}" contiene providers inválidos.`);
     }
   }
-  return /** @type {SensitivityPolicy} */ (obj);
+  return migrateRetiredProviders(/** @type {SensitivityPolicy} */ (obj));
+}
+
+/**
+ * @param {SensitivityPolicy} policy
+ * @returns {SensitivityPolicy}
+ */
+function migrateRetiredProviders(policy) {
+  const named = SENSITIVITY_LEVELS.flatMap((level) => policy[level]);
+  if (named.every((provider) => successorOf(provider) === provider)) return policy;
+  migrateProviderList(named, (msg) => console.warn(`[karajan-rag] sensitivity policy: ${msg}`));
+  const silent = () => {};
+  const levels = SENSITIVITY_LEVELS.map((level) => [level, migrateProviderList(policy[level], silent)]);
+  return { ...policy, ...Object.fromEntries(levels) };
 }
 
 /**
@@ -70,12 +86,20 @@ export function resolveAdapterFor(params) {
       `resolveAdapterFor: no hay providers permitidos para sensibilidad "${sensitivity}".`,
     );
   }
-  if (preferred && allowed.includes(preferred)) return preferred;
-  if (preferred) {
-    // Preferido pero no permitido — se registra en el mensaje del fallback.
-    return allowed[0];
-  }
-  return allowed[0];
+  const wanted = preferred ? namedIn(allowed, preferred) : undefined;
+  return wanted ?? allowed[0];
+}
+
+/**
+ * The name `allowed` holds for `provider`: itself, or its successor when the policy
+ * (already migrated) does not name the retired one. Undefined when neither is there.
+ *
+ * @param {string[]} allowed
+ * @param {string} provider
+ * @returns {string | undefined}
+ */
+function namedIn(allowed, provider) {
+  return [provider, successorOf(provider)].find((name) => allowed.includes(name));
 }
 
 /**

@@ -33,7 +33,7 @@ const OPTIONAL_PEERS = Object.freeze([
   { name: 'pg', why: 'store pgvector (--store pgvector)' },
 ]);
 
-const AI_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'ollama']);
+const AI_CLIS = Object.freeze(['claude', 'codex', 'agy', 'ollama']);
 
 /**
  * Busca un binario en el PATH sin spawnearlo.
@@ -111,7 +111,7 @@ export async function runDoctorChecks(rootDir, deps = {}) {
       : {
           name: 'CLIs de IA',
           level: 'warn',
-          detail: 'ninguno en PATH (claude/codex/gemini/ollama)',
+          detail: `ninguno en PATH (${AI_CLIS.join('/')})`,
           fix: 'Instala al menos uno para query --answer y jueces LLM, o usa los adapters HTTP (runOpenAi/runAnthropic).',
         },
   );
