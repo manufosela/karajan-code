@@ -20,11 +20,11 @@ const authenticated = (...names) => names.map((name) => ({ name, installed: true
 const said = (logger, pattern) => logger.warn.mock.calls.flat().filter((line) => pattern.test(line)).length;
 // The host's link is skipped; agy (on g) and opencode (on its default) back up codex, pinned the legacy way (reviewer_options.model).
 const PIN = "gpt-legacy-pin";
-const CHAIN = { provider: "claude", fallback: { provider: "agy", model: "g", fallback: { provider: "opencode" } } };
-function review({ agents, fallback = CHAIN, autoFallback, statuses = authenticated("agy", "opencode", "copilot") }) {
+const CHAIN = { provider: "agy", model: "g", fallback: { provider: "opencode" } };
+function review({ agents, fallback = CHAIN, autoFallback, statuses = authenticated("agy", "opencode", "copilot"), singleAgent = false, reviewer = "codex" }) {
   const [calls, logger, projectDir] = [[], createNoopLogger(), mkdtempSync(join(tmpdir(), "kj-reviewer-chain-"))];
   const createAgentFn = (who, cfg) => { calls.push([who, createAgent(who, cfg).getRoleModel("reviewer")]); return agents[who]; };
-  const config = { roles: { coder: { provider: "claude" }, reviewer: { provider: "codex", fallback } }, reviewer_options: { auto_fallback: autoFallback, model: PIN } };
+  const config = { ...(singleAgent ? { panel: { single_agent: true } } : {}), roles: { coder: { provider: "claude" }, reviewer: { provider: reviewer, fallback } }, reviewer_options: { auto_fallback: autoFallback, model: PIN } };
   return { calls, logger, run: runOneShotReview({ diff: "diff --git a/x.js b/x.js\n+const ok = true;\n", config, logger, projectDir, hostAgent: "claude", createAgentFn, candidateStatusFn: async () => statuses, persist: false }).finally(() => rmSync(projectDir, { recursive: true, force: true })) };
 }
 it.each([[QUOTA, true], [{ ok: false, error: "429 rate limit exceeded" }, true], [quotaAnswerOf(EXHAUSTED), true], [{ ok: false, error: "401 Unauthorized" }, false], [{ ok: true, output: "{}" }, false]])(
@@ -49,17 +49,17 @@ it.each([
 });
 describe("kj review walks the reviewer's configured backups from whoever answered (HU-5674)", () => {
   it.each([
-    ["agy; the follow-up returns a quota error", CHAIN.fallback, { agy: [verdict(false, [GHOST]), QUOTA] }, [["agy", "g"]]],
-    ["agy; the follow-up throws AccountsExhaustedError", CHAIN.fallback, { agy: [verdict(false, [GHOST]), EXHAUSTED] }, [["agy", "g"]]],
-    ["agy g2, the second of two agy links", { provider: "agy", model: "g1", fallback: { ...CHAIN.fallback, model: "g2" } }, { agy: [QUOTA, verdict(false, [GHOST]), QUOTA] }, [["agy", "g1"], ["agy", "g2"]]],
-    ["codex c2, not the declared codex", { ...CHAIN.fallback, provider: "codex", model: "c2" }, { codex: [QUOTA, verdict(false, [GHOST]), QUOTA] }, [["codex", "c2"]]],
+    ["agy; the follow-up returns a quota error", CHAIN, { agy: [verdict(false, [GHOST]), QUOTA] }, [["agy", "g"]]],
+    ["agy; the follow-up throws AccountsExhaustedError", CHAIN, { agy: [verdict(false, [GHOST]), EXHAUSTED] }, [["agy", "g"]]],
+    ["agy g2, the second of two agy links", { provider: "agy", model: "g1", fallback: { ...CHAIN, model: "g2" } }, { agy: [QUOTA, verdict(false, [GHOST]), QUOTA] }, [["agy", "g1"], ["agy", "g2"]]],
+    ["codex c2, not the declared codex", { ...CHAIN, provider: "codex", model: "c2" }, { codex: [QUOTA, verdict(false, [GHOST]), QUOTA] }, [["codex", "c2"]]],
   ])("the backup that answered (%s) is asked the follow-up on its own model, never codex's pin, and out of quota hands it to the link after its own", async (_, backups, answers, walked) => {
     const agents = Object.fromEntries(Object.entries({ codex: [QUOTA], opencode: [verdict(true)], ...answers }).map(([who, list]) => [who, agentOf(...list)]));
-    const { calls, logger, run } = review({ agents, fallback: { ...CHAIN, fallback: backups } });
+    const { calls, logger, run } = review({ agents, fallback: backups });
     await expect(run).resolves.toMatchObject({ verdict: "approved", reviewer: "opencode" });
     expect(calls).toEqual([["codex", PIN], ...walked, walked.at(-1), ["opencode", null]]);
     const handOver = (from, to) => said(logger, new RegExp(`reviewer ${from} hit its quota or rate limit → its configured backup ${to} reviews in this command`));
-    expect([handOver("codex", `${walked[0][0]} \\(${walked[0][1]}\\)`), handOver(walked.at(-1)[0], "opencode"), said(logger, /skipped the reviewer's backup claude: it is the host/)]).toEqual([1, 1, 1]);
+    expect([handOver("codex", `${walked[0][0]} \\(${walked[0][1]}\\)`), handOver(walked.at(-1)[0], "opencode")]).toEqual([1, 1]);
   });
 
   it.each([["on the review", [EXHAUSTED], [["opencode", null]]], ["on the follow-up", [verdict(false, [GHOST]), EXHAUSTED], [["opencode", null], ["opencode", null]]]])(
@@ -83,5 +83,38 @@ describe("kj review walks the reviewer's configured backups from whoever answere
     const { calls, logger, run } = review({ agents: { codex: agentOf(answer) }, fallback, autoFallback });
     await expect(run).rejects[matcher](expected);
     expect([calls, said(logger, /backup/)]).toEqual([[["codex", PIN]], 0]);
+  });
+});
+
+
+describe("declared reviewer backups and bias (HU-5945)", () => {
+  it("runs and marks the declared coder as reviewer in single-agent mode", async () => {
+    const { run } = review({ agents: { claude: agentOf(verdict(true)) }, reviewer: "claude", singleAgent: true, fallback: null });
+    const result = await run.catch((error) => error);
+    expect(result).not.toBeInstanceOf(Error);
+    expect(result.reviewer).toBe("claude");
+    expect(result.same_ai).toMatch(/claude/i);
+  });
+
+  it("does not choose the host as an undeclared quota candidate", async () => {
+    const { calls, run } = review({ agents: { codex: agentOf(QUOTA), agy: agentOf(QUOTA), claude: agentOf(verdict(true)) }, fallback: { provider: "agy" }, statuses: authenticated("claude") });
+    await expect(run).rejects.toThrow(/sin cuota/);
+    expect(calls.map(([provider]) => provider)).toEqual(["codex", "agy"]);
+  });
+  it("runs a declared coder backup and marks the answering verdict", async () => {
+    const { calls, logger, run } = review({ agents: { codex: agentOf(QUOTA), claude: agentOf(verdict(true)) }, fallback: { provider: "claude" } });
+    const result = await run.catch((error) => error);
+    expect(result).not.toBeInstanceOf(Error);
+    expect(calls.map(([provider]) => provider)).toEqual(["codex", "claude"]);
+    expect(result.same_ai).toMatch(/claude.*(coder|host)/i);
+    expect(logger.warn.mock.calls.flat().join(" ")).toMatch(/reviewer/i);
+    expect(logger.warn.mock.calls.flat().join(" ")).toMatch(/coder|host/i);
+  });
+
+  it("does not mark a verdict answered by a different backup", async () => {
+    const { run } = review({ agents: { codex: agentOf(QUOTA), claude: agentOf(QUOTA), agy: agentOf(verdict(true)) }, fallback: { provider: "claude", fallback: { provider: "agy" } } });
+    const result = await run;
+    expect(result.reviewer).toBe("agy");
+    expect(result).not.toHaveProperty("same_ai");
   });
 });

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { describe, expect, it, vi, beforeEach, onTestFinished } from "vitest";
+import { resolveTester } from "../src/config/role-resolver.js";
 
 vi.mock("../src/config.js", () => ({
   getConfigPath: vi.fn().mockReturnValue("/fake/.karajan/kj.config.yml"),
@@ -47,6 +48,7 @@ vi.mock("node:fs/promises", () => ({
 
 vi.mock("../src/utils/agent-detect.js", () => ({
   detectAvailableAgents: vi.fn(),
+  detectHostAgent: vi.fn(() => "claude"),
   checkBinary: vi.fn(),
   KNOWN_AGENTS: [
     { name: "claude", install: "npm i -g @anthropic-ai/claude-code" },
@@ -253,7 +255,7 @@ describe("initCommand", () => {
 
     const mockWizard = {
       ask: vi.fn().mockResolvedValue(""),  // branch_prefix only asked if auto_commit
-      confirm: vi.fn().mockResolvedValue(false),
+      confirm: vi.fn().mockImplementation(async (question) => /Accept this panel proposal/.test(question)),
       select: vi.fn()
         // KJC-BUG-0087: first run (no global config) no longer asks scope.
         // KJC-TSK-0571: advanced agent routing is off by default (confirm→false),
@@ -275,16 +277,16 @@ describe("initCommand", () => {
     expect(mockWizard.select).toHaveBeenCalledTimes(5);
     expect(mockWizard.confirm).toHaveBeenCalledWith(expect.stringMatching(/^Adopt rulesync\?/), false);
     expect(mockWizard.confirm).toHaveBeenCalledWith(expect.stringMatching(/^Install ai-trash/), false);
-    // per-role providers stay null (inherit) when advanced routing is declined
-    expect(writeConfig.mock.calls[0][1].roles.tester.provider).toBeNull();
     expect(writeConfig).toHaveBeenCalled();
     const writtenConfig = writeConfig.mock.calls[0][1];
     expect(writtenConfig.coder).toBe("codex");
     expect(writtenConfig.reviewer).toBe("claude");
     expect(writtenConfig.language).toBe("en");
     expect(writtenConfig.hu_language).toBe("en");
-    // KJC-TSK-0367: per-role providers default to null (inherit at runtime)
-    expect(writtenConfig.roles.tester.provider).toBeNull();
+    // The tester must resolve to the agent shown, rather than inheriting the coder.
+    expect(writtenConfig.roles.tester.provider).toBe("claude");
+    expect(resolveTester(writtenConfig)).toMatchObject({ provider: "claude" });
+    expect(resolveTester(writtenConfig)).not.toHaveProperty("refused");
     expect(writtenConfig.roles.solomon.provider).toBeNull();
     // git automation defaults to false when user accepts defaults
     expect(writtenConfig.git.auto_commit).toBe(false);

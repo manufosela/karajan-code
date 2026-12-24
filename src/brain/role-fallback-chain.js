@@ -18,6 +18,18 @@ import { resolveRole } from "../config/role-resolver.js";
 export const MAX_CHAIN_LINKS = 5;
 
 /**
+ * HU-5945 (ADR 0090): the declared links of a backup chain (at most MAX_CHAIN_LINKS), the ones that repeat no other AI of
+ * the step first and in their order, then the ones that do, each with its `bias` (a string or null). `overflow` is true
+ * when the chain goes past the cap.
+ */
+export function orderedChain(first, biasOf) {
+  const links = [];
+  let link = first;
+  for (; link?.provider && links.length < MAX_CHAIN_LINKS; link = link.fallback) links.push({ link, bias: biasOf(link.provider) ?? null });
+  return { ordered: [...links.filter((l) => !l.bias), ...links.filter((l) => l.bias)], overflow: Boolean(link?.provider) };
+}
+
+/**
  * The config a link runs with: same project, this link's provider and model. Naming no model means the
  * provider's own default, so the shared pin the role would otherwise inherit (BaseAgent.getRoleModel reads
  * reviewer_options.model for the reviewer, coder_options.model for the rest) is cleared in the returned copy.

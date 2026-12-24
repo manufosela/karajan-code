@@ -50,12 +50,11 @@ describe("kj test --card", () => {
     expect(JSON.parse(readFileSync(MANIFEST(), "utf8"))).toEqual({ card: "HU-7", tester, ranBy: "agy", files, red: "unverified", at: expect.any(String) });
     expect(logger.info.mock.calls.flat().join("\n")).toContain("not yet checked that they fail: run them before kj code");
   });
-  it("refuses a card without criteria, a tester equal to the coder, or a dirty tree, before running any agent", async () => {
+  it("refuses a card without criteria or a dirty tree before running any agent", async () => {
     const [d, e] = [deps(writer({}), { ...card, acceptanceTests: null }), deps(writer({}))];
     expect((await run(d)).error).toMatch(/the card has no acceptance criteria: write them first/);
-    expect((await run(e, { ...config(), roles: { coder: { provider: "claude" } } })).error).toMatch(/coder's agent: set roles\.tester/);
-    expect([d, e].flatMap((f) => f.createAgent.mock.calls)).toEqual([]);
-    expect([d, e].flatMap((f) => f.takeCard.mock.calls)).toEqual([]); // KJC-TSK-1884: a refusal leaves the card as it was
+    expect([d].flatMap((f) => f.createAgent.mock.calls)).toEqual([]);
+    expect([d].flatMap((f) => f.takeCard.mock.calls)).toEqual([]); // KJC-TSK-1884: a refusal leaves the card as it was
     const unavailable = deps(writer({}));
     unavailable.assertAgentsAvailable.mockRejectedValueOnce(new Error("agy is out of quota"));
     await expect(run(unavailable)).rejects.toThrow(/out of quota/);
@@ -71,10 +70,25 @@ describe("kj test --card", () => {
     const d = deps({ runTask: vi.fn(async () => ({ ok: false, exitCode: 2, provider: "agy" })) });
     put(MANIFEST().slice(repo.length + 1), "{}\n"); expect((await run(d)).error).toMatch(/the tester failed \(exit 2\)/); // and removed the old manifest
     expect([process.exitCode, existsSync(MANIFEST()), d.createAgent.mock.calls.map((c) => c[0])]).toEqual([1, false, ["agy"]]);
-    expect((await run(deps(writer({}, "claude")))).error).toMatch(/coder's agent \(claude\) wrote the tests/);
+    expect((await run(deps(writer({}, "claude")))).error).toMatch(/wrote no test/);
     expect(await run(deps(writer({ "tests/b.test.js": TEST }, "codex")))).toMatchObject({ ok: true, ranBy: "codex", tester: { provider: "agy" } });
   });
   const backupConfig = (fallback = { provider: "codex" }) => ({ ...config(), roles: { ...config().roles, tester: { fallback } } });
+  it("allows a coder backup to write tests and marks the saved contract as same AI", async () => {
+    const backup = writer({ "tests/biased.test.js": TEST }, "claude");
+    const primary = { runTask: vi.fn(async () => ({ ok: false, exitCode: 1, error: "You've hit your usage limit" })) };
+    const d = deps(null); d.createAgent.mockImplementation((provider) => provider === "agy" ? primary : backup);
+    const result = await run(d, backupConfig({ provider: "claude" }));
+    expect(result).toMatchObject({ ok: true, ranBy: "claude", same_ai: expect.stringMatching(/claude.*coder/i) });
+    expect(JSON.parse(readFileSync(MANIFEST(), "utf8")).same_ai).toMatch(/claude.*coder/i);
+    expect(backup.runTask).toHaveBeenCalledOnce();
+  });
+  it("allows a single-agent panel to write tests with a marked contract and warning", async () => {
+    const cfg = { ...config(), panel: { single_agent: true }, roles: { coder: { provider: "claude" }, tester: { provider: "claude" } } };
+    const result = await run(deps(writer({ "tests/single.test.js": TEST }, "claude")), cfg);
+    expect(result).toMatchObject({ ok: true, ranBy: "claude", same_ai: expect.stringMatching(/coder/i) });
+    expect(logger.warn.mock.calls.flat().join(" ")).toMatch(/same AI/i);
+  });
   it("keeps a provider outage on the tester's agent: no switch to roles.tester.fallback, which is only for quota (HU-5672)", async () => {
     const d = deps({ runTask: vi.fn(async () => ({ ok: false, exitCode: 1, error: "503 Service Unavailable" })) });
     expect((await run(d, backupConfig({ provider: "codex", model: "gpt-5.4" }))).error).toBe("503 Service Unavailable");
@@ -135,11 +149,11 @@ describe("kj test --card", () => {
     expect(await run(withBackup(throwing(out), backup), backupConfig())).toMatchObject({ ok: true, ranBy: "codex", files: [{ path: "tests/b.test.js" }] });
     expect([unused.runTask.mock.calls.length, backup.runTask.mock.calls.length, JSON.parse(readFileSync(MANIFEST(), "utf8")).ranBy]).toEqual([0, 1, "codex"]);
   });
-  it("tries at most MAX_CHAIN_LINKS backups in the whole command, a skipped coder's link counted, and says the rest are ignored (HU-5672)", async () => {
+  it("tries at most MAX_CHAIN_LINKS backups in the whole command, including the coder's link, and says the rest are ignored (HU-5672)", async () => {
     const links = ["claude", ...Array.from({ length: MAX_CHAIN_LINKS }, (_, i) => `backup${i}`)];
     const d = deps(quotaAfter(() => {}));
     expect((await run(d, backupConfig(links.reduceRight((fallback, provider) => ({ provider, fallback }), undefined)))).error).toBe(QUOTA);
-    expect(d.createAgent.mock.calls.map((c) => c[0])).toEqual(["agy", ...links.slice(1, MAX_CHAIN_LINKS)]);
+    expect(d.createAgent.mock.calls.map((c) => c[0])).toEqual(["agy", ...links.slice(1, MAX_CHAIN_LINKS), "claude"]);
     expect(logger.warn.mock.calls.flat().join("\n")).toContain(`backups after the first ${MAX_CHAIN_LINKS} are ignored`);
   });
   it("leaves no contract the tester forged before failing, by a refusal or by throwing", async () => {

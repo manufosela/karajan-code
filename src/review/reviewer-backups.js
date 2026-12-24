@@ -2,11 +2,12 @@
  * HU-5674: roles.reviewer.fallback, connected to kj review. When the reviewer's
  * agent runs out of quota or hits a rate limit, the declared backups review in
  * the same command, in order, each with its own provider and model. A backup
- * that is the host or the panel coder is skipped and said: no agent reviews its
- * own work. With no backup left, the caller goes on as before (candidates, menu).
+ * that is the host or the panel coder still reviews (ADR 0090): it is said and
+ * its verdict is marked as the same AI. With no backup, the caller goes on as
+ * before (candidates, menu).
  */
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
-import { MAX_CHAIN_LINKS, withRoleModel } from "../brain/role-fallback-chain.js";
+import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { hasQuotaStatus, isQuotaExhausted } from "./reviewer-fallback.js";
 
 /** A throw because every registered account is out of its limit reads as an out-of-quota answer; any other throw propagates. */
@@ -27,21 +28,26 @@ export const autoFallbackOn = (config) => config?.reviewer_options?.auto_fallbac
  */
 export const withoutLegacyPin = (config) => ({ ...config, reviewer_options: { ...config?.reviewer_options, model: null } });
 
-const authorOf = (provider, { hostAgent, coder }) => {
+export const authorOf = (provider, { hostAgent, coder }) => {
   if (provider === hostAgent) return "host";
   return provider === coder ? "panel coder" : null;
 };
 
-/** The configured backups in order, at most MAX_CHAIN_LINKS links (a skipped one counted), never the host nor the panel coder; none with auto_fallback off. */
+/** HU-5945: the mark a verdict carries when the AI that gave it also wrote the work under review. */
+export const sameAiMark = (provider, author) => (author ? `${provider} is also the ${author}` : null);
+
+/**
+ * The configured backups in order, at most MAX_CHAIN_LINKS links; none with auto_fallback off. A backup that is the host
+ * or the panel coder still reviews (ADR 0090): it is said, and carries `sameAi` so its verdict is marked as bias.
+ */
 export function* reviewerBackups(config, { hostAgent, coder, logger }) {
   if (!autoFallbackOn(config)) return;
-  let link = config?.roles?.reviewer?.fallback;
-  for (let depth = 1; link?.provider && depth <= MAX_CHAIN_LINKS; depth++, link = link.fallback) {
-    const author = authorOf(link.provider, { hostAgent, coder });
-    if (author) logger?.warn?.(`⚠ skipped the reviewer's backup ${link.provider}: it is the ${author}, and no agent reviews its own work`);
-    else yield { provider: link.provider, model: link.model ?? null };
+  const { ordered, overflow } = orderedChain(config?.roles?.reviewer?.fallback, (provider) => authorOf(provider, { hostAgent, coder }));
+  for (const { link, bias: author } of ordered) { // the independent backups first; a repeated AI only once they are spent
+    if (author) logger?.warn?.(`⚠ the reviewer's backup ${link.provider} is the ${author}: it reviews, and its verdict is marked as the same AI`);
+    yield { provider: link.provider, model: link.model ?? null, ...(author ? { sameAi: sameAiMark(link.provider, author) } : {}) };
   }
-  if (link?.provider) logger?.warn?.(`⚠ the reviewer's backups after the first ${MAX_CHAIN_LINKS} are ignored: a longer chain is a config smell, not a plan`);
+  if (overflow) logger?.warn?.(`⚠ the reviewer's backups after the first ${MAX_CHAIN_LINKS} are ignored: a longer chain is a config smell, not a plan`);
 }
 
 /**
@@ -68,7 +74,7 @@ async function walkBackups({ answer, from, backups, attempt, logger }) {
  * over to the backups after its place (a follow-up goes on down the chain from the one that answered); a
  * candidate, which has no place, to none, as every backup is spent by then.
  */
-export function reviewerChain(config, { reviewer, hostAgent, coder, logger }) {
+export function reviewerChain(config, { reviewer, hostAgent, coder, logger, declaredSameAi = null }) {
   let links;
   const linksOf = () => (links ??= [...reviewerBackups(config, { hostAgent, coder, logger })]
     .map((link, i) => ({ ...link, at: i + 1, config: withoutLegacyPin(withRoleModel(config, "reviewer", link.provider, link.model)) })));
@@ -78,7 +84,7 @@ export function reviewerChain(config, { reviewer, hostAgent, coder, logger }) {
   const isBackup = (link) => link.at > 0;
   return {
     /** The declared reviewer's link: the chain's head, on the config as it is. */
-    declared: { provider: reviewer, config, at: 0 },
+    declared: { provider: reviewer, config, at: 0, ...(declaredSameAi ? { sameAi: declaredSameAi } : {}) },
     /** Every configured backup: when the candidates are asked, each one is out of quota. */
     backups: () => linksOf().map((link) => link.provider),
     /** `from`'s answer or, while out of quota, each next backup's: the first one that is not, else the last one's. */

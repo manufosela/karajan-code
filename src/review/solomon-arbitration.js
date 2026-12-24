@@ -185,13 +185,56 @@ export async function pickThirdParty({ config, hostAgent, reviewerAgent, reviewe
   const agents = await detectAgents();
   const candidates = agents.filter((a) => a.available && !excluded.has(a.name)).map((a) => a.name);
   if (configured && candidates.includes(configured)) return configured;
-  return candidates[0] || null;
+  return candidates[0] || soleAgent(config, agents);
 }
 
-/** HU-5497: the arbiter is neither the brain nor any reviewer of the loop: without a third AI, no arbitration. */
-async function pickArbiter({ config, hostAgent, reviewers, detectAgents }) {
+/** HU-5945 (ADR 0090): in single-agent mode the only installed agent arbitrates too. */
+function soleAgent(config, agents) {
+  const installed = agents.filter((a) => a.available);
+  return config?.panel?.single_agent === true && installed.length === 1 ? installed[0].name : null;
+}
+
+/** The ruling of a single agent is the same AI as the host or a reviewer of the loop: said in the record, naming which. */
+function singleAgentMark({ config, solomon, hostAgent, reviewers }) {
+  if (config?.panel?.single_agent !== true) return null;
+  return sameAiMark({ solomon, hostAgent, reviewers, note: " (single agent)" });
+}
+
+/** Names which AI of the loop the arbiter repeats, or null when it is independent. */
+function sameAiMark({ solomon, hostAgent, reviewers, note = "" }) {
+  const same = [solomon === hostAgent && "the host", reviewers.includes(solomon) && "a reviewer of the loop"].filter(Boolean);
+  return same.length ? `${solomon} is also ${same.join(" and ")}${note}` : null;
+}
+
+/** The backup already peeked at, then the rest of the same iterator. */
+function* chainFirst(first, rest) {
+  yield first;
+  yield* rest;
+}
+
+/**
+ * HU-5497: the arbiter is neither the brain nor any reviewer of the loop. HU-5945 (ADR 0090): with no third AI and a
+ * backup declared, the DECLARED Solomon (roles.solomon.provider, on its own model) stands in, said and marked as the
+ * same AI; out of quota its declared backups follow. With none declared, no arbitration.
+ */
+async function pickArbiter({ config, hostAgent, reviewers, detectAgents, logger }) {
+  // One iterator per arbitration: askSolomon goes on from where this one stops, so no backup is asked twice.
+  const backups = solomonBackups(config, { hostAgent, reviewers, logger });
   const solomon = await pickThirdParty({ config, hostAgent, reviewers, detectAgents });
-  if (solomon) return solomon;
+  if (solomon) return { solomon, runConfig: config, sameAi: null, backups };
+  const first = backups.next().value;
+  const declared = config?.roles?.solomon?.provider;
+  const agents = await detectAgents();
+  const isInstalled = (name) => agents.some((a) => a.available && a.name === name);
+  if (first && declared && isInstalled(declared)) {
+    const sameAi = sameAiMark({ solomon: declared, hostAgent, reviewers });
+    if (sameAi) logger?.warn?.(`⚠ no third AI can arbitrate: the declared solomon arbitrates (${sameAi}), and its ruling is marked as the same AI`);
+    return { solomon: declared, runConfig: config, sameAi, backups: chainFirst(first, backups) };
+  }
+  // The declared Solomon is not installed: the first INSTALLED backup starts, the rest of the iterator stays for quota retries.
+  for (let backup = first; backup; backup = backups.next().value) {
+    if (isInstalled(backup.provider)) return { solomon: backup.provider, runConfig: backupConfig(config, backup), sameAi: backup.sameAi ?? null, backups };
+  }
   throw new Error(
     `arbitration requires a third AI distinct from the brain (${hostAgent || "unknown"}) and the reviewers (${reviewers.join(", ")}) — install a third agent CLI`
   );
@@ -234,22 +277,21 @@ async function tryArbiter({ solomon, prompt, config, logger, projectDir, createA
 }
 
 /** HU-5675: Solomon, then while out of quota each configured backup; the answer carries who gave it. */
-async function askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents }) {
-  const backups = solomonBackups(config, { hostAgent, reviewers, logger });
-  let [arbiter, runConfig, switched] = [solomon, config, false];
+async function askSolomon({ solomon, runConfig: startConfig, sameAi: startMark = null, backups = solomonBackups(config, { hostAgent, reviewers, logger }), prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents }) {
+  let [arbiter, runConfig, switched, sameAi] = [solomon, startConfig, false, startMark];
   let result;
   for (;;) {
     result = await tryArbiter({ solomon: arbiter, prompt, config: runConfig, logger, projectDir, createAgentFn });
     const backup = result?.ok || !outOfQuota(result) ? null : backups.next().value;
     if (!backup) break;
     logger?.warn?.(`⚠ solomon ${arbiter} hit its quota or rate limit → its configured backup ${backup.provider}${backup.model ? ` (${backup.model})` : ""} arbitrates in this command`);
-    [arbiter, runConfig, switched] = [backup.provider, backupConfig(config, backup), true];
+    [arbiter, runConfig, switched, sameAi] = [backup.provider, backupConfig(config, backup), true, backup.sameAi ?? null];
   }
   if (!result?.ok) {
     if (result?.thrown && !switched) throw result.thrown;
     throw await arbiterFailure({ solomon: arbiter, result, hostAgent, reviewers, detectAgents });
   }
-  return { parsed: parseRuling(result, arbiter), solomon: arbiter };
+  return { parsed: parseRuling(result, arbiter), solomon: arbiter, sameAi };
 }
 
 /**
@@ -257,7 +299,7 @@ async function askSolomon({ solomon, prompt, config, logger, projectDir, createA
  * which opens the gate for that diff; any other ruling keeps the rejection, with the arbitration on it.
  * HU-5497: so does an approval of a diff Solomon did not read (not kept): its arbitration restarts the loop.
  */
-function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read }) {
+function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read, sameAi }) {
   if (arbitration.ruling !== "approve" || !read) return { ...verdict, arbitration };
   if (remaining.length > 0) return { ...verdict, issues: remaining, arbitration };
   // KJC-BUG-0183: the arbiter judges the reviewer's objections, not the evidence bound to the diff (sonar, rag
@@ -269,24 +311,26 @@ function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, rea
   // HU-5492: the branch travels with the ruling, so it resets the branch's rejection count.
   return {
     verdict: "approved", reviewer: `solomon:${solomon}`, host: hostAgent || null, branch: verdict.branch,
-    issues: [], summary, arbitration, ...evidence, ...bound,
+    issues: [], summary, arbitration, ...(sameAi ? { same_ai: sameAi } : {}), ...evidence, ...bound,
   };
 }
 
 /** HU-5497: records Solomon's ruling on the review under dispute, by its hash, and says which findings still block. */
-async function recordRuling({ projectDir, dispute, parsed, all, disputed, findingId, position, solomon, hostAgent }) {
+async function recordRuling({ projectDir, dispute, parsed, all, disputed, findingId, position, solomon, hostAgent, sameAi }) {
   const { verdict, hash, read } = dispute;
   const arbitration = {
     position, ruling: parsed.ruling, reasoning: parsed.reasoning || "", solomon,
+    ...(sameAi ? { same_ai: sameAi } : {}),
     ...(parsed.approach ? { approach: parsed.approach } : {}),
     ...(parsed.recommendation ? { recommendation: parsed.recommendation } : {}),
     ...(findingId ? { findingId } : {}),
     originalVerdict: { reviewer: verdict.reviewer, issues: verdict.issues, unanchored: verdict.unanchored },
   };
   const remaining = parsed.ruling === "approve" && read ? all.filter((issue) => !disputed.includes(issue)) : all;
-  const record = await saveVerdictAt(projectDir, hash, rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read }));
+  const record = await saveVerdictAt(projectDir, hash, rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read, sameAi }));
   return {
     ruling: parsed.ruling, reasoning: arbitration.reasoning, approach: parsed.approach, recommendation: parsed.recommendation, solomon, record,
+    ...(sameAi ? { same_ai: sameAi } : {}),
     remaining: remaining.map((issue) => issue.id),
   };
 }
@@ -295,11 +339,11 @@ async function recordRuling({ projectDir, dispute, parsed, all, disputed, findin
  * HU-5722: the loop stops on a card with a signed notebook: Solomon, the coder and the reviewer report instead of a ruling.
  * The reports restart the loop (an arbitration on its last rejection) and keep it rejected: no gate opens.
  */
-async function stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config, logger, createAgentFn }) {
+async function stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config, sameAi, logger, createAgentFn }) {
   const { verdict, hash, shown } = dispute;
   const { reports, file } = await writeLoopReports({ contract, loop, position, shown, hash, solomon, config, logger, projectDir, createAgentFn });
   const reasoning = `The loop stopped: Solomon, the coder and the reviewer wrote their reports (${file}).`;
-  const record = await saveVerdictAt(projectDir, hash, { ...verdict, arbitration: { position, ruling: "reject", reasoning, solomon, reports: file } });
+  const record = await saveVerdictAt(projectDir, hash, { ...verdict, arbitration: { position, ruling: "reject", reasoning, solomon, ...(sameAi ? { same_ai: sameAi } : {}), reports: file } });
   return { ruling: "reject", reasoning, solomon, record, reports, reportsFile: file };
 }
 
@@ -330,17 +374,20 @@ export async function runSolomonArbitration({
   // HU-5497: the earlier rounds are context only, and none of the loop's reviewers arbitrates. HU-5501: the disputed review aside, not every review of its diff.
   const earlier = loop.filter((r) => reviewId(r) !== reviewId(verdict));
   const reviewers = [...new Set([verdict.reviewer, ...loop.map((r) => r.reviewer)])];
-  const solomon = await pickArbiter({ config, hostAgent, reviewers, detectAgents });
+  const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
   const contract = loop.length >= SOLOMON_AFTER_REJECTIONS ? loopContract({ projectDir, card, logger }) : null;
-  if (contract) return stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config, logger, createAgentFn });
+  if (contract) {
+    const sameAi = standInMark ?? singleAgentMark({ config, solomon, hostAgent, reviewers });
+    return stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config: runConfig, sameAi, logger, createAgentFn });
+  }
   if (!dispute.read) {
     logger?.warn?.("kj solomon: the loop's last rejected review kept no diff (recorded before kj kept them): Solomon rules on its findings, and an approval keeps its rejection");
   }
   const criteria = await cardCriteria(projectDir, card);
   const prompt = solomonPrompt({ verdict, disputed, findingId, earlier, criteria, position, shown: dispute.shown });
   logger?.info?.(`kj solomon: brain=${hostAgent || "?"} vs reviewer=${verdict.reviewer} → arbiter=${solomon}`);
-  const answer = await askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });
-  return recordRuling({ projectDir, dispute, parsed: answer.parsed, all, disputed, findingId, position, solomon: answer.solomon, hostAgent });
+  const answer = await askSolomon({ solomon, runConfig, sameAi: standInMark, backups, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });
+  return recordRuling({ projectDir, dispute, parsed: answer.parsed, all, disputed, findingId, position, solomon: answer.solomon, hostAgent, sameAi: answer.sameAi ?? singleAgentMark({ config, solomon: answer.solomon, hostAgent, reviewers }) });
 }
 
 /**
@@ -370,7 +417,7 @@ const TEST_RULING_FORMAT = [
  */
 export async function arbitrateTestDispute({ config, logger, projectDir, card, dispute, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
   const coder = dispute.by ?? config?.roles?.coder?.provider ?? "unknown";
-  const solomon = await pickArbiter({ config, hostAgent, reviewers: [coder], detectAgents });
+  const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers: [coder], detectAgents, logger });
   const criteria = await cardCriteria(projectDir, card);
   const prompt = [
     "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",
@@ -381,7 +428,10 @@ export async function arbitrateTestDispute({ config, logger, projectDir, card, d
     "", "## The tester's tests under dispute", disputedTests(projectDir, card, dispute.target),
   ].join("\n");
   logger?.info?.(`kj solomon: coder=${coder} vs tester → arbiter=${solomon}`);
-  const { parsed, solomon: arbiter } = await askSolomon({ solomon, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers: [coder], detectAgents });
+  const answer = await askSolomon({ solomon, runConfig, sameAi: standInMark, backups, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers: [coder], detectAgents });
+  const { parsed, solomon: arbiter } = answer;
   if (parsed.ruling === "new_approach") throw new Error(`solomon ${arbiter} ruled new_approach on a test dispute: only approve, reject or human settle it`);
-  return { ruling: parsed.ruling, reasoning: parsed.reasoning ?? "", recommendation: parsed.recommendation, solomon: arbiter };
+  // An arbiter that repeats the host or the coder says so: the backup's own mark, else the single-agent one.
+  const sameAi = answer.sameAi ?? singleAgentMark({ config, solomon: arbiter, hostAgent, reviewers: [coder] });
+  return { ruling: parsed.ruling, reasoning: parsed.reasoning ?? "", recommendation: parsed.recommendation, solomon: arbiter, ...(sameAi ? { same_ai: sameAi } : {}) };
 }

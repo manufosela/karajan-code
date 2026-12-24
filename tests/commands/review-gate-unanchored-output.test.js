@@ -10,6 +10,11 @@ const real = { id: "R-1", severity: "high", file: "src/a.js", line: 2, descripti
 const ghost = { id: "R-2", severity: "medium", file: "src/ghost.js", line: 9, description: "ghost leaks", suggested_fix: "x", reason: "missing-file" };
 
 describe("verdictLines", () => {
+  it("prints the same AI mark on a staged verdict (HU-5945)", () => {
+    const text = verdictLines({ ...base, verdict: "approved", same_ai: "claude is also coder" }).join("\n");
+    expect(text).toMatch(/same AI/i);
+    expect(text).toMatch(/claude/i);
+  });
   it("prints the blocking findings as today and the unanchored ones apart, each with its reason", () => {
     const text = verdictLines({ ...base, issues: [real], unanchored: [ghost] }).join("\n");
     expect(text).toMatch(/✗ REJECTED by codex — 1 blocking issue\(s\):\n {2}- \(high\) \[src\/a\.js:2\] eval runs untrusted code/);

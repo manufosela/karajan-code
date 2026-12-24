@@ -31,13 +31,15 @@ Un diff demasiado grande para un solo prompt se revisa en lotes de ficheros ente
 
 1. Prepara tu cambio por nombre y ejecuta `kj review --staged`.
 2. Aprobado: haz el commit. Rechazado: arregla los hallazgos y revisa otra vez. Una corrección de la otra IA es el método funcionando.
-3. Si crees que un hallazgo está mal, no lo discutas en el código: `kj solomon --position "<por qué>"` se lo pregunta a una tercera IA. El árbitro tiene que ser distinto del que escribió y del que revisó. Si te da la razón, el mismo diff recibe un veredicto aprobado. Con `--finding <id>` solo se arbitra ese hallazgo.
+3. Si crees que un hallazgo está mal, no lo discutas en el código: `kj solomon --position "<por qué>"` se lo pregunta a una tercera IA. El árbitro es distinto del que escribió y del que revisó; si no hay un tercer agente instalado, arbitra el Solomon que hayas declarado si tiene sustituto, marcado como `same AI`. Si te da la razón, el mismo diff recibe un veredicto aprobado. Con `--finding <id>` solo se arbitra ese hallazgo.
 
 **Un hallazgo de seguridad nunca se arbitra.** Si el revisor lo marca como de seguridad, o habla de inyección, secretos, autenticación y similares, ni siquiera se llama a Solomon: hay que arreglarlo.
 
 ## Qué no hace
 
 - **No revisa un diff que no ha visto.** Un veredicto es para un hash. Haz un rebase, un amend o añade una línea, y el veredicto deja de valer.
-- **No deja que el agente de tu sesión se revise a sí mismo.** kj nunca elige como revisor al agente anfitrión; si no hay otro disponible, la revisión falla en vez de caer en una autorrevisión. Eso sí, no comprueba que el revisor sea distinto del coder que declara tu panel, así que mantén esos dos distintos.
+- **No elige como revisor al autor.** kj nunca escoge por su cuenta al agente de tu sesión ni al coder. Solo revisan si tú lo has dicho, en dos casos, y siempre marcado como `same AI` en el veredicto y en la pull request:
+  - **Un sustituto que has declarado.** Cada rol tiene un sustituto para cuando su agente se queda sin cuota, y `kj init` los fija contigo. Primero van los que no repiten ningún otro agente de ese paso; uno que sí lo repite, solo cuando no queda ninguno de esos.
+  - **Un solo agente instalado.** `kj init` avisa de que la misma IA escribe y revisa, y sigue. Instala otro y vuelve a ejecutar `kj init` para tener revisiones independientes.
 - **No sustituye a tus tests.** El revisor lee el código; los [controles de calidad](/docs/es/pieces/quality/) lo ejecutan antes.
 - **No guarda los veredictos para siempre.** Caducan a los 14 días; nada preparado espera tanto.
