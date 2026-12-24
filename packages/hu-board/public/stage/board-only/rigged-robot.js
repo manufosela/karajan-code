@@ -185,16 +185,23 @@ function painted(geometry, y, color) {
   return geometry;
 }
 
-/** The cast's baton (cast/robot.js buildBaton): same stick, tip, sizes and transform, in one mesh. */
+/**
+ * The cast's baton (cast/robot.js buildBaton): same stick, tip and sizes, in one mesh. KJC-BUG-0773: the
+ * film's offsets (position.y -0.95, rotation.z 0.35) measured from the shoulder, so the baton floated
+ * under the hand. Here the thick end (radius 0.026, at +y) sits in the palm (position.y -0.06) and the
+ * tip runs out along -y; rotation.x -1.75 points it ahead and a little up at rest, and rotation.z 0.15
+ * sets it to the side.
+ */
 function buildBaton() {
   const parts = [
-    painted(new THREE.CylinderGeometry(0.018, 0.026, 1.45, 10), -0.72, 0xd8dde3),
+    painted(new THREE.CylinderGeometry(0.026, 0.018, 1.45, 10), -0.72, 0xd8dde3),
     painted(new THREE.SphereGeometry(0.04, 12, 8), -1.45, 0xe6eaf0),
   ];
   const baton = new THREE.Mesh(THREE.BufferGeometryUtils.mergeGeometries(parts), shell(0xffffff, { roughness: 0.25, vertexColors: true }));
   for (const part of parts) part.dispose();
-  baton.position.y = -0.95;
-  baton.rotation.z = 0.35;
+  baton.position.y = -0.06;
+  baton.rotation.x = -1.75;
+  baton.rotation.z = 0.15;
   baton.castShadow = true;
   return baton;
 }
