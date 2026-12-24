@@ -1040,6 +1040,10 @@ body.scoped-mode a[href="/pipeline.html"] {
 .usage-table th, .usage-table td { padding: .4rem .5rem; border-bottom: 1px solid #334155; text-align: right; white-space: nowrap; }
 .usage-table th:nth-child(-n+3), .usage-table td:nth-child(-n+3) { text-align: left; }
 .usage-table th { color: var(--text-secondary, #94a3b8); font-weight: 600; }
+.usage-sort { all: inherit; display: inline; cursor: pointer; padding: 0; border: 0; }
+.usage-sort:hover, .usage-table th[aria-sort="ascending"] .usage-sort, .usage-table th[aria-sort="descending"] .usage-sort { color: var(--text-primary, #e2e8f0); }
+.usage-sort:focus-visible { outline: 2px solid var(--accent, #60a5fa); outline-offset: 2px; border-radius: 2px; }
+.usage-sort__arrow { font-size: .7em; }
 .rag-card--wide:has(.usage-table) { overflow-x: auto; }
 
 /* KJC-TSK-0508 — Wiki panel (QMD semantic search) */

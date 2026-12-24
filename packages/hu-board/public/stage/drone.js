@@ -2,6 +2,7 @@
 // comes down to the "Ready to release" table, lifts its pile and flies away with it; once it is
 // gone, kaWATCHan walks to the version counter, switches it to the new release and walks back.
 // Pure: live.js poses the drone, the pile, the counter and kaWATCHan from these.
+import { glide } from './gentle.js';
 import { releaseAt, versionAt, watchAt } from './layout.js';
 
 export const DESCEND_MS = 2200;
@@ -25,6 +26,8 @@ const marks = (n) => {
 const atCounter = (n) => ({ x: versionAt(n).x - 0.6, z: versionAt(n).z + 0.8 });
 
 const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: (a.y ?? 0) + ((b.y ?? 0) - (a.y ?? 0)) * k, z: a.z + (b.z - a.z) * k });
+// HU-6094: kaWATCHan's walks glide, in the same time as before.
+const walk = (a, b, k) => lerp(a, b, glide(k));
 const ease = (k) => k * k * (3 - 2 * k);
 
 /** The release moment seen at `now`: from `before` to `after`, with the pile of cards it takes. */
@@ -54,9 +57,9 @@ export function watcherAt(flight, now, n = 1) {
   const t = flight ? now - flight.start - GONE_MS : -1;
   const facing = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
   if (t < 0 || t >= 2 * WALK_MS + SWITCH_MS) return { ...home, yaw: watch.yaw, walking: false };
-  if (t < WALK_MS) return { ...lerp(home, counter, t / WALK_MS), yaw: facing(home, counter), walking: true };
+  if (t < WALK_MS) return { ...walk(home, counter, t / WALK_MS), yaw: facing(home, counter), walking: true };
   if (t < WALK_MS + SWITCH_MS) return { ...counter, yaw: facing(counter, versionAt(n)), walking: false };
-  return { ...lerp(counter, home, (t - WALK_MS - SWITCH_MS) / WALK_MS), yaw: facing(counter, home), walking: true };
+  return { ...walk(counter, home, (t - WALK_MS - SWITCH_MS) / WALK_MS), yaw: facing(counter, home), walking: true };
 }
 
 /** The release the counter says at `now`: the old one until kaWATCHan reaches it, else `release`. */
