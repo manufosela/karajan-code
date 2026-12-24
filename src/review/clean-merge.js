@@ -7,12 +7,17 @@
  */
 import { runCommand } from "../utils/process.js";
 
+/** The parents of commit `sha`, in git's order (HU-6057: a verdict of a merge's resolution counts for those alone). */
+export async function commitParents(projectDir, sha, run = runCommand) {
+  const parents = await run("git", ["-C", projectDir, "rev-list", "--parents", "-n", "1", sha]);
+  if (parents.exitCode !== 0) throw new Error(`git rev-list ${sha.slice(0, 7)} failed: ${(parents.stderr || "").trim()}`);
+  return parents.stdout.trim().split(/\s+/).slice(1);
+}
+
 /** True when `sha` is a merge whose tree is the clean merge of its two parents. */
 export async function isCleanMerge(projectDir, sha, run = runCommand) {
   const git = (...args) => run("git", ["-C", projectDir, ...args]);
-  const parents = await git("rev-list", "--parents", "-n", "1", sha);
-  if (parents.exitCode !== 0) throw new Error(`git rev-list ${sha.slice(0, 7)} failed: ${(parents.stderr || "").trim()}`);
-  const ids = parents.stdout.trim().split(/\s+/).slice(1);
+  const ids = await commitParents(projectDir, sha, run);
   if (ids.length !== 2) return false;
   // Exit 1 means conflicts: the merge commit then holds a resolution, which is work.
   const merged = await git("merge-tree", "--write-tree", ...ids);
