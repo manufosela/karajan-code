@@ -230,6 +230,45 @@ describe("HU-6026: coder test changes go to the tester", () => {
     expect(testRequestsIn(output)).toEqual([{ file: EXISTING, why: "MARKER_REASON" }]);
   });
 
+  it.each([
+    ["unrelated JSON before", (request) => `MARKER_PROSE {"enabled":false}\n${request}`],
+    ["an empty example before", (request) => `MARKER_EXAMPLE {"tests":[]}\n${request}`],
+    ["unrelated JSON after", (request) => `MARKER_PROSE\n${request}\n{"enabled":false}`],
+    ["a fenced request", (request) => `MARKER_PROSE\n\`\`\`json\n${request}\n\`\`\``],
+    ["an earlier request", (request) => `{"tests":[{"file":"tests/old.test.js","why":"MARKER_OLD"}]}\n${request}`],
+  ])("reads the last tests object with %s", (_label, answer) => {
+    const request = JSON.stringify({ tests: [{ file: EXISTING, why: "MARKER_REASON" }] });
+    expect(testRequestsIn(answer(request))).toEqual([{ file: EXISTING, why: "MARKER_REASON" }]);
+  });
+
+  it("keeps production code under src/test staged for review", async () => {
+    const file = "src/test/red-check.js";
+    put(file, "export const MARKER_RED = 'BEFORE';\n");
+    git("add", file); git("commit", "-qm", "production file");
+    const edited = "export const MARKER_RED = 'AFTER';\n";
+    const { launch } = await runCycle(() => put(file, edited));
+    expect(launch.mock.calls[0]?.[0].command).toBe("kj review --staged --cycle");
+    expect(read(file)).toBe(edited);
+    expect(git("show", `:${file}`)).toBe(edited);
+  });
+
+  it("holds back package tests and helpers under tests for the tester", async () => {
+    const file = "packages/x/tests/a.test.js";
+    const helper = "tests/helpers/data.js";
+    put(file, BASE_TEST);
+    git("add", file); git("commit", "-qm", "package test");
+    const beforeHelper = read(helper);
+    const { launch, prompt } = await runCycle(() => {
+      put(file, `${BASE_TEST}// MARKER_PACKAGE_EDIT\n`);
+      put(helper, "export const MARKER_HELPER = 'AFTER';\n");
+    });
+    expect(launch.mock.calls[0]?.[0].command).toBe(`kj test --card ${CARD} --retry --cycle`);
+    expect(read(file)).toBe(BASE_TEST);
+    expect(read(helper)).toBe(beforeHelper);
+    expect(prompt).toContain(file);
+    expect(prompt).toContain(helper);
+  });
+
   it("takes staged existing test edits out of the coder's changes and preserves their diff", () => {
     put(EXISTING, `${BASE_TEST}// MARKER_STAGED_EDIT\n`);
     put(SRC, CHANGED_SOURCE);

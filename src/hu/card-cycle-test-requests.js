@@ -4,8 +4,8 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { join, relative, sep } from "node:path";
-import { TEST_FILE } from "../review/diff-facts.js";
 import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
+import { readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { atHead, contractPaths, CYCLE_COMMANDS } from "./card-cycle.js";
 import { readCardEvents } from "./card-events.js";
 
@@ -15,15 +15,22 @@ const text = (value) => (typeof value === "string" ? value.trim() : "");
 
 /** The tests the coder asks to change in its answer, `{"tests":[{"file","why"}]}`: an entry with no file or no reason is no request. */
 export function testRequestsIn(output) {
-  const tests = parseMaybeJsonString(agentAnswerText(String(output ?? "")))?.tests;
-  if (!Array.isArray(tests)) return [];
-  return tests.map((t) => ({ file: text(t?.file), why: text(t?.why) })).filter((t) => t.file && t.why);
+  const answer = agentAnswerText(String(output ?? ""));
+  if (typeof answer !== "string") return [];
+  for (let at = answer.lastIndexOf("{"); at >= 0; at = at > 0 ? answer.lastIndexOf("{", at - 1) : -1) {
+    const asked = completeRequests(parseMaybeJsonString(answer.slice(at))?.tests);
+    if (asked.length) return asked;
+  }
+  return [];
 }
 
-/** The changed files that already exist at HEAD, are tests (helpers and fixtures under tests/ too) and are not the tester's contract: the coder's edits to them are held back. */
+const completeRequests = (tests) => (Array.isArray(tests) ? tests.map((t) => ({ file: text(t?.file), why: text(t?.why) })).filter((t) => t.file && t.why) : []);
+
+/** The changed files that already exist at HEAD, are tests by the rule kj code's checks use (src/test/ stays production code) and are not the tester's contract: the coder's edits to them are held back. */
 function heldBack(projectDir, changed, cardId) {
   const contract = new Set(contractPaths(projectDir, cardId));
-  return changed.filter((p) => TEST_FILE.test(p) && !contract.has(p) && atHead(projectDir, p) !== null);
+  const tests = new Set(testFiles([...workingTreeFiles(projectDir), ...changed], readContract(projectDir, cardId)));
+  return changed.filter((p) => tests.has(p) && !contract.has(p) && atHead(projectDir, p) !== null);
 }
 
 /** Writes the whole change to those files (binary ones too) as one patch in kj's state folder, under a name no other round uses; returns its path from the project, or throws. */
