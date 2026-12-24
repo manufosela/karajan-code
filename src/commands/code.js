@@ -113,7 +113,7 @@ async function runCode({ task, config, logger, flags }) {
     try {
       run = await guard.watch(() => withBrainRecovery({
         agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: routed.route?.model ?? coderRole.model },
-        taskArgs: { prompt, onOutput: progress.onOutput, role: "coder", measureLines: coderLinesMeasure(projectDir, logger) },
+        taskArgs: { prompt, onOutput: progress.onOutput, role: "coder", measureLines: coderLinesMeasure(projectDir, logger), ...(card ? { env: { KJ_POLICY_ROLE: "coder", KJ_CARD: card.huId } } : {}) }, // HU-6091: the branch may carry the id of another tracker, so the stop gate is told the card
         role: "coder",
         provider: coderRole.provider,
         logger,

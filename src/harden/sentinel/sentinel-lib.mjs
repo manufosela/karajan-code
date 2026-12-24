@@ -379,8 +379,11 @@ export const notIgnored = (files, top, ignoredOf = gitIgnored) => {
   return files.filter((f) => !ignored.has(f));
 };
 // HU-5949 (ADR 0090): kj code's coder on a card with a tester contract never writes tests; the tester does.
+// HU-6091: the branch may carry the id of another tracker, so the card kj code launched the coder for (KJ_CARD) wins; a set value that is not exactly a card id gives no contract.
+const explicitCard = (value) => (cardOf(value) === value ? value : null);
 const contractCard = (top, branch) => {
-  const card = boardCardOf(branch) ?? cardOf(branch);
+  const asked = process.env.KJ_CARD;
+  const card = asked === undefined ? boardCardOf(branch) ?? cardOf(branch) : explicitCard(asked);
   const owned = process.env.KJ_POLICY_ROLE === "coder" && card && existsSync(join(top, ".karajan", "harness", "test-contract", card + ".json"));
   return owned ? card : null;
 };
