@@ -671,7 +671,8 @@ const runsThrough = (words, sets) => {
 };
 
 /** One simple command: the names it leaves set in the shell, the names set for the command it runs, and that command or string. */
-const readCommand = (words) => {
+const readCommand = (allWords) => {
+  const words = withoutRedirections(allWords);
   const local = [];
   let i = 0;
   while (KEYWORDS.has(words[i])) i++;

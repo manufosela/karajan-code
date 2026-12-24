@@ -97,6 +97,34 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("Sentinel rejects environment injection into git and kj", () => {
   it.each([
+    ["NODE_OPTIONS=MARKER_VALUE > /dev/null kj review --check", "NODE_OPTIONS"],
+    ["NODE_OPTIONS=MARKER_VALUE >/dev/null git commit -m m", "NODE_OPTIONS"],
+    ["> /dev/null NODE_OPTIONS=MARKER_VALUE git commit -m m", "NODE_OPTIONS"],
+    ["2>/dev/null NODE_OPTIONS=MARKER_VALUE git commit -m m", "NODE_OPTIONS"],
+    ["NODE_OPTIONS=MARKER_VALUE 2>&1 git commit -m m", "NODE_OPTIONS"],
+    ["NODE_OPTIONS=MARKER_VALUE &>/dev/null git commit -m m", "NODE_OPTIONS"],
+    ["NODE_OPTIONS=MARKER_VALUE < /dev/null git commit -m m", "NODE_OPTIONS"],
+    ["NODE_OPTIONS=MARKER_VALUE <<< y git commit -m m", "NODE_OPTIONS"],
+    ["NODE_OPTIONS=MARKER_VALUE >| /tmp/o git commit -m m", "NODE_OPTIONS"],
+    ["env NODE_OPTIONS=MARKER_VALUE 2>/dev/null git commit -m m", "NODE_OPTIONS"],
+    ["env 2>/dev/null LD_PRELOAD=MARKER_VALUE git commit -m m", "LD_PRELOAD"],
+    ["sh 2>/dev/null -c 'NODE_OPTIONS=MARKER_VALUE git commit -m m'", "NODE_OPTIONS"],
+  ])("refuses injection with redirection: %s", (command, variable) => {
+    const result = check(command);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(variable);
+  });
+
+  it.each([
+    "NODE_OPTIONS=MARKER_VALUE >> /tmp/log npm test",
+    "NODE_OPTIONS=MARKER_VALUE npm test > /tmp/git",
+    "NODE_OPTIONS=MARKER_VALUE npm test > /dev/null; git status",
+    'echo "NODE_OPTIONS=MARKER_VALUE > git"',
+  ])("allows unrelated redirection: %s", (command) => {
+    expect(check(command).status).toBe(0);
+  });
+
+  it.each([
     "export NODE_OPTIONS=MARKER_VALUE; NODE_OPTIONS=; git commit -m 'fix: x'",
     "export NODE_OPTIONS=; git commit -m 'fix: x'",
     "NODE_OPTIONS= && git commit -m 'fix: x'",
