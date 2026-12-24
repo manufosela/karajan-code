@@ -80,7 +80,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.59.0: kj tells the next step of each card, and is required from January 11 (current)
+### v5.60.0: a card runs its whole cycle, and agy takes the place of the Gemini CLI (current)
+
+`kj test --card <id> --cycle` goes from the tests to a reviewed change ready to commit: each step launches the next one, and Solomon settles the disputes. `kj hu events --card <id> --follow` shows it as it happens. Google retired the Gemini CLI, so kj uses Antigravity (`agy`) in its place: a config that names `gemini` keeps working, and kj says which keys to change. A configured backup now also steps in when agy runs out of AI credits.
+
+### v5.59.0: kj tells the next step of each card, and is required from January 11
 
 `kj next --card <id>` says a card's state and the command that comes next. `kj test`, `kj code`, `kj review` and `kj solomon` refuse a step out of order, and each step moves the card on your board. One task is one PR with as many commits as it needs: CI measures each commit, not the total. From January 11, 2027, a governed repo needs kj to commit and a kj review to merge, PRs from forks and bots included: update and run `kj harden` before that day.
 
