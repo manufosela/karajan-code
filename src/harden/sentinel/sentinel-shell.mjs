@@ -652,6 +652,12 @@ const shellPayload = (args) => {
   return undefined;
 };
 
+// A piece that is git or kj, or a path to one: tests/git, kj-report.mjs and --message=git are not.
+const GOVERNED_PIECE = /^(?:git|kj|(?:\/|\.\/|\.\.\/|~\/)(?:.*\/)?(?:git|kj))$/;
+
+/** Whether a word of a program the reader does not know names git or kj as a command (find -exec, busybox sh -c...). */
+const namesGoverned = (args) => args.some((word) => word.split(/[\s'"`;&|<>()]+/).some((piece) => GOVERNED_PIECE.test(piece)));
+
 /** What `words` runs through env, command and the other runners (what they set goes into `sets`): its name, or the string a shell or eval runs. */
 const runsThrough = (words, sets) => {
   let rest = words;
@@ -665,7 +671,8 @@ const runsThrough = (words, sets) => {
     if (head === "env") rest = envRuns(args, sets);
     else if (head === "command") rest = commandRuns(args);
     else if (RUNNERS.has(head)) rest = runFrom(args, args.findIndex(launches), sets);
-    else return { runs: head };
+    // Programs that only read or print take text as arguments: a word `git` there is not a run of it.
+    else return { runs: !PLAIN.has(head) && head !== "printf" && namesGoverned(args) ? "git" : head };
   }
   return { runs: null };
 };
@@ -677,6 +684,8 @@ const readCommand = (allWords) => {
   let i = 0;
   while (KEYWORDS.has(words[i])) i++;
   while (i < words.length && assigns(words[i], local)) i++;
+  // builtin runs the builtin named after it in this shell: read what follows as if it were not there.
+  while (words[i] === "builtin") i++;
   const head = commandName(words[i]);
   // Alone, or with export and its kin, an assignment stays in the shell for the commands after it.
   if (head === null || DECLARERS.has(head)) {

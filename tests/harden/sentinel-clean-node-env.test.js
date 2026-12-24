@@ -97,6 +97,38 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("Sentinel rejects environment injection into git and kj", () => {
   it.each([
+    "NODE_OPTIONS=MARKER_VALUE builtin eval 'kj review --check'",
+    "NODE_OPTIONS=MARKER_VALUE builtin command git commit -m m",
+    "builtin export NODE_OPTIONS=MARKER_VALUE; git commit -m m",
+    "builtin declare -x NODE_OPTIONS=MARKER_VALUE; git commit -m m",
+    "NODE_OPTIONS=MARKER_VALUE setpriv --reset-env git commit -m m",
+    "NODE_OPTIONS=MARKER_VALUE busybox sh -c 'git commit -m m'",
+    'NODE_OPTIONS=MARKER_VALUE script -qc "git commit -m m" /dev/null',
+    "NODE_OPTIONS=MARKER_VALUE find . -maxdepth 0 -exec /usr/bin/git commit -m m \\;",
+    "NODE_OPTIONS=MARKER_VALUE mywrapper ./node_modules/.bin/kj review --check",
+    'echo() { "$@"; }; NODE_OPTIONS=MARKER_VALUE echo git commit -m m',
+  ])("refuses injection through an unknown program: %s", (command) => {
+    const result = check(command);
+    expect(result.status).toBe(2);
+    if (command.includes("NODE_OPTIONS")) expect(result.stderr).toContain("NODE_OPTIONS");
+  });
+
+  it.each([
+    "NODE_OPTIONS=MARKER_VALUE npm run build",
+    "NODE_OPTIONS=MARKER_VALUE npx vitest run tests/git",
+    "NODE_OPTIONS=MARKER_VALUE node scripts/kj-report.mjs",
+    "NODE_OPTIONS=MARKER_VALUE npm run git-hooks",
+    "NODE_OPTIONS=MARKER_VALUE npm run build -- --message=git",
+    "NODE_OPTIONS=MARKER_VALUE npm run build && git status",
+    "NODE_OPTIONS=MARKER_VALUE printf '%s\\n' git",
+    "NODE_OPTIONS=MARKER_VALUE echo git status",
+    "NODE_OPTIONS=MARKER_VALUE grep git package.json",
+    "export NODE_OPTIONS=MARKER_VALUE; echo kj",
+  ])("allows unrelated commands with a scoped assignment: %s", (command) => {
+    expect(check(command).status).toBe(0);
+  });
+
+  it.each([
     ["NODE_OPTIONS=MARKER_VALUE > /dev/null kj review --check", "NODE_OPTIONS"],
     ["NODE_OPTIONS=MARKER_VALUE >/dev/null git commit -m m", "NODE_OPTIONS"],
     ["> /dev/null NODE_OPTIONS=MARKER_VALUE git commit -m m", "NODE_OPTIONS"],
