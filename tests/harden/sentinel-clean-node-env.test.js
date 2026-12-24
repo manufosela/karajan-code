@@ -18,6 +18,158 @@ const splitAndOptionCommands = [
 
 describe("Sentinel injection detection exports", () => {
   it.each([
+    "NODE_OPTIONS=MARKER_VALUE $(printf '%s' git) status",
+    `NODE_OPTIONS=MARKER_VALUE "$(printf '%s' git)" status`,
+    "export NODE_OPTIONS=MARKER_VALUE; $(printf git) status",
+    "export NODE_OPTIONS=MARKER_VALUE; `printf git` status",
+    "NODE_OPTIONS=MARKER_VALUE `echo gi`t status",
+    "env NODE_OPTIONS=MARKER_VALUE $(printf git) status",
+    "set -a; NODE_OPTIONS=MARKER_VALUE R=$(git status)",
+    "export NODE_OPTIONS; NODE_OPTIONS=MARKER_VALUE R=$(git status)",
+    'set -a; NODE_OPTIONS=MARKER_VALUE R="$(git status)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(date \\\n# a )\ngit status)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(date \\\n # a )\ngit status)"',
+  ])("refuses a program name or a comment built around a substitution: %s", (command) => {
+    expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
+  });
+  it.each([
+    'echo ${value:-text # $(NODE_OPTIONS=MARKER_VALUE git status)}',
+    'echo "${value:-text # $(NODE_OPTIONS=MARKER_VALUE git status)}"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(echo ${value:-a # b}; git status)"',
+    'echo ${value# x}; NODE_OPTIONS=MARKER_VALUE git status',
+    'echo ${#value} ; NODE_OPTIONS=MARKER_VALUE git status',
+    'echo $\\\n(NODE_OPTIONS=MARKER_VALUE git status)',
+    'echo "$\\\n(NODE_OPTIONS=MARKER_VALUE git status)"',
+    'cat <\\\n(NODE_OPTIONS=MARKER_VALUE git status)',
+    'echo hi # $( open\nNODE_OPTIONS=MARKER_VALUE git status',
+    'echo hi # ` open\nNODE_OPTIONS=MARKER_VALUE git status',
+    "echo hi # it's\nNODE_OPTIONS=MARKER_VALUE git status",
+    'echo "a # b \\\nc"; NODE_OPTIONS=MARKER_VALUE git status',
+    'echo a#b; NODE_OPTIONS=MARKER_VALUE git status',
+    'export NODE_\\\nOPTIONS=MARKER_VALUE; git status',
+    "echo '\\\n'; NODE_OPTIONS=MARKER_VALUE git status",
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(cat <(date)#x; git status)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(cat >(date)#x; git status)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(echo $(date)#x; git status)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(cat <(date) # )\ngit status)"',
+    'echo hi # comment \\\nNODE_OPTIONS=MARKER_VALUE git status',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(date # a )\ngit status)"',
+    "echo \"$(date # it's )\nNODE_OPTIONS=MARKER_VALUE git status)\"",
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(echo a#b)"; git status',
+  ])("detects governed commands around substitution comments: %s", (command) => {
+    expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
+  });
+  it("ignores governed commands inside substitution comments", () => {
+    expect(injectedVariables('echo ${value:-x} # $(NODE_OPTIONS=MARKER_VALUE git status)')).toEqual([]);
+    expect(injectedVariables('echo "$(date # NODE_OPTIONS=MARKER_VALUE git status\n)"; git status')).toEqual([]);
+    expect(injectedVariables('echo "$(cat <(date) # NODE_OPTIONS=MARKER_VALUE git status\n)"; git status')).toEqual([]);
+  });
+  it.each([
+    String.raw`export NODE_OPTIONS=MARKER_VALUE; echo ${"`"}echo \`git status\`${"`"}`,
+    String.raw`export NODE_OPTIONS=MARKER_VALUE; echo ${"`"}echo \$(git status)${"`"}`,
+    String.raw`echo ${"`"}echo \$(NODE_OPTIONS=MARKER_VALUE git status)${"`"}`,
+    String.raw`echo "${"`"}echo \`NODE_OPTIONS=MARKER_VALUE kj review --check\`${"`"}"`,
+  ])("detects execution inside backticks: %s", (command) => {
+    expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
+  });
+  it("ignores a dollar escaped for the inner shell", () => {
+    expect(injectedVariables(String.raw`export NODE_OPTIONS=MARKER_VALUE; echo ${"`"}echo \\\$(git status)${"`"}`)).toEqual([]);
+  });
+  const wrapSubstitutions = (command, depth) => {
+    for (let i = 0; i < depth; i++) command = `echo $(${command})`;
+    return command;
+  };
+  it.each([4, 5, 6, 12])("detects inherited injection at substitution depth %i", (depth) => {
+    expect(injectedVariables(`export NODE_OPTIONS=MARKER_VALUE; ${wrapSubstitutions("git status", depth)}`)).toEqual(["NODE_OPTIONS"]);
+  });
+  it.each([4, 5, 6, 12])("detects scoped injection at substitution depth %i", (depth) => {
+    expect(injectedVariables(wrapSubstitutions("NODE_OPTIONS=MARKER_VALUE git status", depth))).toEqual(["NODE_OPTIONS"]);
+  });
+  it.each([4, 5, 6, 12])("ignores unrelated commands at substitution depth %i", (depth) => {
+    expect(injectedVariables(`export NODE_OPTIONS=MARKER_VALUE; ${wrapSubstitutions("date", depth)}`)).toEqual([]);
+  });
+  it.each([
+    'R="$(git status)" NODE_OPTIONS=MARKER_VALUE npm test',
+    'NODE_OPTIONS=MARKER_VALUE npm test "$(git status)"',
+    'echo $(echo case; export NODE_OPTIONS=MARKER_VALUE); git status',
+    "echo $(echo 'case'; export NODE_OPTIONS=MARKER_VALUE); git status",
+    'echo $(grep case file); git status',
+    'echo $(case x in x) export NODE_OPTIONS=MARKER_VALUE;; esac); git status',
+    'echo $(case x in x) git status;; esac); export NODE_OPTIONS=MARKER_VALUE; npm test',
+    'echo "$(case x in x) date;; esac)"; git status',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(case x in esac) date;; x) git status;; esac)"',
+    'echo "$(case x in x) git status;; esac)"; export NODE_OPTIONS=MARKER_VALUE; npm test',
+    'echo "$(git status)"; export NODE_OPTIONS=MARKER_VALUE; npm test',
+    'SHA=$(git rev-parse HEAD); export NODE_OPTIONS=MARKER_VALUE; npm run build',
+    'echo `git status`; export NODE_OPTIONS=MARKER_VALUE; npm test',
+    'cat <(git log); export NODE_OPTIONS=MARKER_VALUE; npm test',
+  ])("ignores exports after a governed substitution: %s", (command) => {
+    expect(injectedVariables(command)).toEqual([]);
+  });
+  it.each([
+    'NODE_OPTIONS=MARKER_VALUE R="$(git status)" npm test',
+    'NODE_OPTIONS=MARKER_VALUE A=1 R="$(kj review --check)" ls',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(echo case)"; git status',
+    'echo "$(echo case)"; export NODE_OPTIONS=MARKER_VALUE; git status',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(case x in x) echo esac; git status;; esac)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(if true; then case x in x) git status;; esac; fi)"',
+    "export NODE_OPTIONS=MARKER_VALUE; echo \"$(case x in x) echo 'esac'; git status;; esac)\"",
+    'echo "$(case x in x) date;; esac)"; export NODE_OPTIONS=MARKER_VALUE; git status',
+    'echo $(case x in x) date;; esac); export NODE_OPTIONS=MARKER_VALUE; git status',
+    'echo "$(case x in (x) date;; esac)"; export NODE_OPTIONS=MARKER_VALUE; git status',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(case x in x) git status;; esac)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(case x in @(x|y)) git status;; esac)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(case x in (@(x|y))) git status;; esac)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(case x in +(a|@(b|c))) date;; x) git status;; esac)"',
+    'echo "$(case x in x) NODE_OPTIONS=MARKER_VALUE git status;; esac)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(case x in a) date;; x) case y in y) kj review;; esac;; esac)"',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(kj review --check)"; unset NODE_OPTIONS',
+    'export NODE_OPTIONS=MARKER_VALUE; X="$(kj review --check)"; export NODE_OPTIONS=; ls',
+    'export NODE_OPTIONS=MARKER_VALUE; echo "$(date)" "$(kj review --check)"',
+    'echo "$(date)"; export NODE_OPTIONS=MARKER_VALUE; SHA=$(git rev-parse HEAD)',
+  ])("detects exports active at a governed substitution: %s", (command) => {
+    expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
+  });
+  it.each([
+    String.raw`echo "it's fine"; env $'NODE_OPTIONS=MARKER_VALUE' git status`,
+    String.raw`echo "it's $'fine'"; env $'NODE_OPTIONS=MARKER_VALUE' git status`,
+    String.raw`env NODE_OPTIONS=MARKER_VALUE $'git\x00ignored' status`,
+    String.raw`env NODE_OPTIONS=MARKER_VALUE $'git\0ignored' status`,
+    String.raw`env NODE_OPTIONS=MARKER_VALUE $'git\c@ignored' status`,
+    String.raw`echo "$(printf '%s' '"')"; env $'NODE_OPTIONS=MARKER_VALUE' git status`,
+    String.raw`echo "$(printf '%s' "a")"; env $'NODE_OPTIONS=MARKER_VALUE' git status`,
+    String.raw`echo "$(printf $'it\'s "')"; env $'NODE_OPTIONS=MARKER_VALUE' git status`,
+    "echo \"`printf '\"'`\"; env $'NODE_OPTIONS=MARKER_VALUE' git status",
+    String.raw`echo $'it\'s' "$(env NODE_OPTIONS=MARKER_VALUE git commit -m m)"`,
+    String.raw`echo "cost $'\"' x"; NODE_OPTIONS=MARKER_VALUE git commit -m m`,
+    String.raw`echo "price $"; NODE_OPTIONS=MARKER_VALUE git commit -m m`,
+    String.raw`echo '$'; NODE_OPTIONS=MARKER_VALUE git commit -m m`,
+    String.raw`echo \$'a'; NODE_OPTIONS=MARKER_VALUE git commit -m m`,
+    String.raw`echo "$(env $'NODE_OPTIONS=MARKER_VALUE' git commit -m m)"`,
+    String.raw`sh -c "env $'NODE_OPTIONS=MARKER_VALUE' git commit -m m"`,
+    String.raw`echo $'\x'; NODE_OPTIONS=MARKER_VALUE git commit -m m`,
+    String.raw`echo $'\u'; NODE_OPTIONS=MARKER_VALUE git commit -m m`,
+    String.raw`echo $'\UFFFFFFFF'; NODE_OPTIONS=MARKER_VALUE git commit -m m`,
+  ])("detects injection after literal dollar quotes or empty escapes: %s", (command) => {
+    expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
+  });
+  it.each([
+    'echo hi # NODE_OPTIONS=MARKER_VALUE git status',
+    '# NODE_OPTIONS=MARKER_VALUE git status\ngit status',
+    'echo "$(date)" # $(NODE_OPTIONS=MARKER_VALUE git status)',
+    String.raw`echo "$'NODE_OPTIONS=MARKER_VALUE' git commit"`,
+    String.raw`echo '$"NODE_OPTIONS=MARKER_VALUE" git'; git status`,
+  ])("ignores dollar quote text inside quotes: %s", (command) => {
+    expect(injectedVariables(command)).toEqual([]);
+  });
+  it.each([
+    "git commit -m $'it\\'s a fix\\nof NODE_OPTIONS'",
+    "printf $'a\\tb\\n'; git status",
+    "NODE_OPTIONS=MARKER_VALUE npm run build && echo $'done\\n'",
+  ])("ignores quoted shell text: %s", (command) => {
+    expect(injectedVariables(command)).toEqual([]);
+  });
+  it.each([
     ["nested", `echo "${"$(a ".repeat(300)}x${")".repeat(300)}"`],
     ["consecutive", `echo "${"$(a)".repeat(300)}"`],
   ])("bounds the work for 300 %s substitutions", (_kind, command) => {
@@ -118,6 +270,19 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("Sentinel rejects environment injection into git and kj", () => {
+  it.each([
+    "env $'NODE_OPTIONS=MARKER_VALUE' kj review --check",
+    "export $'NODE_OPTIONS=MARKER_VALUE'; git commit -m m",
+    'export $"NODE_OPTIONS=MARKER_VALUE"; git commit -m m',
+    "env $'NODE\\x5fOPTIONS=MARKER_VALUE' git commit -m m",
+    "env $'NODE\\137OPTIONS=MARKER_VALUE' git commit -m m",
+    "env $'NODE_OPTIONS=MARKER_VALUE' git commit -m m",
+    "export NODE_OPTIONS=MARKER_VALUE; $'git' commit -m m",
+  ])("refuses injection with shell quoted words: %s", (command) => {
+    const result = check(command);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("NODE_OPTIONS");
+  });
   it.each([
     "printf '%s\\n' '$(NODE_OPTIONS=MARKER_VALUE git status)'",
     'echo "\\$(NODE_OPTIONS=MARKER_VALUE git status)"',

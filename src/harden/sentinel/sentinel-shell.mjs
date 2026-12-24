@@ -15,6 +15,7 @@ export const shellSegments = (cmd) => {
   let word = null;
   let quote = null;
   let escaped = false;
+  let litDollar = false;
   const end = () => {
     if (word !== null) segs.at(-1).push(word);
     word = null;
@@ -22,7 +23,10 @@ export const shellSegments = (cmd) => {
   for (const ch of String(cmd)) {
     // A backslash keeps the next char literal (an escaped blank joins the word),
     // except inside single quotes.
-    if (escaped) { word += ch; escaped = false; continue; }
+    if (escaped) { word += ch; escaped = false; litDollar = ch === "$"; continue; }
+    // \$( is no substitution: the ( after an escaped dollar is a syntax error, nothing runs (it stays in the word).
+    if (litDollar && ch === "(" && quote === null) { word += ch; litDollar = false; continue; }
+    litDollar = false;
     if (ch === "\\" && quote !== "'") { escaped = true; word ??= ""; continue; }
     if (quote) {
       if (ch === quote) quote = null;
@@ -560,8 +564,6 @@ const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=([\s\S]*)$/;
 // env's options taking a value, GNU's and the BSDs': the first in a cluster takes its rest or the next word.
 const ENV_SHORT_VALUE = /^-[^aCLPSUu]*([aCLPSUu])([\s\S]*)$/;
 const ENV_LONG_VALUE = { argv0: "a", chdir: "C", "split-string": "S", unset: "u" };
-// A backslash before a newline joins the lines (one not escaped itself): NAME=x \<newline>git is one command.
-const LINE_CONTINUATION = /(?<!\\)((?:\\\\)*)\\\n/g;
 // A function the command itself defines can run git or kj: calling it counts as running them.
 const FUNCTION_DEFINITION = /(?:^|[\s;&|(){}])(?:function[ \t]+([A-Za-z_][\w.:-]*)|([A-Za-z_][\w.:-]*)[ \t]*\([ \t]*\))/g;
 // Strings run as commands are read inside one another up to this depth; deeper, they count as running git or kj.
@@ -726,50 +728,126 @@ const runsThrough = (words, sets) => {
   return { runs: null };
 };
 
-/** Whether a word of the command holds a substitution ($(, `, <(, >() that runs git or kj, even inside quotes. */
-const substitutesGoverned = (words) => words.some((word) => {
-  const last = { ")": word.lastIndexOf(")"), "`": word.lastIndexOf("`") }; // The real close is never after the last one.
-  // A later opener's body is a tail of an earlier one's, cut after a ( or `: the first of each kind on each side of its close says it all.
-  const firsts = new Map();
-  for (const m of word.matchAll(/\$\(|<\(|>\(|`/g)) {
-    const from = m.index + m[0].length;
-    const end = last[m[0] === "`" ? "`" : ")"];
-    const key = `${m[0] === "`"}${end < from}`;
-    if (!firsts.has(key)) firsts.set(key, end < from ? word.slice(from) : word.slice(from, end));
-  }
-  return namesGoverned([...firsts.values()]);
-});
-
 /** Where the body of a substitution opened at `i` starts: after $( or ` (<( and >( only outside double quotes); -1 for none. */
 const bodyStart = (text, i, quoted) => {
   if (text[i] === "`") return i + 1;
-  return text[i + 1] === "(" && (text[i] === "$" || (!quoted && (text[i] === "<" || text[i] === ">"))) ? i + 2 : -1;
+  // Bash joins the lines first: backslash-newline pairs between `$` and `(` still open a substitution.
+  let next = i + 1;
+  while (text[next] === "\\" && text[next + 1] === "\n") next += 2;
+  return text[next] === "(" && (text[i] === "$" || (!quoted && (text[i] === "<" || text[i] === ">"))) ? next + 1 : -1;
 };
 
+const ANSI_C_PIECE = /\$'((?:[^'\\]|\\[\s\S])*)'/y;
+const ANSI_C_ESCAPE = /\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|c[\s\S]|[\s\S])/g;
+const ANSI_C_SIMPLE = { n: "\n", t: "\t", r: "\r", a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", v: "\v", "\\": "\\", "'": "'", '"': '"', "?": "?" };
+
+const decodeAnsiCEscape = (whole, code) => {
+  if (code in ANSI_C_SIMPLE) return ANSI_C_SIMPLE[code];
+  if (code.length === 2 && code[0] === "c") return String.fromCharCode(code.charCodeAt(1) & 0x1f);
+  const value = /^[xuU]./.test(code) ? Number.parseInt(code.slice(1), 16) : /^[0-7]/.test(code) ? Number.parseInt(code, 8) & 0xff : -1;
+  return value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : whole;
+};
+
+/** A decoded $'...' piece as the single-quoted text the shell reads: bash cuts it at the first NUL. */
+const requoteAnsiC = (body) => {
+  const decoded = body.replace(ANSI_C_ESCAPE, decodeAnsiCEscape);
+  const nul = decoded.indexOf("\0");
+  return `'${(nul < 0 ? decoded : decoded.slice(0, nul)).replaceAll("'", "'\\''")}'`;
+};
+
+/** Bash takes the backslash off \$, \` and \\ before it reads a backtick body: what is nested in it is read as written then. */
+const unescapeTick = (body, tick) => (tick ? body.replace(/\\([$`\\])/g, "$1") : body);
+
+/** The word a $( body ends: `case` where a command starts opens one (its subject and `in` follow), `esac` there or among patterns closes one. */
+const endWord = (frame) => {
+  const word = frame.word;
+  frame.word = "";
+  if (word === "") return;
+  if (frame.want > 0) frame.pat = --frame.want === 0;
+  else if (word === "esac" && frame.cases > 0 && (frame.cmd || frame.pat)) Object.assign(frame, { cases: frame.cases - 1, pat: false, cmd: false });
+  else if (frame.pat) return;
+  else if (word === "case" && frame.cmd) Object.assign(frame, { cases: frame.cases + 1, want: 2, cmd: false });
+  else frame.cmd = KEYWORDS.has(word) || word === "{";
+};
+
+/** An unquoted character of a $( body, read by the shell's grammar: → whether it is the `)` that closes the body. A pattern's `)` closes nothing. */
+const closesBody = (frame, text, i) => {
+  const ch = text[i];
+  if (!/[\s;&|()<>]/.test(ch)) { frame.word += ch; return false; }
+  const glued = frame.word !== "";
+  endWord(frame);
+  // In a pattern, an extglob group like @(x|y) is closed by its own `)`: only one outside any group ends the pattern.
+  if (ch === "(" && frame.pat && glued) frame.grp++;
+  else if (ch === ")" && frame.pat && frame.grp > 0) frame.grp--;
+  else if (ch === ")" && frame.pat) Object.assign(frame, { pat: false, cmd: true });
+  // A stray `)` inside an open case is a syntax error in bash: it closes nothing, so the arm's commands stay in the body.
+  else if (ch === ")") { if (frame.open === 0) return frame.cases === 0; frame.open--; }
+  else if (ch === "(" && !frame.pat) Object.assign(frame, { open: frame.open + 1, cmd: true });
+  else if (ch === ";" && frame.cases > 0 && /[;&]/.test(text[i + 1] ?? "")) frame.pat = true;
+  else if (/[\n;&|]/.test(ch) && !frame.pat) frame.cmd = true;
+  return false;
+};
+
+const bodyFrame = (from, tick) => ({ from, tick, quoted: false, open: 0, params: 0, word: "", cmd: true, cases: 0, want: 0, pat: false, grp: 0, cuts: [] });
+
 /**
- * The bodies of the substitutions a text runs, read once as the shell does, never the ones nested in them (those are
- * read with their body). A backslash skips the next character, single quotes outside double ones hold text; inside
- * a $( body quotes start afresh and parentheses nest, a backtick body ends at the next backtick. A body left open
- * runs to the end of the text. The open bodies are a stack, not a recursion: any depth is read in one pass.
+ * A text read once as the shell does. → { text, bodies }. `bodies`: the raw bodies of the substitutions it runs, never
+ * the ones nested in them (read with their body). `text`: as written, but each $'...' of the outer level outside double
+ * quotes is its decoded single-quoted piece, each $" opening there is ", and each body is left as a mark \0<n>\0 (n its
+ * index in `bodies`, a text no command holds): its quotes are its own, and the words around it are read without them. A backslash skips the next character;
+ * outside double quotes '...' holds text and $'...' ends at its first unescaped '. Inside a $( body quotes start afresh
+ * and parentheses nest, a backtick body ends at the next backtick; one left open runs to the end. The open bodies are
+ * a stack, each with its own quotes: a quote inside one never moves the state outside it.
  */
-const substitutionTexts = (text) => {
+const readText = (text) => {
   const bodies = [];
-  const frames = [{ from: 0, tick: false, quoted: false, open: 0 }];
-  const close = (i) => { const frame = frames.pop(); if (frames.length === 1) bodies.push(text.slice(frame.from, i)); };
+  const frames = [bodyFrame(0, false)];
+  let out = "";
+  let at = 0;
+  const swap = (from, to, piece) => { out += text.slice(at, from) + piece; at = to; };
+  // A joined line or a comment is left out of the text, or of the outer body it is in; a comment's newline stays.
+  const cut = (from, to) => (frames.length === 1 ? swap(from, to, "") : frames[1].cuts.push([from, to]));
+  const close = (i) => {
+    const frame = frames.pop();
+    if (frames.length !== 1) return;
+    let kept = "";
+    let from = frame.from;
+    for (const [a, b] of frame.cuts) { kept += text.slice(from, a); from = b; }
+    bodies.push(unescapeTick(kept + text.slice(from, i), frame.tick));
+    const mark = `\0${bodies.length - 1}\0`;
+    // A backtick pair is read as the $( ) it stands for: a leftover backtick would cut the command in two.
+    if (frame.tick) swap(frame.from - 1, Math.min(i + 1, text.length), `$(${mark})`);
+    else swap(frame.from, i, mark);
+  };
   for (let i = 0; i < text.length; i++) {
     const top = frames.at(-1);
     const ch = text[i];
+    // A backslash before a newline is nothing: it leaves the word as it was, before any mark is added.
+    if (ch === "\\" && text[i + 1] === "\n") { cut(i, i + 2); i++; continue; }
     const from = top.tick ? -1 : bodyStart(text, i, top.quoted);
+    const outer = frames.length === 1 && !top.quoted;
+    ANSI_C_PIECE.lastIndex = i;
+    const piece = !top.tick && !top.quoted && ch === "$" && ANSI_C_PIECE.exec(text);
+    // Every frame, the outer one too, follows its words: a # where one starts opens a comment up to its newline.
+    const words = !top.tick && !top.quoted;
+    // A word with a quoted, escaped or expanded part is no keyword.
+    if (words && /[\\$'"`]/.test(ch)) top.word += "\0";
+    // Inside a ${...} a # opens no comment: each frame counts the expansions open in it.
+    if (words && ch === "$" && text[i + 1] === "{") top.params++;
+    else if (words && ch === "}" && top.params > 0) top.params--;
     if (ch === "\\") i++;
     else if (top.tick) { if (ch === "`") close(i); }
-    else if (from >= 0) { frames.push({ from, tick: ch === "`", quoted: false, open: 0 }); i = from - 1; }
+    else if (from >= 0) { if (words) top.word += "\0"; for (let j = i + 1; j < from - 1; j += 2) cut(j, j + 2); frames.push(bodyFrame(from, ch === "`")); i = from - 1; }
+    else if (piece) { if (outer) swap(i, i + piece[0].length, requoteAnsiC(piece[1])); i += piece[0].length - 1; }
+    else if (ch === "$" && outer && text[i + 1] === '"') swap(i, i + 1, "");
+    else if (ch === "$" && !top.quoted && text[i + 1] === "'") i = text.length;
     else if (ch === "'" && !top.quoted) i = text.includes("'", i + 1) ? text.indexOf("'", i + 1) : text.length;
     else if (ch === '"') top.quoted = !top.quoted;
-    else if (frames.length > 1 && !top.quoted && ch === ")" && top.open === 0) close(i);
-    else if (frames.length > 1 && !top.quoted && (ch === "(" || ch === ")")) top.open += ch === "(" ? 1 : -1;
+    else if (words && ch === "#" && top.word === "" && top.params === 0) { const nl = text.indexOf("\n", i); const end = nl < 0 ? text.length : nl; cut(i, end); i = end - 1; }
+    else if (words && closesBody(top, text, i) && frames.length > 1) close(i);
   }
-  if (frames.length > 1) bodies.push(text.slice(frames[1].from));
-  return bodies;
+  if (frames.length > 1) { frames.length = 2; close(text.length); }
+  return { text: out + text.slice(at), bodies };
 };
 
 /** The guarded names `export NAME` and its kin leave set with no value: they export what another command gave them; -n stops it. */
@@ -817,12 +895,45 @@ const afterPlainRun = (text, shell, emptied, depth) => {
   return segments.slice(run);
 };
 
+const BODY_MARK = /\0(\d+)\0/g;
+// Takes off the mark and leaves the substitution as `$()`: a program name it builds keeps its `$`, so it counts as one that may be git or kj (`judge.governs`).
+const unmarked = (word) => word.replaceAll(BODY_MARK, "");
+
 /** Each simple command in order: a git or kj run, or a string nested too deep to read, gets what the shell holds and what was set for it. */
 const scan = (cmd, outer, judge, depth) => {
-  const text = cmd.replaceAll(LINE_CONTINUATION, "$1");
+  const { text, bodies } = readText(cmd);
   // A shell reading its commands from its input (a heredoc, <<< or a pipe): any word of the whole command naming git or kj counts.
-  const everyWord = shellSegments(text).flat();
-  for (const words of afterPlainRun(text, judge.shell, judge.emptied, depth)) {
+  const everyWord = [...shellSegments(text).flat().map(unmarked), ...bodies];
+  const read = new Set();
+  // A body nested too deep to read that names git or kj counts as running them, with what the shell holds, outer and set inside it.
+  const unreadBody = (body, env) => {
+    if (!namesGoverned([body])) return;
+    const inside = [...body.matchAll(/(?:^|\W)([A-Za-z_]\w*)\+?=/g)].map((m) => m[1]);
+    for (const name of [...judge.shell, ...env, ...inside]) if (INJECTED_VARIABLES.has(name)) judge.found.add(name);
+  };
+  // A substitution body is a command of its own, in a child shell that starts with what this one holds when its command expands it.
+  const readBodies = (marks, env = outer) => {
+    for (const [, n] of marks.matchAll(BODY_MARK)) {
+      if (read.has(n)) continue;
+      read.add(n);
+      if (depth >= MAX_DEPTH) { if (bodies[n] !== undefined) unreadBody(bodies[n], env); continue; }
+      if (bodies[n] !== undefined) scan(bodies[n], env, nestedJudge(judge, "sh"), depth + 1);
+    }
+  };
+  for (const raw of afterPlainRun(text, judge.shell, judge.emptied, depth)) {
+    // The assignments that open a command run left to right: each word's bodies are read with the names given before it.
+    const end = raw.findIndex((word) => !ASSIGNMENT.test(word));
+    const heads = end < 0 ? raw : raw.slice(0, end);
+    const before = [];
+    for (const word of heads) {
+      readBodies(word, [...outer, ...before]);
+      const sets = [];
+      assigns(unmarked(word), sets);
+      before.push(...sets);
+      if (end < 0) for (const name of sets) judge.shell.add(name);
+    }
+    readBodies(raw.slice(heads.length).join(" "));
+    const words = raw.map(unmarked);
     const { persists, local, runs, payload, stdin, bare, commandWords } = readCommand(words);
     // read NAME, printf -v NAME, for NAME in: a command that is no declarer and has the name as a word may fill it.
     if (bare === undefined) for (const word of words) judge.emptied.delete(word);
@@ -833,15 +944,16 @@ const scan = (cmd, outer, judge, depth) => {
     // Only a string that is not read as commands: inside a read payload an echo is text.
     for (const name of valuesBeforeGoverned(wordsAfterExec(commandWords))) judge.found.add(name);
     const reads = stdin && namesGoverned(everyWord);
-    if (payload === undefined && !reads && !judge.governs(runs) && !substitutesGoverned(words)) continue;
+    if (payload === undefined && !reads && !judge.governs(runs)) continue;
     for (const name of [...judge.shell, ...env]) if (INJECTED_VARIABLES.has(name)) judge.found.add(name);
   }
-  // A substitution body is a command of its own, in a child shell that starts with what this one holds.
-  if (depth < MAX_DEPTH) for (const body of substitutionTexts(text)) scan(body, outer, nestedJudge(judge, "sh"), depth + 1);
+  // A body whose mark is in no command is read at the end: none is left unread.
+  readBodies(bodies.map((_, n) => `\0${n}\0`).join(""));
 };
 
 /** The injected variables a command gives a value for a git or kj run. → names in the order met, [] when none */
-export const injectedVariables = (cmd) => {
+export const injectedVariables = (rawCmd) => {
+  const cmd = String(rawCmd);
   const functions = new Set([...String(cmd).matchAll(FUNCTION_DEFINITION)].map((m) => m[1] ?? m[2]));
   // A command name with an expansion in it ($GIT, $(which kj)) cannot be read: it may be git or kj.
   const governs = (runs) => GOVERNED_COMMANDS.has(runs) || functions.has(runs) || Boolean(runs?.includes("$"));
