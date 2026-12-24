@@ -14,6 +14,7 @@ import { createSentinelBeam } from './sentinel-beam-mesh.js';
 import { lookoutBeamAt, withLookoutBeam } from './lookout-beams.js'; // KJC-TSK-1874
 import { createPlumbersFloor } from './plumbers-floor.js';
 import { createCoffeeFloor } from './coffee-floor.js';
+import { createFloater } from './floating.js';
 import { createBenchNotes } from './bench-notes.js';
 import { noteSpotOf } from './bench-notes-layout.js';
 import { atHome, freshCards } from './cards.js';
@@ -160,8 +161,10 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     const trip = tripFor(event, now);
     if (trip) errands = [...errands, trip];
   };
-  const plumbers = createPlumbersFloor(scene); // KJC-TSK-1642: the ones that fix a failed pipeline
-  const coffee = createCoffeeFloor(scene); // KJC-TSK-1663: the cart that serves a waiting host
+  const ragFloater = createFloater({ still }); // HU-6094: kaRAGan and kaWATCHan glide and turn gently
+  const watchFloater = createFloater({ still });
+  const plumbers = createPlumbersFloor(scene, { still }); // KJC-TSK-1642: the ones that fix a failed pipeline
+  const coffee = createCoffeeFloor(scene, { still }); // KJC-TSK-1663: the cart that serves a waiting host
   floor.cups(coffee.holds); // and the cup that host holds
   const benchNotes = createBenchNotes(scene); // KJC-TSK-1462: and the cards over the benches
   let flight = null; // KJC-TSK-1547: the release the drone is taking away, if one is
@@ -194,8 +197,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     drone.show(flying, now);
     const pose = watcherAt(flight, now, n);
     crew.watch.root.position.set(pose.x, 0, pose.z);
-    crew.watch.root.rotation.y = pose.yaw;
-    crew.watch.hover.position.y = 0.1 + (pose.walking ? 0.06 * Math.abs(Math.sin(now / 110)) : 0);
+    watchFloater.draw(crew.watch, { yaw: pose.yaw, doing: 'watch', moving: pose.walking }, now);
   };
   /**
    * KJC-TSK-1437: verdicts, commits and seals show on the workshop of their lane,
@@ -224,10 +226,11 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     const pose = { ...at, x: at.x + step.dx, z: at.z + step.dz };
     raganBody = { x: pose.x, z: pose.z, yaw: pose.yaw, walking: Boolean(pose.walking), size: pose.size, atPost: !pose.away };
     crew.rag.root.position.set(pose.x, 0, pose.z);
-    crew.rag.root.rotation.y = pose.yaw;
-    // KJC-TSK-1522: at a reindexing lane it types on its laptop, in its amber.
-    typeOn(crew.rag, { typing: Boolean(pose.typing), elapsed: now - (pose.since ?? now), yaw: pose.yaw, accent: RAGAN_ACCENT });
-    crew.rag.hover.position.y = 0.1 + (pose.walking ? 0.06 * Math.abs(Math.sin(now / 110)) : 0);
+    // KJC-TSK-1522: at a reindexing lane it types on its laptop, in its amber. HU-6094: it says what it
+    // wants (`wish`) and its floater draws the settled pose once.
+    const wish = { yaw: pose.yaw, L: [0, 0], R: [0, 0], doing: pose.typing ? 'type' : 'wait' };
+    typeOn(crew.rag, { typing: Boolean(pose.typing), elapsed: now - (pose.since ?? now), yaw: pose.yaw, accent: RAGAN_ACCENT, wish });
+    ragFloater.draw(crew.rag, { ...wish, moving: Boolean(pose.walking) }, now);
     // KJC-BUG-0616: out of its post, its name over it, so no one takes it for another agent.
     return pose.away ? [overPiece('kaRAGan', crew.rag.root.position.clone().setY(0.6), camera, origin, 'stage-worker')] : [];
   };

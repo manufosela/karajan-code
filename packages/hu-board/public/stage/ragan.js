@@ -2,6 +2,7 @@
 // question it walks from its post to that lane's bench, behind the host that
 // asked, hands the answer over and walks back. Pure: live.js moves its robot.
 import { CREW, WORKSHOP } from './layout.js';
+import { glide } from './gentle.js';
 import { SEATS } from './workers.js';
 
 /** How long kaRAGan walks each way, and how long it stays handing the answer over. */
@@ -22,7 +23,8 @@ const askedIn = (index, lane) => Boolean(index?.query && index.lane === lane && 
 export const withRag = (rag, event, now, index = null) =>
   (event?.type === 'rag-answer' && !askedIn(index, event.lane ?? 'main') ? { lane: event.lane ?? 'main', at: now } : rag);
 
-const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k });
+// HU-6094: its way is covered by `glide`, in the same time as before.
+const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * glide(k), z: a.z + (b.z - a.z) * glide(k) });
 const facing = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 
 /** KJC-TSK-1522: a reindex that never says it ended sends kaRAGan back after this long. */
