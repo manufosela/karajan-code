@@ -43,7 +43,7 @@ export const PROFILE_HOOKS = {
  * writes the hook with the template that judge renders (hookBody's `predates`) and the current settings.
  * Changing a hook template means appending its release here (and the hashes tests/harden/template-since pins).
  */
-export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0"] };
+export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0", "5.61.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0", "5.61.0"], "commit-msg": ["5.61.0"], "post-merge": ["5.61.0"] };
 
 /** The release since which each hook's CURRENT template exists: the last of its history. */
 export const TEMPLATE_SINCE = Object.fromEntries(Object.entries(TEMPLATE_HISTORY).map(([hook, releases]) => [hook, releases.at(-1)]));
@@ -296,8 +296,19 @@ function prePushWithoutTests(cmds) {
   return [...why, "# No test command detected for this stack: say so, do not block the push.", "echo 'kj harden: tests skipped: no test command detected for this stack'"];
 }
 
+// HU-5943 (ADR 0090): what loads code into Node or a shell never reaches what the hook starts, kj and the chained hooks
+// (tests/harden/hooks-clean-node-env.test.js); LD_PRELOAD or DYLD_INSERT_LIBRARIES still loads into git and this shell before
+// its first line: only the Sentinel refuses an agent's command giving them a value. Unset, not emptied: some shells read an empty ENV or BASH_ENV.
+const CLEAN_ENV = ["# HU-5943 (ADR 0090): kj and the chained hooks run with a clean Node and shell environment.",
+  "unset NODE_OPTIONS NODE_PATH LD_PRELOAD DYLD_INSERT_LIBRARIES BASH_ENV ENV"];
+
 /** `predates`: a release of TEMPLATE_HISTORY[hook], to render the hook as the kj before it did (HU-5032, HU-5296); null, the current one. */
-export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention = "conventional", predates = null } = {}) {
+export function hookBody(hook, cmds = {}, options = {}) {
+  const cleansEnv = TEMPLATE_HISTORY[hook]?.includes("5.61.0") && templateChanges(hook, options.predates ?? null)("5.61.0");
+  return [...(cleansEnv ? CLEAN_ENV : []), hookChecks(hook, cmds, options)].join("\n");
+}
+
+function hookChecks(hook, cmds, { baseBranch = null, commitConvention = "conventional", predates = null }) {
   const has = templateChanges(hook, predates);
   const chain = hook === "pre-commit" ? chainToGlobalOnly(hook) : chainToGlobal(hook);
   const conv = bakedConvention(commitConvention);

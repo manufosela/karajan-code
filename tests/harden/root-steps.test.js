@@ -21,10 +21,17 @@ const TWO_ROOTS = {
 describe("HU-4036: a single root renders the hooks of today", () => {
   const py = { lint: "ruff check .", format: "ruff format --check .", test: "pytest" };
   it.each([
+    ["pre-commit", py, "09251cdd0865b6edba489165dfeb445f91bd5e555d2a88a84d59a1d7caa2fd9c"],
+    ["pre-push", py, "0c0812db29f3a76bdbfe0f4f727b4e9daa47f4bd027fa1f966625d7e67fa157e"],
+    ["pre-push", { testSkippedByCi: true }, "537828f356c2032e1443ea42a20187240c65fd263e48a48c1d98b554c42d4c2c"],
+  ])("%s %j is byte-identical", (hook, cmds, golden) => expect(sha(hookBody(hook, cmds, { baseBranch: "main" }))).toBe(golden));
+  it.each([
     ["pre-commit", py, "dd95c78fa789fde0912bafb43f2e9622bf26f853df7745185662f020824c6862"],
     ["pre-push", py, "68d6c91e015c7a0495deb3959bc9995afa38b281b9bf6a035ce52227183d95b0"],
     ["pre-push", { testSkippedByCi: true }, "e00817240d78e9d98f2077ccbd6456f54e85179d65c53779c762246efece374a"],
-  ])("%s %j is byte-identical", (hook, cmds, golden) => expect(sha(hookBody(hook, cmds, { baseBranch: "main" }))).toBe(golden));
+  ])("%s %j predating 5.61.0 retains its previous bytes", (hook, cmds, golden) => {
+    expect(sha(hookBody(hook, cmds, { baseBranch: "main", predates: "5.61.0" }))).toBe(golden);
+  });
   // HU-5296 (ADR 0069): each older pre-commit as that kj renders it (git show v5.53.0 / v5.54.0 / v5.58.0;
   // 5.55.0 kept 5.54.0's).
   it.each([

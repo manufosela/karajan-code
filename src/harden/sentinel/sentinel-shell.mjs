@@ -538,3 +538,184 @@ const pathIn = (word) => {
 /** The path-like tokens of a command, ~/ expanded with home (ADR 0055 shares it). → [{ token, path }] */
 export const pathTokens = (cmd, home) => [...String(cmd).matchAll(WORD)].flatMap((m) => pathIn(m[0]))
   .map((token) => ({ token, path: token.startsWith("~/") ? (home || "~") + token.slice(1) : token }));
+
+// HU-5943 (ADR 0090): the variables that load code into Node or the shell before kj or git runs, so a preload can answer for
+// the review: the Sentinel refuses them set for git or kj; the hooks unset them for what they start (kj, the chained hooks).
+export const INJECTED_VARIABLES = new Set(["NODE_OPTIONS", "NODE_PATH", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "BASH_ENV", "ENV"]);
+const GOVERNED_COMMANDS = new Set(["git", "kj"]);
+const DECLARERS = new Set(["export", "declare", "typeset", "local", "readonly"]);
+// Reserved words that open a compound command: the simple command after them is still read (then git commit).
+const KEYWORDS = new Set(["!", "if", "then", "else", "elif", "do", "while", "until"]);
+// What runs the command named after it, in the environment it got: headIndex's wrappers, xargs and timeout.
+const RUNNERS = new Set([...WRAPPERS, "xargs", "timeout"]);
+// Shells run a string as commands with -c; these options of theirs take the next word.
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+const SHELL_VALUE_OPTIONS = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
+// command -v and -V only say what a name is; -p alone still runs it.
+const LOOKUP = /^-p*[vV][pvV]*$/;
+// NAME=value or NAME+=value, before a command or alone: the name, the + of an append, the value.
+const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=([\s\S]*)$/;
+// env's options taking a value, GNU's and the BSDs': the first in a cluster takes its rest or the next word.
+const ENV_SHORT_VALUE = /^-[^aCLPSUu]*([aCLPSUu])([\s\S]*)$/;
+const ENV_LONG_VALUE = { argv0: "a", chdir: "C", "split-string": "S", unset: "u" };
+// A backslash before a newline joins the lines (one not escaped itself): NAME=x \<newline>git is one command.
+const LINE_CONTINUATION = /(?<!\\)((?:\\\\)*)\\\n/g;
+// A function the command itself defines can run git or kj: calling it counts as running them.
+const FUNCTION_DEFINITION = /(?:^|[\s;&|(){}])(?:function[ \t]+([A-Za-z_][\w.:-]*)|([A-Za-z_][\w.:-]*)[ \t]*\([ \t]*\))/g;
+// Strings run as commands are read inside one another up to this depth; deeper, they count as running git or kj.
+const MAX_DEPTH = 4;
+// HU-5943: NAME= surely empties NAME only among the plain assignments (alone or after export, declare, typeset) that open
+// the command, each ended by ; or a newline, the last maybe by &&; behind a quote, an operator or another command it may not run here.
+const PLAIN_PREFIX = /^(?:[\w \t=+./:-]*[;\n])*(?:[\w \t=+./:-]*&&)?/;
+const plainAssignments = (words) => words.every((word, i) => ASSIGNMENT.test(word) || (i === 0 && ["export", "declare", "typeset"].includes(word)));
+// Whether the assignments in `words` leave each name they assign set, as the last one says: NAME+= with nothing changes nothing.
+const leftSet = (words) => new Map(words.map((word) => ASSIGNMENT.exec(word)).filter((m) => m && (m[3] || !m[2])).map((m) => [m[1], m[3] !== ""]));
+const commandName = (word) => (word === undefined ? null : word.slice(word.lastIndexOf("/") + 1));
+// A word that names git, kj or something that runs a command (a blank or an assignment in it: no command name).
+const launches = (word) => {
+  if (/\s/.test(word) || ASSIGNMENT.test(word)) return false;
+  const name = commandName(word);
+  return GOVERNED_COMMANDS.has(name) || RUNNERS.has(name) || SHELLS.has(name) || name === "eval";
+};
+
+/** Push the name of a non-empty assignment into `sets`. → whether `word` is an assignment at all */
+const assigns = (word, sets) => {
+  const match = ASSIGNMENT.exec(word);
+  if (match && match[3] !== "") sets.push(match[1]);
+  return Boolean(match);
+};
+
+/** The words from `at` on, none when at < 0; the assignments before them go into `sets` (sudo -E NAME=value git). */
+const runFrom = (words, at, sets) => {
+  for (const word of at < 0 ? words : words.slice(0, at)) assigns(word, sets);
+  return at < 0 ? [] : words.slice(at);
+};
+
+// The tokens of an env -S string, GNU's and the BSDs' grammar: a single- or double-quoted piece, an escape, a blank, a character.
+const SPLIT_TOKEN = /'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|\\(.?)|([ \t\n\v\f\r])|(.)/gs;
+// In double quotes a backslash keeps the next character and \_ is a blank; in single ones only \\ and \' escape.
+const doubleQuoted = (text) => text?.replaceAll(/\\(.)/gs, (_, ch) => (ch === "_" ? " " : ch));
+
+/** The words env -S makes of `text`: blanks and \_ part them, \c or a # opening a word ends it; ${NAME} stays unread. */
+const splitString = (text) => {
+  const words = [];
+  let word = null;
+  for (const [, single, double, escaped, blank, ch] of text.matchAll(SPLIT_TOKEN)) {
+    if (escaped === "c" || (ch === "#" && word === null)) break;
+    const parts = blank !== undefined || escaped === "_";
+    if (parts && word !== null) words.push(word);
+    word = parts ? null : (word ?? "") + (single?.replaceAll(/\\([\\'])/g, "$1") ?? doubleQuoted(double) ?? escaped ?? ch);
+  }
+  return word === null ? words : [...words, word];
+};
+
+/** An env option word → [the option that takes a value, that value glued or taken from `queue`], [] for one taking none. */
+const envOption = (word, queue) => {
+  const long = /^--([^=]+)(=?)([\s\S]*)$/.exec(word);
+  const short = long ? null : ENV_SHORT_VALUE.exec(word);
+  if (short) return [short[1], short[2] || queue.shift()];
+  const option = long && Object.keys(ENV_LONG_VALUE).find((name) => name.startsWith(long[1]));
+  return option ? [ENV_LONG_VALUE[option], long[2] ? long[3] : queue.shift()] : [];
+};
+
+/** What env runs (its assignments into `sets`): options read as getopt does, -S strings split in place; any word with = assigns. */
+const envRuns = (args, sets) => {
+  const words = [...args];
+  while (words[0]?.startsWith("-") && words[0] !== "-") {
+    const word = words.shift();
+    if (word === "--") break;
+    const [option, value] = envOption(word, words);
+    if (option === "S") words.unshift(...splitString(value ?? ""));
+  }
+  if (words[0] === "-") words.shift();
+  return runFrom(words, words.findIndex((word) => !word.includes("=")), sets);
+};
+
+/** The words `command [-p] [--] name` runs; none for a lookup (-v, -V). */
+const commandRuns = (args) => {
+  let i = 0;
+  for (; args[i]?.startsWith("-"); i++) {
+    if (args[i] === "--") return args.slice(i + 1);
+    if (LOOKUP.test(args[i])) return [];
+  }
+  return args.slice(i);
+};
+
+/** The string `sh -c` (bash, zsh...) runs; undefined without -c: the shell runs a script the Sentinel cannot read. */
+const shellPayload = (args) => {
+  let reads = false;
+  for (let i = 0; i < args.length; i += SHELL_VALUE_OPTIONS.has(args[i]) ? 2 : 1) {
+    if (SHELL_VALUE_OPTIONS.has(args[i])) continue;
+    if (!/^[-+]/.test(args[i])) return reads ? args[i] : undefined;
+    if (/^-[a-zA-Z]*c/.test(args[i])) reads = true;
+  }
+  return undefined;
+};
+
+/** What `words` runs through env, command and the other runners (what they set goes into `sets`): its name, or the string a shell or eval runs. */
+const runsThrough = (words, sets) => {
+  let rest = words;
+  while (rest.length > 0) {
+    let i = 0;
+    while (i < rest.length && assigns(rest[i], sets)) i++;
+    const head = commandName(rest[i]);
+    const args = rest.slice(i + 1);
+    if (head === "eval") return { payload: args.join(" ") };
+    if (SHELLS.has(head)) return { runs: head, payload: shellPayload(args) };
+    if (head === "env") rest = envRuns(args, sets);
+    else if (head === "command") rest = commandRuns(args);
+    else if (RUNNERS.has(head)) rest = runFrom(args, args.findIndex(launches), sets);
+    else return { runs: head };
+  }
+  return { runs: null };
+};
+
+/** One simple command: the names it leaves set in the shell, the names set for the command it runs, and that command or string. */
+const readCommand = (words) => {
+  const local = [];
+  let i = 0;
+  while (KEYWORDS.has(words[i])) i++;
+  while (i < words.length && assigns(words[i], local)) i++;
+  const head = commandName(words[i]);
+  // Alone, or with export and its kin, an assignment stays in the shell for the commands after it.
+  if (head === null || DECLARERS.has(head)) {
+    for (const word of words.slice(i + 1)) assigns(word, local);
+    return { persists: local, local: [] };
+  }
+  return { persists: [], local, ...runsThrough(words.slice(i), local) };
+};
+
+// The judge of a string run as commands. A shell's -c string runs in a child shell: it starts with what this
+// one holds, and what it sets stays in it; what it finds is still found. eval runs in this shell.
+const nestedJudge = (judge, runs) => (SHELLS.has(runs) ? { ...judge, shell: new Set(judge.shell) } : judge);
+
+/** At depth 0, read into `shell` in order the plain assignments that open the command. → the commands after them */
+const afterPlainRun = (text, shell, depth) => {
+  const segments = shellSegments(text);
+  const sure = depth === 0 ? shellSegments(PLAIN_PREFIX.exec(text)[0]).length : 0;
+  let run = 0;
+  for (; run < sure && plainAssignments(segments[run]); run++) for (const [name, set] of leftSet(segments[run])) shell[set ? "add" : "delete"](name);
+  return segments.slice(run);
+};
+
+/** Each simple command in order: a git or kj run, or a string nested too deep to read, gets what the shell holds and what was set for it. */
+const scan = (cmd, outer, judge, depth) => {
+  for (const words of afterPlainRun(cmd.replaceAll(LINE_CONTINUATION, "$1"), judge.shell, depth)) {
+    const { persists, local, runs, payload } = readCommand(words);
+    for (const name of persists) judge.shell.add(name);
+    const env = [...outer, ...local];
+    if (payload !== undefined && depth < MAX_DEPTH) { scan(payload, env, nestedJudge(judge, runs), depth + 1); continue; }
+    if (payload === undefined && !judge.governs(runs)) continue;
+    for (const name of [...judge.shell, ...env]) if (INJECTED_VARIABLES.has(name)) judge.found.add(name);
+  }
+};
+
+/** The injected variables a command gives a value for a git or kj run. → names in the order met, [] when none */
+export const injectedVariables = (cmd) => {
+  const functions = new Set([...String(cmd).matchAll(FUNCTION_DEFINITION)].map((m) => m[1] ?? m[2]));
+  // A command name with an expansion in it ($GIT, $(which kj)) cannot be read: it may be git or kj.
+  const governs = (runs) => GOVERNED_COMMANDS.has(runs) || functions.has(runs) || Boolean(runs?.includes("$"));
+  const judge = { shell: new Set(), found: new Set(), governs };
+  scan(String(cmd), [], judge, 0);
+  return [...judge.found];
+};
