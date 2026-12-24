@@ -895,7 +895,7 @@ const readCommand = (allWords) => {
   // builtin and command run the builtin named after them in this shell: read what follows as if they were not there.
   for (;;) {
     const left = words[i] === "command" ? commandRuns(words.slice(i + 1)).length : 0;
-    if (words[i] === "builtin") i++;
+    if (words[i] === "builtin") i += words[i + 1] === "--" ? 2 : 1;
     else if (left > 0) i = words.length - left;
     else break;
   }

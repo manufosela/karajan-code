@@ -244,7 +244,7 @@ describe("Sentinel injection detection exports", () => {
     expect(injectedVariables("eval 'export NODE_OPTIONS=MARKER_VALUE'; git commit")).toEqual(["NODE_OPTIONS"]);
   });
 
-  it.each(["NODE_OPTIONS=MARKER_VALUE npm test", "unset NODE_OPTIONS; git status", "git commit -m 'NODE_OPTIONS=MARKER_VALUE'"])("ignores %s", (command) => {
+  it.each(["NODE_OPTIONS=MARKER_VALUE npm test", "unset NODE_OPTIONS; git status", "git commit -m 'NODE_OPTIONS=MARKER_VALUE'", "builtin -- cd x; git status"])("ignores %s", (command) => {
     expect(injectedVariables(command)).toEqual([]);
   });
 
@@ -270,6 +270,11 @@ describe("Sentinel injection detection exports", () => {
   });
 
   it.each([
+    "builtin -- export NODE_OPTIONS=MARKER_VALUE; kj review --check",
+    "builtin -- declare -x NODE_OPTIONS=MARKER_VALUE; git commit -m m",
+    "NODE_OPTIONS=MARKER_VALUE builtin -- eval 'kj review --check'",
+    "builtin -- command -- export NODE_OPTIONS=MARKER_VALUE; git status",
+    "command -- builtin -- export NODE_OPTIONS=MARKER_VALUE; git status",
     "NODE_OPTIONS=MARKER_VALUE command git commit",
     "NODE_OPTIONS=MARKER_VALUE command -p git commit",
     "sh -c 'NODE_OPTIONS=MARKER_VALUE git commit'",
