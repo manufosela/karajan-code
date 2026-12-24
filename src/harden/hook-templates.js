@@ -43,7 +43,7 @@ export const PROFILE_HOOKS = {
  * writes the hook with the template that judge renders (hookBody's `predates`) and the current settings.
  * Changing a hook template means appending its release here (and the hashes tests/harden/template-since pins).
  */
-export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0"] };
+export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0"], "post-merge": ["5.60.0"] };
 
 /** The release since which each hook's CURRENT template exists: the last of its history. */
 export const TEMPLATE_SINCE = Object.fromEntries(Object.entries(TEMPLATE_HISTORY).map(([hook, releases]) => [hook, releases.at(-1)]));
@@ -488,8 +488,16 @@ export function hookBody(hook, cmds = {}, { baseBranch = null, commitConvention 
         '  if [ -d "$kj_lock" ]; then',
         "    # HU-3936: set -e. A lock with no pid yet (another run wrote none) is the stale case below, not an exit.",
         '    kj_pid=$(cat "$kj_lock/pid" 2>/dev/null || true)',
-        '    if [ -n "$kj_pid" ]; then kill -0 "$kj_pid" 2>/dev/null || rm -rf "$kj_lock"',
-        '    else find "$kj_lock" -maxdepth 0 -mmin +60 -exec rm -rf {} \\; 2>/dev/null; fi',
+        ...(has("5.60.0")
+          ? [
+              "    # HU-6083: a lock freed by a finished indexer meanwhile must not end the hook under set -e.",
+              '    if [ -n "$kj_pid" ]; then kill -0 "$kj_pid" 2>/dev/null || rm -rf "$kj_lock" || true',
+              '    else find "$kj_lock" -maxdepth 0 -mmin +60 -exec rm -rf {} \\; 2>/dev/null || true; fi',
+            ]
+          : [
+              '    if [ -n "$kj_pid" ]; then kill -0 "$kj_pid" 2>/dev/null || rm -rf "$kj_lock"',
+              '    else find "$kj_lock" -maxdepth 0 -mmin +60 -exec rm -rf {} \\; 2>/dev/null; fi',
+            ]),
         "  fi",
         '  if mkdir "$kj_lock" 2>/dev/null; then',
         "    # HU-4819: a failing indexer must not end the subshell under set -e before the lock is freed.",

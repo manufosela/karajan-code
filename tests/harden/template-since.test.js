@@ -51,14 +51,21 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 // the hash pinned here: a judge older than that release cannot render the new template.
 describe("TEMPLATE_SINCE", () => {
   it("is the last release of each hook's TEMPLATE_HISTORY, oldest first", () => {
-    expect(TEMPLATE_HISTORY).toEqual({ "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0"] });
-    expect(TEMPLATE_SINCE).toEqual({ "pre-push": "5.41.0", "pre-commit": "5.59.0" });
+    expect(TEMPLATE_HISTORY).toEqual({ "pre-push": ["5.41.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0"], "post-merge": ["5.60.0"] });
+    expect(TEMPLATE_SINCE).toEqual({ "pre-push": "5.41.0", "pre-commit": "5.59.0", "post-merge": "5.60.0" });
   });
 
   it.each([["pre-push", "5.41.0", "d1a79ab508d60d38098fe2f01c8efce51d1586ed63f5d3fea97fbfa08d51fd12"],
-    ["pre-commit", "5.59.0", "e133de49a84b9fd824a8fe53a1d9eeebbf3c25c84ff3df381f190fd729cf2cb9"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
+    ["pre-commit", "5.59.0", "e133de49a84b9fd824a8fe53a1d9eeebbf3c25c84ff3df381f190fd729cf2cb9"],
+    ["post-merge", "5.60.0", "32acf819ec56db3de8dea0990a50ded5d7ea4a51befde94653ccf3eab381e6b9"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
     expect(sha256(renderCanonicalHook(hook, {}))).toBe(hash);
+  });
+
+  it("renders kj 5.59.0's post-merge template when the previous generation is requested", () => {
+    const previous = renderCanonicalHook("post-merge", { previousTemplate: { "post-merge": "5.60.0" } });
+    expect(sha256(previous)).toBe("419b4def5af5aa82c392320d00f085ab3f0b92f2b31451671c7b204e57907d48");
+    expect(renderCanonicalHook("post-merge", {})).not.toBe(previous);
   });
 
   // Computed with kj 5.40.0's own render (git show v5.40.0:src/harden/hook-templates.js).
@@ -75,6 +82,7 @@ describe("TEMPLATE_SINCE", () => {
     ["pre-commit", true, "5.54.0"],
     ["pre-push", true, "5.41.0"],
     ["pre-push", "5.41.0", "5.41.0"],
+    ["post-merge", "5.60.0", "5.60.0"],
     ["pre-commit", "5.55.0", null],
     ["pre-push", "5.40.0", null],
     ["commit-msg", true, null],
@@ -94,7 +102,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     await installHooks({ projectDir: repo, cmds: OLD });
     const res = await installHooks({ projectDir: repo, cmds: NEW, judgeVersion: OLDER_JUDGE });
     expect(prePush(res).action).toBe("deferred");
-    expect(res.generation.previousTemplate).toEqual({ "pre-commit": "5.54.0", "pre-push": "5.41.0" });
+    expect(res.generation.previousTemplate).toEqual({ "pre-commit": "5.54.0", "pre-push": "5.41.0", "post-merge": "5.60.0" });
     expect(sha256(read())).toBe(V540[JSON.stringify(NEW)]);
     expect(res.generation.bodySha256["pre-push"]).toBe(sha256(managedBody(read())));
     const files = [{ file: ".karajan/hooks/pre-push", sha256: sha256(read()) }];
@@ -103,7 +111,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
   });
 
   it.each([
-    ["the judges run the kj that ships it", [5, 59, 0]],
+    ["the judges run the kj that ships it", [5, 60, 0]],
     ["the base has no judge workflows", null],
   ])("writes the new template when %s", async (_, judgeVersion) => {
     await installHooks({ projectDir: repo, cmds: OLD });
@@ -124,7 +132,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     [[5, 59, 0], undefined],
   ])("with the judges on kj %j, writes the pre-commit they render and records %s", async (judgeVersion, predates) => {
     const res = await installHooks({ projectDir: repo, cmds: PY, baseBranch: "main", judgeVersion });
-    expect(res.generation.previousTemplate).toEqual(predates && { "pre-commit": predates });
+    expect(res.generation.previousTemplate).toEqual({ ...(predates && { "pre-commit": predates }), "post-merge": "5.60.0" });
     expect(res.hooks.find((h) => h.hook === "pre-commit").action).toBe(predates ? "deferred" : "inserted");
     const written = readFileSync(join(repo, ".karajan", "hooks", "pre-commit"), "utf8");
     expect(sha256(managedBody(written, "pre-commit"))).toBe(PRE_COMMIT[predates ?? "current"]);
@@ -158,6 +166,7 @@ describe("installHooks with the base's judges on an older kj (HU-5032)", () => {
     expect(logger.warn.mock.calls.map(([l]) => l).filter((l) => l.includes("two steps"))).toEqual([
       "⚠ the pre-commit changes in two steps because the base branch's judges run kj 5.40.0, which cannot verify the new one: merge this seal PR (it moves the judges to this kj), then run kj harden again to bring the new pre-commit.",
       "⚠ the pre-push changes in two steps because the base branch's judges run kj 5.40.0, which cannot verify the new one: merge this seal PR (it moves the judges to this kj), then run kj harden again to bring the new pre-push.",
+      "⚠ the post-merge changes in two steps because the base branch's judges run kj 5.40.0, which cannot verify the new one: merge this seal PR (it moves the judges to this kj), then run kj harden again to bring the new post-merge.",
     ]);
   });
 
