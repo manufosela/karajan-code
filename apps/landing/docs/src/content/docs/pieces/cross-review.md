@@ -31,13 +31,15 @@ A diff too large for one prompt is reviewed in batches of whole files (up to 10)
 
 1. Stage your change by name and run `kj review --staged`.
 2. Approved: commit. Rejected: fix the findings and review again. A correction from the other AI is the method working.
-3. If you think a finding is wrong, do not argue in the code: `kj solomon --position "<why>"` asks a third AI. The arbiter has to be different from both the one that wrote and the one that reviewed. If it rules for you, the same diff gets an approved verdict. With `--finding <id>` only that finding is arbitrated.
+3. If you think a finding is wrong, do not argue in the code: `kj solomon --position "<why>"` asks a third AI. The arbiter is different from both the one that wrote and the one that reviewed; with no third agent installed, the Solomon you declared rules if it has a backup, marked as `same AI`. If it rules for you, the same diff gets an approved verdict. With `--finding <id>` only that finding is arbitrated.
 
 **A security finding is never arbitrated.** If the reviewer marks it as security, or it talks about injection, secrets, authentication and the like, Solomon is not even called: it has to be fixed.
 
 ## What it does not do
 
 - **It does not review a diff it did not see.** A verdict is for one hash. Rebase, amend or add a line, and the verdict no longer applies.
-- **It does not let the agent of your session review itself.** kj never picks the host agent as reviewer; if no other agent is available, the review fails instead of falling back to a self-review. It does not check, though, that the reviewer differs from the coder your panel declares, so keep those two different.
+- **It does not pick the author as the reviewer.** kj never chooses the agent of your session or the coder by itself. They review only if you said so, in two cases, and always marked as `same AI` in the verdict and on the pull request:
+  - **A backup you declared.** Every role has a backup for when its agent runs out of quota, and `kj init` sets them with you. The ones that repeat no other agent of that step go first; one that does, only when none of those is left.
+  - **A single agent installed.** `kj init` warns that the same AI writes and reviews, and goes on. Install another one and run `kj init` again to have independent reviews.
 - **It does not replace your tests.** The reviewer reads the code; the [quality checks](/docs/pieces/quality/) run it before.
 - **It does not keep verdicts forever.** They expire after 14 days; nothing staged waits that long.

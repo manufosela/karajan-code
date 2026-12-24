@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **`kj init` gives every role an agent and a backup**: it shows the whole panel in one question, saves what it shows, and refuses a role left without a backup. With one agent installed it warns that the same AI writes and reviews, and goes on (#5945).
+- **A declared backup that repeats another agent of the step now runs**, only when no independent one is left. Before, it was skipped. The verdict, the ruling or the tests it gives are marked as `same AI`, also on the pull request (#5945).
+
 ### Fixed
 - **The coder of `kj code` is no longer asked for a test it may not write** when the branch carries the id of another tracker: the stop gate looked for the tester's contract by the branch's id, and now `kj code` tells it which card it runs (#6091).
 - **The Chrome DevTools MCP server is pinned to one version** (1.17.0) in the repo's MCP configs and in `scripts/install.js`, which ran whatever npm had as `latest`. An install that already has the server keeps its own entry (#6095, thanks to @rivendale).
