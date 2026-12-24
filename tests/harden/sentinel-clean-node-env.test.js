@@ -17,6 +17,14 @@ const splitAndOptionCommands = [
 ];
 
 describe("Sentinel injection detection exports", () => {
+  it.each([
+    ["nested", `echo "${"$(a ".repeat(300)}x${")".repeat(300)}"`],
+    ["consecutive", `echo "${"$(a)".repeat(300)}"`],
+  ])("bounds the work for 300 %s substitutions", (_kind, command) => {
+    const start = performance.now();
+    injectedVariables(command);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
   it("exports the variables that can load code before the commit check", () => {
     expect(INJECTED_VARIABLES).toEqual(new Set(variables));
   });
@@ -97,6 +105,25 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("Sentinel rejects environment injection into git and kj", () => {
   it.each([
+    "printf '%s\\n' '$(NODE_OPTIONS=MARKER_VALUE git status)'",
+    'echo "\\$(NODE_OPTIONS=MARKER_VALUE git status)"',
+    "git log --grep '$(NODE_OPTIONS=MARKER_VALUE kj review)'",
+    "cat notes.md --label 'use $(NODE_OPTIONS=MARKER_VALUE git commit)'",
+  ])("allows literal substitution text: %s", (command) => {
+    expect(check(command).status).toBe(0);
+  });
+
+  it.each([
+    `sh -c 'echo "$(NODE_OPTIONS=MARKER_VALUE git commit -m m)"'`,
+    `echo "it's $(NODE_OPTIONS=MARKER_VALUE git commit -m m)"`,
+    `echo "$(printf ')'; NODE_OPTIONS=MARKER_VALUE kj review --check)"`,
+    `echo '$(date)' "$(NODE_OPTIONS=MARKER_VALUE git commit -m m)"`,
+  ])("refuses executable substitution: %s", (command) => {
+    const result = check(command);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("NODE_OPTIONS");
+  });
+  it.each([
     "export NODE_OPTIONS=MARKER_VALUE; bash <<< 'git commit -m m'",
     "NODE_OPTIONS=MARKER_VALUE bash <<'EOF'\ngit commit -m m\nEOF",
     "export NODE_OPTIONS=MARKER_VALUE; echo 'git commit -m m' | sh",
@@ -142,6 +169,9 @@ describe("Sentinel rejects environment injection into git and kj", () => {
   });
 
   it.each([
+    'echo "$(NODE_OPTIONS=MARKER_VALUE npm run build)"; git status',
+    'echo "$(export NODE_OPTIONS=MARKER_VALUE; npm run build)"; git status',
+    "command -v export; git status",
     "NODE_OPTIONS=MARKER_VALUE npm run build",
     "NODE_OPTIONS=MARKER_VALUE npx vitest run tests/git",
     "NODE_OPTIONS=MARKER_VALUE node scripts/kj-report.mjs",
@@ -159,6 +189,12 @@ describe("Sentinel rejects environment injection into git and kj", () => {
   });
 
   it.each([
+    'echo "$(NODE_OPTIONS=MARKER_VALUE kj review --check)"',
+    'echo "`NODE_OPTIONS=MARKER_VALUE kj review --check`"',
+    'X="$(export NODE_OPTIONS=MARKER_VALUE; git commit -m m)"',
+    "cat <(NODE_OPTIONS=MARKER_VALUE git commit -m m)",
+    'echo "$(echo "$(NODE_OPTIONS=MARKER_VALUE git commit -m m)")"',
+    'npm test "$(env NODE_OPTIONS=MARKER_VALUE git commit -m m)"',
     'export NODE_OPTIONS=MARKER_VALUE; echo "$(kj review --check)"',
     'export NODE_OPTIONS=MARKER_VALUE; echo "$(printf \')\'; kj review --check)"',
     'export NODE_OPTIONS=MARKER_VALUE; echo "`kj review --check`"',
@@ -239,6 +275,10 @@ describe("Sentinel rejects environment injection into git and kj", () => {
   });
 
   it.each([
+    "command export NODE_OPTIONS=MARKER_VALUE; kj review --check",
+    "command -p export NODE_OPTIONS=MARKER_VALUE; git commit -m m",
+    "builtin command export NODE_OPTIONS=MARKER_VALUE; git commit -m m",
+    "command declare -x NODE_OPTIONS=MARKER_VALUE; git commit -m m",
     "NODE_OPTIONS=MARKER_VALUE command git commit",
     "NODE_OPTIONS=MARKER_VALUE command -p git commit",
   ])("refuses an injected command builtin: %s", (command) => {

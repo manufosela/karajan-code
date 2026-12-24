@@ -685,11 +685,50 @@ const runsThrough = (words, sets) => {
 };
 
 /** Whether a word of the command holds a substitution ($(, `, <(, >() that runs git or kj, even inside quotes. */
-const substitutesGoverned = (words) => words.some((word) => [...word.matchAll(/\$\(|<\(|>\(|`/g)].some((m) => {
-  const from = m.index + m[0].length;
-  const end = word.lastIndexOf(m[0] === "`" ? "`" : ")"); // The real close is never after the last one.
-  return namesGoverned([end < from ? word.slice(from) : word.slice(from, end)]);
-}));
+const substitutesGoverned = (words) => words.some((word) => {
+  const last = { ")": word.lastIndexOf(")"), "`": word.lastIndexOf("`") }; // The real close is never after the last one.
+  // A later opener's body is a tail of an earlier one's, cut after a ( or `: the first of each kind on each side of its close says it all.
+  const firsts = new Map();
+  for (const m of word.matchAll(/\$\(|<\(|>\(|`/g)) {
+    const from = m.index + m[0].length;
+    const end = last[m[0] === "`" ? "`" : ")"];
+    const key = `${m[0] === "`"}${end < from}`;
+    if (!firsts.has(key)) firsts.set(key, end < from ? word.slice(from) : word.slice(from, end));
+  }
+  return namesGoverned([...firsts.values()]);
+});
+
+/** Where the body of a substitution opened at `i` starts: after $( or ` (<( and >( only outside double quotes); -1 for none. */
+const bodyStart = (text, i, quoted) => {
+  if (text[i] === "`") return i + 1;
+  return text[i + 1] === "(" && (text[i] === "$" || (!quoted && (text[i] === "<" || text[i] === ">"))) ? i + 2 : -1;
+};
+
+/**
+ * The bodies of the substitutions a text runs, read once as the shell does, never the ones nested in them (those are
+ * read with their body). A backslash skips the next character, single quotes outside double ones hold text; inside
+ * a $( body quotes start afresh and parentheses nest, a backtick body ends at the next backtick. A body left open
+ * runs to the end of the text. The open bodies are a stack, not a recursion: any depth is read in one pass.
+ */
+const substitutionTexts = (text) => {
+  const bodies = [];
+  const frames = [{ from: 0, tick: false, quoted: false, open: 0 }];
+  const close = (i) => { const frame = frames.pop(); if (frames.length === 1) bodies.push(text.slice(frame.from, i)); };
+  for (let i = 0; i < text.length; i++) {
+    const top = frames.at(-1);
+    const ch = text[i];
+    const from = top.tick ? -1 : bodyStart(text, i, top.quoted);
+    if (ch === "\\") i++;
+    else if (top.tick) { if (ch === "`") close(i); }
+    else if (from >= 0) { frames.push({ from, tick: ch === "`", quoted: false, open: 0 }); i = from - 1; }
+    else if (ch === "'" && !top.quoted) i = text.includes("'", i + 1) ? text.indexOf("'", i + 1) : text.length;
+    else if (ch === '"') top.quoted = !top.quoted;
+    else if (frames.length > 1 && !top.quoted && ch === ")" && top.open === 0) close(i);
+    else if (frames.length > 1 && !top.quoted && (ch === "(" || ch === ")")) top.open += ch === "(" ? 1 : -1;
+  }
+  if (frames.length > 1) bodies.push(text.slice(frames[1].from));
+  return bodies;
+};
 
 /** The guarded names `export NAME` and its kin leave set with no value: they export what another command gave them; -n stops it. */
 const bareNames = (args) => (args.some((word) => /^-[a-zA-Z]*n/.test(word)) ? [] : args.filter((word) => INJECTED_VARIABLES.has(word)));
@@ -701,8 +740,13 @@ const readCommand = (allWords) => {
   let i = 0;
   while (KEYWORDS.has(words[i])) i++;
   while (i < words.length && assigns(words[i], local)) i++;
-  // builtin runs the builtin named after it in this shell: read what follows as if it were not there.
-  while (words[i] === "builtin") i++;
+  // builtin and command run the builtin named after them in this shell: read what follows as if they were not there.
+  for (;;) {
+    const left = words[i] === "command" ? commandRuns(words.slice(i + 1)).length : 0;
+    if (words[i] === "builtin") i++;
+    else if (left > 0) i = words.length - left;
+    else break;
+  }
   const head = commandName(words[i]);
   // Alone, or with export and its kin, an assignment stays in the shell for the commands after it.
   if (head === null || DECLARERS.has(head)) {
@@ -748,6 +792,8 @@ const scan = (cmd, outer, judge, depth) => {
     if (payload === undefined && !reads && !judge.governs(runs) && !substitutesGoverned(words)) continue;
     for (const name of [...judge.shell, ...env]) if (INJECTED_VARIABLES.has(name)) judge.found.add(name);
   }
+  // A substitution body is a command of its own, in a child shell that starts with what this one holds.
+  if (depth < MAX_DEPTH) for (const body of substitutionTexts(text)) scan(body, outer, nestedJudge(judge, "sh"), depth + 1);
 };
 
 /** The injected variables a command gives a value for a git or kj run. → names in the order met, [] when none */
