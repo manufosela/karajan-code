@@ -13,6 +13,7 @@ import { watch as chokidarWatch } from 'chokidar';
 import { isLaneDir, LANE_HOMES, listLanes } from './lanes.js';
 import { sessionAccount } from './session-accounts.js';
 import { withSessionName } from './session-names.js';
+import { NOTEBOOKS_DIR, debateOf } from './stage-debate.js';
 import { HANDOFFS_DIR, pendingHandoffs, pendingMail } from './stage-mail.js';
 
 /**
@@ -192,6 +193,8 @@ export function watchStageFeed(projectDir, send, { project, watch = chokidarWatc
       // KJC-TSK-1472: a handoff added or marked done changes the lane's mail.
       // KJC-TSK-1638: and what each pending one asks.
       send({ type: 'mail', pending: pendingMail(projectDir), handoffs: pendingHandoffs(projectDir), project });
+    } else if (inNotebooks(file)) {
+      sendDebate();
     } else if (notes.has(file)) {
       // Rewritten on every query or phase: it is new only when its time or its phase moved on.
       let raw;
@@ -213,7 +216,11 @@ export function watchStageFeed(projectDir, send, { project, watch = chokidarWatc
   const inReviews = (p) => dirname(p) === reviews && p.endsWith('.json'); // HU-5501: a verdict file, never the review events under it
   const handoffs = join(projectDir, ...HANDOFFS_DIR);
   const inHandoffs = (p) => p.startsWith(`${handoffs}${sep}`) && p.endsWith('.json');
-  const wanted = (p) => [projectDir, root, ...traceDirs, reviews, handoffs].includes(p) || logs.has(p) || notes.has(p) || inReviews(p) || inHandoffs(p);
+  // KJC-TSK-2040 (ADR 0076): a notebook or its lock, directly in the notebooks folder, moves the lane's debate.
+  const notebooks = join(projectDir, ...NOTEBOOKS_DIR);
+  const inNotebooks = (p) => dirname(p) === notebooks && /\.(md|lock)$/.test(p);
+  const sendDebate = () => send({ type: 'debate', debate: debateOf(projectDir), project });
+  const wanted = (p) => [projectDir, root, ...traceDirs, reviews, handoffs, notebooks].includes(p) || logs.has(p) || notes.has(p) || inReviews(p) || inHandoffs(p) || inNotebooks(p);
   const watcher = watch(projectDir, {
     ignored: (p) => !wanted(p),
     ignoreInitial: true,
@@ -221,6 +228,8 @@ export function watchStageFeed(projectDir, send, { project, watch = chokidarWatc
   });
   watcher.on('add', onFile);
   watcher.on('change', onFile);
+  // KJC-TSK-2040: a notebook or lock removed ends or clears the debate; no other unlink is listened to.
+  watcher.on('unlink', (file) => { if (inNotebooks(file)) sendDebate(); });
   return () => watcher.close();
 }
 
