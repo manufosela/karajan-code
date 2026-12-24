@@ -97,6 +97,34 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("Sentinel rejects environment injection into git and kj", () => {
   it.each([
+    "export NODE_OPTIONS=MARKER_VALUE; bash <<< 'git commit -m m'",
+    "NODE_OPTIONS=MARKER_VALUE bash <<'EOF'\ngit commit -m m\nEOF",
+    "export NODE_OPTIONS=MARKER_VALUE; echo 'git commit -m m' | sh",
+    "export NODE_OPTIONS=MARKER_VALUE; printf 'kj review --check' | bash -s",
+    "read NODE_OPTIONS <<< x; export NODE_OPTIONS; git commit -m m",
+    "NODE_OPTIONS=; read NODE_OPTIONS <<< x; export NODE_OPTIONS; git commit -m m",
+    "printf -v NODE_OPTIONS x; export NODE_OPTIONS; git commit -m m",
+    "for NODE_OPTIONS in x; do export NODE_OPTIONS; git commit -m m; done",
+    "declare -x NODE_OPTIONS; git commit -m m",
+  ])("refuses injection through shell input or exported names: %s", (command) => {
+    const result = check(command);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("NODE_OPTIONS");
+  });
+
+  it.each([
+    "NODE_OPTIONS=MARKER_VALUE bash scripts/build.sh",
+    "NODE_OPTIONS=MARKER_VALUE bash scripts/build.sh && git status",
+    "export NODE_OPTIONS=MARKER_VALUE; echo hello | sh",
+    "export PATH; git status",
+    "export -n NODE_OPTIONS; git status",
+    "NODE_OPTIONS=; export NODE_OPTIONS; git status",
+    "echo 'git status' | sh",
+  ])("allows unrelated shell input or exports: %s", (command) => {
+    expect(check(command).status).toBe(0);
+  });
+
+  it.each([
     "NODE_OPTIONS=MARKER_VALUE builtin eval 'kj review --check'",
     "NODE_OPTIONS=MARKER_VALUE builtin command git commit -m m",
     "builtin export NODE_OPTIONS=MARKER_VALUE; git commit -m m",
