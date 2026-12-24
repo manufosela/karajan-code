@@ -10,6 +10,7 @@ import { tomlPath } from "./toml-value.js";
 const rl = readline.createInterface({ input, output });
 const REGISTRY_PATH = path.join(os.homedir(), ".karajan", "instances.json");
 const INSTALL_STATE_PATH = path.join(os.homedir(), ".karajan", "install-state.json");
+const CHROME_DEVTOOLS_MCP_SPEC = "chrome-devtools-mcp@1.17.0";
 const AGENT_META = {
   codex: { bin: "codex", installUrl: "https://developers.openai.com/codex/cli" },
   claude: { bin: "claude", installUrl: "https://docs.anthropic.com/en/docs/claude-code" },
@@ -422,13 +423,13 @@ async function setupChromeDevtoolsMcp() {
     return "already-configured";
   }
 
-  const res = await run("claude", ["mcp", "add", "chrome-devtools", "--scope", "user", "npx", "chrome-devtools-mcp@latest"]);
+  const res = await run("claude", ["mcp", "add", "chrome-devtools", "--scope", "user", "npx", CHROME_DEVTOOLS_MCP_SPEC]);
   if (res.exitCode === 0) {
     console.log("Chrome DevTools MCP configured.");
     return "configured";
   }
   console.log("Failed to configure Chrome DevTools MCP. Manual install:");
-  console.log("  claude mcp add chrome-devtools --scope user npx chrome-devtools-mcp@latest");
+  console.log(`  claude mcp add chrome-devtools --scope user npx ${CHROME_DEVTOOLS_MCP_SPEC}`);
   return null;
 }
 
