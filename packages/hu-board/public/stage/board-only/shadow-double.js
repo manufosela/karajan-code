@@ -22,9 +22,20 @@ function vertexKey(geometry, i, cell) {
 }
 
 /**
+ * The key of a face of three different vertices: turned so that the least goes first, never reordered, so a face
+ * and its reverse keep two keys. skinnedParts() gives a two-sided cloth its back faces (backOf) and the shadow
+ * pass culls one winding: a sheet or an open costume that kept one would cast no shadow when lit from behind.
+ */
+function faceKey(a, b, c) {
+  if (a < b && a < c) return `${a},${b},${c}`;
+  if (b < c) return `${b},${c},${a}`;
+  return `${c},${a},${b}`;
+}
+
+/**
  * The indices of the double of `geometry`'s drawn body: its own vertices, three per triangle in the winding it
  * had, the last vertex drawn of each key standing for all of its key; triangles that repeat a vertex go and, of
- * those with the same three, one stays. The geometry does not change.
+ * those with the same three in the same winding, one stays. The geometry does not change.
  * @param {object} geometry indexed, with position and skinIndex.
  * @param {number} cell the side of the weld cube.
  * @returns {number[]}
@@ -41,7 +52,7 @@ export function shadowIndex(geometry, cell) {
   for (let t = 0; t + 2 < source.length; t += 3) {
     const [a, b, c] = [standFor(source[t]), standFor(source[t + 1]), standFor(source[t + 2])];
     if (a === b || b === c || a === c) continue;
-    const id = [a, b, c].sort((x, y) => x - y).join(',');
+    const id = faceKey(a, b, c);
     if (seen.has(id)) continue;
     seen.add(id);
     result.push(a, b, c);

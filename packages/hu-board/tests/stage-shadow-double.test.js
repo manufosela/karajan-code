@@ -108,6 +108,23 @@ describe('shadowIndex', () => {
     expect(g.toJSON()).toEqual(before);
   });
 
+  it('deduplicates cyclic rotations without discarding the opposite winding', () => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(12).fill(0), 4));
+    g.setIndex([0, 1, 2, 1, 2, 0, 0, 2, 1]);
+    const result = Array.from(shadowIndex(g, CELL));
+    const faces = [];
+    for (let i = 0; i < result.length; i += 3) {
+      const face = result.slice(i, i + 3);
+      const start = face.indexOf(0);
+      faces.push([...face.slice(start), ...face.slice(0, start)]);
+    }
+    expect(faces).toHaveLength(2);
+    expect(faces).toContainEqual([0, 1, 2]);
+    expect(faces).toContainEqual([0, 2, 1]);
+  });
+
   it.each(cases)('%s keeps its extent and significant bones within the triangle budget', (name, file, parse, create, look, whole, limit) => {
     const g = bodyOf(templates.get(name)).geometry;
     const source = drawn(g);
@@ -130,6 +147,31 @@ describe('shadowIndex', () => {
 });
 
 describe('shadow draws', () => {
+  it('keeps both windings of an absorbed double-sided plane in the shadow', () => {
+    const actor = createRiggedRobot(templates.get('robot'), { accent: 0x34e07f, name: 'MARKER_plane' });
+    const body = bodyOf(actor.root);
+    const firstClothVertex = body.geometry.attributes.position.count;
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }));
+    plane.position.set(10, 10, 10);
+    actor.absorb(() => actor.head.add(plane));
+    const indices = shadow(body);
+    const positions = body.geometry.attributes.position;
+    const faces = [];
+    for (let i = 0; i < indices.length; i += 3) {
+      const triangle = indices.slice(i, i + 3);
+      if (triangle.every((vertex) => vertex >= firstClothVertex)) {
+        const points = triangle.map((vertex) => new THREE.Vector3().fromBufferAttribute(positions, vertex));
+        const normal = new THREE.Vector3().crossVectors(points[1].clone().sub(points[0]), points[2].clone().sub(points[0]));
+        if (Math.abs(normal.length() - 4) < 1e-4) faces.push(normal);
+      }
+    }
+    expect(faces).toHaveLength(4);
+    const forward = faces.filter((normal) => normal.dot(faces[0]) > 0);
+    const reverse = faces.filter((normal) => normal.dot(faces[0]) < 0);
+    expect(forward).toHaveLength(2);
+    expect(reverse).toHaveLength(forward.length);
+  });
+
   it.each(cases)('%s isolates the shadow draw and restores the body without disturbing a shared template', (name, file, parse, create, look, whole, limit) => {
     const a = bodyOf(create(templates.get(name), look).root);
     const b = bodyOf(create(templates.get(name), look).root);
