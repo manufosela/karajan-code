@@ -19,7 +19,7 @@ import { loadConfig } from "../../src/config/loader.js";
 import { resolveSonarToken, resolveSonarTokenAsync } from "../../src/sonar/config-resolver.js";
 import { isTTY } from "../../src/utils/wizard.js";
 
-const YML_ADVICE = /~\/\.karajan\/kj\.config\.yml|kj\.config\.local\.yml|(?:move|put|write|store|save|set|lives in)\b[^\n]*\.ya?ml\b/i;
+const YML_ADVICE = /~\/\.karajan\/kj\.config\.yml|kj\.config\.local\.yml|\b(?:move|put|write|store|save|set|lives in)\b[^\n]*\.ya?ml\b/i;
 const BASE_FLAGS = { global: true, harden: false, ollama: false, rtk: false, squeezr: false, qmd: false, rulesync: false };
 const jsonResp = (status, body) => Promise.resolve({ status, text: () => Promise.resolve(typeof body === "string" ? body : JSON.stringify(body)) });
 const SONAR = "MARKER_SONAR_HU5557", ADMIN = "MARKER_ADMIN_HU5557", CLOUD = "MARKER_CLOUD_HU5557"; // constants: no literal reads as a hardcoded secret
@@ -50,6 +50,18 @@ const runInit = async (flags) => {
 };
 
 describe("kj init — Sonar secrets & advice (HU-5557)", () => {
+  it.each([
+    ["/tmp/kj-init-secrets-abcput/home/kj.config.yml", false],
+    ["/tmp/kj-init-secrets-abcset/home/kj.config.yml", false],
+    ["/tmp/kj-init-secrets-abcsave/home/kj.config.yml", false],
+    ["put the token in kj.config.yml", true],
+    ["Save it in x.yaml", true],
+    ["lives in kj.config.yml", true],
+    ["~/.karajan/kj.config.yml", true],
+  ])("detects yml advice in %s: %s", (message, expected) => {
+    expect(YML_ADVICE.test(message)).toBe(expected);
+  });
+
   it("keeps a bootstrapped Sonar token only in Karajan home credentials (0600), never in the written config", async () => {
     fs.writeFileSync(path.join(home, "kj.config.yml"), "coder: claude\nsonarqube:\n  host: http://localhost:9000\n");
     isTTY.mockReturnValue(true);
