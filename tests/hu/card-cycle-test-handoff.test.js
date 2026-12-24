@@ -9,7 +9,7 @@ import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { savePlan } from "../../src/plan/plan-store.js";
 import { cycleCode, DISPUTE_RULE } from "../../src/hu/card-cycle-steps.js";
 import { atHead } from "../../src/hu/card-cycle.js";
-import { requestNote, takeTestRequests, testRequestsIn } from "../../src/hu/card-cycle-test-requests.js";
+import { requestedFiles, requestNote, takeTestRequests, testRequestsIn } from "../../src/hu/card-cycle-test-requests.js";
 import { appendCardEvent } from "../../src/hu/card-events.js";
 
 vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
@@ -301,6 +301,24 @@ describe("HU-6026: coder test changes go to the tester", () => {
     expect(note).toContain("MARKER_REASON");
     expect(note).not.toContain("MARKER_OLD");
     expect(requestNote(dir, "HU-EMPTY")).toBeNull();
+  });
+
+  it("returns the distinct files in the latest pending coder request", () => {
+    const helper = "tests/helpers/data.js";
+    expect(requestedFiles(dir, CARD)).toEqual([]);
+    appendCardEvent(dir, CARD, { testRequest: { files: [{ file: "tests/older.test.js", diff: "MARKER_OLD" }], asked: [] } });
+    appendCardEvent(dir, CARD, { testRequest: { files: [{ file: EXISTING, diff: "MARKER_DELETED" }], asked: [{ file: EXISTING, why: "MARKER_REASON" }, { file: helper, why: "MARKER_HELPER" }] } });
+    appendCardEvent(dir, CARD, { command: `kj test --card ${CARD} --retry --cycle`, outcome: "failed" });
+    expect(requestedFiles(dir, CARD)).toEqual([EXISTING, helper]);
+    expect(requestedFiles(dir, "HU-EMPTY")).toEqual([]);
+  });
+
+  it("clears requested files only after the tester completes its retry", () => {
+    appendCardEvent(dir, CARD, { testRequest: { files: [{ file: EXISTING, diff: "MARKER_DELETED" }], asked: [] } });
+    appendCardEvent(dir, CARD, { start: true, command: `kj test --card ${CARD} --retry --cycle` });
+    expect(requestedFiles(dir, CARD)).toEqual([EXISTING]);
+    appendCardEvent(dir, CARD, { command: `kj test --card ${CARD} --retry --cycle`, outcome: "ok" });
+    expect(requestedFiles(dir, CARD)).toEqual([]);
   });
 
   it.each([

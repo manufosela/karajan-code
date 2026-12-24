@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The tester can delete the tests of code a card retires**: `kj test --retire <file>`, on a first run or with `--retry`, names them, and the tester may delete those and no other. In a card cycle, the tests the coder asks to change count as named (#6029).
+
 ### Changed
 - **`kj init` gives every role an agent and a backup**: it shows the whole panel in one question, saves what it shows, and refuses a role left without a backup. With one agent installed it warns that the same AI writes and reviews, and goes on (#5945).
 - **A declared backup that repeats another agent of the step now runs**, only when no independent one is left. Before, it was skipped. The verdict, the ruling or the tests it gives are marked as `same AI`, also on the pull request (#5945).

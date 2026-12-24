@@ -62,12 +62,14 @@ export function readContract(projectDir, cardId) {
 
 /** The contract's paths that are missing, outside the project or no longer hold their recorded hash. */
 export function contractDrift(projectDir, contract) {
-  return contract.files.filter(({ path, sha256 }) => {
+  const recreated = (contract.retired ?? []).filter((path) => !insideProject(path) || fs.existsSync(join(projectDir, path))).map(String); // HU-6029: a retired test is gone for good
+  const changed = contract.files.filter(({ path, sha256 }) => {
     if (!insideProject(path)) return true;
     const file = join(projectDir, path);
     if (!fs.existsSync(file)) return true;
     return createHash("sha256").update(fs.readFileSync(file)).digest("hex") !== sha256;
   }).map((f) => String(f.path));
+  return [...recreated, ...changed];
 }
 
 const sha256Of = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");

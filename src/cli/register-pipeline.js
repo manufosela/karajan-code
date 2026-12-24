@@ -114,6 +114,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--retry", "Dirty tree: send the last rejected review's findings on the tester's files back to the tester")
     .option("--task-file <path>", "A file read in both uses: on a first run, a note for the tester; with --retry, the findings instead of the last review's")
     .option("--drop <path>", "With --retry: a contract file that moves to another card; the tester deletes it and kj records the contract without it. It can name every file when --task-file asks for the tests that replace them", (v, prev = []) => [...prev, v])
+    .option("--retire <path>", "A test file (or a fixture only it reads) the card retires: the tester may delete it, and the contract names it as retired", (v, prev = []) => [...prev, v])
     .option("--brief", "For the agent that orchestrates: no live stream")
     .option("--base <branch>", BASE_HELP)
     .option("--cycle", CYCLE_HELP)
