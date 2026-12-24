@@ -7,9 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.60.0] - 2026-12-24
+
+A card runs its whole cycle by itself: `kj test --card <id> --cycle` goes from the tests to a reviewed change ready to commit. The Gemini CLI, which Google retired, leaves kj, and Antigravity (`agy`) takes its place without touching your config.
+
+### Added
+- **The card cycle runs itself**: with `--cycle`, `kj test`, `kj code`, `kj review --staged` and `kj solomon` launch the next step by their outcome: tests, code, review, retries, and Solomon on the third rejection or on a dispute. It ends with the reviewed change staged, or stops and says why. `kj hu events --card <id> --follow` shows each step as it happens, with the agent and the model that ran it (#5923).
+- **A card that only adds tests can be finished**: on an `add-tests` card, `kj test` accepts tests that already pass, because they cover code that already works, and the card goes to the review, the commit and the merge. The tester is told so (#6014).
+
+### Changed
+- **The Gemini CLI is retired**: kj no longer detects, offers or installs it, and `agy` takes its place in the lists. A config that names `gemini` in a role, a fallback or a model runs on agy with its default model, and kj says once which keys to change. The other roles keep their agent and model (#6020).
+- **`kj harden` no longer writes `.gemini/settings.json`**: agy reads `AGENTS.md` by itself. A file that exists stays as it is (#6020).
+- **The HU Board** checks agy and offers it for coder and reviewer. A config that says `gemini` still opens and saves (#6021).
+- **The docs** tell how to install and use agy (#6022).
+- **In a card cycle, the coder never decides a change in an existing test**: kj undoes the edit, keeps it as a patch and launches the tester, who reads it and decides. The coder can also ask for a change without editing. A test that already had changes before is never touched (#6026).
+- **`kj stage`**: the robots have more mechanical detail with fewer triangles, worn paint and smoother motion, and no emblems (#6019, #6037, #6045, #6053, #6059).
+
 ### Fixed
+- **agy out of AI credits counts as out of quota**, so the configured backup steps in instead of the step failing (#6023).
+- **A backup that names no model runs on its own default model.** It took the shared model of the coder or the reviewer, which could be another vendor's (#6020).
+- **Saving the HU Board's settings no longer changes an agent nobody touched**: with an agent the list does not offer, `opencode` for instance, the form selected Claude and saved it (#6021).
+- **opencode and aider keep the whole model name**: `google/gemini-2.5-pro` lost its first part when kj resolved the role (#6020).
+- **`kj test --retry` can prove that a corrected test fails** in a monorepo while only the tester's files changed (#6024).
+- **vitest tests written with `.resolves` or `.rejects`**: a failure in one of them now counts as a failed assertion (#6027).
+- **Workspace packages that use `node --test`** have their tests checked with that runner, also when the root uses vitest (#6060).
+- **`kj hu add --task-type` on a shared GitHub board**: the type was lost in silence, so a tests-only card could not take the `add-tests` path. The issue now keeps it in a `Type:` line, and `kj hu list --json` and `kj test` read it, also when written by hand. Any other value leaves the board readable: `kj test` says it and treats the card as one with no type (#6078).
 - **`kj worktree prune` keeps the branch of a card in progress**: a branch just cut from the base has no commits of its own, so prune took it for merged and deleted it. It now looks its card up on the board and keeps the branch, or the idle lane, saying why; it also keeps it when the board cannot be read (#6032).
 - **`kj test --task-file` on a first run**: its text now reaches the tester as a note after the card and its criteria. Before, it was ignored in silence without `--retry`. A file that cannot be read is refused before the tester starts (#6006).
+- **Bringing the base into a branch no longer sends the whole base to review**: with a merge of the base in progress, `kj review --staged` judges only what is added by hand over git's automatic merge, and only when the merged commits are in the remote base branch. That verdict counts only for that merge: the same diff staged without it, or a commit with other parents, needs its own review. Before, it asked for RAG queries on every file the base brought, and refused the merge when they did not fit in the review. In CI, `kj review --verify-pr` measures a merge commit the same way, from the commit itself, so one whose resolution touches no code passes with its `sonar n/a` (#6057).
 - **A wrong contract can be swapped in one step**: `kj test --retry --drop` can name every file of the contract when `--task-file` says what the new tests must cover. A contract file the tester deletes without `--drop` is now refused by its name, with the way to let it go (#5986).
 - **A card's move already made on the board stops being asked for again**, also when the session that owes it was opened in another lane: kj clears it in the file that holds that session (#6062).
 - **A renamed test no longer blocks its card**: when the base brings its own file at the path of a tester's test, rename yours without editing it, and `kj code` (with or without `--retry`) and `kj test --retry` follow it. They do so only when exactly one other test file holds the recorded content (#5985).

@@ -12,12 +12,15 @@ const FIGURE_URL = '/stage/board-only/agent-figure.glb';
 // The bones the stage poses (each arm's pivot, swing and hand): the one list the template is checked
 // against when it loads and every body takes its handles from, so they cannot drift.
 const BONES = ['hover', 'head', 'eyes', 'armL', 'armLSwing', 'armLHand', 'armR', 'armRSwing', 'armRHand'];
+// The figure stands on two legs more, each a bone under the hover.
+const FIGURE_BONES = [...BONES, 'legL', 'legR'];
 
 // What a template holds, by kind: the parts of its body, one per material Blender wrote (a vertex's `role`
 // is its part's index in `roles`), the materials the stage colours and its role shader's program.
 const KINDS = {
   robot: {
     noun: 'robot',
+    bones: BONES,
     roles: ['white', 'grey', 'frame', 'visor', 'glow', 'accent', 'bow', 'rubber'],
     materials: ['accent', 'bow', 'glow'],
     program: 'kj-stage-rigged-robot-roles',
@@ -26,6 +29,7 @@ const KINDS = {
   },
   figure: {
     noun: 'figure',
+    bones: FIGURE_BONES,
     roles: ['paint', 'trim', 'dark', 'glow', 'metal', 'rubber', 'frame', 'led'],
     materials: ['paint', 'trim', 'dark', 'glow'],
     program: 'kj-stage-rigged-figure-roles',
@@ -42,10 +46,10 @@ function required(kind, names, found, noun) {
 }
 
 /** The bones of `root` the stage poses, by name. */
-function bonesOf(root, noun) {
+function bonesOf(root, { noun, bones }) {
   const found = new Map();
   root.traverse((o) => { if (o.isBone && !found.has(o.name)) found.set(o.name, o); });
-  return required('bone', BONES, found, noun);
+  return required('bone', bones, found, noun);
 }
 
 /** The materials of the skinned meshes of `root` the stage colours, by name. */
@@ -144,7 +148,7 @@ export const parseRiggedRobot = (arrayBuffer) => parseTemplate(arrayBuffer, KIND
 /** The template of `kind` from the glb's bytes: refused when it lacks a bone or a material the stage needs. */
 async function parseTemplate(arrayBuffer, kind) {
   const gltf = await new THREE.GLTFLoader().parseAsync(arrayBuffer, '');
-  bonesOf(gltf.scene, kind.noun);
+  bonesOf(gltf.scene, kind);
   materialsOf(gltf.scene, kind);
   mergeBody(gltf.scene, kind);
   return gltf.scene;
@@ -181,16 +185,23 @@ function painted(geometry, y, color) {
   return geometry;
 }
 
-/** The cast's baton (cast/robot.js buildBaton): same stick, tip, sizes and transform, in one mesh. */
+/**
+ * The cast's baton (cast/robot.js buildBaton): same stick, tip and sizes, in one mesh. KJC-BUG-0773: the
+ * film's offsets (position.y -0.95, rotation.z 0.35) measured from the shoulder, so the baton floated
+ * under the hand. Here the thick end (radius 0.026, at +y) sits in the palm (position.y -0.06) and the
+ * tip runs out along -y; rotation.x -1.75 points it ahead and a little up at rest, and rotation.z 0.15
+ * sets it to the side.
+ */
 function buildBaton() {
   const parts = [
-    painted(new THREE.CylinderGeometry(0.018, 0.026, 1.45, 10), -0.72, 0xd8dde3),
+    painted(new THREE.CylinderGeometry(0.026, 0.018, 1.45, 10), -0.72, 0xd8dde3),
     painted(new THREE.SphereGeometry(0.04, 12, 8), -1.45, 0xe6eaf0),
   ];
   const baton = new THREE.Mesh(THREE.BufferGeometryUtils.mergeGeometries(parts), shell(0xffffff, { roughness: 0.25, vertexColors: true }));
   for (const part of parts) part.dispose();
-  baton.position.y = -0.95;
-  baton.rotation.z = 0.35;
+  baton.position.y = -0.06;
+  baton.rotation.x = -1.75;
+  baton.rotation.z = 0.15;
   baton.castShadow = true;
   return baton;
 }
@@ -408,7 +419,7 @@ export function createRiggedRobot(template, { accent, bow = accent, name }) {
   body.castShadow = true;
   body.frustumCulled = false; // its bounds stay where the bones were at rest
   const accentColor = new THREE.Color(accent);
-  const bones = bonesOf(root, 'robot');
+  const bones = bonesOf(root, KINDS.robot);
   const { hover, head, eyes } = bones;
   const armL = armOf(bones, 'L');
   const armR = armOf(bones, 'R');
@@ -472,15 +483,24 @@ export function createRiggedFigure(template, { color, name }) {
   body.material = roleMaterial(looks, KINDS.figure);
   body.castShadow = true;
   body.frustumCulled = false; // its bounds stay where the bones were at rest
-  const bones = bonesOf(root, 'figure');
-  const { hover, head, eyes } = bones;
+  const bones = bonesOf(root, KINDS.figure);
+  const { hover, head, eyes, legL, legR } = bones;
   const armL = armOf(bones, 'L');
   const armR = armOf(bones, 'R');
   const shadow = createContactShadow();
   root.add(shadow);
   const lit = new THREE.Color(EYES_LIT);
+  // The body hangs from the hover, as the primitive figure's meshes do, so the hover's bounds are the figure's.
+  // A skinned mesh bound "attached" cancels its parent's transform, so what it draws does not change.
+  hover.add(body);
+  const rests = { L: legL.position.clone(), R: legR.position.clone() };
   return {
-    root, hover, head, eyes, armL, armR,
+    root, hover, head, eyes, armL, armR, legL, legR,
+    /** Moves a leg from its rest place: `forward` along z, `lift` up y. */
+    step(which, forward, lift) {
+      const rest = rests[which];
+      (which === 'L' ? legL : legR).position.set(rest.x, rest.y + lift, rest.z + forward);
+    },
     /** Draws what `build` hangs on the bones inside the body (absorberOf); the figure has no baton. */
     absorb: absorberOf({ root, body, bones, looks, kind: KINDS.figure }),
     /** Frees what this figure owns when it leaves the floor (agents-floor.js dispose). */

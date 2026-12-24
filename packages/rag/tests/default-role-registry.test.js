@@ -34,7 +34,7 @@ test('createDefaultRoleRegistry: registra generator/evaluator si hay adapterRegi
   const adapters = new AdapterRegistry();
   adapters.register('claude', stubAdapter());
   adapters.register('codex', stubAdapter());
-  adapters.register('gemini', stubAdapter());
+  adapters.register('agy', stubAdapter());
   const reg = createDefaultRoleRegistry({
     logger: silentLogger(),
     adapterRegistry: adapters,
@@ -43,6 +43,14 @@ test('createDefaultRoleRegistry: registra generator/evaluator si hay adapterRegi
   assert.equal(reg.has('evaluator'), true);
   assert.equal(reg.has('reranker-score'), true);
   assert.equal(reg.has('reranker-llm'), true);
+});
+
+test('createDefaultRoleRegistry: registra evaluator con solo agy disponible', () => {
+  const adapters = new AdapterRegistry();
+  adapters.register('agy', stubAdapter());
+  let reg;
+  assert.doesNotThrow(() => { reg = createDefaultRoleRegistry({ logger: silentLogger(), adapterRegistry: adapters }); });
+  assert.equal(reg.has('evaluator'), true);
 });
 
 test('createDefaultRoleRegistry: registra redaction si hay policy', () => {

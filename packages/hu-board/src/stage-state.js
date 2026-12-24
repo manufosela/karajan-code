@@ -11,6 +11,7 @@ import { branchFacts } from './lane-branch.js';
 import { laneNote } from './lane-note.js';
 import { deriveLaneState } from './lane-state.js';
 import { boardStatuses, withBoardCache } from './stage-board-cache.js';
+import { debateOf } from './stage-debate.js';
 import { lastRelease } from './stage-release.js';
 import { sessionName, sessionWait, withSessionName } from './session-names.js';
 import { pendingHandoffs, pendingMail } from './stage-mail.js';
@@ -172,6 +173,7 @@ export function lastStageState(projectDir, { tailBytes = 64 * 1024, now = Date.n
     mail: pendingMail(projectDir),
     handoffs: pendingHandoffs(projectDir), // KJC-TSK-1638: what the mail asks
     rag: ragNow(root, now), // KJC-TSK-1718: whether its kaRAGan indexes or answers
+    debate: debateOf(projectDir), // KJC-TSK-2040 (ADR 0076): its notebook's debate, or null
   };
 }
 

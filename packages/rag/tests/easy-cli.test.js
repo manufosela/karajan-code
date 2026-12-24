@@ -134,7 +134,7 @@ test('runEvalCommand: golden del repo pasa y reporta métricas', async () => {
 test('runEvalCommand: --judges usa el registry inyectado y reporta outliers', async () => {
   // Jueces = providers reales permitidos por la policy para public
   // (gate KJR-BUG-0006); el registry fake responde por ellos.
-  const judgeScores = { claude: 0.9, codex: 0.85, gemini: 0.1 };
+  const judgeScores = { claude: 0.9, codex: 0.85, agy: 0.1 };
   const registry = {
     has: () => true,
     get: (name) => async () => ({ parsedOutput: { json: { score: judgeScores[name], rationale: 'x' } } }),
@@ -150,8 +150,29 @@ test('runEvalCommand: --judges usa el registry inyectado y reporta outliers', as
   );
   assert.ok(report.judgeReports);
   const first = Object.values(report.judgeReports)[0];
-  assert.deepEqual(first.outliers, ['gemini']);
-  assert.ok(lines.some((l) => l.includes('outliers=[gemini]')));
+  assert.deepEqual(first.outliers, ['agy']);
+  assert.ok(lines.some((l) => l.includes('outliers=[agy]')));
+  assert.equal(lines.filter((l) => /gemini/i.test(l) && /retir/i.test(l)).length, 1);
+});
+
+test('runEvalCommand: deduplica gemini y agy como un solo juez agy', async () => {
+  const calls = [];
+  const registry = {
+    has: () => true,
+    get: (name) => async () => {
+      calls.push(name);
+      return { parsedOutput: { json: { score: 0.8, rationale: 'x' } } };
+    },
+  };
+  let report;
+  await assert.doesNotReject(async () => { report = await runEvalCommand(
+    [path.join(REPO_ROOT, 'examples/golden/golden.json'), '--judges', 'claude,codex,gemini,agy', '--sensitivity', 'public'],
+    { out: () => {}, judgeRegistry: registry },
+  ); });
+  assert.ok(report.judgeReports);
+  assert.ok(calls.includes('agy'));
+  assert.equal(calls.includes('gemini'), false);
+  assert.equal(calls.filter((name) => name === 'agy').length, calls.filter((name) => name === 'claude').length);
 });
 
 test('runIndexCommand: end-to-end con in-memory sobre un proyecto temporal', async () => {

@@ -113,7 +113,7 @@ test('POST /answer: los defaults del corpus (karajan.config.json) mandan como en
       storeName: 'in-memory',
     });
     const registry = {
-      has: (/** @type {string} */ name) => name === 'gemini',
+      has: (/** @type {string} */ name) => name === 'agy',
       get: () => async () => ({ parsedOutput: { text: 'via config' } }),
     };
     const { server, url } = await startRagHttpServer(service, { port: 0, adapterRegistry: registry });
@@ -125,7 +125,7 @@ test('POST /answer: los defaults del corpus (karajan.config.json) mandan como en
       });
       assert.equal(res.status, 200);
       const data = await res.json();
-      assert.equal(data.adapter, 'gemini', 'el adapter default sale de karajan.config.json, como en el CLI');
+      assert.equal(data.adapter, 'agy', 'el adapter default sale de karajan.config.json, como en el CLI');
     } finally {
       await new Promise((resolve) => server.close(() => resolve(undefined)));
     }

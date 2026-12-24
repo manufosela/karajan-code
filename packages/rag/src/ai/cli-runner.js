@@ -23,9 +23,9 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 
 /**
  * Execute an external CLI command using spawn and return a normalized result.
- * This runner is intentionally provider-agnostic: no Codex/Claude/Gemini logic here.
+ * This runner is intentionally provider-agnostic: no Codex/Claude/agy logic here.
  *
- * @param {string} command Binary to execute (e.g. "codex", "claude", "gemini").
+ * @param {string} command Binary to execute (e.g. "codex", "claude", "agy").
  * @param {CliRunOptions} [options]
  * @returns {Promise<CliRunResult>}
  */

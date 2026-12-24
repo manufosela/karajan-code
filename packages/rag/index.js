@@ -7,7 +7,7 @@
  *
  * Organización por capa:
  *   - Pipeline: runPipeline, Role, RoleRegistry, utilidades.
- *   - Adapters: Claude/Codex/Gemini/Ollama CLI, Azure OpenAI/Bedrock/Vertex HTTP/SDK,
+ *   - Adapters: Claude/Codex/agy/Ollama CLI, Azure OpenAI/Bedrock/Vertex HTTP/SDK,
  *     Ollama stream.
  *   - Ingestion: loaders + chunkers.
  *   - Embedding: Hash/OpenAI-compat/Ollama/Transformers + cache.
@@ -38,6 +38,8 @@ export { parseCliOutput } from './src/ai/output-parser.js';
 
 export { runClaudeCli } from './src/ai/adapters/claude-cli-adapter.js';
 export { runCodexCli } from './src/ai/adapters/codex-cli-adapter.js';
+export { runAgyCli } from './src/ai/adapters/agy-cli-adapter.js';
+/** @deprecated HU-6021: the Gemini CLI is retired; runs agy. Use runAgyCli. */
 export { runGeminiCli } from './src/ai/adapters/gemini-cli-adapter.js';
 export { runOllamaCli } from './src/ai/adapters/ollama-cli-adapter.js';
 export { runAzureOpenAi } from './src/ai/adapters/azure-openai-adapter.js';

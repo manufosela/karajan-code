@@ -14,6 +14,8 @@ test('createDefaultSensitivityPolicy: expone claves public/internal/confidential
   assert.ok(Array.isArray(p.public));
   assert.ok(Array.isArray(p.internal));
   assert.ok(Array.isArray(p.confidential));
+  assert.ok(p.public.includes('agy'));
+  assert.ok(!p.public.includes('gemini'));
   assert.ok(p.confidential.includes('ollama'));
   assert.ok(!p.confidential.includes('claude'));
 });
@@ -46,7 +48,7 @@ test('validateSensitivityPolicy: rechaza policies malformadas', () => {
 
 test('resolveAdapterFor: respeta preferred si está permitido', () => {
   const policy = createDefaultSensitivityPolicy();
-  assert.equal(resolveAdapterFor({ policy, sensitivity: 'public', preferred: 'gemini' }), 'gemini');
+  assert.equal(resolveAdapterFor({ policy, sensitivity: 'public', preferred: 'agy' }), 'agy');
 });
 
 test('resolveAdapterFor: si preferred no está permitido usa el primero de la lista', () => {
@@ -203,4 +205,21 @@ test('redactPII: texto sin PII queda igual y total 0', () => {
 test('redactPII: lanza si input no es string', () => {
   // @ts-expect-error wrong type
   assert.throws(() => redactPII(123), /string/);
+});
+
+test('legacy Gemini policy resolves to agy', () => {
+  const notices = [];
+  const originalWarn = console.warn;
+  let policy;
+  try {
+    console.warn = (...args) => notices.push(args.join(' '));
+    assert.doesNotThrow(() => { policy = validateSensitivityPolicy({
+      public: ['gemini'], internal: ['ollama'], confidential: ['ollama'],
+    }); });
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.deepEqual(policy.public, ['agy']);
+  assert.equal(resolveAdapterFor({ policy, sensitivity: 'public', preferred: 'agy' }), 'agy');
+  assert.equal(notices.filter(msg => /gemini/i.test(msg) && /retir/i.test(msg)).length, 1);
 });

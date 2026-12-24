@@ -37,6 +37,7 @@ import { annotateBudgetViolations, budgetNote } from "../review/language-budget.
 import { weighedNet, movedLines, showSpec } from "../review/loc-budget.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
 import { commitSizeLimit } from "../review/commit-budget.js";
+import { mergeBinding, mergeBindingHolds, parentsInRemoteBase } from "../review/merge-scope.js";
 import { mergeBaselineTree, rangeCommits, remergedTree } from "../review/range-commits.js";
 import { stewardBlocking } from "../steward/gate.js";
 import { traceMethod } from "../review/method-trace.js";
@@ -407,11 +408,11 @@ async function pruneAction(projectDir, flags) {
 // KJC-BUG-0544: what the repo marks linguist-generated leaves Sonar and the budget.
 // HU-5201: the attributes are the base's (the range's, when given), so the diff cannot exempt or hide its
 // own files: `read` is what the gates read; the raw diff stays what the verdict hash binds to.
-async function diffContext({ config, projectDir, range, changedFiles }) {
+async function diffContext({ config, projectDir, range, changedFiles, scopeRange = range }) {
   const baseRef = `origin/${baseBranchFrom({ config, projectDir, announce: false })}`;
   const attrBase = range ? (await sealBase(rawGit, range)) ?? "" : baseRef;
-  const { read, generated } = await diffReading({ projectDir, range, attrBase, changedFiles });
-  const liveFiles = (await rawDiff(range, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
+  const { read, generated } = await diffReading({ projectDir, range: scopeRange, attrBase, changedFiles });
+  const liveFiles = (await rawDiff(scopeRange, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
   return { baseRef, attrBase, read, generated, liveFiles };
 }
 
@@ -457,6 +458,35 @@ async function mergeResolution({ projectDir, parents, attrBase }) {
   const changedFiles = (await rawDiff(own, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
   return { range: own, label: "", ...(await diffReading({ projectDir, range: own, attrBase, changedFiles })) };
 }
+
+/**
+ * HU-6057: staged, with a merge in progress whose parents are all in the remote base, what is judged is
+ * the resolution (the staged tree against git's automatic merge), with the merge's full parents, HEAD first;
+ * null means the whole staged diff. Any doubt about the parents or the trees is null.
+ */
+async function resolutionScope({ config, projectDir, flags }) {
+  if (flags.range) return null;
+  try {
+    const parents = await mergeInProgressParents(projectDir);
+    const base = baseBranchFrom({ config, projectDir, announce: false });
+    if (!parents || !(await parentsInRemoteBase({ parents, base, run: (args) => runCommand("git", args) }))) return null;
+    const head = (await rawGit(["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"])).trim();
+    const { range } = await mergeResolution({ projectDir, parents, attrBase: `origin/${base}` });
+    return { range, parents: [head, ...parents] };
+  } catch { return null; }
+}
+
+/** HU-6057: a merge that adds nothing by hand has nothing to review; the approval is for that exact staged diff and merge, no agent called. */
+async function approveWithoutHand({ projectDir, diff, parents }) {
+  console.log("✓ merge of the base: nothing added by hand, nothing to review; approved without calling a reviewer");
+  const reason = "merge of the base with nothing added by hand";
+  const record = await saveVerdict(projectDir, diff, { verdict: "approved", reviewer: "kj", issues: [], reason, merge: mergeBinding(parents) });
+  process.exitCode = 0;
+  return record;
+}
+
+/** HU-6057: why --check refuses a verdict given on the resolution of another merge than the one in progress, or of none. */
+const OTHER_MERGE = "the verdict is of a merge that is not the one in progress (its review judged only that merge's resolution): run `kj review --staged`";
 
 const sizeBinding = (config) => ({ ...config, method_gates: { ...config?.method_gates, pr_size: "block", commit_size: "block" } });
 
@@ -806,8 +836,11 @@ async function stagedRosterChange(range) {
 
 const NO_VERDICT_HINT = "kj: no approved cross-AI verdict for the staged diff — run `kj review --staged`";
 
-/** --check (the pre-commit): the staged diff enters only with an approved verdict that carries its proofs. */
-async function checkPath({ projectDir, config, diff, range, liveFiles, std, gate, seal, generated, layout }) {
+/**
+ * --check (the pre-commit): the staged diff enters only with an approved verdict that carries its proofs. HU-6057: one
+ * given on a merge's resolution, only while that merge is in progress and judged so (`parents`, null for none).
+ */
+async function checkPath({ projectDir, config, diff, range, liveFiles, std, gate, seal, generated, layout, parents }) {
   if (await isPureMerge({ projectDir, diff, range })) {
     console.log("✓ pure merge commit — empty staged diff, parents already reviewed; gate passes with trail");
     process.exitCode = 0;
@@ -830,6 +863,7 @@ async function checkPath({ projectDir, config, diff, range, liveFiles, std, gate
   }
   let res = await checkVerdict(projectDir, diff);
   if (res.note) console.log(`ℹ ${res.note}`);
+  if (res.ok && !mergeBindingHolds(res.verdict, parents)) res = { ok: false, verdict: res.verdict, reason: OTHER_MERGE };
   if (res.ok) res = withSonarProof(res, { config, liveFiles, std, generated, layout });
   const warnIds = gate.warns.map((w) => w.rule_id);
   if (res.ok) res = withRagProof(res, { config, liveFiles, std, projectDir, warnIds, generated });
@@ -1103,15 +1137,19 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   const card = await enforceCardFirst({ config, projectDir });
   if (!card.ok) return { verdict: "rejected", reviewer: "card-first", issues: [{ severity: "high", description: card.reason }] };
 
+  // HU-6057: a merge of the base in progress is judged by its resolution (null: the whole staged diff).
+  const scope = await resolutionScope({ config, projectDir, flags });
   // HU-5826: a Solomon approval of this exact diff, kept or held by a gate's rejection: every gate still runs, the reviewer does not.
+  // HU-6057: one given on another merge's resolution, or on one when none is judged, is no ruling here.
   const stored = flags.staged && !flags.range && !flags.check ? await loadVerdict(projectDir, diffHash(diff)) : null;
-  const ruling = heldSolomonRuling(stored);
+  const storedRuling = heldSolomonRuling(stored);
+  const ruling = mergeBindingHolds(storedRuling, scope?.parents ?? null) ? storedRuling : null;
 
   // HU-5831 (ADR 0087): the card's table says whether a review is legal (rejected_3: kj solomon; settled_by_solomon: git
   // commit); a branch without a card keeps HU-5492's gate, 3 rejections since its last approval or ruling call Solomon.
   // A settled diff (Solomon's ruling in the store) is refused below, where kj review --check would read that ruling.
   const refusal = flags.staged && !flags.range && !flags.check ? await reviewRefusal({ config, projectDir, card, logger }) : null;
-  if (refusal && !(refusal.settled && ruling)) return refuseReview(refusal);
+  if (refusal && !(refusal.settled && storedRuling)) return refuseReview(refusal);
 
   // KJC-TSK-1086: the Steward's block at commit too, not only where Edit starts work.
   const steward = stewardBlocking({ projectDir, config });
@@ -1124,7 +1162,9 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
 
   // KJC-TSK-0687 (MG-B): the verifiable half of TDD — sources without a
   // single test change warn (block via method_gates.tests_with_code).
-  const changedFiles = (await rawDiff(flags.range, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
+  const scopeRange = scope?.range ?? flags.range;
+  const changedFiles = (await rawDiff(scopeRange, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
+  if (scope && !flags.check) console.log(`ℹ merge of the base in progress: only what the merge adds by hand is reviewed (${changedFiles.length} file(s))`);
   // KJC-BUG-0229: un fichero BORRADO no es una fuente que el scan pueda indexar
   // ni sobre la que el RAG pueda responder, asi que exigirlo era pedir lo
   // imposible: una PR que retiraba 45 ficheros se paro dos veces y acumulo tres
@@ -1132,13 +1172,13 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   // se evaluan sobre lo que sigue VIVO tras el cambio (A, C, M, R y T, HU-4046); policy, LOC
   // y tests-with-code siguen viendo el diff entero, porque ahi un borrado si
   // cuenta. El borrado danino lo cubre la review cruzada, que lee todo el diff.
-  const { baseRef, attrBase, read, generated, liveFiles } = await diffContext({ config, projectDir, range: flags.range, changedFiles });
+  const { baseRef, attrBase, read, generated, liveFiles } = await diffContext({ config, projectDir, range: flags.range, changedFiles, scopeRange });
   const rendered = await read();
   const pol = loadPolicy({ projectDir });
   // KJC-TSK-1257: the pre-gates in their order; the first rejection ends the review.
   const preRejection = await prSizeGate({ projectDir, config, range: flags.range, attrBase, generated, read })
     ?? privacyGate({ diff: rendered, config })
-    ?? await testsWithCodeGate({ config, projectDir, range: flags.range, changedFiles, generated, read });
+    ?? await testsWithCodeGate({ config, projectDir, range: scopeRange, changedFiles, generated, read });
   if (preRejection) return preRejection;
 
   // GOV-B (KJC-TSK-0746): las permanentes concedidas (kj policy grant)
@@ -1149,21 +1189,23 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   if (policyRejection) return policyRejection;
   // HU-4746: the Sonar layout of the BASE branch, read once (never the staged or working copy).
   const layout = await readBaseSonarLayout({ cwd: projectDir, base: baseRef });
-  if (flags.check) return checkPath({ projectDir, config, diff, range: flags.range, liveFiles, std, gate, seal, generated, layout });
+  if (flags.check) return checkPath({ projectDir, config, diff, range: flags.range, liveFiles, std, gate, seal, generated, layout, parents: scope?.parents ?? null });
   // HU-5831: the ruling's evidence still opens the commit, so there is nothing to refresh: refused naming the commit. Else
   // the gates below rerun and settledBySolomon gives the ruling back with their evidence, a lapsed grant's replaced (HU-5835).
-  if (refusal && evidenceOpens(ruling, { config, projectDir, liveFiles, std, generated, layout })) return refuseReview(refusal);
+  // HU-6057: a ruling of another merge opens nothing, so the diff is reviewed.
+  if (refusal && ruling && evidenceOpens(ruling, { config, projectDir, liveFiles, std, generated, layout })) return refuseReview(refusal);
 
   // KJC-TSK-1257: the review path's gates in their order; each may reject, and what they found
   // that does not reject travels to the reviewer inside the task. KJC-BUG-0423 (#2665): --check
   // does not run these, so their rejection is recorded for the diff, replacing an earlier APPROVED.
   // HU-5826: one that replaces a Solomon ruling holds it, so the ruling comes back once the gate passes.
-  const recorded = (rejection) => saveVerdict(projectDir, diff, ruling ? { ...rejection, heldRuling: ruling } : rejection).then(() => rejection);
+  const recorded = (rejection) => saveVerdict(projectDir, diff, storedRuling ? { ...rejection, heldRuling: storedRuling } : rejection).then(() => rejection);
+  if (scope && changedFiles.length === 0) return approveWithoutHand({ projectDir, diff, parents: scope.parents });
   const sonar = await sonarPregate({ config, logger, read, liveFiles, enabled: flags.sonar !== false, generated, layout });
   if (sonar.rejection) return recorded(sonar.rejection);
   const sonarRejection = sonarRequirementGate({ config, liveFiles, std, record: sonar.record, generated, layout });
   if (sonarRejection) return recorded(sonarRejection);
-  const rag = await ragGate({ config, projectDir, range: flags.range, liveFiles, std, generated, cardId: card.huId });
+  const rag = await ragGate({ config, projectDir, range: scopeRange, liveFiles, std, generated, cardId: card.huId });
   if (rag.rejection) return recorded(rag.rejection);
   const uiRecord = uiEvidence({ changedFiles, flags, std });
   const mutation = await mutationGate({ config, projectDir, flags });
@@ -1187,7 +1229,9 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
   const reviewConfig = await reviewerModelFromCard({ config, projectDir, card });
   const contract = reviewContractNote({ projectDir, card, logger: logger ?? CONSOLE_SAY });
-  const record = await runOneShotReview({ diff, rendered, task: withNote(task, contract), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null });
+  // HU-6057: the verdict of a merge's resolution is born bound to that merge, so it counts for that merge alone.
+  const merge = scope ? mergeBinding(scope.parents) : null;
+  const record = await runOneShotReview({ diff, rendered, task: withNote(task, contract), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

@@ -24,18 +24,20 @@ const noopLogger = { info: () => {}, warn: () => {}, error: () => {} };
 
 test('createDefaultAdapterRegistry: registra CLIs con metadata y providers de API (KJR-BUG-0011)', async () => {
   const registry = await createDefaultAdapterRegistry();
-  for (const name of ['claude', 'codex', 'gemini', 'ollama']) {
+  for (const name of ['claude', 'codex', 'agy', 'ollama']) {
     assert.equal(registry.has(name), true);
     assert.equal(typeof registry.get(name), 'function');
     assert.ok(registry.getMeta(name)?.bin, `meta.bin presente para ${name}`);
   }
+  assert.equal(registry.getMeta('agy')?.bin, 'agy');
+  assert.equal(registry.has('gemini'), false);
   assert.deepEqual(registry.list().sort(), [
+    'agy',
     'anthropic',
     'azure-openai',
     'bedrock',
     'claude',
     'codex',
-    'gemini',
     'ollama',
     'openai',
     'vertex-ai',
@@ -191,4 +193,15 @@ test('doctor: config válida reporta ok con su contenido', async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+
+test('doctor comprueba agy y no Gemini CLI', async () => {
+  const checked = [];
+  await assert.doesNotReject(async () => { await runDoctorChecks(process.cwd(), {
+    env: {}, importModule: async () => ({}), nodeVersion: '22.0.0',
+    whichBin: async (bin) => { checked.push(bin); return false; },
+  }); });
+  assert.ok(checked.includes('agy'));
+  assert.ok(!checked.includes('gemini'));
 });

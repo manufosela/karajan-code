@@ -23,6 +23,10 @@ export const TIERS = ["trivial", "standard", "deep"];
 const TIER_PREFIX = "kj:tier:";
 const tierLabel = (level) => `${TIER_PREFIX}${level}`;
 const TIER_LINE = /^Tier: (\w+)(?: - (.+))?$/m;
+// HU-6078: a card's task type is a "Type: <type>" line of the body; createHu writes only one of these,
+// kj hu add --task-type's list (the core keeps its own copy, which a test compares).
+export const TASK_TYPES = ["sw", "infra", "doc", "add-tests", "refactor"];
+const TYPE_LINE = /^Type:(.*)$/m;
 
 // HU-3333: the errors live in a neutral file; every current import keeps working from here.
 export { BoardOfflineError, BoardRejectedError, HuClaimedError, isOffline, isRefusal };
@@ -52,12 +56,14 @@ const section = (title, items) => (items.length ? [`## ${title}`, ...items.map((
 const CRITERIA_TITLE = "Acceptance criteria";
 
 /** Create the HU as an issue; returns its id, never one made up when GitHub did not answer. */
-export async function createHu({ repo, title, acceptanceCriteria = [], tests = [], ref = null, tier = null, run = runCommand }) {
+export async function createHu({ repo, title, acceptanceCriteria = [], tests = [], ref = null, tier = null, taskType = null, run = runCommand }) {
   if (tier && !TIERS.includes(tier.level)) throw new TypeError(`story tier ${JSON.stringify(tier.level)} must be one of ${TIERS.join(", ")}`);
+  if (taskType && !TASK_TYPES.includes(taskType)) throw new TypeError(`task type ${JSON.stringify(taskType)} must be one of ${TASK_TYPES.join(", ")}`);
   await ensureLabels(repo, run);
   const because = tier?.reason ? " - " + tier.reason : "";
   const tierLines = tier ? [`Tier: ${tier.level}${because}`, ""] : [];
-  const body = [...section(CRITERIA_TITLE, acceptanceCriteria), ...section("Tests", tests), ...(ref ? [`Ref: ${ref}`, ""] : []), ...tierLines, "<!-- kj:hu -->"].join("\n");
+  const typeLines = taskType ? [`Type: ${taskType}`, ""] : [];
+  const body = [...section(CRITERIA_TITLE, acceptanceCriteria), ...section("Tests", tests), ...(ref ? [`Ref: ${ref}`, ""] : []), ...tierLines, ...typeLines, "<!-- kj:hu -->"].join("\n");
   const wanted = [HU_LABEL, statusLabel("pending"), ...(tier ? [tierLabel(tier.level)] : [])];
   const url = (await gh(run, ["issue", "create", "-R", repo, "--title", title, "--body", body, ...wanted.flatMap((l) => ["--label", l])])).trim();
   const number = Number(/\/issues\/(\d+)$/.exec(url)?.[1]);
@@ -122,6 +128,7 @@ function toCard(i) {
     claimed_by: i.assignees[0]?.login ?? null,
     ref: refOf(i.body),
     tier: tierOf(i),
+    task_type: typeLineOf(i.body),
     acceptance_criteria: bulletsOf(i.body, CRITERIA_TITLE),
     // HU-5531: the Tests section kj hu add --tests wrote, as the card's acceptance tests.
     acceptance_tests: bulletsOf(i.body, "Tests"),
@@ -168,6 +175,13 @@ function tierOf(issue) {
   if (found.length > 1 || !TIERS.includes(level)) throw new BoardRejectedError(`HU-${issue.number} has tier labels ${found.join(", ")}: leave exactly one ${TIER_PREFIX}<${TIERS.join("|")}>`);
   const line = TIER_LINE.exec(issue.body ?? "");
   return { level, reason: line?.[1] === level ? line[2]?.trim() ?? null : null };
+}
+
+// HU-6078: the body's "Type:" line as written, trimmed; null with no line or an empty one. The body is free
+// text a person writes (an issue template's "Type: Bug"), so reading refuses no value: the core says one it
+// does not know where it uses the type, and the board stays readable.
+function typeLineOf(body) {
+  return TYPE_LINE.exec(body ?? "")?.[1].trim() || null;
 }
 
 /** The one kj:<status> of an issue; none or several is a board someone broke by hand. */

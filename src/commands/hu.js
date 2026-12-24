@@ -19,6 +19,7 @@ import { isOffline } from "../hu/board-errors.js";
 import { loadManager } from "../hu/managers/index.js";
 import { withManagerDefaults } from "../hu/manager-ops.js";
 import { NO_TIER_HINT, tierOfHu, tierOfNewHu } from "../hu/hu-tier.js";
+import { TASK_TYPES } from "../hu/task-types.js";
 import { findBoardHu } from "../hu/board-lookup.js";
 import { capabilityLines, missingCredentials } from "../hu/story-contract.js";
 import { pinGhIdentity } from "../hu/gh-identity.js";
@@ -88,6 +89,7 @@ function assertHasCriteria(flags) {
 /** KJC-TSK-1163: kj hu add on the shared board; the same no-duplicates rule, checked against the issues. */
 async function addToTeamBoard({ projectDir, key, title, flags, deps, emit }) {
   assertHasCriteria(flags);
+  assertTaskType(flags.taskType);
   if (flags.id) throw new Error(`--id is not used with the shared board: ${key.service} gives each HU its id`);
   let hu;
   let existing;
@@ -98,6 +100,7 @@ async function addToTeamBoard({ projectDir, key, title, flags, deps, emit }) {
   const tier = judged && deps.manager.capabilities?.tier === true ? judged : null;
   if (!judged) console.warn(NO_TIER_HINT);
   else if (!tier) console.warn(`⚠ ${key.service} does not keep each story's tier: the HU is created without it, and kj code uses the coder's usual model`);
+  const taskType = keptTaskType(flags.taskType, deps.manager, key.service);
   try {
     const manager = deps.manager;
     existing = await manager.list();
@@ -109,15 +112,23 @@ async function addToTeamBoard({ projectDir, key, title, flags, deps, emit }) {
       const candidates = similar.map((h) => `  · ${h.short_id} (${h.status}) "${h.title}"`).join("\n");
       console.warn("⚠ possible duplicate — check before working it:\n" + candidates);
     }
-    hu = await manager.create({ title, acceptanceCriteria: criteria, tests: linesOf(flags.tests), ref, ...(tier ? { tier } : {}) });
+    hu = await manager.create({ title, acceptanceCriteria: criteria, tests: linesOf(flags.tests), ref, ...(tier ? { tier } : {}), ...(taskType ? { taskType } : {}) });
   } catch (err) {
     // KJC-TSK-1165: an id is only ever minted by the manager; nothing is created offline.
     if (isOffline(err)) throw new Error(`creating a HU needs the network: ${key.service} gives it its id and no local one is made up (${err.message})`, { cause: err });
     throw err;
   }
   // KJC-BUG-0443: the gates read the mirror; the new HU is in it before the next kj hu list.
-  await (deps.writeMirror ?? writeTeamMirror)(projectDir, [...existing, { ...hu, claimed_by: null, ref, tier }], { repo: key.place, key });
-  return emit({ ...hu, tier, board: key.name, [key.name === "github" ? "repo" : "team"]: key.place }, `✓ HU created: ${hu.short_id} (pending) in the shared board, ${key.describe(hu)}`);
+  await (deps.writeMirror ?? writeTeamMirror)(projectDir, [...existing, { ...hu, claimed_by: null, ref, tier, task_type: taskType }], { repo: key.place, key });
+  return emit({ ...hu, tier, ...(taskType ? { task_type: taskType } : {}), board: key.name, [key.name === "github" ? "repo" : "team"]: key.place }, `✓ HU created: ${hu.short_id} (pending) in the shared board, ${key.describe(hu)}`);
+}
+
+// HU-6078: like the tier, the task type is stored only where the manager keeps it; elsewhere it is said, never lost in silence.
+function keptTaskType(taskType, manager, service) {
+  if (!taskType) return null;
+  if (manager.capabilities?.taskType === true) return taskType;
+  console.warn(`⚠ ${service} does not keep each story's task type: the HU is created without ${taskType}, and kj test treats it as a card with no type`);
+  return null;
 }
 
 /**
@@ -534,7 +545,6 @@ function nextHuRef(plan) {
 // KJC-TSK-0678 (issue #1296): complete HUs in ONE call. --ac / --tests
 // are repeatable AND accept multiline strings; --criteria stays as the
 // legacy single-criterion alias.
-const TASK_TYPES = ["sw", "infra", "doc", "add-tests", "refactor"];
 
 // HU-5771: the Sentinel reads the card from the branch name, so an --id it cannot
 // read whole (a letter glued to the number) would block the lane's first write.
@@ -560,8 +570,13 @@ function assertAddFlags(plan, flags) {
       + `or discard it with: kj hu move ${flags.id} skipped`
     );
   }
-  if (flags.taskType && !TASK_TYPES.includes(flags.taskType)) {
-    throw new Error(`invalid --task-type "${flags.taskType}" — valid: ${TASK_TYPES.join(", ")}`);
+  assertTaskType(flags.taskType);
+}
+
+// HU-6078: the same check for the local and the shared board, before any write.
+function assertTaskType(taskType) {
+  if (taskType && !TASK_TYPES.includes(taskType)) {
+    throw new Error(`invalid --task-type "${taskType}" — valid: ${TASK_TYPES.join(", ")}`);
   }
 }
 

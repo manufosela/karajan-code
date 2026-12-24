@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { taskTypeOf } from "../../src/hu/card-task-type.js";
 import { savePlan } from "../../src/plan/plan-store.js";
 
@@ -38,5 +38,19 @@ describe("taskTypeOf", () => {
 
   it("returns null when the project has no local plans", async () => {
     expect(await taskTypeOf(dir, "HU-6014")).toBeNull();
+  });
+
+  it("warns once and treats an unknown shared type as absent", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const manager = { isId: () => true, list: async () => [{ short_id: "HU-73", task_type: "Bug" }] };
+      const deps = { boardConfig: async () => ({ backend: "github", repo: "acme/app" }), manager, pinGhIdentity: () => {} };
+      expect(await taskTypeOf(dir, "HU-73", deps)).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = warn.mock.calls[0].join(" ");
+      expect(message).toContain("HU-73");
+      expect(message).toContain("Bug");
+      for (const type of ["sw", "infra", "doc", "add-tests", "refactor"]) expect(message).toContain(type);
+    } finally { warn.mockRestore(); }
   });
 });

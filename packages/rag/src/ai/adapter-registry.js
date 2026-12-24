@@ -18,7 +18,7 @@
 /**
  * @typedef {(prompt: string, options?: Record<string, unknown>) => Promise<AdapterResult>} AdapterFunction
  *   Firma común de cualquier adapter de KJR. Los adapters actuales
- *   (runClaudeCli, runCodexCli, runGeminiCli) encajan en esta firma.
+ *   (runClaudeCli, runCodexCli, runAgyCli) encajan en esta firma.
  */
 
 /**
@@ -135,7 +135,7 @@ export class AdapterRegistry {
 
 /**
  * Construye un AdapterRegistry con TODOS los adapters built-in de KJR:
- * los 3 CLI (claude, codex, gemini) y los providers de API que la
+ * los 3 CLI (claude, codex, agy) y los providers de API que la
  * política de sensibilidad por defecto puede autorizar (ollama,
  * azure-openai, bedrock, vertex-ai, openai, anthropic). Un provider
  * registrado sin configurar falla ALTO en la llamada con el error del
@@ -153,7 +153,7 @@ export async function createDefaultAdapterRegistry() {
   const [
     { runClaudeCli },
     { runCodexCli },
-    { runGeminiCli },
+    { runAgyCli },
     { runOllamaCli },
     { runAzureOpenAi },
     { runBedrock },
@@ -163,7 +163,7 @@ export async function createDefaultAdapterRegistry() {
   ] = await Promise.all([
     import('./adapters/claude-cli-adapter.js'),
     import('./adapters/codex-cli-adapter.js'),
-    import('./adapters/gemini-cli-adapter.js'),
+    import('./adapters/agy-cli-adapter.js'),
     import('./adapters/ollama-cli-adapter.js'),
     import('./adapters/azure-openai-adapter.js'),
     import('./adapters/bedrock-adapter.js'),
@@ -179,9 +179,9 @@ export async function createDefaultAdapterRegistry() {
     bin: 'codex',
     installUrl: 'https://developers.openai.com/codex/cli',
   });
-  registry.register('gemini', runGeminiCli, {
-    bin: 'gemini',
-    installUrl: 'https://github.com/google-gemini/gemini-cli',
+  registry.register('agy', runAgyCli, {
+    bin: 'agy',
+    installUrl: 'https://antigravity.google',
   });
   registry.register('ollama', runOllamaCli, {
     bin: 'ollama',

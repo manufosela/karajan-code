@@ -26,7 +26,7 @@ Debajo del motor: orquestador multi-agente de CLIs de IA donde cada fase del pip
 |-----------|------|--------|
 | Claude CLI   | público | ✅ integrado |
 | Codex CLI    | público | ✅ integrado (streaming NDJSON) |
-| Gemini CLI   | público | ✅ integrado |
+| Antigravity (agy) | público | ✅ integrado |
 | Ollama       | on-premise | 🔜 planificado (épica Data Sensitivity) |
 | Azure OpenAI / AWS Bedrock / Vertex AI | nube privada | 🔜 planificado |
 
@@ -50,7 +50,7 @@ Los proveedores públicos quedan restringidos a datos con sensibilidad `public`.
                                            ▼
                              ┌──────────────────────────┐
                              │  AdapterRegistry (DI)    │
-                             │  claude / codex / gemini │
+                             │  claude / codex / agy    │
                              │  ollama / azure / …      │
                              └──────────────────────────┘
 ```
@@ -92,7 +92,7 @@ El CLI responde por tres nombres equivalentes: `karajan-rag`, `kj-rag` y `kjr`.
 
 - Node.js **18+** (recomendado 20 o 22 LTS).
 - [pnpm](https://pnpm.io) como package manager.
-- (Opcional) CLIs de proveedor instalados localmente: `claude`, `codex`, `gemini`, `ollama`.
+- (Opcional) CLIs de proveedor instalados localmente: `claude`, `codex`, `agy`, `ollama`.
 
 ## Comandos
 
@@ -108,7 +108,7 @@ pnpm start              # demo multi-CLI contra los 3 proveedores
 # No se ejecutan con `pnpm test` ni en CI. Vía pnpm ya se exporta RUN_SMOKE=1.
 pnpm smoke:claude
 pnpm smoke:codex
-pnpm smoke:gemini
+pnpm smoke:agy
 pnpm smoke:ollama
 ```
 
@@ -170,7 +170,7 @@ import {
   runPipeline, createPipelineContext, Role, RoleRegistry, estimateSize,
   // Adapters
   AdapterRegistry, createDefaultAdapterRegistry,
-  runClaudeCli, runCodexCli, runGeminiCli, runOllamaCli,
+  runClaudeCli, runCodexCli, runAgyCli, runOllamaCli,
   runAzureOpenAi, runBedrock, runVertexAi,
   createOllamaStreamAdapter,
   // Ingestion
@@ -245,7 +245,7 @@ Ejemplos ejecutables end-to-end en [`examples/`](./examples/):
 | Ejemplo | Demuestra |
 |---------|-----------|
 | `run-demo.js` | Pipeline RAG básico con corpus local + stubs. |
-| `multi-cli-demo.js` | Orquestación multi-CLI (Claude + Codex + Gemini). Requiere CLIs instalados. |
+| `multi-cli-demo.js` | Orquestación multi-CLI (Claude + Codex + agy). Requiere CLIs instalados. |
 | `observability-demo.js` | Hooks `onStageStart/End/Error` con `console.table`. |
 | `solomon-multi-source.js` | `parallelRetrieve` + `SolomonRole weighted` + `streamGenerate` end-to-end sin credenciales. |
 
@@ -257,7 +257,7 @@ src/
     adapters/
       claude-cli-adapter.js
       codex-cli-adapter.js
-      gemini-cli-adapter.js
+      agy-cli-adapter.js
     cli-runner.js
     output-parser.js
     multi-cli-orchestrator.js
