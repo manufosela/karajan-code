@@ -15,10 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A declared backup that repeats another agent of the step now runs**, only when no independent one is left. Before, it was skipped. The verdict, the ruling or the tests it gives are marked as `same AI`, also on the pull request (#5945).
 
 ### Fixed
-- **A `claude-*` model declared for agy now reaches it** instead of being dropped as another family. Cross review compares the family of the model each agent runs, so a claude reviewer no longer counts as cross for a claude host or for an agy coder on a claude model. With no model declared, agy counts as Gemini, as before (#6104).
 - **The coder of `kj code` is no longer asked for a test it may not write** when the branch carries the id of another tracker: the stop gate looked for the tester's contract by the branch's id, and now `kj code` tells it which card it runs (#6091).
 - **The Chrome DevTools MCP server is pinned to one version** (1.17.0) in the repo's MCP configs and in `scripts/install.js`, which ran whatever npm had as `latest`. An install that already has the server keeps its own entry (#6095, thanks to @rivendale).
 - **The post-merge hook no longer ends early** when the indexer of an earlier merge frees its lock while the hook looks at it: the repo's own post-merge was skipped. It changes the template, so run `kj harden` in each repo (#6083).
+- **A `claude-*` model declared for agy now reaches it** instead of being dropped as another family. Cross review compares the family of the model each agent runs, so a claude reviewer no longer counts as cross for a claude host or for an agy coder on a claude model. With no model declared, agy counts as Gemini, as before (#6104).
 
 ## [5.60.0] - 2026-12-24
 
