@@ -21,6 +21,8 @@ import { readOnlyRoleRunner } from "../brain/read-only-role.js";
 import { commitConventionOf, commitConventionPhrase } from "../gates/summary.js";
 import { scanText } from "../privacy/scan.js";
 import { publishPrReview } from "../review/publish-pr.js";
+import { settleThreads } from "../review/pr-threads.js";
+import { arbitrateThreadDispute } from "../review/solomon-arbitration.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 // Where GitHub reads a pull request template from, in its own order.
@@ -142,17 +144,25 @@ async function createPr({ projectDir, base, branch, text, draft, run }) {
 
 /** The open pull request, read before the branch moves: kj brings it up to date on its own base and refuses a --base naming another. */
 async function openPr(gh, projectDir, asked) {
-  const pr = JSON.parse(await ok(gh, "gh", ["pr", "view", "--json", "number,url,baseRefName"], projectDir));
+  const pr = JSON.parse(await ok(gh, "gh", ["pr", "view", "--json", "number,url,baseRefName,author"], projectDir));
   if (typeof pr.baseRefName !== "string" || !pr.baseRefName) fail(`gh named no base branch for the open pull request #${pr.number}`);
   if (asked && asked !== pr.baseRefName) fail(`the open pull request #${pr.number} targets ${pr.baseRefName}, not --base ${asked}: kj never retargets a pull request, and the branch is as it was; leave --base out to bring it up to date on ${pr.baseRefName}`);
   return pr;
 }
 
+/** HU-5937: the open pull request's review threads, answered and resolved once their side dealt with them. */
+function tendThreads({ projectDir, card, open, config, deps, gh }) {
+  const askSolomon = deps.askSolomon ?? (({ thread, position }) => arbitrateThreadDispute({ config, projectDir, thread, position }));
+  return atStep("threads", () => settleThreads({ projectDir, cardId: card.huId, pr: open.number, author: open.author?.login, run: gh, askSolomon }));
+}
+
+const threadLines = (threads) => (threads ? [`review threads: ${threads.answered} answered, ${threads.resolved} resolved, ${threads.open.length} open`, ...threads.open.map((t) => `  open ${t.id} (${t.side}): ${t.why} ${t.url ?? ""}`.trimEnd())] : []);
+
 function report(flags, value) {
   const { role, agent, model } = value.writtenBy ?? {};
   const wrote = value.writtenBy ? `text written by the ${role} (${[agent, model].filter(Boolean).join(" ")})` : "title and body left as they are";
   const published = value.published ? "verdicts published" : "verdicts already published";
-  console.log(flags.json ? JSON.stringify(value) : [value.url, `base: ${MOVED[value.moved]}`, wrote, published].join("\n"));
+  console.log(flags.json ? JSON.stringify(value) : [value.url, `base: ${MOVED[value.moved]}`, wrote, published, ...threadLines(value.threads)].join("\n"));
   return value;
 }
 
@@ -180,5 +190,6 @@ export async function prCommand({ config, flags = {}, deps = {} }) {
   if (!pushed) fail(`push: nothing was pushed, commits without an approved verdict: ${uncovered.map((c) => c.sha.slice(0, 7)).join(", ")}`);
   const pr = open ?? await atStep("pr create", () => createPr({ projectDir, base, branch, text, draft: flags.draft, run: gh }));
   const { published } = await atStep("publish", () => publishPrReview({ projectDir, pr: pr.number, config, run: gh }));
-  return report(flags, { number: pr.number, url: pr.url, moved, created: !open, published, writtenBy: text?.writtenBy ?? null });
+  const threads = open ? { threads: await tendThreads({ projectDir, card, open, config, deps, gh }) } : {};
+  return report(flags, { number: pr.number, url: pr.url, moved, created: !open, published, writtenBy: text?.writtenBy ?? null, ...threads });
 }

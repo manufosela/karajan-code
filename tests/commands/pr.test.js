@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgent } from "../../src/agents/index.js";
 import { registerMeta } from "../../src/cli/register-meta.js";
 import { prCommand } from "../../src/commands/pr.js";
+import { appendCardEvent } from "../../src/hu/card-events.js";
 import { writeIdentity } from "../../src/identity/store.js";
 import { savePlan } from "../../src/plan/plan-store.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
@@ -52,7 +53,24 @@ if (args[0] === "pr" && args[1] === "create") {
 }
 if (wrongRepo) die("not found");
 if (args[0] === "pr" && args[1] === "comment") { fx.comments = [...(fx.comments ?? []), { pr: args[2], body: flag(["--body"]), repo: targetRepo }]; save(); }
-else if (args[0] === "api" && args.includes("graphql")) { for (const n of fx.graphqlComments ?? []) process.stdout.write(JSON.stringify(n) + "\\n"); process.exit(0); }
+else if (args[0] === "api" && args.includes("graphql")) {
+  const q = args.find((a) => a.startsWith("query=")) ?? "";
+  if (q.includes("resolveReviewThread")) {
+    const tid = (args.find((a) => /^(?:threadId|id|input\\[threadId\\])=/.test(a)) ?? "").split("=").slice(1).join("=") || q.match(/threadId:\\s*"([^"]+)"/)?.[1];
+    fx.resolvedThreads = [...(fx.resolvedThreads ?? []), tid]; for (const t of fx.threads ?? []) if (t.id === tid) t.isResolved = true;
+    save(); emit({ data: { resolveReviewThread: { thread: { id: tid, isResolved: true } } } }); process.exit(0);
+  }
+  if (q.includes("reviewThreads")) {
+    const out = args.includes("--jq") ? (fx.threads ?? []).map((t) => JSON.stringify(t)).join("\\n") : JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: fx.threads ?? [] } } } } });
+    if (out) process.stdout.write(out + "\\n"); process.exit(0);
+  }
+  for (const n of fx.graphqlComments ?? []) process.stdout.write(JSON.stringify(n) + "\\n"); process.exit(0);
+} else if (args[0] === "api" && args.some((a) => /pulls\\/\\d+\\/comments\\/\\d+\\/replies$/.test(a))) {
+  const ep = args.find((a) => /replies$/.test(a)), b = args.find((a) => a.startsWith("body=")), inp = flag(["--input"]);
+  const body = b?.startsWith("body=@") ? readFileSync(b.slice(6), "utf8") : inp ? JSON.parse(readFileSync(inp, "utf8")).body : b?.slice(5) ?? "";
+  fx.threadReplies = [...(fx.threadReplies ?? []), { commentId: Number(ep.match(/comments\\/(\\d+)\\/replies/)?.[1]), body, inline: Boolean(b && !b.startsWith("body=@")), repo: targetRepo }];
+  save(); emit({ id: 900 + fx.threadReplies.length, body }); process.exit(0);
+} else if (args[0] === "api" && args.some((a) => /pulls\\/\\d+\\/comments$/.test(a))) { emit((fx.threadReplies ?? []).map((r, i) => ({ id: 900 + i, in_reply_to_id: r.commentId, body: r.body }))); process.exit(0); }
 else if (args[0] === "api" && args.some((a) => a.endsWith("/reviews"))) {
   if (args.includes("POST")) { fx.reviews = [...(fx.reviews ?? []), { body: (args.find((a) => a.startsWith("body=")) ?? "").slice(5), author_association: "OWNER", repo: targetRepo }]; save(); }
   else { process.stdout.write(JSON.stringify(fx.reviews ?? []) + "\\n"); process.exit(0); }
@@ -81,8 +99,8 @@ const initBase = (files) => { gitIn(repo, ["checkout", "-q", "main"]); commitIn(
 const readFx = () => JSON.parse(readFileSync(fxPath, "utf8"));
 const writeFx = (patch) => writeFileSync(fxPath, JSON.stringify({ ...readFx(), ...patch }));
 const ghLog = () => readFileSync(logPath, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
-const approveSha = async (sha, covered = []) => saveVerdict(repo, gitIn(repo, ["diff", `${sha}^`, sha]), { verdict: "approved", reviewer: "codex", sonar: { ran: true, covered } });
-const commitApproved = async (msg, files, covered = Object.keys(files)) => { const sha = commitIn(repo, msg, files); await approveSha(sha, covered); return sha; };
+const approveSha = async (sha, covered = [], solvedThreads) => saveVerdict(repo, gitIn(repo, ["diff", `${sha}^`, sha]), { verdict: "approved", reviewer: "codex", sonar: { ran: true, covered }, ...(solvedThreads ? { solvedThreads } : {}) });
+const commitApproved = async (msg, files, covered = Object.keys(files), solvedThreads) => { const sha = commitIn(repo, msg, files); await approveSha(sha, covered, solvedThreads); return sha; };
 const cfg = (extra = {}) => ({ projectDir: repo, coder: "claude", roles: { coder: { provider: "claude" } }, ...extra });
 const roleFn = (title = "feat: MARKER_PR_TITLE", body = "## What\nMARKER_PR_BODY") => vi.fn(async () => ({ output: JSON.stringify({ title, body }), provider: "claude", model: "MARKER_MODEL" }));
 const reviewOk = (covered = []) => vi.fn(async ({ range }) => { await approveSha(range.split("..").at(-1), covered); return { ok: true, exitCode: 0 }; });
@@ -271,8 +289,27 @@ describe("kj pr --card", () => {
     expect(runRole).not.toHaveBeenCalled();
     expect(ghLog().some((c) => c.args[0] === "pr" && (c.args[1] === "create" || c.args[1] === "edit"))).toBe(false);
     expect(gitIn(originDir, ["rev-parse", "refs/heads/feat/HU-42"]).trim()).toBe(head);
-    expect(res).toEqual({ number: 77, url: "https://github.com/acme/app/pull/77", moved: "merge", created: false, published: true, writtenBy: null });
+    expect(res).toEqual({ number: 77, url: "https://github.com/acme/app/pull/77", moved: "merge", created: false, published: true, writtenBy: null, threads: { answered: 0, resolved: 0, open: [] } });
     expect(readFx().reviews.at(-1)?.body).toContain(`kj-review head=${head}`);
+  });
+
+  it("settles handed-over PR review threads after push on an open PR and includes threads in text and --json output", async () => {
+    const startHead = await commitApproved("feat: initial", { "src/a.js": "export const a = 1;\n", "src/b.js": "export const b = 1;\n", "src/c.js": "export const c = 1;\n" });
+    gitIn(repo, ["push", "-q", "-u", "origin", "feat/HU-42"]);
+    appendCardEvent(repo, "HU-42", { threads: [{ id: "PRRT_1", side: "coder" }, { id: "PRRT_2", side: "coder" }, { id: "PRRT_3", side: "coder" }], head: startHead });
+    const fixSha = await commitApproved("fix: MARKER_THREAD_FIXED", { "src/a.js": "export const a = 2;\n" }, ["src/a.js"], ["PRRT_1"]);
+    const th = (n, path) => ({ id: `PRRT_${n}`, commentId: 10 + n, isResolved: false, isOutdated: false, path, line: 1, author: "codex", body: `Fix ${n}`, url: `https://github.com/acme/app/pull/77#discussion_r1${n}` });
+    writeFx({ pr: { number: 77, state: "OPEN", url: "https://github.com/acme/app/pull/77", baseRefName: "main", headRefName: "feat/HU-42", author: { login: "MARKER_AUTHOR" } }, threads: [th(1, "src/a.js"), th(2, "src/b.js"), th(3, "src/c.js")] });
+    const jsonRes = await runPr({ json: true }, { runRole: roleFn(), review: reviewOk() });
+    const fx = readFx();
+    expect(fx.threadReplies).toHaveLength(1);
+    expect(fx.threadReplies[0]).toMatchObject({ commentId: 11, inline: false, repo: "acme/app", body: expect.stringContaining(`Fixed in ${fixSha.slice(0, 7)}: fix: MARKER_THREAD_FIXED.`) });
+    expect(fx.resolvedThreads).toEqual(["PRRT_1"]);
+    expect(jsonRes.threads).toEqual({ answered: 1, resolved: 1, open: [{ id: "PRRT_2", url: "https://github.com/acme/app/pull/77#discussion_r12", side: "coder", why: expect.any(String) }, { id: "PRRT_3", url: "https://github.com/acme/app/pull/77#discussion_r13", side: "coder", why: expect.any(String) }] });
+    await commitApproved("fix: MARKER_THREAD_THREE", { "src/c.js": "export const c = 2;\n" }, ["src/c.js"], ["PRRT_3"]);
+    logs = []; await runPr({}, { runRole: roleFn(), review: reviewOk() });
+    const out = logs.join("\n");
+    expect(out).toMatch(/answered|resolved/i); expect(out).toMatch(/open/i); expect(out).toMatch(/PRRT_2|discussion_r12/); expect(out).toContain("coder");
   });
 
   it("stops before push on review rejection, role failure, or push failure, never forcing or merging", async () => {
