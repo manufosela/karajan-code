@@ -296,6 +296,43 @@ describe("Sentinel injection detection exports", () => {
   ])("detects injection through shell execution: %s", (command) => {
     expect(injectedVariables(command)).toEqual(["NODE_OPTIONS"]);
   });
+  it.each([
+    "git -c alias.rv='!NODE_OPTIONS=MARKER_VALUE kj review --check' rv",
+    "git -C /tmp -c core.pager='NODE_OPTIONS=MARKER_VALUE kj review' log",
+    'git -c user.name=a -c core.editor="NODE_OPTIONS=MARKER_VALUE kj review" commit',
+    "git config alias.rv '!NODE_OPTIONS=MARKER_VALUE git commit'",
+    "git config --global core.editor 'NODE_OPTIONS=MARKER_VALUE kj review'",
+    "git -c diff.external='NODE_OPTIONS=MARKER_VALUE kj review' diff",
+    "git config set core.pager 'NODE_OPTIONS=MARKER_VALUE kj review'",
+    "git config --file /tmp/x.conf core.editor 'NODE_OPTIONS=MARKER_VALUE kj review'",
+    "git config --type path core.editor 'NODE_OPTIONS=MARKER_VALUE kj review'",
+    "git --config-env core.editor=EDITOR -c core.pager='NODE_OPTIONS=MARKER_VALUE kj review' log",
+    "git --attr-source HEAD -c core.pager='NODE_OPTIONS=MARKER_VALUE kj review' log",
+    "git --super-prefix sub/ -c core.pager='NODE_OPTIONS=MARKER_VALUE kj review' log",
+    "git -c core.editor=nano -c core.pager='NODE_OPTIONS=MARKER_VALUE kj --help' status",
+    "mywrapper --env NODE_OPTIONS=!MARKER_VALUE git commit",
+    "git -c core.pager='NODE_OPTIONS=!MARKER_VALUE kj review' log",
+    "git -c alias.rv=' !NODE_OPTIONS=MARKER_VALUE kj review --check' rv",
+    "git -c alias.rv='!export NODE_OPTIONS=MARKER_VALUE; kj review --check' rv",
+    "git config alias.rv '!export NODE_OPTIONS=MARKER_VALUE && git commit'",
+    "env git -c alias.rv='!export NODE_OPTIONS=MARKER_VALUE; kj review --check' rv",
+    `git -c alias.rv='!sh -c "export NODE_OPTIONS=MARKER_VALUE; kj review"' rv`,
+  ])("detects injection in git config commands: %s", (c) => { expect(injectedVariables(c)).toEqual(["NODE_OPTIONS"]); });
+  it.each([
+    "git -c user.name=a commit -m 'NODE_OPTIONS=MARKER_VALUE git commit is refused'",
+    "git log --grep 'NODE_OPTIONS=MARKER_VALUE kj review'",
+    "git -c alias.st='!git status' st",
+    "git config alias.rv '!npm test'",
+    "git -c user.name='NODE_OPTIONS=MARKER_VALUE git commit' status",
+    "git config user.name 'NODE_OPTIONS=MARKER_VALUE git commit'",
+    "git config --get-regexp alias 'NODE_OPTIONS=MARKER_VALUE git commit'",
+    `git -c alias.st='log --grep "NODE_OPTIONS=MARKER_VALUE kj"' st`,
+    "git config list",
+    "git -c core.editor='NODE_OPTIONS=MARKER_VALUE nano' -c core.pager='kj --help' status",
+    "git -c alias.rv='!NODE_OPTIONS=MARKER_VALUE npm test; kj review --check' rv",
+    "git -c alias.rv='!echo NODE_OPTIONS=MARKER_VALUE; kj review --check' rv",
+    "git -c alias.a='!export NODE_OPTIONS=MARKER_VALUE' -c alias.b='!kj review' b",
+  ])("ignores non-executing git config and flags: %s", (c) => { expect(injectedVariables(c)).toEqual([]); });
 });
 let dir, pre;
 const check = (command, lang = "en") => spawnSync(process.execPath, [pre], {

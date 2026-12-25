@@ -165,7 +165,7 @@ export const stripTextOptionValues = (cmd) => cmd
 // KJC-BUG-0354: commands that only STORE their text: there, a quoted text value
 // is never run. Anywhere else it may be (flock --command '...'), so it stays.
 // git's global options that only pick where and how it runs may precede commit.
-const GIT_GLOBAL_WITH_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace"]);
+const GIT_GLOBAL_WITH_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source", "--super-prefix"]);
 const GIT_GLOBAL_FLAG = /^(?:--no-pager|--(?:git-dir|work-tree|namespace)=\S+)$/;
 
 const isGitCommit = (words) => {
@@ -546,7 +546,8 @@ export const pathTokens = (cmd, home) => [...String(cmd).matchAll(WORD)].flatMap
 // HU-5943 (ADR 0090): the variables that load code into Node or the shell before kj or git runs, so a preload can answer for
 // the review: the Sentinel refuses them set for git or kj; the hooks unset them for what they start (kj, the chained hooks).
 // It does not see a script file a shell runs, nor a variable whose name an expansion builds ($NAME=x): there the hooks, which
-// unset the variables, are what protects the commit.
+// unset the variables, are what protects the commit. Nor what a git subcommand runs from its arguments (rebase --exec,
+// bisect run, submodule foreach): there too the hooks protect the commit.
 export const INJECTED_VARIABLES = new Set(["NODE_OPTIONS", "NODE_PATH", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "BASH_ENV", "ENV"]);
 const GOVERNED_COMMANDS = new Set(["git", "kj"]);
 const DECLARERS = new Set(["export", "declare", "typeset", "local", "readonly"]);
@@ -689,6 +690,44 @@ const valuesBeforeGoverned = (words) => {
   return names;
 };
 
+/** What git runs from its arguments (an alias with !, an editor, a pager): each -c value before the subcommand, git config's arguments. */
+const gitRunsText = (args) => {
+  const text = [];
+  let i = 0;
+  for (; args[i]?.startsWith("-"); i += GIT_GLOBAL_WITH_VALUE.has(args[i]) ? 2 : 1) {
+    const [key, value = ""] = args[i] === "-c" ? (args[i + 1] ?? "").split(/=(.*)/s) : [];
+    if (key !== undefined && configValueRuns(key, value)) text.push(withoutShellMark(value));
+  }
+  return args[i] === "config" ? [...text, ...configRunsText(args.slice(i + 1))] : text;
+};
+
+/** Whether git may run the value of `key`: user.*, author.* and committer.* hold data, alias.* runs only with a leading !. */
+const configValueRuns = (key, value) => {
+  const section = key.split(".")[0].toLowerCase();
+  if (["user", "author", "committer"].includes(section)) return false;
+  // Any other key is read: git runs many values (core.pager, diff.external, filter.*.clean...) and adds more.
+  return section !== "alias" || /^\s*!/.test(value);
+};
+
+/** An alias value opens with ! (and blanks before it) to run as a shell command: the mark is not part of the command. */
+const withoutShellMark = (value) => value.replace(/^\s*!\s*/, "");
+
+const CONFIG_READS = new Set(["--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--unset", "--unset-all"]);
+const CONFIG_VALUE_OPTIONS = new Set(["-f", "--file", "--blob", "--type", "--comment", "--value", "--default"]);
+
+/** What `git config <args>` may run: nothing for an operation that writes no value, else the value its key runs. */
+const configRunsText = (args) => {
+  const words = [];
+  for (let i = 0; i < args.length; i += CONFIG_VALUE_OPTIONS.has(args[i]) ? 2 : 1) {
+    if (CONFIG_READS.has(args[i])) return [];
+    if (!args[i].startsWith("-")) words.push(args[i]);
+  }
+  if (["get", "list", "unset"].includes(words[0])) return [];
+  const [key, ...value] = words[0] === "set" ? words.slice(1) : words;
+  if (key === undefined) return args;
+  return configValueRuns(key, value.join(" ")) ? value.map((word, n) => (n === 0 ? withoutShellMark(word) : word)) : [];
+};
+
 /** Where exec's command starts: its options (-a NAME takes a word, -c and -l none, -- ends them) come first. -1 for none. */
 const execCommandAt = (args) => {
   let i = 0;
@@ -723,7 +762,11 @@ const runsThrough = (words, sets) => {
     else if (head === "exec") rest = execRuns(args);
     else if (RUNNERS.has(head)) rest = runFrom(args, args.findIndex(launches), sets);
     // Programs that only read or print take text as arguments: a word `git` there is not a run of it.
-    else return { runs: !PLAIN.has(head) && head !== "printf" && namesGoverned(args) ? "git" : head };
+    // The arguments go with the program itself, not with one counted as git because its words name it.
+    else {
+      const runs = !PLAIN.has(head) && head !== "printf" && namesGoverned(args) ? "git" : head;
+      return runs === head ? { runs, args } : { runs };
+    }
   }
   return { runs: null };
 };
@@ -966,13 +1009,18 @@ const scan = (cmd, outer, judge, depth) => {
     }
     readBodies(raw.slice(heads.length).join(" "));
     const words = raw.map(unmarked);
-    const { persists, local, runs, payload, stdin, bare, commandWords } = readCommand(words);
+    const { persists, local, runs, args, payload, stdin, bare, commandWords } = readCommand(words);
     // read NAME, printf -v NAME, for NAME in: a command that is no declarer and has the name as a word may fill it.
     if (bare === undefined) for (const word of words) judge.emptied.delete(word);
     for (const name of persists) judge.shell.add(name);
     for (const name of bare ?? []) if (!judge.emptied.has(name)) judge.shell.add(name);
     const env = [...outer, ...local];
     if (payload !== undefined && depth < MAX_DEPTH) { scan(payload, env, nestedJudge(judge, runs), depth + 1); continue; }
+    // What git runs from its configuration is a script of its own, each value in a child shell.
+    for (const value of runs === "git" && args ? gitRunsText(args) : []) {
+      if (depth < MAX_DEPTH) scan(value, env, nestedJudge(judge, "sh"), depth + 1);
+      else unreadBody(value, env);
+    }
     // Only a string that is not read as commands: inside a read payload an echo is text.
     for (const name of valuesBeforeGoverned(wordsAfterExec(commandWords))) judge.found.add(name);
     const reads = stdin && namesGoverned(everyWord);
