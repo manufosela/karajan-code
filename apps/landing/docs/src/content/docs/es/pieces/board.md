@@ -27,6 +27,7 @@ Una card le da al trabajo un enunciado y unos criterios antes de empezar, y la r
 ## Cómo se usa
 
 - `kj hu add "<título>" --ac "<criterio>"` crea una card. `kj hu list` las lista y `kj hu move <id> <estado>` mueve una.
+- `kj hu add --from <fichero>` hace que el rol card-writer escriba la card a partir de la petición de una persona, guardada en el fichero tal como la dijo. El rol escribe el título, la historia, los criterios dado/cuando/entonces, el tier, el tipo de tarea y la estimación en puntos. Por encima de 13 puntos parte la petición en varias cards. Lee el RAG del proyecto, sus ADR, sus reglas (`AGENTS.md`, `CONTRIBUTING.md`) y las cards del tablero. No crea nada cuando el rol necesita una respuesta (kj imprime las preguntas y sale con código 2), cuando una card viva ya cubre la petición (kj la nombra) o cuando el trabajo ya está hecho (kj dice dónde). La card guarda quién la escribió: rol, agente y modelo. El rol corre con el coder del panel, salvo que `roles.card-writer` nombre otro agente. Un proyecto cambia sus instrucciones en `.karajan/roles/card-writer/default.md`.
 - `kj hu start <id>` le abre un carril (un worktree con su propia rama) y la pone en `running`.
 - `kj board start` abre el board en tu navegador, por defecto en `http://localhost:4000`. Solo escucha en tu máquina.
 

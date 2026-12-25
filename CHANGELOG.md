@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`kj hu add --from <file>` has the card-writer role write the card** from a person's request: title, story, criteria, tier and a Fibonacci estimate, split above 13. It reads the RAG, ADRs, rules and board, and asks questions or names a duplicate instead of creating a card (#5935).
 - **The tester can delete the tests of code a card retires**: `kj test --retire <file>`, on a first run or with `--retry`, names them, and the tester may delete those and no other. In a card cycle, the tests the coder asks to change count as named (#6029).
 
 ### Changed

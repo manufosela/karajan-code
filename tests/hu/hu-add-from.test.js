@@ -193,5 +193,5 @@ it("declares the card writer as a coder-inherited role and story as an optional 
   expect(CODER_INHERITED_ROLES.has("card-writer")).toBe(true);
   expect(OPTIONAL_CAPABILITY_VALUES.story).toEqual([true, false]);
   expect(createGithubManager({ repo: "example/project" }).capabilities.story).toBe(true);
-  expect(createLinearManager({ config: linearConfig, apiKey: "MARKER_VALUE" }).capabilities.story).toBe(true);
+  expect(createLinearManager({ config: linearConfig, getToken: async () => null }).capabilities.story).toBe(true);
 });
