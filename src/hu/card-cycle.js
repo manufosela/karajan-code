@@ -69,8 +69,10 @@ const git = (projectDir, ...args) => execFileSync("git", args, { cwd: projectDir
 export const stagedDiff = (projectDir) => git(projectDir, "diff", "--cached");
 const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.solomon())?.outcome ?? null;
 
-/** The state a hop leaves: the tree, the index and Solomon's last ruling in the chain, which is new input for the next step even over the same tree. */
-const fingerprintOf = (projectDir, hops) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), lastRuling(hops)]));
+const headOf = (projectDir) => { try { return git(projectDir, "rev-parse", "--verify", "-q", "HEAD").trim(); } catch { return null; } };
+
+/** The state a hop leaves: the tree, the index, the commit HEAD is at (a commit empties the first two, but is progress) and Solomon's last ruling in the chain, which is new input for the next step even over the same tree. */
+const fingerprintOf = (projectDir, hops) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops)]));
 
 const gitLiteral = (projectDir, ...args) => git(projectDir, "--literal-pathspecs", ...args);
 
