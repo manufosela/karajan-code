@@ -333,6 +333,41 @@ describe("Sentinel injection detection exports", () => {
     "git -c alias.rv='!echo NODE_OPTIONS=MARKER_VALUE; kj review --check' rv",
     "git -c alias.a='!export NODE_OPTIONS=MARKER_VALUE' -c alias.b='!kj review' b",
   ])("ignores non-executing git config and flags: %s", (c) => { expect(injectedVariables(c)).toEqual([]); });
+  it.each([
+    "time export NODE_OPTIONS=MARKER_VALUE; kj review --check",
+    "time -p export NODE_OPTIONS=MARKER_VALUE; kj review",
+    "! time -- export NODE_OPTIONS=MARKER_VALUE; kj review",
+    "export NODE_OPTIONS=; read NODE_OPTIONS <<< MARKER_VALUE; kj review",
+    "export NODE_OPTIONS=; builtin read -r NODE_OPTIONS <<< MARKER_VALUE; kj review",
+    "export NODE_OPTIONS=; eval read NODE_OPTIONS <<< MARKER_VALUE; kj review",
+    "export NODE_OPTIONS=; printf -v NODE_OPTIONS %s MARKER_VALUE; kj review",
+    "export NODE_OPTIONS=; printf -vNODE_OPTIONS %s MARKER_VALUE; kj review",
+    "export NODE_OPTIONS=; for NODE_OPTIONS in MARKER_VALUE; do kj review; done",
+    "export NODE_OPTIONS=; while read -r NODE_OPTIONS; do kj review; done < /tmp/f",
+    "export NODE_OPTIONS=; mapfile NODE_OPTIONS < /tmp/f; kj review",
+    "export NODE_OPTIONS=; readarray -t NODE_OPTIONS < /tmp/f; kj review",
+    "export NODE_OPTIONS=; getopts a NODE_OPTIONS; kj review",
+    "export NODE_OPTIONS=; select NODE_OPTIONS in MARKER_VALUE; do kj review; done",
+    "export NODE_OPTIONS=; : ${NODE_OPTIONS:=MARKER_VALUE}; kj review",
+    "unset NODE_OPTIONS; export NODE_OPTIONS; : ${NODE_OPTIONS:=MARKER_VALUE}; kj review",
+    "NODE_OPTIONS=; unset NODE_OPTIONS; export NODE_OPTIONS; : ${NODE_OPTIONS:=MARKER_VALUE}; kj review",
+    "kj review ${NODE_OPTIONS:=MARKER_VALUE}",
+    'kj review "${NODE_OPTIONS:=MARKER_VALUE}"',
+    ': "${NODE_OPTIONS=MARKER_VALUE}"; kj review',
+    "echo a${NODE_OPTIONS:=MARKER_VALUE}b; kj review",
+  ])("detects injection through time and variable-setting commands: %s", (c) => { expect(injectedVariables(c)).toEqual(["NODE_OPTIONS"]); });
+  it.each([
+    "export NODE_OPTIONS=; unset NODE_OPTIONS; kj review",
+    "export NODE_OPTIONS=; echo NODE_OPTIONS; kj review",
+    "grep NODE_OPTIONS src; kj review",
+    "printf '%s' NODE_OPTIONS; kj review",
+    "printf '%s' -v NODE_OPTIONS; kj review",
+    "printf -- '%s' -vNODE_OPTIONS; kj review",
+    "read answer; kj review",
+    "time -p npm test; kj review",
+    "kj review; : ${NODE_OPTIONS:=MARKER_VALUE}",
+    'git status; : "${NODE_OPTIONS:=MARKER_VALUE}"',
+  ])("ignores non-setting variable mentions and timed unrelated commands: %s", (c) => { expect(injectedVariables(c)).toEqual([]); });
 });
 let dir, pre;
 const check = (command, lang = "en") => spawnSync(process.execPath, [pre], {

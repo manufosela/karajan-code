@@ -928,12 +928,37 @@ const readText = (text, asData = false) => {
 /** The guarded names `export NAME` and its kin leave set with no value: they export what another command gave them; -n stops it. */
 const bareNames = (args) => (args.some((word) => /^-[a-zA-Z]*n/.test(word)) ? [] : args.filter((word) => INJECTED_VARIABLES.has(word)));
 
+/** How many of `words` are the options of the reserved word time (-p, --). */
+const timeOptions = (words) => { let n = 0; while (words[n] === "-p" || words[n] === "--") n++; return n; };
+
+// Commands that fill the names among their words: read NAME, for NAME in, getopts a NAME.
+const FILLERS = new Set(["read", "mapfile", "readarray", "getopts", "for", "select"]);
+const FILLED_BY_EXPANSION = /\$\{([A-Za-z_]\w*):?=/g;
+
+/** The guarded names a command may fill: a filler's words, printf -v NAME or -vNAME. */
+const filledNames = (commandWords) => {
+  const [head, ...args] = commandWords;
+  // -v is printf's option only as its first argument: after the format or after -- it is text.
+  const [first = "", second] = args;
+  const printed = head === "printf" && first.startsWith("-v") ? [first === "-v" ? second : first.slice(2)] : [];
+  return [...(FILLERS.has(head) ? args : []), ...printed].filter((name) => INJECTED_VARIABLES.has(name));
+};
+
+/** The guarded names a command's ${NAME:=value} or ${NAME=value} fill before it runs: those whole in its words, and the one
+ * the segments cut at its brace (its last word ends with `$`, the next segment opens with `NAME:=` or `NAME=`). */
+const expansionFills = (words, next = []) => {
+  const opened = words.at(-1)?.endsWith("$") ? /^([A-Za-z_]\w*):?=/.exec(next[0] ?? "")?.[1] : undefined;
+  const whole = words.flatMap((word) => [...word.matchAll(FILLED_BY_EXPANSION)].map((m) => m[1]));
+  return [...whole, opened].filter((name) => INJECTED_VARIABLES.has(name));
+};
+
 /** One simple command: the names it leaves set in the shell, the names set for the command it runs, and that command or string. */
 const readCommand = (allWords) => {
   const words = withoutRedirections(allWords);
   const local = [];
   let i = 0;
-  while (KEYWORDS.has(words[i])) i++;
+  // time, with -p and --, is a reserved word too: what follows it runs in this shell (time export NAME=value).
+  while (KEYWORDS.has(words[i]) || words[i] === "time") i += words[i] === "time" ? 1 + timeOptions(words.slice(i + 1)) : 1;
   while (i < words.length && assigns(words[i], local)) i++;
   // builtin and command run the builtin named after them in this shell: read what follows as if they were not there.
   for (;;) {
@@ -995,7 +1020,8 @@ const scan = (cmd, outer, judge, depth) => {
       if (bodies[n] !== undefined) scan(bodies[n], env, nestedJudge(judge, "sh"), depth + 1);
     }
   };
-  for (const raw of afterPlainRun(text, judge.shell, judge.emptied, depth)) {
+  const segments = afterPlainRun(text, judge.shell, judge.emptied, depth);
+  for (const [k, raw] of segments.entries()) {
     // The assignments that open a command run left to right: each word's bodies are read with the names given before it.
     const end = raw.findIndex((word) => !ASSIGNMENT.test(word));
     const heads = end < 0 ? raw : raw.slice(0, end);
@@ -1012,6 +1038,9 @@ const scan = (cmd, outer, judge, depth) => {
     const { persists, local, runs, args, payload, stdin, bare, commandWords } = readCommand(words);
     // read NAME, printf -v NAME, for NAME in: a command that is no declarer and has the name as a word may fill it.
     if (bare === undefined) for (const word of words) judge.emptied.delete(word);
+    // A filled name stays set in the shell, and it may already be exported: in doubt the guard refuses.
+    for (const name of filledNames(commandWords)) judge.shell.add(name);
+    for (const name of expansionFills(words, segments[k + 1]?.map(unmarked))) judge.shell.add(name);
     for (const name of persists) judge.shell.add(name);
     for (const name of bare ?? []) if (!judge.emptied.has(name)) judge.shell.add(name);
     const env = [...outer, ...local];
