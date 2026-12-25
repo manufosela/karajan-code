@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { privacyScanCommand } from "../../src/commands/privacy.js";
+import { privacyScanCommand, rangeBlocks } from "../../src/commands/privacy.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
 const KEY = `sk_live_${"a1B2c3D4".repeat(3)}`;
@@ -88,5 +88,14 @@ describe("kj privacy scan --range", () => {
 
   it("a range git cannot read fails loud", async () => {
     expect((await run({ range: "nope...HEAD" })).code).toBe(2);
+  });
+
+  it("rangeBlocks returns blocking findings with source, line, and type, and empty when none", async () => {
+    commit("src/ok.js", "export const ok = 1;\n");
+    expect(await rangeBlocks("base...HEAD", { cwd: repo, loadKjConfig: async () => ({}) })).toEqual([]);
+    commit("src/pay.js", "export const x = 1;\nconst apiKey = \"" + KEY + "\";\n");
+    expect(await rangeBlocks("base...HEAD", { cwd: repo, loadKjConfig: async () => ({}) })).toContainEqual(
+      expect.objectContaining({ source: "src/pay.js", line: 2, type: "stripe-key" }),
+    );
   });
 });

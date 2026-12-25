@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { publishPrReview } from "../../src/review/publish-pr.js";
+import { approvedVerdictOf, publishPrReview } from "../../src/review/publish-pr.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
 import { runSolomonArbitration } from "../../src/review/solomon-arbitration.js";
 import { runCommand } from "../../src/utils/process.js";
@@ -235,5 +235,14 @@ describe("publishPrReview", () => {
     const reviews = [{ body: PUBLISHED, author_association: "CONTRIBUTOR", user: { login: "jorge" } }];
     expect(await publishPrReview({ projectDir: dir, pr: 42, run: fakeRun({ posted, reviews }) })).toMatchObject({ published: false });
     expect(posted).toHaveLength(0);
+  });
+
+  it("approvedVerdictOf returns the approved verdict for a commit's exact diff and null when rejected or missing", async () => {
+    await saveVerdict(dir, DIFFS.aaa1111, { verdict: "approved", reviewer: "codex", sonar: SONAR });
+    await saveVerdict(dir, DIFFS.bbb2222, { verdict: "rejected", reviewer: "codex", issues: [] });
+    const run = fakeRun();
+    expect(await approvedVerdictOf(dir, "aaa1111", run)).toMatchObject({ v: { verdict: "approved", reviewer: "codex" }, from: "aaa1111^" });
+    expect(await approvedVerdictOf(dir, "bbb2222", run)).toBeNull();
+    expect(await approvedVerdictOf(dir, "ccc3333", run)).toBeNull();
   });
 });

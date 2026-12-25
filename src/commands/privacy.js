@@ -68,6 +68,13 @@ async function rangeFindings(range, { cwd, list, loadKjConfig }) {
   return found;
 }
 
+/** HU-5937: the blocking hits of a range as `--range` judges them (the signed seal passes), with no report and no exit code. */
+export async function rangeBlocks(range, { cwd, loadKjConfig = defaultKjConfig } = {}) {
+  const list = loadPrivacyList();
+  if (await rangeIsOnlySeals({ projectDir: cwd, range, run: runCommand })) return [];
+  return (await rangeFindings(range, { cwd, list, loadKjConfig })).filter((f) => f.severity === "block");
+}
+
 async function collectFindings(paths, flags, ctx) {
   if (flags.range) return rangeFindings(flags.range, ctx);
   if (!flags.staged) return scanPaths(paths, { list: ctx.list });
