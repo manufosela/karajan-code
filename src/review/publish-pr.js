@@ -37,7 +37,7 @@ async function verdictOf(projectDir, sha, run) {
  * HU-6057: the approved verdict that counts for a commit, with where what it judged starts (`from`): one given on a
  * merge's resolution counts only for a commit with exactly its parents, and judged it from git's automatic merge of them.
  */
-async function approvedVerdictOf(projectDir, sha, run) {
+export async function approvedVerdictOf(projectDir, sha, run) {
   const v = await verdictOf(projectDir, sha, run);
   if (v?.verdict !== "approved") return null;
   if (v.merge === undefined) return { v, from: `${sha}^` };
