@@ -66,6 +66,7 @@ export const CODER_INHERITED_ROLES = new Set([
   "hu_reviewer", "hu-reviewer",
   "spec_reviewer", "spec-reviewer",
   "translator",
+  "card-writer", // HU-5935: writes the card from the person's request
 ]);
 
 function resolveProvider(roleConfig, role, roles, legacyCoder, legacyReviewer) {

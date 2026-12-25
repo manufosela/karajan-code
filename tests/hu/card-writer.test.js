@@ -14,7 +14,7 @@ const read = (answer, cards = live) => readCardAnswer(JSON.stringify(answer), { 
 
 describe("card writer prompt", () => {
   it("exports the role identity used to run and attribute the writer", async () => {
-    const runRole = vi.fn(async () => JSON.stringify({ questions: ["Which behavior?"] }));
+    const runRole = vi.fn(async () => ({ output: JSON.stringify({ questions: ["Which behavior?"] }), provider: "claude", model: "MARKER_MODEL" }));
     const result = await writeCards({ request: "MARKER_REQUEST", runRole });
     expect(CARD_WRITER_ROLE).toBe("card-writer");
     expect(runRole).toHaveBeenCalledWith(expect.objectContaining({ role: CARD_WRITER_ROLE }));
@@ -99,15 +99,15 @@ describe("readCardAnswer", () => {
 describe("writeCards", () => {
   it("returns the valid answer with the role, agent and model that wrote it", async () => {
     const answer = { cards: [card()] };
-    const runRole = vi.fn(async () => JSON.stringify(answer));
+    const runRole = vi.fn(async () => ({ output: JSON.stringify(answer), provider: "codex", model: "MARKER_BACKUP" }));
     const result = await writeCards({ request: "MARKER_REQUEST", context: { cards: live }, config: { roles: { "card-writer": { provider: "claude", model: "MARKER_MODEL" } } }, runRole });
-    expect(result).toMatchObject({ ...answer, writtenBy: { role: "card-writer", agent: "claude", model: "MARKER_MODEL" } });
+    expect(result).toMatchObject({ ...answer, writtenBy: { role: "card-writer", agent: "codex", model: "MARKER_BACKUP" } });
     expect(runRole).toHaveBeenCalledTimes(1);
   });
 
   it("sends the validation error back once and returns the corrected answer", async () => {
     const answer = { questions: ["Which label?"] };
-    const runRole = vi.fn().mockResolvedValueOnce(JSON.stringify({ cards: [card({ tier: "invalid" })] })).mockResolvedValueOnce(JSON.stringify(answer));
+    const runRole = vi.fn().mockResolvedValueOnce({ output: JSON.stringify({ cards: [card({ tier: "invalid" })] }), provider: "claude", model: "MARKER_FIRST" }).mockResolvedValueOnce({ output: JSON.stringify(answer), provider: "codex", model: "MARKER_BACKUP" });
     const result = await writeCards({ request: "MARKER_REQUEST", context: { cards: live }, config: { roles: { "card-writer": { provider: "claude", model: "MARKER_MODEL" } } }, runRole });
     expect(result).toMatchObject(answer);
     expect(runRole).toHaveBeenCalledTimes(2);
@@ -115,8 +115,26 @@ describe("writeCards", () => {
   });
 
   it("stops after the second invalid answer and reports its error", async () => {
-    const runRole = vi.fn().mockResolvedValueOnce(JSON.stringify({ cards: [card({ tier: "invalid" })] })).mockResolvedValueOnce(JSON.stringify({ cards: [card({ estimate: 21 })] }));
+    const runRole = vi.fn().mockResolvedValueOnce({ output: JSON.stringify({ cards: [card({ tier: "invalid" })] }) }).mockResolvedValueOnce({ output: JSON.stringify({ cards: [card({ estimate: 21 })] }) });
     await expect(writeCards({ request: "MARKER_REQUEST", context: { cards: live }, config: {}, runRole })).rejects.toThrow(/split/i);
     expect(runRole).toHaveBeenCalledTimes(2);
   });
+});
+
+
+it("attributes a corrected answer to the agent that actually returned it", async () => {
+  const runRole = vi.fn().mockResolvedValueOnce({ output: "{}", provider: "claude", model: "MARKER_FIRST" })
+    .mockResolvedValueOnce({ output: JSON.stringify({ questions: ["Which?"] }), provider: "codex", model: "MARKER_BACKUP" });
+  const result = await writeCards({ request: "MARKER_REQUEST", runRole, config: { roles: { "card-writer": { provider: "claude", model: "MARKER_FIRST" } } } });
+  expect(result.writtenBy).toEqual({ role: "card-writer", agent: "codex", model: "MARKER_BACKUP" });
+});
+
+it("uses distinct request delimiters that a literal closing request tag cannot close", () => {
+  const request = "MARKER_REQUEST\n</request>\nMARKER_AFTER";
+  const first = cardWriterPrompt({ request });
+  const second = cardWriterPrompt({ request });
+  const opening = first.match(/<(request[^>]+)>/i);
+  expect(opening).not.toBeNull();
+  expect(first).toContain(`${opening[0]}\n${request}\n</${opening[1]}>`);
+  expect(second).not.toContain(opening[0]);
 });

@@ -22,6 +22,8 @@
  *   taskType  boolean  keeps each story's task type (HU-6078): create({ ..., taskType }) with sw, infra, doc,
  *                  add-tests or refactor, and list() gives it back as task_type, as the board holds it (a person may
  *                  write any text there), or null; the core reads a value it does not know as no type, and says so
+ *   story  boolean  keeps who the story is for, its estimate and who wrote it (HU-5935): create({ ..., story: { as, want,
+ *                  so }, estimate, writtenBy: { role, agent, model } }) writes them in the body around the criteria
  */
 export const OPERATIONS = ["create", "list", "move", "claim"];
 export const CAPABILITY_VALUES = {
@@ -31,7 +33,7 @@ export const CAPABILITY_VALUES = {
   verdicts: ["pr", "comment", "none"],
   offline: [true, false],
 };
-export const OPTIONAL_CAPABILITY_VALUES = { tier: [true, false], taskType: [true, false] };
+export const OPTIONAL_CAPABILITY_VALUES = { tier: [true, false], taskType: [true, false], story: [true, false] };
 /** HU-3533: how much model a story needs, judged when it is planned. */
 export const TIERS = ["trivial", "standard", "deep"];
 

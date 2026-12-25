@@ -50,7 +50,7 @@ function endOf({ ok, error, exitCode, signal } = {}) {
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 
 /** A path's entry: a symbolic link by its target, a regular file by its executable bit and the hash of its bytes, any other (a directory, a pipe: opening it could block) by its type; null when gone or unreadable. */
-function entryOf(file) {
+export function entryOf(file) {
   try {
     const stat = fs.lstatSync(file);
     if (stat.isSymbolicLink()) return `link ${fs.readlinkSync(file)}`;

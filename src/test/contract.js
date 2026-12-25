@@ -18,10 +18,15 @@ const dirsOf = (path) => path.split("/").slice(0, -1);
 const prefixesOf = (path) => dirsOf(path).map((_, i, dirs) => dirs.slice(0, i + 1).join("/"));
 const testDirsAbove = (path) => prefixesOf(path).filter((prefix) => TEST_DIRS.has(prefix.split("/").at(-1)));
 
+/** HU-5935: every path git lists, tracked or new and not ignored, on disk or not (a dangling symlink is one). */
+export function gitListedFiles(projectDir) {
+  const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+  return [...new Set(listed.split("\0"))].filter(Boolean);
+}
+
 /** HU-5949: the tracked and the new not-ignored files that are on disk; a tracked file deleted from the tree is not one. */
 export function workingTreeFiles(projectDir) {
-  const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
-  return [...new Set(listed.split("\0"))].filter((path) => path && fs.existsSync(join(projectDir, path)));
+  return gitListedFiles(projectDir).filter((path) => fs.existsSync(join(projectDir, path)));
 }
 
 // The test/, tests/, Tests/ and spec/ directories the tree proves hold tests: a test-named or a contract file lies inside.
