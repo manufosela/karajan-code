@@ -72,7 +72,7 @@ function putBack(dir, found, paths, folder) { // every copy first, then each pat
   const left = [];
   const kept = paths.filter((p) => tried(left, p, () => keep(dir, p, folder))); // a path whose copy failed is never put back
   const back = (p) => restore(dir, p, found.files.has(p) ? found.files.get(p) : fromBase(dir, found.base, p));
-  const again = kept.filter((p) => !tried([], p, () => back(p))); // a folder in a path's way is empty once the paths in it are put back
+  const again = kept.filter((p) => !tried([], p, () => back(p))); // a folder in a path's way holds only empty folders once the paths in it are put back
   for (const p of again) tried(left, p, () => back(p));
   return left;
 }
@@ -94,18 +94,24 @@ function keep(dir, p, folder) { // what the tester left at p, under folder: a fi
   create(join(dir, copy), left);
   return true;
 }
-function restore(dir, p, target) { // p as target has it, never through a link: what is there goes (a directory only when empty), then target comes; a target behind a link is none, its link a path of its own
+function restore(dir, p, target) { // p as target has it, never through a link: what is there goes (a directory only when it holds nothing but empty directories), then target comes; a target behind a link is none, its link a path of its own
   const now = onDisk(dir, p);
   if (now === BEHIND_LINK) return false;
   if (isDeepStrictEqual(now, target)) return true;
   const file = join(dir, p);
   const st = lstatOf(file);
-  if (st?.isDirectory()) fs.rmdirSync(file);
+  if (st?.isDirectory()) rmEmptyDirs(file);
   else if (st) fs.unlinkSync(file);
   if (!target) return true;
   fs.mkdirSync(dirname(file), { recursive: true });
   create(file, target);
   return true;
+}
+function rmEmptyDirs(dir) { // the empty directories below dir, deepest first, then dir: rmdir takes only an empty one, so a file in them (one git ignores, never copied) stays and dir with it (ENOTEMPTY); a link in them is an entry, never followed
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) rmEmptyDirs(join(dir, entry.name));
+  }
+  fs.rmdirSync(dir);
 }
 function create(file, entry) { // a new entry where there is none: a link, a directory, or a file opened exclusively (never through a link) with its exact mode or, from base, git checkout's under the umask
   if (entry.link !== undefined) return fs.symlinkSync(entry.link, file);

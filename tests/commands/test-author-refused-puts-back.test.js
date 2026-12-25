@@ -245,4 +245,35 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     git("add", "tests/x.test.js");
     expect(changedFrom(repo, base, before)).toEqual(["the index", "tests/x.test.js"]);
   });
+
+  it("puts back a committed file replaced by a directory with nested files and keeps the nested copy", async () => {
+    put("tests/fixtures/input", OLD_A);
+    git("add", "tests/fixtures/input");
+    git("commit", "-qm", "fixture");
+    const res = await runKjTest(makeDeps(async () => {
+      rmSync(join(repo, "tests/fixtures/input"));
+      put("tests/fixtures/input/nested/deep/data", NEW_A);
+      return { ok: false, error: "MARKER_NESTED_FAIL", provider: "agy" };
+    }));
+    expect([res.ok, res.error]).toEqual([false, "MARKER_NESTED_FAIL"]);
+    expect([read("tests/fixtures/input"), git("status", "--porcelain", "--untracked-files=all")]).toEqual([OLD_A, ""]);
+    expect(read(`${REFUSED_REL}/tests/fixtures/input/nested/deep/data`)).toBe(NEW_A);
+  });
+
+  it("leaves an uncommitted file as the tester left it when its replacement directory also holds a gitignored file", async () => {
+    put(".gitignore", "node_modules/\n.karajan/\n*.ignored\n");
+    git("add", ".gitignore");
+    git("commit", "-qm", "ignore");
+    const taskFile = setupDirtyRetry({ "tests/a.test.js": OLD_A });
+    const res = await runKjTest(makeDeps(async () => {
+      rmSync(join(repo, "src/coder-new.js"));
+      put("src/coder-new.js/nested/deep/data", NEW_A);
+      put("src/coder-new.js/skip.ignored", CREATED);
+      return { ok: true, provider: "agy" };
+    }, reportRunner("pass")), { retry: true, taskFile });
+    expect(res.ok).toBe(false);
+    expect([read("src/coder-new.js/skip.ignored"), lstatSync(join(repo, "src/coder-new.js")).isDirectory()]).toEqual([CREATED, true]);
+    expect(read(`${REFUSED_REL}/src/coder-new.js/nested/deep/data`)).toBe(NEW_A);
+    expect(logger.warn.mock.calls.flat().some((line) => line.includes("src/coder-new.js"))).toBe(true);
+  });
 });
