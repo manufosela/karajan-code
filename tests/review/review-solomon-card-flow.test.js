@@ -246,7 +246,7 @@ describe("AC1: three rejections in a row on the branch are refused by the table 
 });
 
 describe("AC2: a diff Solomon settled refuses a new review naming the commit (HU-5826 read from the table)", () => {
-  it("refuses kj review --staged naming git commit, starts no reviewer, keeps the ruling, and lets kj review --check pass", async () => {
+  it("refuses kj review --staged naming kj commit, starts no reviewer, keeps the ruling, and lets kj review --check pass", async () => {
     const diff = stage("MARKER_SETTLED_DIFF");
     await recordVerdict(diff, { verdict: "rejected", reviewer: "codex", issues: [ISSUE("R-1", "MARKER_DISPUTED")], unanchored: [], ...PASSING_EVIDENCE });
     const ruled = await runSolomon();
@@ -261,7 +261,7 @@ describe("AC2: a diff Solomon settled refuses a new review naming the commit (HU
     expect(reviewMock).not.toHaveBeenCalled();
     expect(outputOf(rev)).toContain("settled_by_solomon");
     expect(outputOf(rev)).toMatch(/solomon/i);
-    expect(outputOf(rev)).toContain("git commit");
+    expect(outputOf(rev)).toContain(`kj commit --card ${CARD_ID}`);
     expect(await loadVerdict(dir, diffHash(diff))).toEqual(savedBefore);
     expect(check.result?.ok).toBe(true);
     expect(check.exitCode).toBe(0);
@@ -271,8 +271,8 @@ describe("AC2: a diff Solomon settled refuses a new review naming the commit (HU
 describe("AC3: kj solomon with no open conflict refuses saying there is nothing to arbitrate", () => {
   const noConflictCases = [
     ["code_written", "kj review --staged", async () => { stage("MARKER_UNREVIEWED"); }],
-    ["approved", "git commit", async () => { const d = stage("MARKER_APPROVED"); await recordVerdict(d, { verdict: "approved", reviewer: "codex", issues: [], ...PASSING_EVIDENCE }); }],
-    ["settled_by_solomon", "git commit", async () => {
+    ["approved", `kj commit --card ${CARD_ID}`, async () => { const d = stage("MARKER_APPROVED"); await recordVerdict(d, { verdict: "approved", reviewer: "codex", issues: [], ...PASSING_EVIDENCE }); }],
+    ["settled_by_solomon", `kj commit --card ${CARD_ID}`, async () => {
       const d = stage("MARKER_ALREADY_SETTLED");
       await recordVerdict(d, { verdict: "approved", reviewer: "solomon:gemini", issues: [], arbitration: { ruling: "approve", reasoning: "MARKER_DONE", solomon: "gemini" }, ...PASSING_EVIDENCE });
     }],

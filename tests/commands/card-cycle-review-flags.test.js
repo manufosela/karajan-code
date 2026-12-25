@@ -27,6 +27,22 @@ vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn(() => ({ review
 vi.mock("../../src/review/diff-tests-gate.js", () => ({ diffTestsGate: vi.fn(async () => ({ rejection: null, note: null })) }));
 vi.mock("../../src/review/sonar-pregate.js", async (orig) => ({ ...(await orig()), runSonarPregate: vi.fn(async ({ stagedFiles }) => ({ available: true, projectKey: "MARKER_SONAR_HU5923", blocking: [], advisory: [], covered: stagedFiles, uncovered: [] })) }));
 vi.mock("../../src/utils/agent-detect.js", async (orig) => ({ ...(await orig()), detectHostAgent: () => "claude", detectAvailableAgents: async () => ["claude", "codex", "gemini"].map((name) => ({ name, available: true })) }));
+vi.mock("../../src/hu/card-cycle.js", async (orig) => {
+  const mod = await orig();
+  return {
+    ...mod,
+    cycleHop: (args) => mod.cycleHop({
+      ...args,
+      launch: args.launch ?? (async ({ command }) => {
+        if (command.startsWith("kj commit ")) {
+          const { appendCardEvent } = await import("../../src/hu/card-events.js");
+          appendCardEvent(args.projectDir, args.cardId, { command, outcome: "committed abc1234", stop: "done", reason: "committed abc1234" });
+        }
+        return { ok: true };
+      }),
+    }),
+  };
+});
 
 const { registerPipeline } = await import("../../src/cli/register-pipeline.js");
 
@@ -130,7 +146,7 @@ describe("kj review --cycle rejects --lane and --range while keeping --cycle and
 
     expect(cycleRes.ok).toBe(true);
     expect(cycleRes.exitCode).toBe(0);
-    expect(cycleEvents.some((e) => !e.start && e.command === "kj review --staged --cycle" && e.stop === "done")).toBe(true);
+    expect(cycleEvents.some((e) => !e.start && e.command === "kj review --staged --cycle" && e.outcome === "approved" && e.next === `kj commit --card ${CARD_ID} --cycle`)).toBe(true);
     expect(laneRes.ok).toBe(true);
     expect(laneRes.exitCode).toBe(0);
     expect(reviewMock).toHaveBeenCalledTimes(2);

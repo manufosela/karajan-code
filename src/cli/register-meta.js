@@ -27,6 +27,7 @@ import { syncCommand } from "../commands/sync.js";
 import { cleanCommand } from "../commands/clean.js";
 import { checkCommand } from "../commands/check.js";
 import { mutateCommand } from "../commands/mutate.js";
+import { commitCommand } from "../commands/commit.js";
 import { hardenCommand } from "../commands/harden.js";
 import { telemetryPreviewCommand, telemetryStatusCommand } from "../commands/telemetry.js";
 import { envInstallCommand, briefCommand } from "../commands/env.js";
@@ -1469,6 +1470,20 @@ export function registerMeta(program, { pkgVersion }) {
         checkCommand({ profile: flags.profile, json: Boolean(flags.json), logger })
       );
       if (Number.isInteger(code)) process.exit(code);
+    });
+
+  // HU-5936 (ADR 0090): the reviewed diff committed by kj, its message written by the commiter role.
+  program
+    .command("commit")
+    .description("Commit the reviewed (staged) diff of an approved card: the commiter role writes the message, commitlint checks it; pushes nothing")
+    .requiredOption("--card <ref>", "The card whose approved diff is committed")
+    .option("--base <branch>", "Base branch the card's commits count from")
+    .option("--json", "Emit { sha, header, writtenBy } as JSON")
+    .option("--cycle", "Run the card's cycle: write this hop as a card event and launch what follows the commit (kj hu events --card <id> --follow)")
+    .action(async (flags) => {
+      await withConfig(pkgVersion, "commit", flags, async ({ config, logger }) => {
+        await commitCommand({ config, flags, logger });
+      });
     });
 
   program

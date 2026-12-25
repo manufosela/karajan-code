@@ -51,12 +51,12 @@ describe("card events store, formatting and --follow", () => {
 
   it("formats hops and prints each stop kind as done, human review (with recommendation) or anomaly with its reason", () => {
     const hopOnly = formatCardEvent({ command: "kj test --card HU-1 --cycle", agent: "gemini", model: "gemini-3-pro", outcome: "tests written", next: "kj code --card HU-1 --brief --cycle" });
-    const done = formatCardEvent({ command: "kj review --staged --cycle", agent: "codex", model: "gpt-5.3-codex", outcome: "approved", next: "git commit", stop: "done", reason: "MARKER_DONE_WHY" });
+    const done = formatCardEvent({ command: "kj commit --card HU-1 --cycle", agent: "claude", model: "claude-sonnet-4-6", outcome: "committed abc1234", next: "gh pr create --fill --base main", stop: "done", reason: "MARKER_DONE_WHY" });
     const humanWithRec = formatCardEvent({ command: "kj solomon --cycle", agent: "gemini", model: "gemini-3-pro", outcome: "ruling human", stop: "human", reason: "MARKER_HUMAN_WHY", recommendation: "MARKER_HUMAN_REC" });
     const humanNoRec = formatCardEvent({ stop: "human", reason: "MARKER_REPEAT_WHY" });
     const anomalyEv = formatCardEvent({ command: "kj code --card HU-1 --brief --cycle", agent: "claude", model: "claude-sonnet-4-6", outcome: "failed", stop: "anomaly", reason: "MARKER_BOOM" });
     expect(hopOnly).toBe("kj test --card HU-1 --cycle (gemini gemini-3-pro): tests written → kj code --card HU-1 --brief --cycle");
-    expect(done.split("\n")).toEqual(["kj review --staged --cycle (codex gpt-5.3-codex): approved → git commit", "done: MARKER_DONE_WHY"]);
+    expect(done.split("\n")).toEqual(["kj commit --card HU-1 --cycle (claude claude-sonnet-4-6): committed abc1234 → gh pr create --fill --base main", "done: MARKER_DONE_WHY"]);
     expect(humanWithRec.split("\n")).toEqual(["kj solomon --cycle (gemini gemini-3-pro): ruling human", "human review: MARKER_HUMAN_WHY (recommendation: MARKER_HUMAN_REC)"]);
     expect(humanNoRec).toBe("human review: MARKER_REPEAT_WHY");
     expect(anomalyEv.split("\n")).toEqual(["kj code --card HU-1 --brief --cycle (claude claude-sonnet-4-6): failed", "anomaly: MARKER_BOOM"]);
@@ -72,7 +72,7 @@ describe("card events store, formatting and --follow", () => {
     const printed1 = [];
     const follow1 = followCardEvents({ projectDir: dir, cardId: "HU-1", print: (l) => printed1.push(l), pollMs: 5 });
     await new Promise((r) => setTimeout(r, 30));
-    appendCardEvent(dir, "HU-1", { command: "kj review --staged --cycle", outcome: "approved", next: "git commit", stop: "done", reason: "MARKER_NEW_DONE" });
+    appendCardEvent(dir, "HU-1", { command: "kj commit --card HU-1 --cycle", outcome: "committed abc1234", next: "gh pr create --fill --base main", stop: "done", reason: "MARKER_NEW_DONE" });
     const end1 = await follow1;
 
     const printed2 = [];
@@ -92,7 +92,7 @@ describe("card events store, formatting and --follow", () => {
 
   it("--follow returns the history's last stop after graceMs when the chain already ended and no new event arrives", async () => {
     appendCardEvent(dir, "HU-G1", { start: true, command: "kj review --staged --cycle", agent: "codex", model: "gpt-5.3-codex" });
-    const doneEv = appendCardEvent(dir, "HU-G1", { command: "kj review --staged --cycle", agent: "codex", model: "gpt-5.3-codex", outcome: "approved", next: "git commit", stop: "done", reason: "MARKER_ALREADY_DONE" });
+    const doneEv = appendCardEvent(dir, "HU-G1", { command: "kj commit --card HU-G1 --cycle", agent: "claude", model: "claude-sonnet-4-6", outcome: "committed abc1234", next: "gh pr create --fill --base main", stop: "done", reason: "MARKER_ALREADY_DONE" });
     const printed = [];
     let settled = false;
     const unblock = setTimeout(() => { if (!settled) appendCardEvent(dir, "HU-G1", { stop: "anomaly", reason: "MARKER_FOLLOW_HUNG" }); }, 250);
@@ -111,7 +111,7 @@ describe("card events store, formatting and --follow", () => {
     await new Promise((r) => setTimeout(r, 20));
     appendCardEvent(dir, "HU-G2", { start: true, command: "kj test --card HU-G2 --cycle", agent: "gemini", model: "gemini-3-pro" });
     await new Promise((r) => setTimeout(r, 150));
-    const newStop = appendCardEvent(dir, "HU-G2", { command: "kj review --staged --cycle", agent: "codex", model: "gpt-5.3-codex", outcome: "approved", next: "git commit", stop: "done", reason: "MARKER_NEW_CHAIN_DONE" });
+    const newStop = appendCardEvent(dir, "HU-G2", { command: "kj commit --card HU-G2 --cycle", agent: "claude", model: "claude-sonnet-4-6", outcome: "committed abc1234", next: "gh pr create --fill --base main", stop: "done", reason: "MARKER_NEW_CHAIN_DONE" });
     const stopped = await follow;
     expect(stopped).toEqual(newStop);
     expect(printed[0]).toContain("MARKER_OLD_CHAIN_STOP");
@@ -157,7 +157,7 @@ describe("kj hu events --card <id> --follow", () => {
     appendCardEvent(dir, "HU-J1", { command: "kj test --card HU-J1 --cycle", agent: "gemini", model: "gemini-3-pro", outcome: "tests written", next: "kj code --card HU-J1 --brief --cycle" });
     const following = huCommand({ config: { projectDir: dir }, action: "events", flags: { card: "HU-J1", follow: true, json: true } });
     await new Promise((r) => setTimeout(r, 30));
-    const liveStop = appendCardEvent(dir, "HU-J1", { command: "kj review --staged --cycle", agent: "codex", model: "gpt-5.3-codex", outcome: "approved", next: "git commit", stop: "done", reason: "MARKER_JSONL_DONE" });
+    const liveStop = appendCardEvent(dir, "HU-J1", { command: "kj commit --card HU-J1 --cycle", agent: "claude", model: "claude-sonnet-4-6", outcome: "committed abc1234", next: "gh pr create --fill --base main", stop: "done", reason: "MARKER_JSONL_DONE" });
     const stopped = await following;
     const stored = readCardEvents(dir, "HU-J1");
     expect(lines).toHaveLength(stored.length);
@@ -173,7 +173,7 @@ describe("kj hu events --card <id> --follow", () => {
     appendCardEvent(dir, "HU-J2", { command: "kj test --card HU-J2 --cycle", agent: "gemini", model: "gemini-3-pro", outcome: "tests written", next: "kj code --card HU-J2 --brief --cycle" });
     const following = huCommand({ config: { projectDir: dir }, action: "events", flags: { card: "HU-J2", follow: true } });
     await new Promise((r) => setTimeout(r, 30));
-    appendCardEvent(dir, "HU-J2", { command: "kj review --staged --cycle", agent: "codex", model: "gpt-5.3-codex", outcome: "approved", next: "git commit", stop: "done", reason: "MARKER_TEXT_DONE" });
+    appendCardEvent(dir, "HU-J2", { command: "kj commit --card HU-J2 --cycle", agent: "claude", model: "claude-sonnet-4-6", outcome: "committed abc1234", next: "gh pr create --fill --base main", stop: "done", reason: "MARKER_TEXT_DONE" });
     const stopped = await following;
     expect(stopped.reason).toBe("MARKER_TEXT_DONE");
     expect(lines[0]).toBe("started: kj test --card HU-J2 --cycle (gemini gemini-3-pro)");

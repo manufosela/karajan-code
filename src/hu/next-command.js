@@ -27,7 +27,7 @@ export const STEP_COMMANDS = Object.freeze({
   code_retry: (id) => `kj code --card ${id} --brief --retry`,
   review: () => "kj review --staged",
   solomon: () => "kj solomon --position-file <file>",
-  commit: () => "git commit",
+  commit: (id) => `kj commit --card ${id}`,
   pr: (id, pr, base) => `gh pr create --fill --base ${needBase(base)}`,
   merge: (id, pr) => `gh pr merge ${needPr(pr)} --merge`,
 });
@@ -37,7 +37,6 @@ const PR_STEPS = new Set(["pr", "merge"]);
 
 /** What goes with a step's command: a command to run first, one to run after it, a condition to wait for. */
 export const STEP_NOTES = Object.freeze({
-  commit: { before: "npx commitlint --edit <file>" },
   pr: { after: "kj review --publish-pr <n>" },
   merge: { when: "once CI is green" },
 });

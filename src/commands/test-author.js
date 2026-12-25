@@ -313,6 +313,8 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
   if (statuses.includes("unverified")) return { status: "unverified" };
   return { status: statuses.length > 0 && statuses.every((status) => status === "green") ? "green" : "verified" };
 }
+/** HU-5936: the card's recorded tests run as kj test proves them red, a passing run read file by file: { status: green | verified (some fail) | unverified } or { error }. */
+export const runRecordedTests = ({ projectDir, paths, logger }) => checkRed({ projectDir, paths, logger, deps: { ...DEFAULT_DEPS, allowGreen: true } });
 async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger, deps }) { // one runner's run over the files it runs, from cwd; a module the tests import and the card creates must be in boundary, the project's root (HU-5620)
   const dir = fs.mkdtempSync(join(os.tmpdir(), "kj-red-check-"));
   try {

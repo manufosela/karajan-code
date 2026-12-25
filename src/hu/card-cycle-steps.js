@@ -1,6 +1,7 @@
 // HU-5923 (ADR 0090, ADR 0087): what kj test and kj code launch next by their outcome (kj review and kj solomon: card-cycle-rulings.js).
 // kj test → kj code, or the review when the tree holds the card's code (kj code --retry first, while a rejection has findings left for the
-// coder); kj code → kj review --staged of the files it changed, kj test --retry on an export gap, or kj solomon on a dispute.
+// coder); kj code → kj review --staged of the files it changed, kj test --retry on an export gap, or kj solomon on a dispute;
+// kj commit (HU-5936) → kj code while the card's recorded tests fail, else the pull request.
 import { readGap } from "../commands/export-gap.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
 import { checkCardFirst } from "../review/card-first.js";
@@ -10,9 +11,12 @@ import { diffHash } from "../review/verdict-store.js";
 import { readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { readCardEvents } from "./card-events.js";
-import { assertStep } from "./step-gate.js";
+import { assertStep, prOf } from "./step-gate.js";
 import { takeTestRequests } from "./card-cycle-test-requests.js";
-import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot } from "./card-cycle.js";
+import { baseBranchFrom } from "../config/base-branch.js";
+import { COMMITER_ROLE } from "./commit-writer.js";
+import { readPrState } from "./next-command.js";
+import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, human, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot } from "./card-cycle.js";
 
 /** The coder's rule in a cycle: it never edits a test; it disputes instead, and kj takes the dispute to Solomon. */
 export const DISPUTE_RULE = [
@@ -141,5 +145,45 @@ export async function cycleCode({ config, flags, deps = {}, run }) {
     const res = foreign ? { ok: false, error: `kj did not run ${cardId}'s coder: ${foreign}` } : await run();
     const { outcome, ...route } = afterCoder({ projectDir, cardId, agent, base: flags.base, res, before });
     return { ...res, ok: outcome !== "failed", cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
+  } });
+}
+
+/** HU-5936: the card's recorded tests after its commit, run as kj test proves them red; kj cannot tell when the run errs. */
+async function recordedTestsRun(projectDir, cardId, runTests) {
+  const paths = (readContract(projectDir, cardId)?.files ?? []).map((f) => f.path);
+  if (!paths.length) return { status: "none", paths };
+  const res = await runTests({ projectDir, paths });
+  return { ...res, status: res.error ? "unverified" : res.status, paths };
+}
+
+const TESTS_SAY = { none: "the card has no recorded tests", green: "the card's recorded tests pass" };
+const testsSaid = ({ status, error }) => TESTS_SAY[status] ?? `kj could not run the card's recorded tests${error ? ` (${error})` : ", it says why above"}`;
+
+/** What follows the commit: failing recorded tests leave the card another delivery (kj code; a human once its PR is open, kj code --retry needs a note of what is left), else the PR. */
+async function afterCommit({ projectDir, cardId, base, sha, runTests }) {
+  const tests = await recordedTestsRun(projectDir, cardId, runTests);
+  const { pr, warning } = await prOf(projectDir, readPrState);
+  const open = pr?.state === "open";
+  if (tests.status === "verified") {
+    if (!open && !warning) return { next: "code" };
+    return { stop: human(`commit ${sha} is made, but the card's recorded tests do not all pass (${tests.paths.join(", ")}) and ${open ? `its PR #${pr.number} is open` : warning}: kj code --retry needs a note of what is left`) };
+  }
+  if (tests.status === "unverified") return { stop: human(`commit ${sha} is made, but ${testsSaid(tests)}: run the card's recorded tests (${tests.paths.join(", ")}) before the pull request`) };
+  if (warning) return { stop: human(`commit ${sha} is made, but the state of the PR is unknown (${warning}): find out whether one is open before the pull request`) };
+  const prStep = open ? `git push (the commit goes to the open PR #${pr.number})` : `gh pr create --fill --base ${base}`;
+  return { stop: { stop: "done", reason: `committed ${sha}; ${testsSaid(tests)}` }, extra: { next: prStep } };
+}
+
+/** kj commit --card <id> --cycle: its hop names the commiter that ran and the commit it made, then launches what follows the commit. */
+export async function cycleCommit({ config, flags, deps = {}, run }) {
+  const [projectDir, cardId] = [config?.projectDir || process.cwd(), flags.card];
+  const { provider: agent, model = null } = resolveRole(config, COMMITER_ROLE);
+  const hop = { command: CYCLE_COMMANDS.commit(cardId), agent, model, base: flags.base ?? null };
+  return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
+    const res = await run();
+    const base = flags.base || baseBranchFrom({ config, projectDir, announce: false });
+    const route = await afterCommit({ projectDir, cardId, base, sha: res.sha, runTests: deps.runTests });
+    const worked = { ranBy: res.writtenBy.agent, ranModel: res.writtenBy.model };
+    return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked, hop: { ...hop, outcome: `committed ${res.sha}` }, ...route }) };
   } });
 }

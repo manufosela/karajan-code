@@ -2,17 +2,14 @@
 // project's RAG, ADRs, rules and board; kj creates them through kj hu add's own path (huCommand hands it addCard).
 import fs from "node:fs";
 import { join, relative } from "node:path";
-import { createAgent } from "../agents/index.js";
 import { resolveRole } from "../config/role-resolver.js";
-import { orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
-import { outOfQuota, quotaAnswerOf } from "../review/reviewer-backups.js";
+import { readOnlyRoleRunner } from "../brain/read-only-role.js";
 import { resolveRagContext } from "../prompts/session-context.js";
 import { loadRoleInstructions } from "../prompts/prompt-resolver.js";
 import { collectAcceptedAdrs } from "../audit/adr-context.js";
 import { listPlans, loadPlan } from "../plan/plan-store.js";
 import { gitListedFiles } from "../test/contract.js";
 import { entryOf } from "../hu/card-cycle.js";
-import { createLogger } from "../utils/logger.js";
 import { CARD_WRITER_ROLE, criterionText, writeCards } from "../hu/card-writer.js";
 
 const ROLE_OWNED = { ac: "--ac", criteria: "--criteria", tier: "--tier", tierReason: "--tier-reason", taskType: "--task-type", id: "--id", tests: "--tests", scope: "--scope" };
@@ -62,25 +59,6 @@ async function contextOf({ request, config, projectDir, shared, deps }) {
   return { rag, adrs, rules, cards };
 }
 
-/** The role on the panel's coder (or roles.card-writer), read only; out of quota, its backups in the same command. */
-function cardWriterRunner(config) {
-  const first = resolveRole(config, CARD_WRITER_ROLE);
-  if (!first.provider) throw new Error("no agent resolves for the card-writer: declare roles.card-writer or the panel's coder");
-  const chain = config?.roles?.[CARD_WRITER_ROLE]?.fallback ?? config?.roles?.coder?.fallback;
-  const links = [first, ...orderedChain(chain, () => null).ordered.map(({ link }) => link)];
-  const logger = createLogger();
-  return async ({ prompt }) => {
-    for (const [i, link] of links.entries()) {
-      const agent = createAgent(link.provider, withRoleModel(config, CARD_WRITER_ROLE, link.provider, link.model), logger);
-      const result = await agent.reviewTask({ prompt, role: CARD_WRITER_ROLE }).catch(quotaAnswerOf);
-      if (result.ok) return { output: result.output, provider: link.provider, model: link.model ?? result.model ?? null };
-      const next = links[i + 1];
-      if (!next || !outOfQuota(result)) throw new Error(`the card-writer (${link.provider}) failed: ${result.error}`);
-      console.warn(`⚠ the card-writer's agent ${link.provider} hit its quota or rate limit: switching to its backup ${next.provider}`);
-    }
-  };
-}
-
 // The tree as the role finds it and leaves it: every path git lists, or every file and symlink outside a repo.
 const allFiles = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() || entry.isSymbolicLink()).map((entry) => relative(dir, join(entry.parentPath, entry.name)));
 // Each path as lstat finds it, never followed: a symlink by its target, a file by its executable bit and its bytes (a chmod,
@@ -125,7 +103,7 @@ export async function addFromRequest({ config, projectDir, shared, args, flags, 
   const context = await contextOf({ request, config, projectDir, shared, deps });
   const { instructions } = await loadRoleInstructions({ role: CARD_WRITER_ROLE, provider: resolveRole(config, CARD_WRITER_ROLE).provider, projectDir });
   const before = treeSnapshot(projectDir);
-  const answer = await writeCards({ request, context, instructions: instructions?.trim() || undefined, runRole: deps.runRole ?? cardWriterRunner(config) });
+  const answer = await writeCards({ request, context, instructions: instructions?.trim() || undefined, runRole: deps.runRole ?? readOnlyRoleRunner(config, CARD_WRITER_ROLE) });
   const changed = changedFiles(before, treeSnapshot(projectDir));
   if (changed.length) throw new Error(`the card-writer changed the tree while it ran, so nothing is created: ${changed.join(", ")}`);
   return actOn(answer, flags, addCard);

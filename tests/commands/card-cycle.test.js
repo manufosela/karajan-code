@@ -31,13 +31,13 @@ vi.mock("../../src/commands/rag.js", () => ({ ragQueryCommand: vi.fn(async () =>
 vi.mock("../../src/hu/take-card.js", async (orig) => ({ ...(await orig()), takeCard: vi.fn() }));
 vi.mock("../../src/utils/agent-detect.js", async (orig) => ({ ...(await orig()), detectHostAgent: () => "claude", detectAvailableAgents: async () => ["claude", "codex", "gemini"].map((name) => ({ name, available: true })) }));
 
-const [{ createAgent }, { testAuthorCommand }, { codeCommand }, { reviewGateCommand, solomonCommand }, { huCommand }] = await Promise.all([
+const [{ createAgent }, { testAuthorCommand }, { codeCommand }, { reviewGateCommand, solomonCommand }, { commitCommand }, { huCommand }] = await Promise.all([
   import("../../src/agents/index.js"), import("../../src/commands/test-author.js"),
-  import("../../src/commands/code.js"), import("../../src/commands/review-gate.js"), import("../../src/commands/hu.js"),
+  import("../../src/commands/code.js"), import("../../src/commands/review-gate.js"), import("../../src/commands/commit.js"), import("../../src/commands/hu.js"),
 ]);
 
 const [CARD_ID, BRANCH, TEST, SRC, OTHER, EXISTING] = ["HU-5923", "feat/HU-5923-card-cycle", "tests/feature.test.js", "src/feature.js", "src/other.js", "tests/existing.test.js"];
-const TEST_V1 = "import { expect, it } from 'vitest';\nit('MARKER_RED_V1', () => { expect(false).toBe(true); });\n";
+const TEST_V1 = "import { expect, it } from 'vitest';\nimport { MARKER_VAL } from '../src/feature.js';\nit('MARKER_RED_V1', () => { expect(MARKER_VAL).not.toBe('BASE'); });\n";
 const TEST_V2 = "import { expect, it } from 'vitest';\nit('MARKER_RED_V2', () => { expect(false).toBe(true); });\n";
 const EXISTING_TEST = "import { expect, it } from 'vitest';\nit('MARKER_KEEP', () => { expect(1).toBe(1); expect(2).toBe(2); });\n";
 const ISSUE = (id, description, file = SRC) => ({ id, severity: "high", category: "correctness", file, line: 1, description, suggested_fix: "fix it" });
@@ -81,6 +81,7 @@ const runTest = (flags = {}, launch = mkLaunch(), body = TEST_V1, res) => testAu
 const runCode = (flags = {}, launch = mkLaunch()) => codeCommand({ task: null, config: cfg(), logger, flags: { card: CARD_ID, cycle: true, ...flags }, deps: { launch } });
 const runReview = (launch = mkLaunch(), verdict = null) => { if (verdict) reviewMock.mockImplementationOnce(reviewReturning(verdict)); return reviewGateCommand({ config: cfg(), logger, flags: { staged: true, cycle: true }, deps: { launch } }); };
 const runSolomon = (launch = mkLaunch(), reply = null) => { if (reply) solomonReply = async () => ({ ok: true, output: JSON.stringify(reply) }); return solomonCommand({ config: cfg(), logger, flags: { cycle: true }, deps: { launch } }); };
+const runCommit = (launch = mkLaunch()) => commitCommand({ config: cfg(), flags: { card: CARD_ID, cycle: true }, deps: { launch, runRole: async () => ({ output: JSON.stringify({ header: "feat: MARKER_CYCLE_COMMIT", body: "" }), provider: "claude", model: "claude-sonnet-4-6" }) } });
 const readEvents = () => huCommand({ config: cfg(), action: "events", flags: { card: CARD_ID, json: true } }).then((events) => ({ ok: true, events, text: JSON.stringify(events) }), (e) => ({ ok: false, events: [], text: e.message }));
 const safeFollow = () => huCommand({ config: cfg(), action: "events", flags: { card: CARD_ID, follow: true } }).then((value) => ({ ok: true, value }), (err) => ({ ok: false, error: err.message }));
 const waitForLine = async (pred, ms = 500) => { for (const end = Date.now() + ms; Date.now() < end && !printed.some(pred);) await new Promise((r) => setTimeout(r, 15)); };
@@ -99,6 +100,8 @@ beforeEach(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   git("init", "-q", "-b", "main");
+  git("config", "user.name", "MARKER_TESTER");
+  git("config", "user.email", "tester@example.com");
   put(".gitignore", ".karajan/\n");
   put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } }));
   put(SRC, "export const MARKER_VAL = 'BASE';\n");
@@ -317,7 +320,7 @@ describe("AC5: card hop events and kj hu events --card <id> --follow", () => {
     const hasCycle = (name) => Boolean(program.commands.find((c) => c.name() === name)?.options.some((o) => o.long === "--cycle"));
     expect(huEvents).toBeDefined();
     expect(huEvents?.options.map((o) => o.long)).toEqual(expect.arrayContaining(["--card", "--follow"]));
-    expect(["test", "code", "review", "solomon"].map(hasCycle)).toEqual([true, true, true, true]);
+    expect(["test", "code", "review", "solomon", "commit"].map(hasCycle)).toEqual([true, true, true, true, true]);
   });
 
   it("writes each hop (command, agent, model, outcome, next) and streams them live with --follow until done", async () => {
@@ -328,6 +331,7 @@ describe("AC5: card hop events and kj hu events --card <id> --follow", () => {
     const afterFirstHop = printed.join("\n");
     await runCode({}, launch);
     await runReview(launch);
+    await runCommit(launch);
     const finished = await following;
     const allOut = printed.join("\n");
     const ev = await readEvents();
@@ -339,10 +343,11 @@ describe("AC5: card hop events and kj hu events --card <id> --follow", () => {
     expect(ev.ok).toBe(true);
     expect(ev.events[0]).toMatchObject({ start: true, command: expect.stringContaining("kj test"), agent: "gemini", model: "gemini-3-pro" });
     expect(ev.events.filter((e) => e.start)).toHaveLength(1);
-    expect(hops.length).toBeGreaterThanOrEqual(3);
+    expect(hops.length).toBeGreaterThanOrEqual(4);
     expect(hops[0]).toMatchObject({ command: expect.stringContaining("kj test"), agent: "gemini", model: "gemini-3-pro", outcome: expect.any(String), next: expect.stringContaining("kj code") });
     expect(hops[1]).toMatchObject({ command: expect.stringContaining("kj code"), agent: "claude", model: "claude-sonnet-4-6", outcome: expect.any(String), next: expect.stringContaining("kj review") });
-    expect(hops[2]).toMatchObject({ command: expect.stringContaining("kj review"), agent: "codex", model: "gpt-5.3-codex", outcome: expect.any(String), next: expect.stringMatching(/\bcommit\b/i) });
+    expect(hops[2]).toMatchObject({ command: expect.stringContaining("kj review"), agent: "codex", model: "gpt-5.3-codex", outcome: expect.any(String), next: `kj commit --card ${CARD_ID} --cycle` });
+    expect(hops[3]).toMatchObject({ command: `kj commit --card ${CARD_ID} --cycle`, agent: "claude", model: "claude-sonnet-4-6", outcome: expect.stringMatching(/^committed [0-9a-f]+/), stop: "done" });
   });
 
   it("ends --follow printing human with recommendation on a human stop", async () => {
@@ -381,6 +386,7 @@ describe("AC6: host launches only the first command, never writing task files or
       chain.push(cmd);
       if (/^kj code\b/.test(cmd)) await runCode({ retry: cmd.includes("--retry"), brief: cmd.includes("--brief") }, launch);
       else if (/^kj review\b/.test(cmd)) await runReview(launch);
+      else if (/^kj commit\b/.test(cmd)) await runCommit(launch);
       return { ok: true };
     });
     await runTest({}, launch);
@@ -390,7 +396,7 @@ describe("AC6: host launches only the first command, never writing task files or
     expect(chain[1]).toContain("kj review --staged");
     expect(chain[2]).toMatch(new RegExp(`kj code\\b.*--card ${CARD_ID}.*--retry`));
     expect(chain[3]).toContain("kj review --staged");
-    expect(chain[4]).toMatch(/\bcommit\b/i);
+    expect(chain[4]).toBe(`kj commit --card ${CARD_ID} --cycle`);
     expect(chain.every((c) => !c.includes("--task-file") && !c.includes("--position"))).toBe(true);
     expect(ev.ok).toBe(true);
     expect(ev.text).toContain("done");

@@ -10,8 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **`kj hu add --from <file>` has the card-writer role write the card** from a person's request: title, story, criteria, tier and a Fibonacci estimate, split above 13. It reads the RAG, ADRs, rules and board, and asks questions or names a duplicate instead of creating a card (#5935).
 - **The tester can delete the tests of code a card retires**: `kj test --retire <file>`, on a first run or with `--retry`, names them, and the tester may delete those and no other. In a card cycle, the tests the coder asks to change count as named (#6029).
+- **`kj commit --card <id>` commits an approved diff itself**: the commiter role writes the message from the card and the diff in the project's convention, commitlint checks it, and only the staged files go in. A hook that changes the reviewed diff makes kj take the commit back (#5936).
 
 ### Changed
+- **The card cycle now ends with the commit made**, not with the diff staged: after an approval it runs `kj commit --cycle`, then the card's tests, and `kj next` names `kj commit` at that step (#5936).
 - **`kj init` gives every role an agent and a backup**: it shows the whole panel in one question, saves what it shows, and refuses a role left without a backup. With one agent installed it warns that the same AI writes and reviews, and goes on (#5945).
 - **A declared backup that repeats another agent of the step now runs**, only when no independent one is left. Before, it was skipped. The verdict, the ruling or the tests it gives are marked as `same AI`, also on the pull request (#5945).
 
