@@ -14,12 +14,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { readLaneSentinelState } from "../harden/sentinel-lane-state.js";
 import { resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { readBoardConfig } from "../hu/board-config.js";
 import { boardKey } from "../hu/board-key.js";
 import { readCache } from "../hu/team-board-cache.js";
 import { listPlans, loadPlan } from "../plan/plan-store.js";
+// HU-6107: a function-only cycle (the CLI ledger uses isLane), nothing runs at import time.
+import { readRagState } from "./rag-cli-ledger.js";
 
 const CARD_ID = /^[\w-]+$/;
 const CLOSED = new Set(["done", "failed", "skipped"]);
@@ -104,7 +105,7 @@ export function startCardQueries(projectDir, cardId, { now = Date.now() } = {}) 
 function askedSinceStart(root, cardId, until) {
   const active = readActiveCard(root);
   if (active?.card !== cardId) return { rag_queries: [], rag_hits: [] };
-  const sessions = Object.values(readLaneSentinelState(root)?.sessions ?? {});
+  const sessions = Object.values(readRagState(root)?.sessions ?? {});
   const asked = sessions.flatMap((s) => listOf(s?.rag_queries)).filter((q) => q?.ts >= active.since && q.ts < until);
   return { rag_queries: asked, rag_hits: asked.flatMap((q) => listOf(q?.hits)) };
 }

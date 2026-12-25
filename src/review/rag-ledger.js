@@ -13,10 +13,10 @@
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { readLaneSentinelState } from "../harden/sentinel-lane-state.js";
 import { resolveSentinelRoot, verifySentinelScripts } from "../harden/sentinel-hooks.js";
 // HU-6054: one way only, so no import cycle: the card ledger never imports this module.
 import { isLane, joinSessions, readCardQueries } from "./rag-card-ledger.js";
+import { readRagState } from "./rag-cli-ledger.js";
 
 /**
  * @param {string} projectDir
@@ -48,7 +48,7 @@ function readLiveLedger(projectDir) {
   // HU-5920: never installed is told apart from tampered, so the reason names kj sentinel install.
   const base = { root, harness, verified: harness && check.ok === true, notInstalled: check.notInstalled === true, mismatched: check.mismatched || [], drift: check.drift || [], queries: [], hits: [] };
   // HU-3474: in a lane the state may live in the main tree; only this lane's sessions count.
-  const state = readLaneSentinelState(root);
+  const state = readRagState(root);
   if (!state) {
     return { ...base, available: false, reason: harness ? "no session activity recorded by the Sentinel yet" : "no Sentinel harness in this tree (kj sentinel install installs it)" };
   }
