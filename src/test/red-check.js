@@ -204,13 +204,13 @@ function judgeNode({ name, assertionResults: tests = [] }, runner) {
 }
 /** How each runner words a relative import it cannot resolve: [specifier, importer]. */
 const MISSING_MODULE = {
-  vitest: /^Cannot find module '(\.{1,2}\/[^']+)' imported from (.+)(?=\n|$)/,
-  jest: /^\s*● Test suite failed to run\s+Cannot find module '(\.{1,2}\/[^']+)' from '(.+)'(?=\n|$)/,
+  vitest: /^Cannot find module '(?<specifier>\.{1,2}\/[^']+)' imported from (?<quote>'?)(?<importer>.+?)\k<quote>(?=\n|$)/, // HU-6122: vitest 3 quotes the importer, vitest 4 does not
+  jest: /^\s*● Test suite failed to run\s+Cannot find module '(?<specifier>\.{1,2}\/[^']+)' from '(?<importer>.+)'(?=\n|$)/,
 };
 /** HU-5571: the project path of a module the test file itself imports by a relative path and that is not on disk yet (the card creates it), else null.
  * HU-5620: `root` resolves the run's paths, `boundary` is the project the module must be in: a workspace package's test may import a sibling package's. */
 function missingModule({ name, message }, root, boundary, pattern) {
-  const [, specifier, importer] = pattern.exec(String(message)) ?? [];
+  const { specifier, importer } = pattern.exec(String(message))?.groups ?? {};
   if (!specifier || resolve(root, importer) !== resolve(root, name)) return null;
   const target = resolve(root, dirname(importer), specifier);
   const path = relative(boundary, target);

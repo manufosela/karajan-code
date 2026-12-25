@@ -17,7 +17,7 @@ import { parseReviewVerdict } from "./parser.js";
 import { detectAvailableAgents, detectHostAgent } from "../utils/agent-detect.js";
 import { accountLabel } from "../utils/agent-home.js";
 import { saveVerdict, diffHash } from "./verdict-store.js";
-import { summarizeGeneratedFiles } from "./prompt-diff.js";
+import { keptMarkedFiles, summarizeGeneratedFiles } from "./prompt-diff.js";
 import { diffFacts, formatDiffFacts } from "./diff-facts.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -164,6 +164,8 @@ export async function runOneShotReview({
       task: task || "Review the following diff for correctness, security and maintainability.",
       diff: text, reviewRules: rules, mode: "standard", provider: who, projectDir, roleSkillBlock: skills,
       factsBlock: factsBlockFor(facts, batch),
+      // HU-6113: the marked data this prompt keeps whole is named, so its wording is not judged.
+      capturedFiles: keptMarkedFiles(text, generated),
     }) + note;
     // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.
     const account = accountLabel(who, { env });
