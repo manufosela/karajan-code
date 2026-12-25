@@ -1,0 +1,128 @@
+// HU-6122: a kj test or kj test --retry that records nothing leaves the tree as it found it. stateOf photographs the tree just
+// before the tester runs; on a refusal, or a throw, each path changed since is copied, as the tester left it, under
+// .karajan/harness/refused-tests/<card id>/, then put back, never through a link. A tester that moved HEAD or changed the
+// index is left alone: undoing a commit or a staged change is not kj's call.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { treeChanges } from "../usage/tree-lines.js";
+
+const git = (dir, args, env = process.env) => execFileSync("git", args, { cwd: dir, env, maxBuffer: Infinity, stdio: "pipe" }); // a git that fails throws
+function lstatOf(file) { // the entry at file, a link never followed; no entry either when one of its directories is now a file (ENOTDIR)
+  try {
+    return fs.lstatSync(file, { throwIfNoEntry: false });
+  } catch (err) {
+    if (err.code === "ENOTDIR") {
+      return undefined;
+    }
+    throw err;
+  }
+}
+function throughLink(root, rel) { // whether a directory on the way from root to rel is a link or a file: kj never reads, writes nor deletes through one
+  const dirs = rel.split("/").slice(0, -1);
+  return dirs.some((_, i) => {
+    const st = lstatOf(join(root, ...dirs.slice(0, i + 1)));
+    return st !== undefined && !st.isDirectory();
+  });
+}
+// what a path behind a link reads as: nothing to copy nor to put back (falsy, as null is), yet never equal to a real entry, so a path that went behind a link, or came out from behind one, counts as changed
+const BEHIND_LINK = false;
+function onDisk(root, rel) { // rel as it is under root, never read through a link: a link's target, a file's bytes and mode, a directory, null when there is none, BEHIND_LINK when a directory on its way is a link or a file
+  if (throughLink(root, rel)) return BEHIND_LINK;
+  const file = join(root, rel);
+  const st = lstatOf(file);
+  if (!st) return null;
+  if (st.isSymbolicLink()) return { link: fs.readlinkSync(file) };
+  return st.isFile() ? { data: fs.readFileSync(file), mode: st.mode & 0o7777 } : { dir: true };
+}
+// HEAD's commit and branch, and the index by what it stages (each path's mode, object and stage, the whole repository's), never
+// by its bytes: kj's own git diff refreshes their stat data, and a refused run's index is read after kj's red check (HU-6122)
+const headAndIndex = (dir) => ({ head: git(dir, ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]).toString().trim(), index: git(dir, ["ls-files", "--stage", "-z", "--", ":/"]).toString() });
+/** HU-5672: the tree as an attempt finds it: each path that differs from base as it is on disk, then HEAD and the index. */
+export function stateOf(dir, base) {
+  const files = new Map(treeChanges(dir, base).map((c) => [c.path, onDisk(dir, c.path)]));
+  return { files, ...headAndIndex(dir) };
+}
+const movedFrom = (dir, before) => { const { head, index } = headAndIndex(dir); return [...(head === before.head ? [] : ["HEAD"]), ...(index === before.index ? [] : ["the index"])]; };
+const pathsFrom = (dir, base, before) => [...new Set(before.files.keys()).union(new Set(treeChanges(dir, base).map((c) => c.path)))].filter((p) => !isDeepStrictEqual(onDisk(dir, p), before.files.get(p))).toSorted();
+/** HU-5672: what an attempt changed: HEAD, the index, and each path that differs from base, before or after it, not on disk as it was (type, bytes, mode or link target). */
+export const changedFrom = (dir, base, before) => [...movedFrom(dir, before), ...pathsFrom(dir, base, before)];
+
+/** HU-6122: after a run that recorded nothing, the tree as `found` ({ base, ...stateOf }) had it, said in one warning naming the copy of what the tester left; a failure here is warned, never thrown over the refusal's own error. */
+export function putBackRefused({ projectDir, found, cardId, logger }) {
+  try {
+    const moved = movedFrom(projectDir, found);
+    if (moved.length) return logger.warn(`${cardId}: kj puts nothing back, as the tester changed ${moved.join(" and ")}: the tree stays as the tester left it.`);
+    const changed = pathsFrom(projectDir, found.base, found);
+    if (!changed.length) return;
+    const folder = `.karajan/harness/refused-tests/${cardId}`;
+    const left = putBack(projectDir, found, changed, folder);
+    const why = left.length ? `; left as the tester left them, as kj cannot put them back safely: ${left.join(", ")}` : "";
+    logger.warn(`${cardId}: kj recorded nothing, so it put the tree back as the run found it; what the tester left is kept in ${folder}${why}.`);
+  } catch (err) {
+    logger.warn(`${cardId}: kj could not put the tree back after the refusal: ${err.message}`);
+  }
+}
+function putBack(dir, found, paths, folder) { // every copy first, then each path as found had it, else as base has it, else gone; returns the paths left, with why
+  if (!/^\.karajan\/harness\/refused-tests\/[\w-]+$/.test(folder)) throw new Error(`not a card id kj can name a folder after: ${folder}`); // the folder is removed whole: never one a card id could take out of kj's state
+  if (throughLink(dir, folder)) throw new Error(`${folder} is behind a link, so kj keeps no copy and puts nothing back`);
+  fs.rmSync(join(dir, folder), { recursive: true, force: true }); // the previous refused run's copy goes, a link in it never followed
+  fs.mkdirSync(join(dir, folder), { recursive: true });
+  const left = [];
+  const kept = paths.filter((p) => tried(left, p, () => keep(dir, p, folder))); // a path whose copy failed is never put back
+  const back = (p) => restore(dir, p, found.files.has(p) ? found.files.get(p) : fromBase(dir, found.base, p));
+  const again = kept.filter((p) => !tried([], p, () => back(p))); // a folder in a path's way is empty once the paths in it are put back
+  for (const p of again) tried(left, p, () => back(p));
+  return left;
+}
+function tried(left, path, step) { // true when step did it; else the path is left, named with why
+  try {
+    if (step()) return true;
+    left.push(`${path} (behind a link)`);
+  } catch (err) {
+    left.push(`${path} (${err.code ?? err.message})`);
+  }
+  return false;
+}
+function keep(dir, p, folder) { // what the tester left at p, under folder: a file with its mode, a link as a link; a directory's files are paths of their own
+  const left = onDisk(dir, p); // behind a link the tester made: nothing of the project's to copy; the link is a path of its own
+  if (!left || left.dir) return true;
+  const copy = `${folder}/${p}`;
+  if (throughLink(dir, copy)) return false;
+  fs.mkdirSync(dirname(join(dir, copy)), { recursive: true });
+  create(join(dir, copy), left);
+  return true;
+}
+function restore(dir, p, target) { // p as target has it, never through a link: what is there goes (a directory only when empty), then target comes; a target behind a link is none, its link a path of its own
+  const now = onDisk(dir, p);
+  if (now === BEHIND_LINK) return false;
+  if (isDeepStrictEqual(now, target)) return true;
+  const file = join(dir, p);
+  const st = lstatOf(file);
+  if (st?.isDirectory()) fs.rmdirSync(file);
+  else if (st) fs.unlinkSync(file);
+  if (!target) return true;
+  fs.mkdirSync(dirname(file), { recursive: true });
+  create(file, target);
+  return true;
+}
+function create(file, entry) { // a new entry where there is none: a link, a directory, or a file opened exclusively (never through a link) with its exact mode or, from base, git checkout's under the umask
+  if (entry.link !== undefined) return fs.symlinkSync(entry.link, file);
+  if (entry.dir) return fs.mkdirSync(file);
+  const fd = fs.openSync(file, "wx", entry.mode);
+  try {
+    fs.writeFileSync(fd, entry.data);
+    if (!entry.checkout) fs.fchmodSync(fd, entry.mode);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+function fromBase(dir, base, p) { // p as base has it, or null when base has none: a link, a directory (a tree or a submodule), or a file as git checkout writes it (its filters applied, its mode under the umask)
+  const entry = git(dir, ["ls-tree", "-z", base, "--", p], { ...process.env, GIT_LITERAL_PATHSPECS: "1" }).toString().split("\0")[0]; // the path relative to dir, never a pattern
+  if (!entry) return null;
+  const [mode, type, object] = entry.slice(0, entry.indexOf("\t")).split(" ");
+  if (type !== "blob") return { dir: true };
+  if (mode === "120000") return { link: git(dir, ["cat-file", "blob", object]).toString() };
+  return { data: git(dir, ["cat-file", "--filters", `${base}:./${p}`]), mode: mode === "100755" ? 0o777 : 0o666, checkout: true }; // ./: the path read from dir, as mustFail reads it
+}
