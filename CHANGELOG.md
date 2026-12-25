@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A role that only answers on claude (commiter, card-writer, pr-writer or a review) no longer locks the host out of its lane**: it ran without its role in `KJ_POLICY_ROLE`, so the Sentinel took it for another live session of the lane (#6115).
 - **The Chrome DevTools MCP server is pinned to one version** (1.17.0) in the repo's MCP configs and in `scripts/install.js`, which ran whatever npm had as `latest`. An install that already has the server keeps its own entry (#6095, thanks to @rivendale).
 - **The post-merge hook no longer ends early** when the indexer of an earlier merge frees its lock while the hook looks at it: the repo's own post-merge was skipped. It changes the template, so run `kj harden` in each repo (#6083).
+- **A `claude-*` model declared for agy now reaches it** instead of being dropped as another family. Cross review compares the family of the model each agent runs, so a claude reviewer no longer counts as cross for a claude host or for an agy coder on a claude model. With no model declared, agy counts as Gemini, as before (#6104).
 
 ## [5.60.0] - 2026-12-24
 

@@ -12,7 +12,7 @@
 // Non-secret locator and identity vars (HU-5194): the project's own tests, git and
 // the Sentinel hooks (which run kj) need them. Directories, names and flags only,
 // never a credential.
-import { agentFamily } from "../config/role-resolver.js";
+import { isMultiProviderHost } from "../config/role-resolver.js";
 
 export const LOCATOR_VARS = [
   // kj and gh locations (a config DIRECTORY, never GH_TOKEN/GITHUB_TOKEN).
@@ -81,7 +81,7 @@ export const AGENT_EXTRAS = {
 
 /** Case-insensitive provider prefixes the given agent may receive. */
 export function providerPrefixesFor(agent) {
-  const multi = agent && agentFamily(agent) === null ? MULTI_PROVIDER_PREFIXES : [];
+  const multi = agent && isMultiProviderHost(agent) ? MULTI_PROVIDER_PREFIXES : [];
   return [...PROVIDER_PREFIXES, ...multi, ...(AGENT_EXTRAS[agent] || [])].map((p) => p.toUpperCase());
 }
 

@@ -6,11 +6,11 @@
  * leaves the review as it was, every finding unverified, and says why.
  */
 import { createAgent } from "../agents/index.js";
-import { agentFamily, modelFamily } from "../config/role-resolver.js";
+import { effectiveFamily } from "../config/role-resolver.js";
 import { applyVerification, buildVerifierPrompt } from "./finding-verifier.js";
 
-/** The model names the family when it is recognised; otherwise the CLI does; null when neither says. */
-export const familyOf = (provider, model = null) => (model && modelFamily(model)) || agentFamily(provider);
+/** HU-6104: the family of the model that runs, the rule kj review applies to cross review; null when unknown. */
+export const familyOf = effectiveFamily;
 
 /** The verdicts in the verifier's answer: the JSON array, even wrapped in prose or a fence; else none. */
 export function parseVerdicts(text) {

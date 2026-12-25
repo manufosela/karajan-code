@@ -36,29 +36,32 @@ import { batchDiff, MAX_REVIEW_BATCHES } from "./diff-batches.js";
 const CROSS_ORDER = ["codex", "claude", "agy", "opencode", "aider"];
 
 // HU-4990: whose work is under review: the host's and the panel coder's (kj code).
-const authorsOf = (config, hostAgent) => [hostAgent, resolveRole(config, "coder").provider].filter(Boolean);
+const panelOf = (config, hostAgent) => {
+  const { provider: coder, model: coderModel } = resolveRole(config, "coder");
+  return { hostAgent, coder, coderModel };
+};
 
 /**
- * Pick a reviewer that is NOT the host agent nor the panel coder.
+ * Pick a reviewer that is NOT the host agent nor the panel coder, nor runs a model of their family.
  * @returns {Promise<string|null>} provider name, or null if none exists.
  */
 export async function pickCrossReviewer({ config, hostAgent, logger, detectAgents = detectAvailableAgents }) {
-  const configured = resolveRole(config, "reviewer").provider;
-  const authors = authorsOf(config, hostAgent);
-  if (configured && !authors.includes(configured)) return configured;
+  const { provider: configured, model } = resolveRole(config, "reviewer");
+  const panel = panelOf(config, hostAgent);
+  const author = configured ? authorOf(configured, { ...panel, model }) : null;
+  if (configured && !author) return configured;
   // HU-5945 (ADR 0090): one agent for every role is allowed; the verdict is marked, not substituted.
   if (configured && config?.panel?.single_agent === true) {
-    logger?.warn?.(`⚠ single-agent panel: reviewer ${configured} is also the ${configured === hostAgent ? "host" : "panel coder"}; its verdict is marked as the same AI`);
+    logger?.warn?.(`⚠ single-agent panel: reviewer ${configured} is also the ${author}; its verdict is marked as the same AI`);
     return configured;
   }
 
   const agents = await detectAgents();
   const candidates = agents
-    .filter((a) => a.available && !authors.includes(a.name))
+    .filter((a) => a.available && !authorOf(a.name, panel))
     .map((a) => a.name);
   const picked = CROSS_ORDER.find((name) => candidates.includes(name)) || candidates[0] || null;
   if (configured && picked) {
-    const author = configured === hostAgent ? "host" : "panel coder";
     logger?.warn?.(`⚠ reviewer ${configured} is also the ${author}: kj uses ${picked} so no agent reviews its own work`);
   }
   return picked;
@@ -90,7 +93,8 @@ const onlyUnanchored = (split) => split.blocking.length === 0 && split.unanchore
 // HU-5674: nor is a configured backup (`tried`): each one is out of quota by the time the candidates are asked.
 async function quotaFailover({ reviewer, declared = reviewer, tried = [], hostAgent, config, logger, candidateStatusFn, attempt }) {
   const statuses = await candidateStatusFn();
-  const authors = authorsOf(config, hostAgent);
+  const panel = panelOf(config, hostAgent);
+  const authors = statuses.map((s) => s.name).filter((name) => authorOf(name, panel));
   const fallback = pickQuotaFallback(statuses, { exclude: [reviewer, declared, ...tried, ...authors].filter(Boolean) });
   if (!fallback) {
     throw new Error(
@@ -173,9 +177,13 @@ export async function runOneShotReview({
 
   // HU-5674: roles.reviewer.fallback over the whole review. Who answered is kept as its link (provider, model and
   // place in the chain): out of quota, it hands over to the links after its own, the declared reviewer to the first.
-  const coder = resolveRole(config, "coder").provider;
-  const declaredSameAi = reviewerOverride ? null : sameAiMark(reviewer, authorOf(reviewer, { hostAgent, coder }));
-  const chain = reviewerChain(config, { reviewer, hostAgent, coder, logger, declaredSameAi });
+  // HU-6104: a substitute never runs the declared reviewer's model pin, which may be of an author's family.
+  const declared = resolveRole(config, "reviewer").provider;
+  const reviewConfig = !reviewerOverride && declared && reviewer !== declared ? withoutModelPin(config) : config;
+  const panel = panelOf(config, hostAgent);
+  const { model } = resolveRole(reviewConfig, "reviewer");
+  const declaredSameAi = reviewerOverride ? null : sameAiMark(reviewer, authorOf(reviewer, { ...panel, model }));
+  const chain = reviewerChain(reviewConfig, { reviewer, ...panel, logger, declaredSameAi });
 
   // HU-4837: every question to the reviewer, the one asked again included, fails over the same
   // way on exhausted quota, and its verdict names the reviewer that actually answered it.

@@ -23,10 +23,9 @@
  * Only returns false when the model clearly belongs to a DIFFERENT family.
  * Returns true if we can't determine or if the model is ambiguous.
  *
- * KJC-BUG-0144: exported and family-based — an agent may serve another
- * family's models (agy is Google's Antigravity, gemini family), and the
- * same check now guards BaseAgent.getRoleModel so per-role defaults
- * (e.g. start's haiku) never reach a provider from another family.
+ * KJC-BUG-0144: exported and family-based, the same check guards
+ * BaseAgent.getRoleModel so per-role defaults (e.g. start's haiku) never
+ * reach a provider from another family.
  */
 const AGENT_MODEL_SIGNATURES = {
   claude: ["claude", "sonnet", "opus", "haiku"],
@@ -35,9 +34,14 @@ const AGENT_MODEL_SIGNATURES = {
 };
 
 // Single-family CLIs: they only serve their own vendor's models. Agents NOT
-// in this map (aider, opencode, copilot, kimi...) are multi-model hosts —
+// in this map (agy, aider, opencode, copilot, kimi...) are multi-model hosts —
 // they route to arbitrary models, so any model name is allowed there.
-const AGENT_FAMILY = { claude: "claude", codex: "codex", gemini: "gemini", agy: "gemini" };
+const AGENT_FAMILY = { claude: "claude", codex: "codex", gemini: "gemini" };
+
+// HU-6104: agy serves Gemini and Claude models; with none declared it runs its own default, a Gemini one.
+const DEFAULT_MODEL_FAMILY = { agy: "gemini" };
+// Aliases of the claude CLI (e.g. roles.start's default), no model id of agy.
+const BARE_CLAUDE_ALIAS = /^(haiku|sonnet|opus)$/i;
 
 export function modelFamily(model) {
   const lower = model.toLowerCase();
@@ -50,8 +54,16 @@ export function modelFamily(model) {
 /** KJC-TSK-1195: the vendor family of a single-family CLI; null for multi-model hosts. */
 export const agentFamily = (agent) => AGENT_FAMILY[agent] ?? null;
 
+/** HU-6104: a host its users point at their own providers; agy is multi-model only within its own account. */
+export const isMultiProviderHost = (agent) => !agentFamily(agent) && !DEFAULT_MODEL_FAMILY[agent];
+
+/** HU-6104: the family of the model that runs: the single-family CLI's, else the model's, else the host's default. */
+export const effectiveFamily = (agent, model = null) =>
+  agentFamily(agent) ?? (model ? modelFamily(model) : null) ?? DEFAULT_MODEL_FAMILY[agent] ?? null;
+
 export function isModelCompatible(agent, model) {
   if (!model || !agent) return true;
+  if (agent === "agy" && BARE_CLAUDE_ALIAS.test(model)) return false;
   const agentFamily = AGENT_FAMILY[agent];
   if (!agentFamily) return true; // multi-model host — bring your own model
   const family = modelFamily(model);
@@ -87,17 +99,16 @@ function resolveProvider(roleConfig, role, roles, legacyCoder, legacyReviewer) {
 
 /**
  * "gemini/pro" → "pro" when the role names no provider (the prefix is its provider).
- * An agent of one family (claude, codex, agy) always loses the prefix, whatever it
+ * A single-vendor CLI (claude, codex) and agy always lose the prefix, whatever it
  * is: "anthropic/claude-sonnet-5-5" on claude is "claude-sonnet-5-5". The whole name
- * is right only for an agent that runs models of several vendors (agentFamily is
- * null: opencode, aider, copilot...): opencode with "google/gemini-2.5-pro" is one
- * model of opencode.
+ * is right only for a multi-provider host (isMultiProviderHost: opencode, aider,
+ * copilot...): opencode with "google/gemini-2.5-pro" is one model of opencode.
  */
 function stripOwnProviderPrefix(roleConfig) {
   const { model, provider } = roleConfig;
   if (!model.includes("/")) return model;
   const [prefix, ...rest] = model.split("/");
-  if (provider && agentFamily(String(provider)) === null
+  if (provider && isMultiProviderHost(String(provider))
     && prefix.toLowerCase() !== String(provider).toLowerCase()) return model;
   return rest.join("/");
 }
