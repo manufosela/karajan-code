@@ -4,17 +4,18 @@
  * A --task-file only reaches the coder as the agent's note, beside them.
  */
 import { runCommand } from "../utils/process.js";
+import { dataBlock } from "../hu/role-answer.js";
 import { NO_REJECTION, rejectedReview } from "./retry-findings.js";
+import { openThreads } from "./review-threads.js";
 
-const QUERY = "query($owner: String!, $name: String!, $number: Int!, $endCursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line comments(first: 1) { nodes { author { login } body url } } } } } } }";
-const JQ = ".data.repository.pullRequest.reviewThreads.nodes[] | {isResolved, isOutdated, path, line, author: .comments.nodes[0].author.login, body: .comments.nodes[0].body, url: .comments.nodes[0].url}";
 const NO_PR = /no pull requests found/i;
 
 const indent = (text) => String(text).split("\n").map((l) => `  ${l}`).join("\n");
 
+// HU-5937: each thread names its id, so that a dispute can name the thread it answers.
 function threadBlock(t) {
   const where = t.line == null ? t.path : `${t.path}:${t.line}`;
-  return `- ${where} (${t.author ?? "someone"}, ${t.url ?? "no link"})\n${indent(t.body ?? "")}`;
+  return `- thread ${t.id}: ${where} (${t.author ?? "someone"}, ${t.url ?? "no link"})\n${indent(t.body ?? "")}`;
 }
 
 /** The PR of the current branch, or null when it has none; a failed read throws. */
@@ -26,22 +27,14 @@ async function branchPr(projectDir, run) {
   throw new Error(reason || "gh pr view failed");
 }
 
-async function openThreads(projectDir, pr, run) {
-  const args = ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}", "-F", `number=${pr.number}`, "-f", `query=${QUERY}`, "--jq", JQ];
-  const res = await run("gh", args, { cwd: projectDir });
-  if (res.exitCode !== 0) throw new Error((res.stderr || res.stdout || "").trim() || "gh api graphql failed");
-  return (res.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l))
-    .filter((t) => t.isResolved === false && t.isOutdated === false && t.author !== pr.author?.login);
-}
-
 /** Unresolved findings of others on the PR as `{ section, count, error }`; a failed GitHub read is the `error`, never silence. */
 export async function prFindings({ projectDir, run = runCommand }) {
   try {
     const pr = await branchPr(projectDir, run);
-    const threads = pr ? await openThreads(projectDir, pr, run) : [];
+    const threads = pr ? await openThreads({ projectDir, pr: pr.number, author: pr.author?.login, run }) : [];
     if (threads.length === 0) return { section: null, count: 0, error: null };
-    const lead = ["## Unresolved findings on the PR", "Others left these on the pull request: answer each, as written:"];
-    return { section: [...lead, ...threads.map(threadBlock)].join("\n"), count: threads.length, error: null };
+    const findings = dataBlock("Unresolved findings on the PR", "pr-findings", threads.map(threadBlock).join("\n"), "what others left on the pull request");
+    return { section: `${findings}\nAnswer each of these findings, as written.`, count: threads.length, error: null };
   } catch (err) {
     return { section: null, count: 0, error: err.message };
   }
