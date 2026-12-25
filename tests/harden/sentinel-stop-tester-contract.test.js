@@ -20,10 +20,10 @@ let treeKjBin;
 
 const sha = (body) => createHash("sha256").update(body).digest("hex");
 
+// HU-6110: inside kj code the suite inherits the coder's card (KJ_CARD) and the mark that git's diff format is already pinned.
+const INHERITED = new Set(["CLAUDE_PROJECT_DIR", "KJ_POLICY_ROLE", "KJ_SENTINEL_OFF", "KJ_CARD", "KJ_GIT_DIFF_PINNED"]);
 const cleanEnv = (extra = {}) => {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_") && !["CLAUDE_PROJECT_DIR", "KJ_POLICY_ROLE", "KJ_SENTINEL_OFF"].includes(k)),
-  );
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_") && !INHERITED.has(k)));
   return { ...env, PATH: `${treeKjBin}${path.delimiter}${process.env.PATH ?? ""}`, ...extra };
 };
 
