@@ -19,7 +19,7 @@ const FAKE_GH = `#!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2), fxPath = process.env.KJ_TEST_GH_FIXTURE, fx = JSON.parse(readFileSync(fxPath, "utf8"));
-appendFileSync(process.env.KJ_TEST_GH_LOG, JSON.stringify({ args, ghToken: process.env.GH_TOKEN ?? null, ghRepo: process.env.GH_REPO ?? null, ghHost: process.env.GH_HOST ?? null }) + "\\n");
+appendFileSync(process.env.KJ_TEST_GH_LOG, JSON.stringify({ args, ghAuth: process.env.GH_TOKEN ?? null, ghRepo: process.env.GH_REPO ?? null, ghHost: process.env.GH_HOST ?? null }) + "\\n");
 const flag = (ns) => { for (let i = 0; i < args.length; i += 1) { if (ns.includes(args[i])) return args[i + 1] ?? null; const h = ns.find((n) => args[i].startsWith(n + "=")); if (h) return args[i].slice(h.length + 1); } return null; };
 const emit = (d) => { const e = flag(["--jq", "-q"]); const v = e ? e.replace(/^\\./, "").split(".").reduce((a, k) => a?.[k], d) : d; process.stdout.write((typeof v === "string" ? v : JSON.stringify(v)) + "\\n"); };
 const die = (m) => { process.stderr.write(m + "\\n"); process.exit(1); };
@@ -48,7 +48,7 @@ if (args[0] === "pr" && args[1] === "view") {
 }
 if (args[0] === "pr" && args[1] === "create") {
   const bf = flag(["--body-file"]), body = bf ? readFileSync(bf, "utf8") : flag(["--body"]), head = execFileSync("git", ["symbolic-ref", "--short", "HEAD"], { encoding: "utf8" }).trim(), base = flag(["--base"]) ?? "main", url = "https://github.com/" + targetRepo + "/pull/77";
-  fx.created = { args, base, title: flag(["--title"]), body, draft: args.includes("--draft"), ghToken: process.env.GH_TOKEN ?? null, repo: targetRepo };
+  fx.created = { args, base, title: flag(["--title"]), body, draft: args.includes("--draft"), ghAuth: process.env.GH_TOKEN ?? null, repo: targetRepo };
   fx.pr = { number: 77, state: "OPEN", url, baseRefName: base, headRefName: head }; save(); process.stdout.write(url + "\\n"); process.exit(0);
 }
 if (wrongRepo) die("not found");
@@ -218,7 +218,7 @@ describe("kj pr --card", () => {
     expect(gitIn(originDir, ["rev-parse", "refs/heads/feat/HU-42"]).trim()).toBe(head);
     expect(runRole).toHaveBeenCalledTimes(1);
     expect(runRole.mock.calls[0][0].prompt).toContain("MARKER_GH_TEMPLATE");
-    expect(fx.created).toMatchObject({ base: "main", title: "feat: MARKER_PR_TITLE", draft: true, ghToken: "MARKER_GH_AUTH_marker" });
+    expect(fx.created).toMatchObject({ base: "main", title: "feat: MARKER_PR_TITLE", draft: true, ghAuth: "MARKER_GH_AUTH_marker" });
     expect(fx.created.args).toEqual(expect.arrayContaining(["--base", "main", "--title", "feat: MARKER_PR_TITLE", "--body-file", "--draft"]));
     expect(fx.created.body.trimEnd().split("\n").at(-1)).toBe("HU-42");
     expect(fx.reviews.at(-1)?.body).toContain(`kj-review head=${head}`);

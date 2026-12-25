@@ -151,6 +151,11 @@ async function submodulesFlag(projectDir) {
   return `--recurse-submodules=${stdout.trim() === "check" ? "check" : "no"}`;
 }
 
+/** Only a credential shape can be declared: its finding carries the guard's own hint (never the matched value); personal data from the person's list cannot. */
+const declareAdvice = (blocks) => blocks.some((f) => String(f.masked).includes("non_secret_assignments"))
+  ? ". If a value is not a secret, rename it or declare it in guards.output.non_secret_assignments as NAME or path/to/file:NAME"
+  : "";
+
 /**
  * One SHA, privacy-checked from one base SHA and pushed to `refs/heads/<branch>` on origin, never forced nor without hooks, then its upstream:
  * `tip`, the commit whose verdicts the caller checked from `baseSha`, or the branch's own from origin's base fetched now (pushReviewedBranch
@@ -163,7 +168,7 @@ export async function pushBranch({ projectDir, branch, base, tip, baseSha }) {
   const blocks = await rangeBlocks(`${from}...${checked}`, { cwd: projectDir });
   if (blocks.length > 0) {
     const named = blocks.map((f) => `${f.source}:${f.line} [${f.type}]`).join(", ");
-    throw new Error(`push refused: the branch adds personal data or credentials at ${named}`);
+    throw new Error(`push refused: the branch adds personal data or credentials at ${named}${declareAdvice(blocks)}`);
   }
   const submodules = await submodulesFlag(projectDir);
   const now = (await branchTip(projectDir, branch)).sha;

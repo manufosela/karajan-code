@@ -294,6 +294,31 @@ describe("pushBranch", () => {
     expect(credErr.message).not.toContain(credValue);
     expect(gitIn(originDir, ["branch", "--list", "feat/demo"]).trim()).toBe("");
   });
+  it("tells how to rename or declare in guards.output.non_secret_assignments when a credential shape blocks push", async () => {
+    setupFeatureRepo();
+    const [varName, shapeVal] = [["cache", "Key"].join(""), ["MARKER", "NONSECRET", "123456"].join("_")];
+    commitIn(repoDir, "feat: cred shape", { "shape.js": `const ${varName} = "${shapeVal}";\n` });
+    const err = await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toContain("shape.js:1");
+    expect(err.message).toMatch(/hardcoded-key-assignment/i);
+    expect(err.message).toContain("guards.output.non_secret_assignments");
+    expect(err.message).toMatch(/not a secret.*rename|rename.*not a secret/i);
+    expect(err.message).not.toContain(shapeVal);
+  });
+  it("does not suggest guards.output.non_secret_assignments when personal data from the denylist blocks push", async () => {
+    setupFeatureRepo();
+    const privacyFile = join(root, "privacy.yml");
+    const personalVal = "MARKER_DENYLIST_VAL";
+    writeFileSync(privacyFile, `personal:\n  - "${personalVal}"\n`);
+    vi.stubEnv("KJ_PRIVACY_CONFIG", privacyFile);
+    commitIn(repoDir, "feat: denylist", { "personal.js": `const p = "${personalVal}";\n` });
+    const err = await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/denylist/i);
+    expect(err.message).not.toContain("non_secret_assignments");
+    expect(err.message).not.toContain(personalVal);
+  });
   it("pushes with -u origin <branch> and hooks enabled when clean", async () => {
     setupFeatureRepo();
     const head = commitIn(repoDir, "feat: clean", { "clean.js": "export const ok = true;\n" });

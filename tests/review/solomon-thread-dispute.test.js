@@ -71,7 +71,7 @@ describe("arbitrateThreadDispute", () => {
     expect(nested).not.toContain("MARKER_OUTSIDE"); expect(nested).toMatch(/not read.*not a regular file inside the project/i);
   });
   it("never normalizes .. past a symlink or missing directory even when the normalized target exists", async () => {
-    put("src/a.js", "export const secret = 'MARKER_DO_NOT_READ';\n");
+    put("src/a.js", "export const marked = 'MARKER_DO_NOT_READ';\n");
     fs.symlinkSync(path.join(dir, "src"), path.join(dir, "src", "linked"), "dir");
     for (const badPath of ["src/linked/../a.js", "src/missing/../a.js"]) {
       const prompts = []; await askThread({ path: badPath, line: 1, author: "codex", body: "MARKER_DOTDOT" }, { ruling: "approve", reasoning: "MARKER_OK" }, prompts);
