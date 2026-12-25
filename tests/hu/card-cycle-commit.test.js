@@ -266,4 +266,26 @@ describe("card-cycle commit step and post-commit routing (HU-5936)", () => {
     expect(green.cycle.stop).toBe("done");
     expect(readCardEvents(dir, CARD).at(-1)).toMatchObject({ command: `kj commit --card ${CARD} --cycle`, agent: "claude", model: "MARKER_MODEL2", outcome: "committed MARKER_SHA2", stop: "done" });
   });
+
+  it("allows three commits in one chain when the first two leave recorded tests failing and the third passes", async () => {
+    writeContract('import test from "node:test";\nimport assert from "node:assert/strict";\nimport { a } from "../src/a.js";\ntest("MARKER_THREE_DELIVERIES", () => { assert.equal(a, 3); });\n');
+    const expectedCode = `kj code --card ${CARD} --brief --cycle --base main`;
+    const d1 = await runStep("export const a = 1;\n");
+    const d2 = await runStep("export const a = 2;\n");
+    const d3 = await runStep("export const a = 3;\n");
+    const events = readCardEvents(dir, CARD);
+    expect(d1.ev).toMatchObject({ outcome: `committed ${d1.res.sha}`, next: expectedCode });
+    expect(d1.ev.stop).toBeUndefined();
+    expect(d1.launch).toHaveBeenCalledTimes(1);
+    expect(d1.launch.mock.calls[0][0].command).toBe(expectedCode);
+    expect(d2.ev).toMatchObject({ outcome: `committed ${d2.res.sha}`, next: expectedCode });
+    expect(d2.ev.stop).toBeUndefined();
+    expect(d2.launch).toHaveBeenCalledTimes(1);
+    expect(d2.launch.mock.calls[0][0].command).toBe(expectedCode);
+    expect(d3.ev).toMatchObject({ outcome: `committed ${d3.res.sha}`, stop: "done", next: "gh pr create --fill --base main" });
+    expect(d3.launch).not.toHaveBeenCalled();
+    expect(events.filter((e) => e.start)).toHaveLength(1);
+    expect(events.filter((e) => e.stop)).toHaveLength(1);
+    expect(process.exitCode).toBe(0);
+  });
 });
