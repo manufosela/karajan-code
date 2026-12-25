@@ -12,6 +12,9 @@ import { isGenerated } from "./loc-budget.js";
 import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 
 const HEADER = /^diff --git a\/(.+?) b\/(.+)$/;
+const sectionsOf = (diff) => String(diff).split(/(?=^diff --git )/m);
+const fileOf = (sec) => sec.split("\n", 1)[0].match(HEADER)?.[2];
+const summaryPrefix = (file) => `# ${file}: generated file, `;
 export const MAX_GENERATED_CHANGED_LINES = 200;
 // HU-5881: a section kept whole fits one reviewer prompt; a longer line would be left out
 // unreviewed. Bytes are never fewer than the characters the review batches count.
@@ -90,20 +93,35 @@ function lockfileExcerpt(lines, changed, room) {
  */
 export function summarizeGeneratedFiles(diff, extra = []) {
   const marked = new Set(extra);
-  const sections = String(diff).split(/(?=^diff --git )/m);
   let changed = false;
-  const out = sections.map((sec) => {
-    const file = sec.split("\n", 1)[0].match(HEADER)?.[2];
+  const out = sectionsOf(diff).map((sec) => {
+    const file = fileOf(sec);
     if (!file || !(isGenerated(file) || marked.has(file))) return sec;
     const lines = sec.split("\n");
     const added = lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
     const removed = lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
     if (smallEnough(sec, added + removed)) return sec;
     changed = true;
-    const summary = `diff --git a/${file} b/${file}\n# ${file}: generated file, +${added} -${removed} lines, contents left out of this prompt\n`;
+    const summary = `diff --git a/${file} b/${file}\n${summaryPrefix(file)}+${added} -${removed} lines, contents left out of this prompt\n`;
     // HU-5881's 100 KB line: a lockfile line longer than a prompt is minified, and 160 chars of it say nothing.
     const lineByLine = LOCKFILE.test(file) && lines.every((line) => line.length <= DIFF_CLIP_CHARS);
     return lineByLine ? summary + lockfileExcerpt(lines, added + removed, DIFF_CLIP_CHARS - summary.length) : summary;
   });
   return changed ? out.join("") : diff;
+}
+
+/**
+ * HU-6113: the files of `marked` whose section in `text` keeps its contents, not the one-line summary.
+ * @param {string} text the diff as one prompt shows it (after summarizeGeneratedFiles)
+ * @param {Iterable<string>} [marked] what the base branch marks generated
+ * @returns {string[]}
+ */
+export function keptMarkedFiles(text, marked = []) {
+  const wanted = new Set(marked);
+  const kept = new Set();
+  for (const sec of sectionsOf(text)) {
+    const file = fileOf(sec);
+    if (wanted.has(file) && !sec.split("\n", 2)[1]?.startsWith(summaryPrefix(file))) kept.add(file);
+  }
+  return [...kept];
 }
