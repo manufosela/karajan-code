@@ -328,7 +328,7 @@ describe("kj test --card", () => {
     put("app/target", "a file where the reports would go\n"); // committed with the project: not the directory the .gitignore ignores
     const d = mavenProject(["app/src/test/java/com/ex/TTest.java", "lib/src/test/java/com/ex/UTest.java", STEST]); d.runTestFiles.mockImplementation(reporting({ [REPORT]: surefire("STest", "") }));
     expect((await run(d)).error).toBe(`the tester's tests already pass, they encode nothing new: ${STEST} has no failing test`);
-    expect(logger.warn.mock.calls).toEqual([["The test reports in app/target/surefire-reports cannot be read: ENOTDIR."]]);
+    expect(logger.warn.mock.calls).toEqual([["The test reports in app/target/surefire-reports cannot be read: ENOTDIR."], ["HU-7: kj recorded nothing, so it put the tree back as the run found it; what the tester left is kept in .karajan/harness/refused-tests/HU-7."]]); // HU-6122: the refused run puts the tester's files back
   });
   const [DTEST, UTEST] = ["app/src/androidTest/java/com/ex/DTest.java", "app/src/test/java/com/ex/UTest.java"];
   const DEVICE_REASON = "no Android device or emulator is connected, so the instrumented tests did not run";

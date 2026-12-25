@@ -1,10 +1,9 @@
 // HU-5329: kj test --card: the tester (by default Solomon's agent, never the coder) writes the card's failing tests, kj records only those.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { createAgent } from "../agents/index.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
@@ -21,6 +20,7 @@ import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines, packageRunner, testHome } from "../test/red-check.js";
+import { changedFrom, putBackRefused, stateOf } from "../test/refused-run.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { followMergedContract } from "../test/merged-contract.js";
@@ -85,10 +85,11 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   startCardQueriesOrWarn(projectDir, card.huId, logger); // HU-6054: what is asked from here on is kept for the card
   await forgetCardsClosedOnBoard(projectDir, logger); // HU-6054
   const notebook = notebookContractSection({ projectDir, card, logger }); // HU-5705: read once, before the tester can touch the tree
-  let recorded = null; // the tester runs outside the sandbox (kj test *): from here on only a contract kj writes survives
+  let [recorded, found] = [null, null]; // the tester runs outside the sandbox (kj test *): from here on only a contract kj writes survives
   try {
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
+    found = { base, ...stateOf(projectDir, base) }; // HU-6122: the tree just before the tester runs, put back when the run records nothing
     const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, logger, deps: d, findings: prior?.findings, orchestratorNote: retireNote(first.text, retire), notebook, packages: guard.section, projectDir, base })))
       .finally(() => keepCardQueriesOrWarn(projectDir, card.huId, logger)); // HU-6054: whatever the run's result
     const { result, violation } = run;
@@ -104,7 +105,10 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     return { ...recorded, ...who };
-  } finally { if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); } // a failed retry keeps the contract it started from
+  } finally {
+    if (!recorded && !prior) fs.rmSync(contractFile(projectDir, card.huId), { force: true }); // a failed retry keeps the contract it started from
+    if (!recorded && found) putBackRefused({ projectDir, found, cardId: card.huId, logger }); // HU-6122: a refusal or a throw, whatever its reason
+  }
 }
 // HU-6029: a retired path is a test file (or a fixture under a test folder) the base commit has, inside the project; a folder is no file
 const unretirable = (projectDir, paths, cardId) => {
@@ -254,25 +258,6 @@ async function runTester({ config, flags, card, tester, logger, deps, findings, 
 const changedSince = (before, dir, base) => { const after = fingerprint(dir, base); return [...new Set(before.keys()).union(after)].filter((path) => before.get(path) !== after.get(path)).toSorted(); };
 const watching = async (dir, base, run) => { const before = fingerprint(dir, base); return [await run(), changedSince(before, dir, base)]; }; // what run returns, and the paths of dir it changed
 const fingerprint = (dir, base) => new Map(treeChanges(dir, base).map((c) => [c.path, c.status !== "D" && fs.statSync(join(dir, c.path)).isFile() ? sha256Of(join(dir, c.path)) : c.status])); // no file, no hash: a path gone ("D") or a directory, like a link in a node_modules mirror of the copy that no ignore rule covers
-const revParse = (dir, ...args) => execFileSync("git", ["rev-parse", ...args], { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim(); // scalar answers (a commit, a ref, a path), never a NUL-delimited list; a git that fails throws
-const lstatOf = (file) => { try { return fs.lstatSync(file, { throwIfNoEntry: false }); } catch (err) { if (err.code === "ENOTDIR") return undefined; throw err; } }; // no entry either when one of its directories is now a file (ENOTDIR)
-function onDisk(file) { // a path as it is: a link's target, a file's bytes and mode, a directory, or null when there is none
-  const st = lstatOf(file);
-  if (!st) return null;
-  if (st.isSymbolicLink()) return { link: fs.readlinkSync(file) };
-  return st.isFile() ? { data: fs.readFileSync(file), mode: st.mode & 0o7777 } : { dir: true };
-}
-const indexBytes = (dir) => { const index = resolve(dir, revParse(dir, "--git-path", "index")); return fs.existsSync(index) ? fs.readFileSync(index) : null; }; // null when the repository has no index
-const headAndIndex = (dir) => ({ head: revParse(dir, "HEAD", "--symbolic-full-name", "HEAD"), index: indexBytes(dir) }); // HEAD's commit and branch, the index's bytes
-function stateOf(dir, base) { // HU-5672: the tree as an attempt finds it: each path that differs from base as it is on disk, then HEAD and the index, read once kj's own git diff has refreshed the index
-  const files = new Map(treeChanges(dir, base).map((c) => [c.path, onDisk(join(dir, c.path))]));
-  return { files, ...headAndIndex(dir) };
-}
-function changedFrom(dir, base, before) { // HU-5672: what an attempt changed: HEAD and the index as it left them (read before kj's own git diff may refresh the index), and each path that differs from base, before or after it, not on disk as it was (type, bytes, mode or link target)
-  const { head, index } = headAndIndex(dir);
-  const paths = [...new Set(before.files.keys()).union(new Set(treeChanges(dir, base).map((c) => c.path)))].filter((p) => !isDeepStrictEqual(onDisk(join(dir, p)), before.files.get(p)));
-  return [...(head === before.head ? [] : ["HEAD"]), ...(isDeepStrictEqual(index, before.index) ? [] : ["the index"]), ...paths.toSorted()];
-}
 const modulesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatMap((name) => (name.startsWith("@") ? modulesIn(join(dir, name)) : [join(dir, name)])).filter((entry) => fs.existsSync(entry)); // node_modules' entries, those in its @scope dirs too; a dangling link is none
 const isWorkspacePackage = (rel) => !rel.split(sep).some((s) => s === ".." || s === "node_modules"); // HU-5481: a workspace package's real path is in the project, outside node_modules
 const manifestOf = (dir) => readReport(join(dir, "package.json")) ?? {}; // like a report, a missing or unreadable package.json reads as none: it names and declares nothing
@@ -331,13 +316,14 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger,
     const since = touchedAt(join(dir, "started"));
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
     if (errorCode === "ENOENT") return unverified(logger, `${runner.command} is not installed or not on the PATH`);
-    const report = runReport({ runner, reportFile, output, root: cwd, since, logger });
+    const [root, edge] = [fs.realpathSync(cwd), fs.realpathSync(boundary)]; // HU-6122: a runner names files by their real path; a linked project or temporary folder must not hide them
+    const report = runReport({ runner, reportFile, output, root, since, logger });
     const offline = output.includes("No connected devices") ? (runner.instrumented ?? []) : []; // HU-5605: those never ran; the other files are still judged
     if (offline.length) unverified(logger, "no Android device or emulator is connected, so the instrumented tests did not run");
     const files = paths.filter((path) => !offline.includes(path));
     if (!files.length) return { status: "unverified" };
     // HU-6014: an add-tests card's green is read from the report, file by file, for every runner: a file that never ran is never green
-    const judge = (only) => classify({ runner: runner.name, exitCode, report, files: only, root: cwd, boundary, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: deps.allowGreen });
+    const judge = (only) => classify({ runner: runner.name, exitCode, report, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: deps.allowGreen });
     const { verdict, reason } = judge(files);
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);

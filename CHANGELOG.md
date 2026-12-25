@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Chrome DevTools MCP server is pinned to one version** (1.17.0) in the repo's MCP configs and in `scripts/install.js`, which ran whatever npm had as `latest`. An install that already has the server keeps its own entry (#6095, thanks to @rivendale).
 - **The post-merge hook no longer ends early** when the indexer of an earlier merge frees its lock while the hook looks at it: the repo's own post-merge was skipped. It changes the template, so run `kj harden` in each repo (#6083).
 - **`kj review` no longer rejects captured data for its wording**: a small data file the base branch marks linguist-generated stays whole in the reviewer prompt, now with a note that names it and says to judge only its path, metadata, secrets and personal data (#6113).
+- **`kj test` finds the tester's files in the runner's report through a symbolic link**: a project or the temporary copy of `kj test --retry` reached through a link (macOS keeps its temporary folder behind one) is compared by its real path, so its files are no longer refused as "is not in the report", and vitest 3's quoted importer of a module the card creates is read as a verified red. A `kj test` or `kj test --retry` that records nothing now puts back every file its tester changed, keeps what the tester left in `.karajan/harness/refused-tests/<card id>/` and names that folder, so the next run is legal; when the tester moved HEAD or changed the index it puts nothing back and says so (#6122).
 
 ## [5.60.0] - 2026-12-24
 
