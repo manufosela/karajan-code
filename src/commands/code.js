@@ -24,6 +24,7 @@ import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
 import { diffFacts, factLine } from "../review/diff-facts.js";
 import { contractDrift, contractSection, createdTestFiles, followContractRenames, readContract, workingTreeFiles } from "../test/contract.js";
+import { followMergedContract } from "../test/merged-contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
@@ -50,6 +51,7 @@ async function runCode({ task, config, logger, flags }) {
     // HU-5985: kj code --card, with or without --retry, follows a pure rename of the tester's tests before the step gate reads
     // the card's state, so the legal step is judged on the followed contract; never a rename made by the coder while it runs.
     if (flags.card && card && !card.external) followContractRenames(projectDir, card.huId, { logger });
+    if (flags.card && flags.retry && card && !card.external) await followMergedContract(projectDir, card.huId, { base: flags.base, config, logger }); // HU-6108
     // HU-5830 (ADR 0087): with --card, only a step legal from the card's state runs; a refusal names the next one.
     const gate = flags.card && card && !card.external
       ? await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "code_retry" : "code", base: flags.base, config })

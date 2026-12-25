@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { MARKER, publishPrReview } from "../../src/review/publish-pr.js";
+import { approvedVerdictOf, MARKER, publishPrReview } from "../../src/review/publish-pr.js";
 import { diffHash, saveVerdict } from "../../src/review/verdict-store.js";
 import { verifyPrReview } from "../../src/review/verify-pr.js";
 import { runCommand } from "../../src/utils/process.js";
@@ -129,4 +129,47 @@ it("does not accept a merge when Git cannot re-merge its parents", async () => {
   let result;
   try { result = await verifyPrReview({ projectDir: dir, pr: 42, run }); } catch (error) { result = { ok: false, error }; }
   expect(result.ok).toBe(false);
+});
+
+it("approvedVerdictOf returns null when a commit has no verdict or a rejected verdict", async () => {
+  write("a.js", "const MARKER_A = 1;\n");
+  const missing = commit("missing verdict");
+  write("b.js", "const MARKER_B = 1;\n");
+  const rejected = commit("rejected verdict");
+  await saveVerdict(dir, git("diff", `${rejected}^`, rejected), {
+    verdict: "rejected",
+    reviewer: "codex",
+    issues: [{ id: "R-1", severity: "high", file: "b.js", line: 1, description: "MARKER_REJECTED" }],
+  });
+  expect(await approvedVerdictOf(dir, missing, runCommand)).toBeNull();
+  expect(await approvedVerdictOf(dir, rejected, runCommand)).toBeNull();
+});
+
+it("approvedVerdictOf returns the verdict from the parent for an approved ordinary commit", async () => {
+  write("ordinary.js", "const MARKER_ORDINARY_APPROVED = 1;\n");
+  const oid = commit("approved ordinary");
+  await saveVerdict(dir, git("diff", `${oid}^`, oid), { verdict: "approved", reviewer: "codex" });
+  const approved = await approvedVerdictOf(dir, oid, runCommand);
+  expect(approved).toMatchObject({ v: { verdict: "approved", reviewer: "codex" }, from: `${oid}^` });
+});
+
+it("approvedVerdictOf accepts a merge verdict only when its bound parents match the commit", async () => {
+  const { head, base, diff } = mergeWithResolution("CHANGELOG.md");
+  await saveVerdict(dir, diff, { verdict: "approved", reviewer: "codex", merge: { parents: [head, base] } });
+  git("commit", "-qm", "merge resolution");
+  const oid = git("rev-parse", "HEAD").trim();
+  const approved = await approvedVerdictOf(dir, oid, runCommand);
+  expect(approved?.v).toMatchObject({ verdict: "approved", reviewer: "codex" });
+  expect(approved?.from).not.toBe(`${oid}^`);
+
+  git("checkout", "-qb", "other", head);
+  write("extra.js", "const MARKER_EXTRA = 1;\n");
+  const otherHead = commit("other head");
+  git("merge", "--no-commit", "--no-ff", "main");
+  write("CHANGELOG.md", "MARKER_RESOLUTION\n");
+  git("add", "CHANGELOG.md");
+  await saveVerdict(dir, git("diff", "--cached"), { verdict: "approved", reviewer: "codex", merge: { parents: [otherHead, head] } });
+  git("commit", "-qm", "wrong parents");
+  const wrongOid = git("rev-parse", "HEAD").trim();
+  expect(await approvedVerdictOf(dir, wrongOid, runCommand)).toBeNull();
 });

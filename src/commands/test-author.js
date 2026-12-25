@@ -23,6 +23,7 @@ import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines, packageRunner, testHome } from "../test/red-check.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
+import { followMergedContract } from "../test/merged-contract.js";
 import { requestedFiles } from "../hu/card-cycle-test-requests.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { gapSection, narrowGap, readGap } from "./export-gap.js";
@@ -64,6 +65,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   if (flags.cycle && flags.retry) retire.push(...requestedRetirements(projectDir, card.huId, retire, logger)); // a coder's request the tester decides may end in a deletion
   // HU-5985: a retry follows a pure rename of the contract's tests before the card's state is read; a dropped path is leaving it.
   if (flags.retry) followContractRenames(projectDir, card.huId, { leaving: drop, logger });
+  if (flags.retry) await followMergedContract(projectDir, card.huId, { base: flags.base, config, leaving: drop, logger }); // HU-6108
   // HU-5830 (ADR 0087): only a step legal from the card's state runs; a refusal names the next one.
   const gate = await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "test_retry" : "test", base: flags.base, config });
   if (!gate.legal) return refuse(logger, gate.reason);
