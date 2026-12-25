@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { doc, CODE, TESTS, ROOT, BASE_BRANCHES, CARD, STATE, branchOf, cardOf, enterLane, holdLane, laneFor, laneRefusal, lanesHeldByOthers, laneTop, load, save, session, shellDir, boardGate, pendingMoves, pendingText, stagedVerdict, runKj } from "./sentinel-lib.mjs";
 // KJC-TSK-0915 (ADR 0014): the shell reader is a real, unit-tested module copied here as is.
-import { commitStaging, isGhIssueCreate, isPublishCommand, isReadOnlyCommand, onlyReads, optionValues, pathTokens, shellSegments, stripInertQuotes, stripTextOptionValues, stripTextOnlyCommandValues } from "./sentinel-shell.mjs";
+import { commitStaging, injectedVariables, isGhIssueCreate, isPublishCommand, isReadOnlyCommand, onlyReads, optionValues, pathTokens, shellSegments, stripInertQuotes, stripTextOptionValues, stripTextOnlyCommandValues } from "./sentinel-shell.mjs";
 import { DISCARD_VERBS, discardOf, foreignLost, removedFiles } from "./sentinel-discard.mjs";
 import { landsOn, realRelatives, sandboxCovers, shellWrites, stdinScripts, writesRepo } from "./sentinel-bash-write.mjs";
 import { blockingDeny, pendingHandoffs } from "./sentinel-handoffs.mjs";
@@ -266,6 +266,10 @@ process.stdin.on("end", () => {
     // KJC-TSK-1475: a blocking handoff stops the agent until its user answers.
     const stopped = blockingDeny(pendingHandoffs(laneTop()), tool, input);
     if (stopped) { console.error(stopped + doc("handoff")); process.exit(2); }
+    // HU-5943 (ADR 0090): a preload in NODE_OPTIONS and its kin runs before git or kj and can answer for the review: every Bash
+    // call is judged here, before the commit, merge and publish gates (a kj review alone too), on what it sets, never on text naming it.
+    const injected = tool === "Bash" ? injectedVariables(String(input.command ?? "")) : [];
+    if (injected.length > 0) { console.error(t("env_injection", lang, { names: injected.join(", ") }) + doc("escapes")); process.exit(2); }
     // ADR 0015 (KJC-TSK-0927): no gate has an escape any more, so the command
     // text is read only by the identity lock below.
     const CMD_TEXT = tool === "Bash" ? String(input.command || "") : "";
