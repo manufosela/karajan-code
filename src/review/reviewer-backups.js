@@ -8,6 +8,7 @@
  */
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
+import { effectiveFamily } from "../config/role-resolver.js";
 import { hasQuotaStatus, isQuotaExhausted } from "./reviewer-fallback.js";
 
 /** A throw because every registered account is out of its limit reads as an out-of-quota answer; any other throw propagates. */
@@ -28,9 +29,14 @@ export const autoFallbackOn = (config) => config?.reviewer_options?.auto_fallbac
  */
 export const withoutLegacyPin = (config) => ({ ...config, reviewer_options: { ...config?.reviewer_options, model: null } });
 
-export const authorOf = (provider, { hostAgent, coder }) => {
+export const authorOf = (provider, { hostAgent, coder, model = null, coderModel = null }) => {
   if (provider === hostAgent) return "host";
-  return provider === coder ? "panel coder" : null;
+  if (provider === coder) return "panel coder";
+  // HU-6104: another CLI running a model of an author's family is no other AI.
+  const family = effectiveFamily(provider, model);
+  if (!family) return null;
+  if (family === effectiveFamily(hostAgent)) return `${family} family of the host`;
+  return family === effectiveFamily(coder, coderModel) ? `${family} family of the panel coder` : null;
 };
 
 /** HU-5945: the mark a verdict carries when the AI that gave it also wrote the work under review. */
@@ -40,9 +46,9 @@ export const sameAiMark = (provider, author) => (author ? `${provider} is also t
  * The configured backups in order, at most MAX_CHAIN_LINKS links; none with auto_fallback off. A backup that is the host
  * or the panel coder still reviews (ADR 0090): it is said, and carries `sameAi` so its verdict is marked as bias.
  */
-export function* reviewerBackups(config, { hostAgent, coder, logger }) {
+export function* reviewerBackups(config, { hostAgent, coder, coderModel = null, logger }) {
   if (!autoFallbackOn(config)) return;
-  const { ordered, overflow } = orderedChain(config?.roles?.reviewer?.fallback, (provider) => authorOf(provider, { hostAgent, coder }));
+  const { ordered, overflow } = orderedChain(config?.roles?.reviewer?.fallback, (provider, model) => authorOf(provider, { hostAgent, coder, coderModel, model }));
   for (const { link, bias: author } of ordered) { // the independent backups first; a repeated AI only once they are spent
     if (author) logger?.warn?.(`⚠ the reviewer's backup ${link.provider} is the ${author}: it reviews, and its verdict is marked as the same AI`);
     yield { provider: link.provider, model: link.model ?? null, ...(author ? { sameAi: sameAiMark(link.provider, author) } : {}) };
@@ -74,9 +80,9 @@ async function walkBackups({ answer, from, backups, attempt, logger }) {
  * over to the backups after its place (a follow-up goes on down the chain from the one that answered); a
  * candidate, which has no place, to none, as every backup is spent by then.
  */
-export function reviewerChain(config, { reviewer, hostAgent, coder, logger, declaredSameAi = null }) {
+export function reviewerChain(config, { reviewer, hostAgent, coder, coderModel = null, logger, declaredSameAi = null }) {
   let links;
-  const linksOf = () => (links ??= [...reviewerBackups(config, { hostAgent, coder, logger })]
+  const linksOf = () => (links ??= [...reviewerBackups(config, { hostAgent, coder, coderModel, logger })]
     .map((link, i) => ({ ...link, at: i + 1, config: withoutLegacyPin(withRoleModel(config, "reviewer", link.provider, link.model)) })));
   function* after(link) {
     if (Number.isInteger(link.at)) yield* linksOf().slice(link.at);

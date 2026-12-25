@@ -1,3 +1,4 @@
+import { effectiveFamily } from "../config/role-resolver.js";
 import { getDefaultModelTiers } from "../utils/model-selector.js";
 import { huComplexity } from "./complexity-tier.js";
 import { routeCoder } from "./coder-routing.js";
@@ -67,7 +68,10 @@ export function recommendModelsForHu({ complexity, coderProvider, config = {} })
   const coderAuto = coderTier ? (coderTier[level] || null) : null;
   const coder_model = fixed.coder || coderAuto;
 
-  const reviewer_provider = CROSS_PROVIDER_REVIEWER[coderProvider] || "claude";
+  // HU-6104: a multi-model coder on the mapped reviewer's family gets codex instead.
+  const mapped = CROSS_PROVIDER_REVIEWER[coderProvider] || "claude";
+  const authored = effectiveFamily(coderProvider, fixed.coder || config.roles?.coder?.model);
+  const reviewer_provider = authored === effectiveFamily(mapped) ? "codex" : mapped;
   const reviewerTier = tiers[reviewer_provider];
   const reviewerAuto = reviewerTier ? (reviewerTier[level] || null) : null;
   const reviewer_model = fixed.reviewer || reviewerAuto;

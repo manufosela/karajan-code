@@ -144,7 +144,7 @@ describe("reviewer configured fallback on quota exhaustion (HU-5674)", () => {
     const agents = { codex: failingAgent(QUOTA_ERROR), claude: approvingAgent(), agy: failingAgent(QUOTA_ERROR) };
     const harness = makeHarness({
       agents,
-      hostAgent: "gemini",
+      hostAgent: "opencode", // HU-6104: agy on gemini would be of a gemini host's family
       config: makeConfig({ coder: "claude", fallback: chainOf([{ provider: "claude", model: "sonnet" }, { provider: "agy", model: "gemini-3-pro" }]) }),
     });
 
