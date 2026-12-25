@@ -88,6 +88,25 @@ it.each(["test", "code"])("%s retry accepts a recorded test updated by a committ
   expect(loggedLines().some((line) => line.includes(TEST) && /merge/i.test(line) && /(?:base|main)/i.test(line))).toBe(true);
 });
 
+it.each(["test", "code"])("%s retry accepts a merged test when .gitattributes checks it out with CRLF", async (command) => {
+  commitOn("main", { ".gitattributes": "*.test.js text eol=crlf\n" }, "crlf gitattributes");
+  git("checkout", "-q", "feature");
+  git("merge", "--no-ff", "-qm", "sync gitattributes", "main");
+  rmSync(join(repo, TEST));
+  git("checkout", "--", TEST);
+  record([{ path: TEST, sha256: sha(readFileSync(join(repo, TEST))) }]);
+  setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main test"));
+  git("checkout", "-q", "feature");
+  git("merge", "--no-ff", "-qm", "merge main", "main");
+  const diskAfter = readFileSync(join(repo, TEST));
+  expect(diskAfter.includes(Buffer.from("\r\n"))).toBe(true);
+  const result = await run(command);
+  expect(result.ok).toBe(true);
+  expect(runTask).toHaveBeenCalled();
+  expect(JSON.parse(read(CONTRACT)).files).toContainEqual({ path: TEST, sha256: sha(diskAfter) });
+  expect(loggedLines().some((line) => line.includes(TEST) && /merge/i.test(line) && /(?:base|main)/i.test(line))).toBe(true);
+});
+
 it.each(["test", "code"])("%s retry still accepts the merged test after a later commit touches only another file", async (command) => {
   setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main test"));
   git("checkout", "-q", "feature");

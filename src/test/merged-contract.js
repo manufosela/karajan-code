@@ -13,10 +13,11 @@ import { contractDrift, contractFile, insideProject, readContract } from "./cont
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-// The bytes of `path` at `rev`, null when git cannot give them (never decoded as text).
+// The bytes of `path` at `rev` as git would check them out (`cat-file --filters`: eol and smudge filters applied, as
+// the contract hashes the file on disk), null when git cannot give them (never decoded as text).
 const bytesAt = (projectDir, rev, path) => {
   try {
-    return execFileSync("git", ["-C", projectDir, "show", `${rev}:${path}`], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+    return execFileSync("git", ["-C", projectDir, "cat-file", "--filters", `${rev}:${path}`], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
   } catch {
     return null;
   }
