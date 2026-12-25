@@ -15,13 +15,13 @@ import { entryOf } from "../hu/card-cycle.js";
 import { createLogger } from "../utils/logger.js";
 import { CARD_WRITER_ROLE, criterionText, writeCards } from "../hu/card-writer.js";
 
-const ROLE_OWNED = { ac: "--ac", criteria: "--criteria", tier: "--tier", tierReason: "--tier-reason", taskType: "--task-type" };
+const ROLE_OWNED = { ac: "--ac", criteria: "--criteria", tier: "--tier", tierReason: "--tier-reason", taskType: "--task-type", id: "--id", tests: "--tests", scope: "--scope" };
 const given = (value) => (Array.isArray(value) ? value.length > 0 : value != null && value !== "");
 const without = (what) => console.warn(`⚠ the card-writer works without ${what}`);
 
 function assertFromInputs(args, flags) {
   const owned = [...(given(args[0]) ? ["the title"] : []), ...Object.entries(ROLE_OWNED).filter(([key]) => given(flags[key])).map(([, flag]) => flag)];
-  if (owned.length) throw new Error(`kj hu add --from: the card-writer role decides the title, criteria, tier and task type; drop ${owned.join(", ")}`);
+  if (owned.length) throw new Error(`kj hu add --from: the card-writer role decides the title, criteria, tier and task type, and may write several cards, so ids, tests and scope are not taken; drop ${owned.join(", ")}`);
 }
 
 function readRequest(file) {

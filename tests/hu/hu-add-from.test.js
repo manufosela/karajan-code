@@ -45,10 +45,15 @@ afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force:
 
 describe("kj hu add --from", () => {
   it.each([
-    [{}, ["A title"]], [{ ac: ["criterion"] }, []], [{ criteria: ["criterion"] }, []],
-    [{ tier: "standard" }, []], [{ tierReason: "reason" }, []], [{ taskType: "sw" }, []],
-  ])("rejects role-owned inputs before running the agent or writing %#", async (flags, args) => {
-    await expect(add(flags, args)).rejects.toThrow(/--from/i);
+    [{}, ["A title"], /title/i], [{ ac: ["criterion"] }, [], /--ac/], [{ criteria: ["criterion"] }, [], /--criteria/],
+    [{ tier: "standard" }, [], /--tier/], [{ tierReason: "reason" }, [], /--tier-reason/], [{ taskType: "sw" }, [], /--task-type/],
+    [{ id: "HU-X" }, [], /--id/], [{ tests: ["npm test"] }, [], /--tests/], [{ scope: "src/" }, [], /--scope/],
+    [{ id: "HU-X", tests: ["npm test"], scope: "src/" }, [], /(?=.*--id)(?=.*--tests)(?=.*--scope)/s],
+  ])("rejects role-owned inputs before running the agent or writing %#", async (flags, args, flag) => {
+    const err = await add(flags, args).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/--from/i);
+    expect(err.message).toMatch(flag);
     expect(runRole).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });
