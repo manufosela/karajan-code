@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 import { createAgent } from "../agents/index.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
-import { outOfQuota } from "../review/reviewer-backups.js";
+import { outOfQuota, quotaAnswerOf } from "../review/reviewer-backups.js";
 import { resolveRagContext } from "../prompts/session-context.js";
 import { loadRoleInstructions } from "../prompts/prompt-resolver.js";
 import { collectAcceptedAdrs } from "../audit/adr-context.js";
@@ -72,7 +72,7 @@ function cardWriterRunner(config) {
   return async ({ prompt }) => {
     for (const [i, link] of links.entries()) {
       const agent = createAgent(link.provider, withRoleModel(config, CARD_WRITER_ROLE, link.provider, link.model), logger);
-      const result = await agent.reviewTask({ prompt, role: CARD_WRITER_ROLE });
+      const result = await agent.reviewTask({ prompt, role: CARD_WRITER_ROLE }).catch(quotaAnswerOf);
       if (result.ok) return { output: result.output, provider: link.provider, model: link.model ?? result.model ?? null };
       const next = links[i + 1];
       if (!next || !outOfQuota(result)) throw new Error(`the card-writer (${link.provider}) failed: ${result.error}`);
