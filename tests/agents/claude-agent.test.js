@@ -59,6 +59,48 @@ describe("ClaudeAgent", () => {
       expect(runCommand.mock.calls[1][2].env.KJ_POLICY_ROLE).toBe("coder");
     });
 
+    it.each(["commiter", "card-writer", "pr-writer", "reviewer"])("reviewTask propagates role %s as KJ_POLICY_ROLE to the subprocess (HU-6115)", async (role) => {
+      const savedRole = process.env.KJ_POLICY_ROLE;
+      delete process.env.KJ_POLICY_ROLE;
+      try {
+        await new ClaudeAgent("claude", baseConfig, logger).reviewTask({ prompt: "r", role });
+        expect(runCommand.mock.calls[0][2].env.KJ_POLICY_ROLE).toBe(role);
+      } finally {
+        if (savedRole === undefined) delete process.env.KJ_POLICY_ROLE;
+        else process.env.KJ_POLICY_ROLE = savedRole;
+      }
+    });
+
+    it("reviewTask defaults KJ_POLICY_ROLE to reviewer when no role is passed (HU-6115)", async () => {
+      const savedRole = process.env.KJ_POLICY_ROLE;
+      delete process.env.KJ_POLICY_ROLE;
+      try {
+        await new ClaudeAgent("claude", baseConfig, logger).reviewTask({ prompt: "r" });
+        expect(runCommand.mock.calls[0][2].env.KJ_POLICY_ROLE).toBe("reviewer");
+      } finally {
+        if (savedRole === undefined) delete process.env.KJ_POLICY_ROLE;
+        else process.env.KJ_POLICY_ROLE = savedRole;
+      }
+    });
+
+    it("reviewTask lets the orchestrator role override task.env.KJ_POLICY_ROLE while keeping other env vars (HU-6115)", async () => {
+      const savedRole = process.env.KJ_POLICY_ROLE;
+      delete process.env.KJ_POLICY_ROLE;
+      try {
+        const cfg = { ...baseConfig, security: { env_passthrough: ["MARKER_EXTRA_HU6115"] } };
+        await new ClaudeAgent("claude", cfg, logger).reviewTask({
+          prompt: "r",
+          role: "commiter",
+          env: { KJ_POLICY_ROLE: "coder", MARKER_EXTRA_HU6115: "MARKER_VALUE_HU6115" }
+        });
+        expect(runCommand.mock.calls[0][2].env.KJ_POLICY_ROLE).toBe("commiter");
+        expect(runCommand.mock.calls[0][2].env.MARKER_EXTRA_HU6115).toBe("MARKER_VALUE_HU6115");
+      } finally {
+        if (savedRole === undefined) delete process.env.KJ_POLICY_ROLE;
+        else process.env.KJ_POLICY_ROLE = savedRole;
+      }
+    });
+
     it("does not crash when CLAUDECODE is unset", async () => {
       delete process.env.CLAUDECODE;
       await new ClaudeAgent("claude", baseConfig, logger).runTask({ prompt: "t", role: "coder" });

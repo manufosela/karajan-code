@@ -393,7 +393,7 @@ export class ClaudeAgent extends BaseAgent {
   async reviewTask(task) {
     const role = task.role || "reviewer";
     const model = this.getRoleModel(role);
-    return this._reviewTaskExec(task, model);
+    return this._reviewTaskExec(task, model, role);
   }
 
   async _runTaskExec(task, model, _role) {
@@ -437,7 +437,7 @@ export class ClaudeAgent extends BaseAgent {
     return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage };
   }
 
-  async _reviewTaskExec(task, model) {
+  async _reviewTaskExec(task, model, role) {
     const prompt = buildPromptArgs(task, { tools: REVIEW_TOOLS, disallowed: REVIEW_DISALLOWED_TOOLS, readOnly: true });
     const args = [...prompt.args, "--output-format", "stream-json", "--verbose"];
     if (model) args.push("--model", model);
@@ -446,7 +446,11 @@ export class ClaudeAgent extends BaseAgent {
       onOutput: task.onOutput,
       silenceTimeoutMs: task.silenceTimeoutMs,
       timeout: task.timeoutMs,
-      env: task.env
+      // HU-6115: a read-only role (commiter, card-writer, pr-writer, reviewer)
+      // carries its role too: without it the Sentinel takes the process for
+      // another session and locks the host out of its lane. The orchestrator's
+      // role wins over task.env, as in the coder.
+      env: { ...task.env, KJ_POLICY_ROLE: role }
     }));
     const raw = pickOutput(res);
     keepQuota(raw);
