@@ -331,13 +331,14 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger,
     const since = touchedAt(join(dir, "started"));
     const { exitCode, errorCode, output } = deps.runTestFiles({ command: runner.command, args: runner.args, env: runner.env, cwd });
     if (errorCode === "ENOENT") return unverified(logger, `${runner.command} is not installed or not on the PATH`);
-    const report = runReport({ runner, reportFile, output, root: cwd, since, logger });
+    const [root, edge] = [fs.realpathSync(cwd), fs.realpathSync(boundary)]; // HU-6122: a runner names files by their real path; a linked project or temporary folder must not hide them
+    const report = runReport({ runner, reportFile, output, root, since, logger });
     const offline = output.includes("No connected devices") ? (runner.instrumented ?? []) : []; // HU-5605: those never ran; the other files are still judged
     if (offline.length) unverified(logger, "no Android device or emulator is connected, so the instrumented tests did not run");
     const files = paths.filter((path) => !offline.includes(path));
     if (!files.length) return { status: "unverified" };
     // HU-6014: an add-tests card's green is read from the report, file by file, for every runner: a file that never ran is never green
-    const judge = (only) => classify({ runner: runner.name, exitCode, report, files: only, root: cwd, boundary, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: deps.allowGreen });
+    const judge = (only) => classify({ runner: runner.name, exitCode, report, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: deps.allowGreen });
     const { verdict, reason } = judge(files);
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return unverified(logger, reason);
