@@ -16,7 +16,7 @@ import { assertStep, prOf } from "./step-gate.js";
 import { takeTestRequests } from "./card-cycle-test-requests.js";
 import { COMMITER_ROLE } from "./commit-writer.js";
 import { readPrState } from "./next-command.js";
-import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, human, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot } from "./card-cycle.js";
+import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot } from "./card-cycle.js";
 
 /** The coder's rule in a cycle: it never edits a test; it disputes instead, and kj takes the dispute to Solomon. */
 export const DISPUTE_RULE = [
@@ -92,6 +92,12 @@ async function addTestsToReview({ projectDir, cardId, config, res }) {
   return { next: "review" };
 }
 
+/** HU-5937: a verified red the tester wrote over delivered code hands the tester's review threads to the coder, whose retry makes it pass. */
+function testerThreadsToCoder(projectDir, cardId) {
+  const threads = [...handOvers(readCardEvents(projectDir, cardId))].filter(([, hand]) => hand.side === "tester").map(([id]) => ({ id, side: "coder" }));
+  return threads.length ? { extra: { threads, head: headOf(projectDir) } } : {};
+}
+
 /** Where the tester's delivery goes: the coder while a rejection has findings left for it; with no code in the tree, the coder on a verified red, or the review on an add-tests card's green; else the review of the card's code. */
 async function afterTester({ projectDir, cardId, config, base, res }) {
   if (coderPending(projectDir, cardId)) return { next: "code_retry" }; // the tester's files stay unstaged: kj code --retry finds the rejection by the staged diff
@@ -100,7 +106,7 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
     if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, res }); // only an add-tests card records green: its passing tests are the delivery
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
     const { legal } = await assertStep({ projectDir, cardId, step: "code", base, config });
-    return { next: legal ? "code" : "code_retry" }; // over code already delivered (a later round, an open PR) the card's table takes a retry
+    return legal ? { next: "code" } : { next: "code_retry", ...testerThreadsToCoder(projectDir, cardId) }; // over code already delivered (a later round, an open PR) the card's table takes a retry
   }
   const foreign = await foreignBranch({ projectDir, cardId, config });
   if (foreign) return { stop: anomaly(`kj cannot attribute the repository's implementation changes (${code.join(", ")}) to ${cardId} nor launch their review: ${foreign}`) };

@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
 import { runCommand } from "../utils/process.js";
 import { assertStep } from "../hu/step-gate.js";
 import { findBoardHu } from "../hu/board-lookup.js";
@@ -32,7 +33,8 @@ const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 const TEMPLATES = ["PULL_REQUEST_TEMPLATE.md", "pull_request_template.md"].flatMap((name) => [`.github/${name}`, name, `docs/${name}`]);
 const MOVED = { none: "up to date, nothing moved", rebase: "rebased onto the fresh base", merge: "fresh base merged in (the branch was already pushed)" };
 const HOST = "github.com"; // where the pull request is opened: the host kj pins the gh account for (gh-identity.js)
-const HOSTED = /^[a-z][\w+.-]*:\/\/|^[^/:]+:/i; // a remote that names a host: scheme://, or scp-like [user@]host:path
+const HEAD_READS = 10, HEAD_PAUSE_MS = 3000; // about 30 s for GitHub to name the commit just pushed
+const HOSTED =/^[a-z][\w+.-]*:\/\/|^[^/:]+:/i; // a remote that names a host: scheme://, or scp-like [user@]host:path
 
 const fail = (message) => { throw new Error(`kj pr: ${message}`); };
 const outputOf = (res) => (res.stderr || res.stdout || "").trim();
@@ -153,23 +155,36 @@ async function openPr(gh, projectDir, asked) {
   return pr;
 }
 
+/** HU-5937: after a push GitHub names the old head for some seconds; nothing is published or settled until it names the pushed one. */
+async function awaitHead({ gh, projectDir, pr, sha, wait }) {
+  let named = "";
+  for (let read = 1; read <= HEAD_READS; read += 1) {
+    named = JSON.parse(await ok(gh, "gh", ["pr", "view", String(pr.number), "--json", "headRefOid"], projectDir)).headRefOid ?? "";
+    if (named === sha) return;
+    if (read < HEAD_READS) await wait(HEAD_PAUSE_MS);
+  }
+  fail(`GitHub still names ${named.slice(0, 7) || "no commit"} as the head of pull request #${pr.number}, not ${sha.slice(0, 7)} that kj pushed, so nothing was published: run kj pr again and it goes on from there`);
+}
+
 /** HU-5937: the open pull request's review threads, answered and resolved once their side dealt with them; in the card's cycle, with the open ones never handed over (`fresh`). */
 async function tendThreads({ projectDir, card, open, config, deps, gh, cycle }) {
   const askSolomon = deps.askSolomon ?? (({ thread, position }) => arbitrateThreadDispute({ config, projectDir, thread, position }));
   const settled = await atStep("threads", () => settleThreads({ projectDir, cardId: card.huId, pr: open.number, author: open.author?.login, run: gh, askSolomon }));
-  if (!cycle) return settled;
   const handed = handOvers(readCardEvents(projectDir, card.huId));
   const all = await atStep("threads", () => openThreads({ projectDir, pr: open.number, author: open.author?.login, run: gh, outdated: true }));
-  return { ...settled, fresh: all.filter((thread) => !handed.has(thread.id)) };
+  const fresh = all.filter((thread) => !handed.has(thread.id));
+  if (cycle) return { ...settled, fresh };
+  return fresh.length > 0 ? { ...settled, notHandedOver: fresh.length } : settled; // without --cycle nothing is handed over, only counted
 }
 
-const threadLines = (threads) => (threads ? [`review threads: ${threads.answered} answered, ${threads.resolved} resolved, ${threads.open.length} open`, ...threads.open.map((t) => `  open ${t.id} (${t.side}): ${t.why} ${t.url ?? ""}`.trimEnd())] : []);
+const unhanded = (threads, card) => (threads.notHandedOver ? `, ${threads.notHandedOver} not handed over yet: kj pr --card ${card} --cycle hands them over` : "");
+const threadLines = (threads, card) => (threads ? [`review threads: ${threads.answered} answered, ${threads.resolved} resolved, ${threads.open.length} open${unhanded(threads, card)}`, ...threads.open.map((t) => `  open ${t.id} (${t.side}): ${t.why} ${t.url ?? ""}`.trimEnd())] : []);
 
 function report(flags, value) {
   const { role, agent, model } = value.writtenBy ?? {};
   const wrote = value.writtenBy ? `text written by the ${role} (${[agent, model].filter(Boolean).join(" ")})` : "title and body left as they are";
   const published = value.published ? "verdicts published" : "verdicts already published";
-  console.log(flags.json ? JSON.stringify(value) : [value.url, `base: ${MOVED[value.moved]}`, wrote, published, ...threadLines(value.threads)].join("\n"));
+  console.log(flags.json ? JSON.stringify(value) : [value.url, `base: ${MOVED[value.moved]}`, wrote, published, ...threadLines(value.threads, flags.card)].join("\n"));
   return value;
 }
 
@@ -200,6 +215,8 @@ async function openOrUpdate({ config, flags, deps }) {
   const { pushed, uncovered } = await atStep("push", () => pushReviewedBranch({ projectDir, branch, base }));
   if (!pushed) fail(`push: nothing was pushed, commits without an approved verdict: ${uncovered.map((c) => c.sha.slice(0, 7)).join(", ")}`);
   const pr = open ?? await atStep("pr create", () => createPr({ projectDir, base, branch, text, draft: flags.draft, run: gh }));
+  const sha = await atStep("push", () => ok(run, "git", ["-C", projectDir, "rev-parse", "HEAD"]));
+  await atStep("pr view", () => awaitHead({ gh, projectDir, pr, sha, wait: deps.wait ?? sleep }));
   const { published } = await atStep("publish", () => publishPrReview({ projectDir, pr: pr.number, config, run: gh }));
   const tended = open ?? (flags.cycle ? await atStep("pr view", () => openPr(gh, projectDir, base)) : null); // HU-5937: a pull request just created is read again in the cycle, its author with it
   const threads = tended ? { threads: await tendThreads({ projectDir, card, open: tended, config, deps, gh, cycle: flags.cycle }) } : {};

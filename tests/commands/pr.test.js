@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgent } from "../../src/agents/index.js";
 import { registerMeta } from "../../src/cli/register-meta.js";
 import { prCommand } from "../../src/commands/pr.js";
-import { appendCardEvent } from "../../src/hu/card-events.js";
+import { appendCardEvent, readCardEvents } from "../../src/hu/card-events.js";
 import { writeIdentity } from "../../src/identity/store.js";
 import { savePlan } from "../../src/plan/plan-store.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
@@ -44,6 +44,7 @@ if (args[0] === "pr" && args[1] === "view") {
     pr.commits = log ? log.split("\\n").map((r) => { const [oid, messageHeadline] = r.split("\\t"); return { oid, messageHeadline }; }) : [];
   } catch {}
   const fs = flag(["--json"]);
+  if (fx.staleHead && (!fs || fs.split(",").includes("headRefOid")) && fx.staleLeft !== 0 && pr.headRefOid !== fx.staleHead) { pr.headRefOid = fx.staleHead; if (fx.staleLeft > 0) { fx.staleLeft -= 1; save(); } }
   emit(fs ? Object.fromEntries(fs.split(",").filter((f) => f in pr).map((f) => [f, pr[f]])) : pr); process.exit(0);
 }
 if (args[0] === "pr" && args[1] === "create") {
@@ -402,5 +403,59 @@ describe("kj pr --card", () => {
     const aliasLog = ghLog();
     expect(aliasLog.some((c) => c.args[0] === "repo" && c.args[1] === "view" && c.args.at(-1) === "github.com/acme/app")).toBe(true);
     expect(aliasLog.some((c) => c.args[0] === "pr" && c.args[1] === "view" && c.ghRepo === "github.com/acme/app" && c.ghHost === "github.com")).toBe(true);
+  });
+
+  it("waits for gh headRefOid to match the pushed commit before publishing or settling, and fails boundedly if it never does", async () => {
+    const baseSha = gitIn(repo, ["rev-parse", "main"]).trim(), w1 = await commitApproved("feat: w1", { "src/w1.js": "export const w1 = 1;\n" });
+    const views = () => ghLog().filter((c) => c.args[0] === "pr" && c.args[1] === "view").length;
+    writeFx({ staleHead: baseSha, staleLeft: 2 });
+    const wait1 = vi.fn(async () => {});
+    expect(await runPr({ json: true }, { runRole: roleFn(), review: reviewOk(), wait: wait1 })).toMatchObject({ created: true, published: true });
+    expect(readFx().reviews.at(-1)?.body).toContain(`kj-review head=${w1}`);
+    expect(wait1).toHaveBeenCalledTimes(2); expect(wait1.mock.calls[0][0]).toBeGreaterThan(0);
+
+    appendCardEvent(repo, "HU-42", { threads: [{ id: "PRRT_1", side: "coder" }], head: w1 });
+    const w2 = await commitApproved("fix: w2", { "src/w2.js": "export const w2 = 1;\n" }, ["src/w2.js"], ["PRRT_1"]);
+    const th = { id: "PRRT_1", commentId: 21, isResolved: false, isOutdated: false, path: "src/w2.js", line: 1, author: "codex", body: "Fix", url: "https://github.com/acme/app/pull/77#discussion_r21" };
+    writeFx({ pr: { number: 77, state: "OPEN", url: "https://github.com/acme/app/pull/77", baseRefName: "main", headRefName: "feat/HU-42", author: { login: "MARKER_AUTHOR" } }, reviews: [], threads: [th], staleHead: w1, staleLeft: 2 });
+    const wait2 = vi.fn(async () => {});
+    expect(await runPr({ json: true }, { runRole: roleFn(), review: reviewOk(), wait: wait2 })).toMatchObject({ created: false, published: true, threads: { answered: 1, resolved: 1, open: [] } });
+    expect(readFx().reviews.at(-1)?.body).toContain(`kj-review head=${w2}`); expect(readFx().resolvedThreads).toEqual(["PRRT_1"]);
+    expect(wait2).toHaveBeenCalledTimes(2);
+
+    appendCardEvent(repo, "HU-42", { threads: [{ id: "PRRT_1", side: "coder" }], head: w2 });
+    const w3 = await commitApproved("fix: w3", { "src/w3.js": "export const w3 = 1;\n" }, ["src/w3.js"], ["PRRT_1"]);
+    writeFx({ reviews: [], resolvedThreads: [], threads: [th], staleHead: w2, staleLeft: -1 }); writeFileSync(logPath, "");
+    const wait3 = vi.fn(async () => {});
+    const errOpen = await runPr({}, { runRole: roleFn(), review: reviewOk(), wait: wait3 }).catch((e) => e);
+    expect(errOpen).toBeInstanceOf(Error); expect(errOpen.message).toContain(w2.slice(0, 7)); expect(errOpen.message).toContain(w3.slice(0, 7));
+    expect(errOpen.message).toMatch(/again|next run|re-?run/i); expect(errOpen.message).toMatch(/from there|continu|resum|go(?:es)? on|pick/i);
+    expect(readFx().reviews).toEqual([]); expect(readFx().resolvedThreads).toEqual([]);
+    expect(wait3).toHaveBeenCalled(); expect(views()).toBeLessThanOrEqual(50);
+
+    gitIn(repo, ["checkout", "-qb", "feat/HU-42-never", "main"]);
+    const w4 = await commitApproved("feat: w4", { "src/w4.js": "export const w4 = 1;\n" });
+    writeFx({ pr: null, reviews: [], staleHead: baseSha, staleLeft: -1 }); writeFileSync(logPath, "");
+    const wait4 = vi.fn(async () => {});
+    const errNew = await runPr({}, { runRole: roleFn(), review: reviewOk(), wait: wait4 }).catch((e) => e);
+    expect(errNew).toBeInstanceOf(Error); expect(errNew.message).toContain(baseSha.slice(0, 7)); expect(errNew.message).toContain(w4.slice(0, 7));
+    expect(errNew.message).toMatch(/again|next run|re-?run/i); expect(errNew.message).toMatch(/from there|continu|resum|go(?:es)? on|pick/i);
+    expect(readFx().reviews).toEqual([]); expect(wait4).toHaveBeenCalled(); expect(views()).toBeLessThanOrEqual(50);
+  });
+
+  it("reports open unhanded review threads without --cycle in text and --json without handing anything over, and omits that part with none", async () => {
+    await commitApproved("feat: unhanded", { "src/u.js": "export const u = 1;\n" });
+    gitIn(repo, ["push", "-q", "-u", "origin", "feat/HU-42"]);
+    const th = (n) => ({ id: `PRRT_${n}`, commentId: 30 + n, isResolved: false, isOutdated: false, path: "src/u.js", line: n, author: "codex", body: `U${n}`, url: `https://github.com/acme/app/pull/77#discussion_r3${n}` });
+    writeFx({ pr: { number: 77, state: "OPEN", url: "https://github.com/acme/app/pull/77", baseRefName: "main", headRefName: "feat/HU-42", author: { login: "MARKER_AUTHOR" } }, threads: [th(1), th(2)] });
+    await runPr({}, { runRole: roleFn(), review: reviewOk() });
+    expect(logs.join("\n")).toContain("review threads: 0 answered, 0 resolved, 0 open, 2 not handed over yet: kj pr --card HU-42 --cycle hands them over");
+    expect((await runPr({ json: true }, { runRole: roleFn(), review: reviewOk() })).threads).toEqual({ answered: 0, resolved: 0, open: [], notHandedOver: 2 });
+    expect(readCardEvents(repo, "HU-42")).toEqual([]); expect(readFx().threadReplies ?? []).toEqual([]);
+    logs = []; writeFx({ threads: [] });
+    expect((await runPr({ json: true }, { runRole: roleFn(), review: reviewOk() })).threads).toEqual({ answered: 0, resolved: 0, open: [] });
+    logs = []; await runPr({}, { runRole: roleFn(), review: reviewOk() });
+    expect(logs.join("\n")).toContain("review threads: 0 answered, 0 resolved, 0 open");
+    expect(logs.join("\n")).not.toMatch(/not handed over|--cycle/);
   });
 });

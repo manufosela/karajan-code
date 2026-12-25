@@ -226,6 +226,33 @@ describe("HU-5937 delivery 5: kj pr --cycle and thread routing", () => {
     expect(readFileSync(join(fx.repo, TEST), "utf8")).toBe(TEST_V1);
   });
 
+  it("hands tester review threads over to the coder on a verified red over delivered code, keeping coder hand-overs", async () => {
+    fx.writeContract();
+    const head = await fx.commitApproved("feat: MARKER_TESTER_HANDOFF", { [SRC]: "export const a = 1;\n", [TEST]: TEST_V1 });
+    const [tTest, tCoder] = [mkThread("PRRT_HT", TEST), { ...mkThread("PRRT_HC", SRC), isResolved: true }];
+    fx.openPrFixture([tTest, tCoder]);
+    appendCardEvent(fx.repo, CARD, { command: `kj pr --card ${CARD} --cycle`, threads: [{ id: "PRRT_HC", side: "coder" }], head });
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: mkLaunch() } });
+
+    const [lTest, lCode, prompts] = [mkLaunch(), mkLaunch(), { code: "" }];
+    const testerAgent = vi.fn(() => ({ runTask: vi.fn(async () => { fx.put(TEST, `${TEST_V1}// MARKER_RED\n`); return { ok: true, exitCode: 0, output: "done", provider: "gemini" }; }) }));
+    const runTestFiles = vi.fn(({ args, cwd }) => {
+      writeFileSync(args.find((a) => a.startsWith("--outputFile=")).slice(13), JSON.stringify({ testResults: [{ name: join(cwd, TEST), status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["AssertionError: red"] }] }] }));
+      return { exitCode: 1, output: "" };
+    });
+    await testAuthorCommand({ config: fx.cfg(), logger: fx.logger, flags: { card: CARD, retry: true, cycle: true, base: "main" }, deps: { assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), takeCard: vi.fn(), createAgent: testerAgent, runTestFiles, launch: lTest } });
+    const evTest = readCardEvents(fx.repo, CARD).at(-1);
+
+    createAgent.mockImplementation(() => ({ runTask: vi.fn(async ({ prompt }) => { prompts.code = prompt; return { ok: true, exitCode: 0, output: "done", provider: "claude" }; }) }));
+    await codeCommand({ task: null, config: fx.cfg(), logger: fx.logger, flags: { card: CARD, brief: true, retry: true, cycle: true, base: "main" }, deps: { launch: lCode } });
+
+    expect(lTest.mock.calls[0]?.[0]?.command).toBe(`kj code --card ${CARD} --brief --retry --cycle --base main`);
+    expect(evTest).toMatchObject({ threads: [{ id: "PRRT_HT", side: "coder" }], head, next: `kj code --card ${CARD} --brief --retry --cycle --base main` });
+    expect([...handedTo(fx.repo, CARD, "coder")]).toEqual(["PRRT_HC", "PRRT_HT"]);
+    expect([...handedTo(fx.repo, CARD, "tester")]).toEqual([]);
+    expect(prompts.code).toMatch(/<pr-findings-[0-9a-f]+>[\s\S]*MARKER_BODY_PRRT_HT[\s\S]*<\/pr-findings-[0-9a-f]+>/);
+  });
+
   it("documents kj pr beside kj commit and mentions re-running kj pr --card <id> --cycle for later reviews", () => {
     const readDoc = (rel) => readFileSync(join(REPO_ROOT, rel), "utf8");
     const [en, es, skill] = ["apps/landing/docs/src/content/docs/v4/commands.md", "apps/landing/docs/src/content/docs/es/v4/commands.md", "templates/agent-guide/SKILL.md"].map(readDoc);
