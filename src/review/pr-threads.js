@@ -1,5 +1,5 @@
 // HU-5937 (ADR 0090): the review threads of the card's pull request, answered and resolved by kj once the side they were
-// handed to dealt with them: the last pushed, approved commit whose verdict names the thread in solvedThreads, while nothing changed since in a file it changed (nor in the thread's), or a dispute Solomon ruled for. Never a security finding: a person resolves it.
+// handed to dealt with them: the last pushed, approved commit whose verdict names the thread in solvedThreads, while the files it watches (the ones it changed and the thread's) are the same at the pushed head, or a dispute Solomon ruled for. Never a security finding: a person resolves it.
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -31,7 +31,10 @@ export function threadSide({ projectDir, cardId, thread }) {
 }
 
 /** Each thread handed over, by id: its side, the HEAD the side started from and where in the card's events it was handed (a later hand-over wins). */
-const handOvers = (events) => new Map(events.flatMap((event, at) => (Array.isArray(event.threads) && typeof event.head === "string" ? event.threads.map(({ id, side }) => [id, { side, head: event.head, at }]) : [])));
+export const handOvers = (events) => new Map(events.flatMap((event, at) => (Array.isArray(event.threads) && typeof event.head === "string" ? event.threads.map(({ id, side }) => [id, { side, head: event.head, at }]) : [])));
+// The reasons a thread stays open that its side answers, so kj pr --cycle hands it over again: no fix, a fix undone or lost to a rebase, a ruling against it; any other waits for a person.
+const BACK_TO_SIDE = /^(?:no pushed, approved commit|a later commit changed|its hand-over|Solomon ruled against)/;
+export const backToSide = (why) => BACK_TO_SIDE.test(why);
 const disputeAfter = (events, at, id) => events.slice(at + 1).findLast((event) => event.dispute?.finding === id)?.dispute ?? null;
 
 /** The PR's head on GitHub: what was pushed. */
@@ -63,7 +66,7 @@ async function solvingCommit(ctx, commits, id) {
   return null;
 }
 
-/** `{ fix }` while the solving commit stands at the pushed head (nothing changed since in a file it changed, nor in the thread's), else `{ why }` it does not. */
+/** `{ fix }` while the solving commit stands at the pushed head (the files it changed, and the thread's, are the same there), else `{ why }` it does not. */
 async function fixOf(ctx, head, thread) {
   const commits = await ownCommits(ctx, head);
   if (!commits) return { why: `its hand-over commit ${head.slice(0, 7)} is not on the pushed branch's first-parent chain (a rebase, a force-push, or only a merge brought it in): hand the thread over again` };

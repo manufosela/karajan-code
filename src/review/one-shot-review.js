@@ -144,6 +144,8 @@ export async function runOneShotReview({
   contract = false,
   // HU-6057: the merge whose resolution is reviewed ({ parents }), saved with the verdict and its event; null for none.
   merge = null,
+  // HU-5937: the ids of the PR's review threads the prompt showed; only those count in an approval's solvedThreads.
+  shownThreads = [],
 }) {
   if (!diff || !diff.trim()) {
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
@@ -221,6 +223,8 @@ export async function runOneShotReview({
     : await reviewText(shownText);
 
   const record = await verdictRecord(parsed, { reviewer: activeReviewer, hostAgent, projectDir, sonar, rag, ui, merge });
+  const solved = parsed.approved && Array.isArray(parsed.solvedThreads) ? [...new Set(parsed.solvedThreads)].filter((id) => shownThreads.includes(id)) : [];
+  if (solved.length) record.solvedThreads = solved; // any id the prompt did not show is dropped
   if (sameAi) record.same_ai = sameAi;
   if (!parsed.approved) {
     record.issues = split.blocking;
@@ -288,6 +292,8 @@ function mergeBatches(results, coverage, reviewer) {
     non_blocking_suggestions: verdicts.flatMap((v) => v.non_blocking_suggestions ?? []),
     summary: verdicts.map((v) => v.summary || v.raw_summary || "").filter(Boolean).join("\n"),
     confidence: minConfidence(verdicts.map((v) => v.confidence)),
+    // Each batch sees only its own files: the union of what they name; a batch with no array adds nothing.
+    solvedThreads: [...new Set(verdicts.flatMap((v) => (Array.isArray(v.solvedThreads) ? v.solvedThreads : [])))],
   };
   const split = {
     // The files no prompt could hold are blocking as they are: they anchor to no hunk by design.

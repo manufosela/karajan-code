@@ -57,6 +57,7 @@ import { tierOfHu } from "../hu/hu-tier.js";
 import { reviewerModelForTier } from "../utils/model-selector.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { contractMark, proposeOutsideFindings, reviewContractNote } from "../review/notebook-review.js";
+import { handedThreads, threadsToSolve } from "../review/retry-brief.js";
 
 /** The branch's card as card-first resolves it, read only (HU-5497: kj solomon reads its acceptance criteria). */
 async function branchCard({ config, projectDir }) {
@@ -889,6 +890,11 @@ async function checkPath({ projectDir, config, diff, range, liveFiles, std, gate
 }
 
 const DEFAULT_REVIEW_TASK = "Review the following diff for correctness, security and maintainability.";
+/** HU-5937: the card's handed-over threads still open on its PR; a GitHub read that fails is said, and the review shows none (kj pr --cycle hands them over again). */
+const threadsShown = (projectDir, cardId) => handedThreads({ projectDir, cardId }).catch((err) => {
+  console.log(`⚠ could not read the PR's review threads, the review shows none: ${err.message}`);
+  return [];
+});
 /** Appends a gate's finding for the reviewer to the task (the default task when there is none). */
 const withNote = (task, note) => (note ? `${task || DEFAULT_REVIEW_TASK}\n\n${note}` : task);
 const listed = (items) => `${items.slice(0, 5).join(", ")}${items.length > 5 ? "…" : ""}`;
@@ -1239,7 +1245,9 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   const contract = reviewContractNote({ projectDir, card, logger: logger ?? CONSOLE_SAY });
   // HU-6057: the verdict of a merge's resolution is born bound to that merge, so it counts for that merge alone.
   const merge = scope ? mergeBinding(scope.parents) : null;
-  const record = await runOneShotReview({ diff, rendered, task: withNote(task, contract), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge });
+  const threads = flags.staged && !flags.range && card.huId ? await threadsShown(projectDir, card.huId) : []; // HU-5937: shown in every review while unsettled
+  const shownThreads = threads.map((thread) => thread.id);
+  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, shownThreads });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;
