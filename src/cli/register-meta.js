@@ -28,6 +28,7 @@ import { cleanCommand } from "../commands/clean.js";
 import { checkCommand } from "../commands/check.js";
 import { mutateCommand } from "../commands/mutate.js";
 import { commitCommand } from "../commands/commit.js";
+import { prCommand } from "../commands/pr.js";
 import { hardenCommand } from "../commands/harden.js";
 import { telemetryPreviewCommand, telemetryStatusCommand } from "../commands/telemetry.js";
 import { envInstallCommand, briefCommand } from "../commands/env.js";
@@ -1483,6 +1484,20 @@ export function registerMeta(program, { pkgVersion }) {
     .action(async (flags) => {
       await withConfig(pkgVersion, "commit", flags, async ({ config, logger }) => {
         await commitCommand({ config, flags, logger });
+      });
+    });
+
+  // HU-5937 (ADR 0090): the card's pull request opened, or brought up to date, by kj.
+  program
+    .command("pr")
+    .description("Open the card's pull request (or update the open one): fresh base, commits reviewed again, the pr-writer role writes the text, verdicts published; merges nothing")
+    .requiredOption("--card <ref>", "The card whose pull request is opened")
+    .option("--base <branch>", "Base branch of the pull request (an open one keeps its own base: another is refused)")
+    .option("--draft", "Open the pull request as a draft")
+    .option("--json", "Emit { number, url, moved, created, published, writtenBy } as JSON")
+    .action(async (flags) => {
+      await withConfig(pkgVersion, "pr", flags, async ({ config }) => {
+        await prCommand({ config, flags });
       });
     });
 

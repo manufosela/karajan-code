@@ -108,7 +108,7 @@ export async function userTurn(projectDir, { listHandoffs = readHandoffs, listAd
   return { user, pendingHandoffs };
 }
 
-export const ghRun = (cwd) => async (args) => (await promisify(execFile)("gh", args, { cwd })).stdout;
+export const ghRun = (cwd, env = {}) => async (args) => (await promisify(execFile)("gh", args, { cwd, env: { ...process.env, ...env } })).stdout;
 
 // gh's own words (stderr) name the error; without them (gh missing, an answer that is not JSON), the error's message.
 const errorOf = (error) => String(error.stderr?.trim() ? error.stderr : error.message).trim().split("\n")[0];
