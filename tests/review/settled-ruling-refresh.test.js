@@ -31,6 +31,6 @@ it.each([["Sonar", { sonar: { ran: false, mode: "granted", reason: "server down"
   expect((await review({ check: true })).ok).toBe(false); // the grant lapsed: its block no longer opens the commit
   const refreshed = await review();
   expect([refreshed.verdict, refreshed.eventId === saved.eventId, process.exitCode, (await review({ check: true })).ok]).toEqual(["approved", false, 0, true]);
-  expect(await review()).toMatchObject({ verdict: "rejected", reviewer: "card-flow", issues: [{ description: expect.stringMatching(/settled_by_solomon[\s\S]*git commit/) }] }); // nothing left to refresh
+  expect(await review()).toMatchObject({ verdict: "rejected", reviewer: "card-flow", issues: [{ description: expect.stringMatching(/settled_by_solomon[\s\S]*kj commit --card HU-5831/) }] }); // nothing left to refresh
   expect([process.exitCode, (await loadVerdict(dir, diffHash(diff))).eventId, runOneShotReview.mock.calls.length]).toEqual([1, refreshed.eventId, 0]);
 });

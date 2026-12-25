@@ -1479,9 +1479,10 @@ export function registerMeta(program, { pkgVersion }) {
     .requiredOption("--card <ref>", "The card whose approved diff is committed")
     .option("--base <branch>", "Base branch the card's commits count from")
     .option("--json", "Emit { sha, header, writtenBy } as JSON")
+    .option("--cycle", "Run the card's cycle: write this hop as a card event and launch what follows the commit (kj hu events --card <id> --follow)")
     .action(async (flags) => {
-      await withConfig(pkgVersion, "commit", flags, async ({ config }) => {
-        await commitCommand({ config, flags });
+      await withConfig(pkgVersion, "commit", flags, async ({ config, logger }) => {
+        await commitCommand({ config, flags, logger });
       });
     });
 

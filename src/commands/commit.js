@@ -11,6 +11,8 @@ import { COMMITER_ROLE, writeCommitMessage } from "../hu/commit-writer.js";
 import { readOnlyRoleRunner } from "../brain/read-only-role.js";
 import { identityEnv, resolveRunIdentity } from "../git/run-identity.js";
 import { diffHash } from "../review/verdict-store.js";
+import { cycleCommit } from "../hu/card-cycle-steps.js";
+import { runRecordedTests } from "./test-author.js";
 
 const RUN = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 };
 const git = (projectDir, args, env = {}) => execFileSync("git", args, { ...RUN, cwd: projectDir, env: { ...process.env, ...env } });
@@ -74,9 +76,10 @@ function commitIndex(projectDir, text, identity) {
 
 /** The new commit against its parent must be the reviewed diff; if a hook changed it, kj takes the commit back (index and tree untouched). */
 function assertCommittedIsReviewed(projectDir, reviewedHash, before) {
-  const sha = git(projectDir, ["rev-parse", "--short", "HEAD"]).trim();
-  if (diffHash(git(projectDir, ["diff", `${sha}^`, sha])) === reviewedHash) return sha;
-  try { git(projectDir, ["update-ref", "HEAD", before, git(projectDir, ["rev-parse", "HEAD"]).trim()]); } catch (err) {
+  const full = git(projectDir, ["rev-parse", "HEAD"]).trim(); // read once: the take-back expects this commit, never a HEAD that moved after it
+  const sha = git(projectDir, ["rev-parse", "--short", full]).trim();
+  if (diffHash(git(projectDir, ["diff", `${full}^`, full])) === reviewedHash) return sha;
+  try { git(projectDir, ["update-ref", "HEAD", before, full]); } catch (err) {
     fail(`commit ${sha} is not the reviewed diff: a hook changed it, and HEAD moved meanwhile so kj could not take it back:\n${outputOf(err)}`);
   }
   fail(`a hook changed the reviewed diff, so kj took commit ${sha} back (the hook's changes stay staged). Review the staged diff again (kj review --staged), then kj commit`);
@@ -88,10 +91,20 @@ function report(flags, value) {
   return value;
 }
 
-/** kj commit --card <id> [--base <branch>] [--json]: before git commit, a failure leaves the tree, the index and HEAD as they were. */
-export async function commitCommand({ config, flags = {}, deps = {} }) {
-  const projectDir = config?.projectDir || process.cwd();
+/**
+ * kj commit --card <id> [--base <branch>] [--json] [--cycle]: before git commit, a failure leaves the tree, the index and HEAD as they were.
+ * With --cycle the commit is a step of the card's cycle: it writes its hop and launches what follows; without it, kj launches nothing.
+ */
+export async function commitCommand({ config, flags = {}, deps = {}, logger = console }) {
   if (!flags.card) fail("--card <id> is required");
+  const commit = async () => report(flags, await commitReviewed({ config, flags, deps }));
+  if (!flags.cycle) return commit();
+  const runTests = deps.runTests ?? ((args) => runRecordedTests({ ...args, logger }));
+  return cycleCommit({ config, flags, deps: { launch: deps.launch, runTests }, run: commit });
+}
+
+async function commitReviewed({ config, flags, deps }) {
+  const projectDir = config?.projectDir || process.cwd();
   const card = await resolveCardContext({ projectDir, ref: flags.card });
   const gate = await assertStep({ projectDir, cardId: card.huId, step: "commit", base: flags.base, config });
   if (!gate.legal) throw new Error(gate.reason);
@@ -106,5 +119,5 @@ export async function commitCommand({ config, flags = {}, deps = {} }) {
   const before = git(projectDir, ["rev-parse", "HEAD"]).trim();
   commitIndex(projectDir, message.text, identity);
   const sha = assertCommittedIsReviewed(projectDir, diffHash(diff), before);
-  return report(flags, { sha, header: message.header, writtenBy: message.writtenBy });
+  return { sha, header: message.header, writtenBy: message.writtenBy };
 }

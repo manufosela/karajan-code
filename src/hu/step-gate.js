@@ -35,7 +35,7 @@ const baseRefusal = (cardId, step, name) => ({
   reason: `${cardId}: cannot tell whether ${step} is legal, base branch ${name} not found: pass --base <branch> or set base_branch in the kj config`,
 });
 
-async function prOf(projectDir, readPr) {
+export async function prOf(projectDir, readPr) {
   if (!hasRemote(projectDir)) return { pr: null, warning: null };
   return readPr(projectDir);
 }

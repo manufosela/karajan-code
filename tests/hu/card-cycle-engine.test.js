@@ -92,11 +92,9 @@ describe("cycle tree helpers, commands, TEST_FILE and stepOrAnomaly", () => {
     expect(JSON.parse(run.stdout)).toEqual({ hasPipe: true, changed: ["src/a.js"] });
   });
 
-  it("builds cycle commands without task or position files, announces commit via launchStep, and records throws in stepOrAnomaly", async () => {
-    const out = [];
-    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => { out.push(String(chunk)); return true; });
+  it("builds cycle commands without task or position files, runs kj commit via launchStep, and records throws in stepOrAnomaly", async () => {
     const cmds = Object.values(CYCLE_COMMANDS).map((fn) => fn("HU-1"));
-    const commitRes = launchStep({ args: ["git", "commit"], cwd: dir });
+    const commitRes = launchStep({ args: ["kj", "commit", "--card", "HU-1", "--cycle", "--MARKER_UNKNOWN_OPT"], cwd: dir });
     let caught = null;
     try {
       await stepOrAnomaly({ projectDir: dir, cardId: "HU-1", hop: { command: "kj code --card HU-1 --brief --cycle", agent: "claude", model: "claude-sonnet-4-6" }, run: async () => { throw new Error("MARKER_STEP_THROW"); } });
@@ -104,9 +102,10 @@ describe("cycle tree helpers, commands, TEST_FILE and stepOrAnomaly", () => {
     const events = readCardEvents(dir, "HU-1");
     expect(cmds).toContain("kj test --card HU-1 --cycle");
     expect(cmds).toContain("kj code --card HU-1 --brief --retry --cycle");
+    expect(cmds).toContain("kj commit --card HU-1 --cycle");
     expect(cmds.every((c) => !c.includes("--task-file") && !c.includes("--position"))).toBe(true);
-    expect(commitRes).toEqual({ ok: true });
-    expect(out.join("")).toContain("git commit");
+    expect(commitRes).toMatchObject({ ok: true, signal: null });
+    expect(commitRes.exitCode).toBeGreaterThan(0);
     expect(caught?.message).toBe("MARKER_STEP_THROW");
     expect(events).toHaveLength(2);
     expect(events[0]).toMatchObject({ start: true, command: "kj code --card HU-1 --brief --cycle", agent: "claude", model: "claude-sonnet-4-6" });
@@ -211,22 +210,23 @@ describe("cycleHop anomaly when a launched step dies before writing its event", 
     expect(eventsHop.every((e) => !e.stop)).toBe(true);
   });
 
-  it("stops as an anomaly naming the command when a launched kj step exits 0 without writing an event, while commit and seams without exitCode add nothing", async () => {
+  it("stops as an anomaly naming the command when a launched kj step exits 0 without writing an event (commit too), while seams without exitCode add nothing", async () => {
     initRepo();
-    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const hop = (id) => ({ command: `kj test --card ${id} --cycle`, agent: "gemini", model: "gemini-3-pro", outcome: "tests written, red verified" });
     const resZero = await cycleHop({ projectDir: dir, cardId: "HU-Z1", hop: hop("HU-Z1"), next: "code", launch: async () => ({ ok: true, exitCode: 0, signal: null }) });
-    const resCommit = await cycleHop({ projectDir: dir, cardId: "HU-Z2", hop: { command: "kj review --staged --cycle", agent: "codex", model: "gpt-5.3-codex", outcome: "approved" }, next: "commit" });
+    const resCommit = await cycleHop({ projectDir: dir, cardId: "HU-Z2", hop: { command: "kj review --staged --cycle", agent: "codex", model: "gpt-5.3-codex", outcome: "approved" }, next: "commit", launch: async () => ({ ok: true, exitCode: 0, signal: null }) });
     const resSeam = await cycleHop({ projectDir: dir, cardId: "HU-Z3", hop: hop("HU-Z3"), next: "code", launch: async () => ({ ok: true }) });
     const [evZero, evCommit, evSeam] = [readCardEvents(dir, "HU-Z1"), readCardEvents(dir, "HU-Z2"), readCardEvents(dir, "HU-Z3")];
     expect(resZero).toMatchObject({ next: "kj code --card HU-Z1 --brief --cycle", stop: "anomaly" });
     expect(evZero).toHaveLength(2);
     expect(evZero[1]).toMatchObject({ stop: "anomaly" });
     expect(evZero[1].reason).toContain("kj code --card HU-Z1 --brief --cycle");
-    expect(resCommit.next).toBe("git commit");
-    expect(resCommit.stop).not.toBe("anomaly");
-    expect(evCommit).toHaveLength(1);
-    expect(evCommit[0]).toMatchObject({ stop: "done", next: "git commit" });
+    expect(resCommit).toMatchObject({ next: "kj commit --card HU-Z2 --cycle", stop: "anomaly" });
+    expect(evCommit).toHaveLength(2);
+    expect(evCommit[0].next).toBe("kj commit --card HU-Z2 --cycle");
+    expect(evCommit[0].stop).toBeUndefined();
+    expect(evCommit[1]).toMatchObject({ stop: "anomaly" });
+    expect(evCommit[1].reason).toContain("kj commit --card HU-Z2 --cycle");
     expect(resSeam).toEqual({ next: "kj code --card HU-Z3 --brief --cycle" });
     expect(evSeam).toHaveLength(1);
     expect(evSeam[0].stop).toBeUndefined();

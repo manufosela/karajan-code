@@ -162,14 +162,14 @@ describe("kj code --card refuses out-of-order steps (HU-5830)", () => {
   it.each([
     ["approved", { verdict: "approved", reviewer: "codex", issues: [] }],
     ["settled_by_solomon", { verdict: "approved", reviewer: "solomon:agy", issues: [], arbitration: { ruling: "approve", reasoning: "MARKER_SOLOMON_OK" } }],
-  ])("refuses in state %s, naming git commit and starting no coder", async (_state, verdict) => {
+  ])("refuses in state %s, naming kj commit and starting no coder", async (_state, verdict) => {
     writeContract("verified");
     stageCode();
     await recordVerdict(verdict);
     const result = await codeCommand({ task: "MARKER_TASK_COMMIT_DUE", config: makeConfig(), logger, flags: { card: CARD_ID } });
     expect(result.ok).toBe(false);
     expect(process.exitCode).toBe(1);
-    expect(errorText(result, logger)).toContain("git commit");
+    expect(errorText(result, logger)).toContain(`kj commit --card ${CARD_ID}`);
     expect(createAgent).not.toHaveBeenCalled();
   });
 });
@@ -196,7 +196,7 @@ describe("kj test --card refuses out-of-order steps (HU-5830)", () => {
     expect(deps.createAgent).not.toHaveBeenCalled();
   });
 
-  it("refuses without --retry when the staged diff is approved, naming git commit and starting no tester", async () => {
+  it("refuses without --retry when the staged diff is approved, naming kj commit and starting no tester", async () => {
     writeContract("verified");
     stageCode();
     await recordVerdict({ verdict: "approved", reviewer: "codex", issues: [] });
@@ -204,7 +204,7 @@ describe("kj test --card refuses out-of-order steps (HU-5830)", () => {
     const result = await testAuthorCommand({ config: makeConfig(), logger, flags: { card: CARD_ID }, deps });
     expect(result.ok).toBe(false);
     expect(process.exitCode).toBe(1);
-    expect(errorText(result, logger)).toContain("git commit");
+    expect(errorText(result, logger)).toContain(`kj commit --card ${CARD_ID}`);
     expect(deps.createAgent).not.toHaveBeenCalled();
   });
 

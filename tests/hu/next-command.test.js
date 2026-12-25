@@ -54,9 +54,9 @@ describe("describeNext", () => {
     }
   });
 
-  it("review with nothing outside the index, or another step: no note", () => {
+  it("review with nothing outside the index, or another step (including commit): no note", () => {
     expect(describeNext("code_written", "HU-7", { outside: [] }).before).toBeUndefined();
-    expect(describeNext("approved", "HU-7", { outside: ["src/a.js"] }).before).toBe("npx commitlint --edit <file>");
+    expect(describeNext("approved", "HU-7", { outside: ["src/a.js"] }).before).toBeUndefined();
     expect(describeNext("red_checked", "HU-7", { outside: ["src/a.js"] }).before).toBeUndefined();
   });
 
@@ -84,8 +84,8 @@ describe("describeNext", () => {
   });
 
   it("follows the card for commit, pr and merge", () => {
-    expect(describeNext("approved", "HU-7").command).toBe("git commit");
-    expect(describeNext("approved", "HU-7").before).toBe("npx commitlint --edit <file>");
+    expect(describeNext("approved", "HU-7").command).toBe("kj commit --card HU-7");
+    expect(describeNext("approved", "HU-7").before).toBeUndefined();
     const pr = describeNext("committed", "HU-7", { base: "develop" });
     expect(pr.command).toBe("gh pr create --fill --base develop");
     expect(pr.command).not.toContain("$(");
@@ -244,7 +244,7 @@ describe("formatNext", () => {
 
   it("prints the before and when notes", () => {
     expect(formatNext({ card: "HU-7", ...describeNext("pr_open", "HU-7", { pr: PR }) })).toBe("HU-7: pr_open\nnext: gh pr merge 42 --merge (once CI is green)");
-    expect(formatNext({ card: "HU-7", ...describeNext("approved", "HU-7") })).toContain("first: npx commitlint --edit <file>");
+    expect(formatNext({ card: "HU-7", ...describeNext("approved", "HU-7") })).toBe("HU-7: approved\nnext: kj commit --card HU-7");
     expect(formatNext({ card: "HU-7", ...describeNext("committed", "HU-7", { base: "main" }) })).toContain("then: kj review --publish-pr <n>");
   });
 

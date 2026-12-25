@@ -78,7 +78,7 @@ describe("HU-6014 add-tests card flow", () => {
     const open = await next(async () => JSON.stringify({ state: "OPEN", number: 77, url: "https://github.com/example/example/pull/77" }));
     expect(result.ok).toBe(true);
     expect(approved.step).toBe("commit");
-    expect(approved.command).toContain("git commit");
+    expect(approved.command).toBe(`kj commit --card ${CARD}`);
     expect(committed.step).toBe("pr");
     expect(open.step).toBe("merge");
   });

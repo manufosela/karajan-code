@@ -33,17 +33,19 @@ afterEach(() => {
 });
 
 describe("card-cycle --base propagation and stepArgs", () => {
-  it("builds stepArgs with --base only for kj test and kj code steps when a base is given", () => {
+  it("builds stepArgs with --base only for kj test, kj code and kj commit steps when a base is given", () => {
     expect(stepArgs("code", "HU-1", "develop")).toEqual(["kj", "code", "--card", "HU-1", "--brief", "--cycle", "--base", "develop"]);
     expect(stepArgs("code_retry", "HU-1", "develop")).toEqual(["kj", "code", "--card", "HU-1", "--brief", "--retry", "--cycle", "--base", "develop"]);
     expect(stepArgs("test", "HU-1", "develop")).toEqual(["kj", "test", "--card", "HU-1", "--cycle", "--base", "develop"]);
     expect(stepArgs("test_retry", "HU-1", "develop")).toEqual(["kj", "test", "--card", "HU-1", "--retry", "--cycle", "--base", "develop"]);
+    expect(stepArgs("commit", "HU-1", "develop")).toEqual(["kj", "commit", "--card", "HU-1", "--cycle", "--base", "develop"]);
     expect(stepArgs("review", "HU-1", "develop")).toEqual(["kj", "review", "--staged", "--cycle"]);
     expect(stepArgs("solomon", "HU-1", "develop")).toEqual(["kj", "solomon", "--cycle"]);
     expect(stepArgs("code", "HU-1")).toEqual(["kj", "code", "--card", "HU-1", "--brief", "--cycle"]);
+    expect(stepArgs("commit", "HU-1")).toEqual(["kj", "commit", "--card", "HU-1", "--cycle"]);
   });
 
-  it("carries --base develop from the first step to kj code and past kj review and kj solomon to retries, while review and solomon never carry --base", async () => {
+  it("carries --base develop from the first step to kj code and past kj review and kj solomon to retries and commit, while review and solomon never carry --base", async () => {
     initRepo();
     const launched = [];
     const launch = vi.fn(async (spec) => { launched.push(spec); return { ok: true }; });
@@ -76,6 +78,11 @@ describe("card-cycle --base propagation and stepArgs", () => {
       hop: { command: CYCLE_COMMANDS.solomon("HU-B1"), agent: "gemini", model: "gemini-3-pro", outcome: "ruling approve" },
       next: "test_retry", launch,
     });
+    await cycleHop({
+      projectDir: dir, cardId: "HU-B1",
+      hop: { command: CYCLE_COMMANDS.review("HU-B1"), agent: "codex", model: "gpt-5.3-codex", outcome: "approved" },
+      next: "commit", launch,
+    });
     const events = readCardEvents(dir, "HU-B1");
     expect(launched[0]).toMatchObject({ command: "kj code --card HU-B1 --brief --cycle --base develop", args: ["kj", "code", "--card", "HU-B1", "--brief", "--cycle", "--base", "develop"] });
     expect(events[0].next).toBe("kj code --card HU-B1 --brief --cycle --base develop");
@@ -86,6 +93,7 @@ describe("card-cycle --base propagation and stepArgs", () => {
     expect(launched[3].command).toBe("kj solomon --cycle");
     expect(launched[3].args).not.toContain("--base");
     expect(launched[4].command).toBe("kj test --card HU-B1 --retry --cycle --base develop");
+    expect(launched[5]).toMatchObject({ command: "kj commit --card HU-B1 --cycle --base develop", args: ["kj", "commit", "--card", "HU-B1", "--cycle", "--base", "develop"] });
   });
 
   it("omits --base from every launched command when no base is given", async () => {
@@ -109,10 +117,16 @@ describe("card-cycle --base propagation and stepArgs", () => {
       hop: { command: CYCLE_COMMANDS.review("HU-B2"), agent: "codex", model: "gpt-5.3-codex", outcome: "rejected" },
       next: "code_retry", launch,
     });
+    await cycleHop({
+      projectDir: dir, cardId: "HU-B2",
+      hop: { command: CYCLE_COMMANDS.review("HU-B2"), agent: "codex", model: "gpt-5.3-codex", outcome: "approved" },
+      next: "commit", launch,
+    });
     expect(launched.map((l) => l.command)).toEqual([
       "kj code --card HU-B2 --brief --cycle",
       "kj review --staged --cycle",
       "kj code --card HU-B2 --brief --retry --cycle",
+      "kj commit --card HU-B2 --cycle",
     ]);
     expect(launched.every((l) => !l.command.includes("--base") && !l.args.includes("--base"))).toBe(true);
   });
@@ -184,6 +198,19 @@ describe("stepOrAnomaly process.exitCode reflects how the chain ended", () => {
                 projectDir: dir, cardId: "HU-E3",
                 hop: { command: CYCLE_COMMANDS.review("HU-E3"), agent: "codex", model: "gpt-5.3-codex", outcome: "approved" },
                 next: "commit",
+                launch: async () => {
+                  await stepOrAnomaly({
+                    projectDir: dir, cardId: "HU-E3",
+                    hop: { command: CYCLE_COMMANDS.commit("HU-E3"), agent: "claude", model: "claude-sonnet-4-6" },
+                    run: () => cycleHop({
+                      projectDir: dir, cardId: "HU-E3",
+                      hop: { command: CYCLE_COMMANDS.commit("HU-E3"), agent: "claude", model: "claude-sonnet-4-6", outcome: "committed abc1234" },
+                      stop: { stop: "done", reason: "committed abc1234" },
+                      extra: { next: "gh pr create --fill --base main" },
+                    }),
+                  });
+                  return { ok: true, exitCode: 0 };
+                },
               }),
             });
             return { ok: true, exitCode: 0 };
@@ -192,7 +219,7 @@ describe("stepOrAnomaly process.exitCode reflects how the chain ended", () => {
       },
     });
     expect(process.exitCode).toBe(0);
-    expect(readCardEvents(dir, "HU-E3").at(-1)).toMatchObject({ stop: "done", next: "git commit" });
+    expect(readCardEvents(dir, "HU-E3").at(-1)).toMatchObject({ stop: "done", command: CYCLE_COMMANDS.commit("HU-E3") });
   });
 
   it("rethrows when a step throws and records the chain as an anomaly", async () => {
