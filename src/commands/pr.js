@@ -21,7 +21,10 @@ import { readOnlyRoleRunner } from "../brain/read-only-role.js";
 import { commitConventionOf, commitConventionPhrase } from "../gates/summary.js";
 import { scanText } from "../privacy/scan.js";
 import { publishPrReview } from "../review/publish-pr.js";
-import { settleThreads } from "../review/pr-threads.js";
+import { handOvers, settleThreads } from "../review/pr-threads.js";
+import { openThreads } from "../review/review-threads.js";
+import { readCardEvents } from "../hu/card-events.js";
+import { cyclePr } from "../hu/card-cycle-pr.js";
 import { arbitrateThreadDispute } from "../review/solomon-arbitration.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
@@ -150,10 +153,14 @@ async function openPr(gh, projectDir, asked) {
   return pr;
 }
 
-/** HU-5937: the open pull request's review threads, answered and resolved once their side dealt with them. */
-function tendThreads({ projectDir, card, open, config, deps, gh }) {
+/** HU-5937: the open pull request's review threads, answered and resolved once their side dealt with them; in the card's cycle, with the open ones never handed over (`fresh`). */
+async function tendThreads({ projectDir, card, open, config, deps, gh, cycle }) {
   const askSolomon = deps.askSolomon ?? (({ thread, position }) => arbitrateThreadDispute({ config, projectDir, thread, position }));
-  return atStep("threads", () => settleThreads({ projectDir, cardId: card.huId, pr: open.number, author: open.author?.login, run: gh, askSolomon }));
+  const settled = await atStep("threads", () => settleThreads({ projectDir, cardId: card.huId, pr: open.number, author: open.author?.login, run: gh, askSolomon }));
+  if (!cycle) return settled;
+  const handed = handOvers(readCardEvents(projectDir, card.huId));
+  const all = await atStep("threads", () => openThreads({ projectDir, pr: open.number, author: open.author?.login, run: gh, outdated: true }));
+  return { ...settled, fresh: all.filter((thread) => !handed.has(thread.id)) };
 }
 
 const threadLines = (threads) => (threads ? [`review threads: ${threads.answered} answered, ${threads.resolved} resolved, ${threads.open.length} open`, ...threads.open.map((t) => `  open ${t.id} (${t.side}): ${t.why} ${t.url ?? ""}`.trimEnd())] : []);
@@ -166,9 +173,13 @@ function report(flags, value) {
   return value;
 }
 
-/** kj pr --card <ref> [--base <branch>] [--draft] [--json] */
+/** kj pr --card <ref> [--base <branch>] [--draft] [--json] [--cycle]; with --cycle (HU-5937) it writes its hop and hands the open review threads over. */
 export async function prCommand({ config, flags = {}, deps = {} }) {
   if (!flags.card) fail("--card <id> is required");
+  return flags.cycle ? cyclePr({ config, flags, deps, run: () => openOrUpdate({ config, flags, deps }) }) : openOrUpdate({ config, flags, deps });
+}
+
+async function openOrUpdate({ config, flags, deps }) {
   const projectDir = config?.projectDir || process.cwd();
   const run = deps.run ?? runCommand;
   let hu = null;
@@ -190,6 +201,7 @@ export async function prCommand({ config, flags = {}, deps = {} }) {
   if (!pushed) fail(`push: nothing was pushed, commits without an approved verdict: ${uncovered.map((c) => c.sha.slice(0, 7)).join(", ")}`);
   const pr = open ?? await atStep("pr create", () => createPr({ projectDir, base, branch, text, draft: flags.draft, run: gh }));
   const { published } = await atStep("publish", () => publishPrReview({ projectDir, pr: pr.number, config, run: gh }));
-  const threads = open ? { threads: await tendThreads({ projectDir, card, open, config, deps, gh }) } : {};
+  const tended = open ?? (flags.cycle ? await atStep("pr view", () => openPr(gh, projectDir, base)) : null); // HU-5937: a pull request just created is read again in the cycle, its author with it
+  const threads = tended ? { threads: await tendThreads({ projectDir, card, open: tended, config, deps, gh, cycle: flags.cycle }) } : {};
   return report(flags, { number: pr.number, url: pr.url, moved, created: !open, published, writtenBy: text?.writtenBy ?? null, ...threads });
 }

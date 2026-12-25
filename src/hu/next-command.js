@@ -14,12 +14,7 @@ const needPr = (pr) => {
   return pr.number;
 };
 
-const needBase = (base) => {
-  if (!base) throw new Error("the pr step needs the base branch kj next resolved");
-  return base;
-};
-
-/** Per step: the literal command for the card (the PR and the resolved base, when the step is about them). */
+/** Per step: the literal command for the card (the PR, when the step is about it). */
 export const STEP_COMMANDS = Object.freeze({
   test: (id) => `kj test --card ${id}`,
   test_retry: (id) => `kj test --card ${id} --retry`,
@@ -28,7 +23,7 @@ export const STEP_COMMANDS = Object.freeze({
   review: () => "kj review --staged",
   solomon: () => "kj solomon --position-file <file>",
   commit: (id) => `kj commit --card ${id}`,
-  pr: (id, pr, base) => `gh pr create --fill --base ${needBase(base)}`,
+  pr: (id) => `kj pr --card ${id}`,
   merge: (id, pr) => `gh pr merge ${needPr(pr)} --merge`,
 });
 
@@ -37,7 +32,6 @@ const PR_STEPS = new Set(["pr", "merge"]);
 
 /** What goes with a step's command: a command to run first, one to run after it, a condition to wait for. */
 export const STEP_NOTES = Object.freeze({
-  pr: { after: "kj review --publish-pr <n>" },
   merge: { when: "once CI is green" },
 });
 

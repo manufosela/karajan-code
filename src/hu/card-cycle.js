@@ -22,12 +22,13 @@ export const CYCLE_COMMANDS = Object.freeze({
   review: () => "kj review --staged --cycle",
   solomon: () => "kj solomon --cycle",
   commit: (id) => `kj commit --card ${id} --cycle`,
+  pr: (id) => `kj pr --card ${id} --cycle`,
 });
 
-/** The step's arguments for the card: kj test, kj code and kj commit count it from `base` when there is one; kj review and kj solomon take none. */
+/** The step's arguments for the card: kj test, kj code, kj commit and kj pr count it from `base` when there is one; kj review and kj solomon take none. */
 export function stepArgs(step, cardId, base) {
   const args = CYCLE_COMMANDS[step](cardId).split(" ");
-  return base && ["test", "code", "commit"].includes(args[1]) ? [...args, "--base", base] : args;
+  return base && ["test", "code", "commit", "pr"].includes(args[1]) ? [...args, "--base", base] : args;
 }
 
 /** Runs a kj step as its own process on this terminal. */
@@ -69,10 +70,13 @@ const git = (projectDir, ...args) => execFileSync("git", args, { cwd: projectDir
 export const stagedDiff = (projectDir) => git(projectDir, "diff", "--cached");
 const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.solomon())?.outcome ?? null;
 
-const headOf = (projectDir) => { try { return git(projectDir, "rev-parse", "--verify", "-q", "HEAD").trim(); } catch { return null; } };
+export const headOf = (projectDir) => { try { return git(projectDir, "rev-parse", "--verify", "-q", "HEAD").trim(); } catch { return null; } };
 
-/** The state a hop leaves: the tree, the index, the commit HEAD is at (a commit empties the first two, but is progress) and Solomon's last ruling in the chain, which is new input for the next step even over the same tree. */
-const fingerprintOf = (projectDir, hops) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops)]));
+/** The state a hop leaves: the tree, the index, the commit HEAD is at (a commit empties the first two, but is progress), Solomon's last ruling in the chain and the hop's own dispute (HU-5937), new input for the next step even over the same tree. */
+const fingerprintOf = (projectDir, hops, dispute = null) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops), dispute]));
+
+/** A hop exempt from the same-state check: on the way to the commit or out of it (a commit is progress), or a hand-over of review threads, which kj pr stops once a thread went round twice. */
+const progresses = (cardId, hop, next, extra) => next === "commit" || hop.command === CYCLE_COMMANDS.commit(cardId) || Boolean(extra.threads);
 
 const gitLiteral = (projectDir, ...args) => git(projectDir, "--literal-pathspecs", ...args);
 
@@ -144,7 +148,7 @@ export const anomaly = (reason) => ({ stop: "anomaly", reason });
 export const human = (reason, recommendation = null) => ({ stop: "human", reason, ...(recommendation ? { recommendation } : {}) });
 
 /** The events of the card's current chain: the ones after its last stop. */
-function currentChain(projectDir, cardId) {
+export function currentChain(projectDir, cardId) {
   const events = readCardEvents(projectDir, cardId);
   return events.slice(events.findLastIndex((e) => e.stop) + 1);
 }
@@ -158,15 +162,15 @@ function workedBy(hop, { ranBy, ranModel }) {
 
 /**
  * Writes the step's hop (command, agent, model, outcome; `worked` says who ran) with the command `next` names, then launches it.
- * `stop` ends the chain instead (kj commit ends it as done, once the commit is made). The same state twice in a chain after the same command stops as an
- * anomaly (not on the way to the commit, which makes progress or stops the chain itself), and so does a launched step that ends, well or not,
+ * `stop` ends the chain instead (kj pr ends it as done, once no review thread is left open). The same state twice in a chain after the same command stops as an
+ * anomaly (unless it `progresses`), and so does a launched step that ends, well or not,
  * with no event of its own: whoever follows the card would wait for it forever.
  * The next step counts the card from the `base` its last kj test or kj code had (null: kj's own), which the events carry past kj review and kj solomon.
  */
 export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = null, stop = null, launch = launchStep, extra = {} }) {
   const chain = currentChain(projectDir, cardId);
-  const fingerprint = fingerprintOf(projectDir, [...chain, hop]);
-  const twice = next && next !== "commit" && chain.some((e) => e.command === hop.command && e.fingerprint === fingerprint);
+  const fingerprint = fingerprintOf(projectDir, [...chain, hop], extra.dispute ?? null);
+  const twice = next && !progresses(cardId, hop, next, extra) && chain.some((e) => e.command === hop.command && e.fingerprint === fingerprint);
   const halt = twice ? anomaly(`the card is in the same state twice after ${hop.command}: this chain makes no progress`) : stop;
   const { base } = [...readCardEvents(projectDir, cardId), hop].findLast((e) => e.base !== undefined) ?? {};
   const args = halt ? null : stepArgs(next, cardId, base);
@@ -184,7 +188,7 @@ export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = nu
 /**
  * Runs the step. A chain's first one writes its start before it works: whoever follows the card must not take the last
  * chain's stop for this one's. One that throws stops the chain as an anomaly with its error, and the error still propagates.
- * Every process of a chain exits as the chain ended, whatever its own step left: 0 only when it ended done (the commit made).
+ * Every process of a chain exits as the chain ended, whatever its own step left: 0 only when it ended done (the pull request with no thread left open).
  */
 export async function stepOrAnomaly({ projectDir, cardId, hop, run }) {
   if (!currentChain(projectDir, cardId).length) appendCardEvent(projectDir, cardId, { start: true, ...hop });

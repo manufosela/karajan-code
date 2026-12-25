@@ -30,7 +30,8 @@ import { gapSection, narrowGap, readGap } from "./export-gap.js";
 import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
-import { cycleTest, rulingNote } from "../hu/card-cycle-steps.js";
+import { cycleTest, disputeIn, rulingNote } from "../hu/card-cycle-steps.js";
+import { sideFindings } from "../review/retry-brief.js";
 import { requestNote } from "../hu/card-cycle-test-requests.js";
 import { knownTaskType, taskTypeOf } from "../hu/card-task-type.js";
 import { forgetCardsClosedOnBoard, keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
@@ -72,7 +73,9 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   if (gate.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
   if (!flags.retry && !treeIsClean(projectDir)) return refuse(logger, "kj test needs a clean tree: commit or set aside your changes first"); // HU-5466: a retry works on the coder's dirty tree
   if (!card.acceptanceTests?.length) return refuse(logger, "the card has no acceptance criteria: write them first");
-  const note = flags.cycle ? [rulingNote(projectDir, card.huId), requestNote(projectDir, card.huId)].filter(Boolean).join("\n\n") || null : null; // HU-5923: Solomon's ruling on a test dispute is the tester's findings
+  const threads = flags.cycle && flags.retry ? await testerThreads(projectDir, card.huId) : null; // HU-5937: the PR's threads handed to the tester
+  if (threads?.refusal) return refuse(logger, threads.refusal);
+  const note = flags.cycle ? [rulingNote(projectDir, card.huId), requestNote(projectDir, card.huId), threads?.note].filter(Boolean).join("\n\n") || null : null; // HU-5923: Solomon's ruling on a test dispute is the tester's findings
   const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile, drop, note }) : null;
   if (prior?.error) return refuse(logger, prior.error);
   const first = flags.retry ? { text: null } : readFirstNote(flags.taskFile); // HU-6006: on a first run --task-file is the orchestrating agent's note for the tester
@@ -97,6 +100,8 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who ran, a backup with its own model, also when kj refuses its work
     if (violation) return refuse(logger, `The tester failed: ${violation}`, who);
     if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`, who);
+    const dispute = flags.cycle ? disputeIn(result.output) : null; // HU-5937: read as the coder's; a dispute changes no file, and records nothing
+    if (dispute?.against === "reviewer") return changed.length ? refuse(logger, `the tester's dispute of ${dispute.finding} came with file changes, and a dispute changes no file: ${changed.join(", ")}`, who) : { ok: true, dispute, ...who };
     const sameAi = ranBy === resolveRole(config, "coder").provider ? { same_ai: `${ranBy} is also the coder` } : {}; // HU-5945: allowed (a declared backup, or a single-agent panel), never silent
     if (sameAi.same_ai && config?.panel?.single_agent === true) logger.warn(`Single-agent panel: the tester ${ranBy} is also the coder; the contract is marked as the same AI.`);
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drop, retire, logger, deps: d }) : await firstRun({ projectDir, base, retire, logger, deps: d });
@@ -122,6 +127,12 @@ function requestedRetirements(projectDir, cardId, retire, logger) { // HU-6029: 
   const invalid = unretirable(projectDir, requested, cardId);
   if (invalid.length) logger.warn(`The coder's request names files the tester may not delete, as they are not tests of the base commit or lie outside the project: ${invalid.join(", ")}`);
   return requested.filter((p) => !invalid.includes(p));
+}
+const THREAD_DISPUTE = 'If you disagree with one of them, change no file and answer only with {"dispute":{"against":"reviewer","finding":"<thread id>","position":"<why the thread is wrong>"}}.';
+async function testerThreads(projectDir, cardId) { // HU-5937: the review threads kj pr --cycle handed to the tester, as data, and how to dispute one; a failed read is the refusal
+  const { section, refusal } = await sideFindings({ projectDir, cardId, side: "tester" });
+  if (refusal) return { refusal };
+  return section ? { note: `${section}\n${THREAD_DISPUTE}` } : null;
 }
 const retireNote = (text, retire) => [text, retire.length ? `The card retires these test files: you may delete ${retire.join(", ")}, and no other test.` : null].filter(Boolean).join("\n\n") || null;
 function readFirstNote(taskFile) { // HU-6006: no file, no note; an unreadable one is refused naming the path as given

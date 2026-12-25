@@ -1,0 +1,238 @@
+// HU-5937, delivery 5 of 5 (ADR 0090): kj pr --cycle, side-filtered PR findings, thread disputes for coder & tester, and docs.
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Command } from "commander";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BRANCH, CARD, PR_URL, SRC, TEST, TEST_V1, mkLaunch, mkThread, roleFn, setupPrCycleFixture } from "../_helpers/pr-cycle-fixture.js";
+import { registerMeta } from "../../src/cli/register-meta.js";
+import { CYCLE_COMMANDS, currentChain, headOf, stepArgs } from "../../src/hu/card-cycle.js";
+import { cyclePr } from "../../src/hu/card-cycle-pr.js";
+import { appendCardEvent, readCardEvents } from "../../src/hu/card-events.js";
+import { backToSide } from "../../src/review/pr-threads.js";
+import { handedTo } from "../../src/review/retry-brief.js";
+
+vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
+vi.mock("../../src/agents/availability.js", () => ({ assertAgentsAvailable: vi.fn() }));
+vi.mock("../../src/prompts/coder.js", () => ({ buildCoderPrompt: vi.fn(async ({ task }) => task) }));
+vi.mock("../../src/commands/rag.js", () => ({ ragQueryCommand: vi.fn(async () => []) }));
+vi.mock("../../src/hu/take-card.js", async (orig) => ({ ...(await orig()), takeCard: vi.fn() }));
+
+const [{ createAgent }, { prCommand }, { codeCommand }, { testAuthorCommand }] = await Promise.all([
+  import("../../src/agents/index.js"),
+  import("../../src/commands/pr.js"),
+  import("../../src/commands/code.js"),
+  import("../../src/commands/test-author.js"),
+]);
+
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+let fx;
+
+beforeEach(async () => { fx = await setupPrCycleFixture(); });
+afterEach(() => { fx.cleanup(); });
+
+describe("HU-5937 delivery 5: kj pr --cycle and thread routing", () => {
+  it("defines CYCLE_COMMANDS.pr with --base propagation and registers --cycle on kj pr", async () => {
+    const program = new Command();
+    registerMeta(program, { pkgVersion: "0.0.0-test" });
+    const prCmd = program.commands.find((c) => c.name() === "pr");
+    expect(CYCLE_COMMANDS.pr(CARD)).toBe(`kj pr --card ${CARD} --cycle`);
+    expect(stepArgs("pr", CARD, "develop")).toEqual(["kj", "pr", "--card", CARD, "--cycle", "--base", "develop"]);
+    expect(prCmd.options.map((o) => o.long)).toContain("--cycle");
+    expect(backToSide("no pushed, approved commit")).toBe(true);
+    expect(backToSide("a security finding")).toBe(false);
+    await expect(prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true }, deps: { runRole: roleFn(), launch: mkLaunch() } })).rejects.toThrow();
+    expect(readCardEvents(fx.repo, CARD).at(-1)).toMatchObject({ command: `kj pr --card ${CARD} --cycle`, outcome: "failed", stop: "anomaly", next: null });
+    await expect(cyclePr({ config: fx.cfg(), flags: { card: CARD }, run: async () => { throw new Error("MARKER_CYCLE_PR"); } })).rejects.toThrow("MARKER_CYCLE_PR");
+    expect(readCardEvents(fx.repo, CARD).at(-1)).toMatchObject({ stop: "anomaly", reason: "MARKER_CYCLE_PR" });
+    expect(currentChain(fx.repo, CARD)).toEqual([]);
+  });
+
+  it("ends done with the PR URL when no threads are open, and hands tester threads over before coder threads", async () => {
+    await fx.commitApproved("feat: MARKER_NEW_PR", { [SRC]: "export const a = 1;\n" });
+    const lNew = mkLaunch();
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: lNew } });
+    const evNew = readCardEvents(fx.repo, CARD).at(-1);
+    const exitNew = process.exitCode;
+
+    fx.writeContract();
+    const head1 = await fx.commitApproved("feat: MARKER_BOTH_SIDES", { [SRC]: "export const a = 2;\n", [TEST]: TEST_V1 });
+    const tTest = mkThread("PRRT_10", TEST), tCode = mkThread("PRRT_20", SRC);
+    fx.openPrFixture([tTest, tCode]);
+    const lTester = mkLaunch();
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: lTester } });
+    const evTester = readCardEvents(fx.repo, CARD).at(-1);
+
+    fx.writeFx({ threads: [{ ...tTest, isResolved: true }, tCode] });
+    const lCoder = mkLaunch();
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: lCoder } });
+    const evCoder = readCardEvents(fx.repo, CARD).at(-1);
+
+    expect(lNew).not.toHaveBeenCalled();
+    expect(exitNew).toBe(0);
+    expect(evNew).toMatchObject({ command: `kj pr --card ${CARD} --cycle`, stop: "done", next: null });
+    expect(evNew.reason).toContain(PR_URL);
+    expect(lTester.mock.calls[0][0].command).toBe(`kj test --card ${CARD} --retry --cycle --base main`);
+    expect(evTester).toMatchObject({ threads: [{ id: "PRRT_10", side: "tester" }], head: head1, next: `kj test --card ${CARD} --retry --cycle --base main` });
+    expect(lCoder.mock.calls[0][0].command).toBe(`kj code --card ${CARD} --brief --retry --cycle --base main`);
+    expect(evCoder).toMatchObject({ threads: [{ id: "PRRT_20", side: "coder" }], head: head1, next: `kj code --card ${CARD} --brief --retry --cycle --base main` });
+    expect(headOf(fx.repo)).toBe(head1);
+    expect(currentChain(fx.repo, CARD).at(-1)).toMatchObject({ threads: [{ id: "PRRT_20", side: "coder" }] });
+  });
+
+  it("hands an open review thread over and launches its side retry right after creating a new PR", async () => {
+    const head = await fx.commitApproved("feat: MARKER_NEW_WITH_THREAD", { [SRC]: "export const a = 1;\n" });
+    fx.writeFx({ threads: [mkThread("PRRT_NEW", SRC)] });
+    const lCreated = mkLaunch();
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: lCreated } });
+    const ev = readCardEvents(fx.repo, CARD).at(-1);
+    expect(lCreated.mock.calls[0]?.[0]?.command).toBe(`kj code --card ${CARD} --brief --retry --cycle --base main`);
+    expect(ev).toMatchObject({ threads: [{ id: "PRRT_NEW", side: "coder" }], head, next: `kj code --card ${CARD} --brief --retry --cycle --base main` });
+  });
+
+  it("hands a thread over twice before stopping as human with its address, and stops as human on re-dispute or person wait", async () => {
+    await fx.commitApproved("feat: MARKER_START", { [SRC]: "export const a = 1;\n" });
+    const tLoop = mkThread("PRRT_30", SRC, { url: `${PR_URL}#discussion_r30` });
+    fx.openPrFixture([tLoop]);
+    const [l1, l2, l3] = [mkLaunch(), mkLaunch(), mkLaunch()];
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: l1 } });
+    await fx.commitApproved("fix: MARKER_MISSES", { "src/other.js": "export const b = 1;\n" });
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: l2 } });
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: l3 } });
+    const evTwice = readCardEvents(fx.repo, CARD).at(-1);
+
+    const tDispute = mkThread("PRRT_40", SRC, { url: `${PR_URL}#discussion_r40` });
+    fx.writeFx({ threads: [tDispute] });
+    appendCardEvent(fx.repo, CARD, { stop: "human", reason: "MARKER_RESET" });
+    const askSolomon = vi.fn(async () => ({ ruling: "reject", reasoning: "MARKER_STILL_BAD" }));
+    const [ld1, ld2, ld3] = [mkLaunch(), mkLaunch(), mkLaunch()];
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: ld1, askSolomon } });
+    appendCardEvent(fx.repo, CARD, { command: `kj code --card ${CARD} --brief --retry --cycle`, dispute: { against: "reviewer", finding: "PRRT_40", position: "MARKER_POS_1" } });
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: ld2, askSolomon } });
+    const evBack = readCardEvents(fx.repo, CARD).at(-1);
+    appendCardEvent(fx.repo, CARD, { command: `kj code --card ${CARD} --brief --retry --cycle`, dispute: { against: "reviewer", finding: "PRRT_40", position: "MARKER_POS_2" } });
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: ld3, askSolomon } });
+    const evRedispute = readCardEvents(fx.repo, CARD).at(-1);
+
+    appendCardEvent(fx.repo, CARD, { stop: "human", reason: "MARKER_RESET_2" });
+    const tPerson = mkThread("PRRT_50", SRC, { url: `${PR_URL}#discussion_r50` });
+    fx.writeFx({ threads: [tPerson] });
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: mkLaunch() } });
+    appendCardEvent(fx.repo, CARD, { command: `kj code --card ${CARD} --brief --retry --cycle`, dispute: { against: "reviewer", finding: "PRRT_50", position: "MARKER_POS_H" } });
+    const lHuman = mkLaunch();
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: lHuman, askSolomon: async () => ({ ruling: "human", reasoning: "MARKER_ASK_HUMAN" }) } });
+    const evHuman = readCardEvents(fx.repo, CARD).at(-1);
+
+    expect([l1.mock.calls.length, l2.mock.calls.length, l3.mock.calls.length]).toEqual([1, 1, 0]);
+    expect(evTwice).toMatchObject({ stop: "human", next: null });
+    expect(evTwice.reason).toContain(tLoop.url);
+    expect([ld1.mock.calls.length, ld2.mock.calls.length, ld3.mock.calls.length]).toEqual([1, 1, 0]);
+    expect(evBack).toMatchObject({ threads: [{ id: "PRRT_40", side: "coder" }], next: `kj code --card ${CARD} --brief --retry --cycle --base main` });
+    expect(evRedispute).toMatchObject({ stop: "human", next: null });
+    expect(evRedispute.reason).toContain(tDispute.url);
+    expect(lHuman).not.toHaveBeenCalled();
+    expect(evHuman).toMatchObject({ stop: "human", next: null });
+    expect(evHuman.reason).toContain(tPerson.url);
+  });
+
+  it("filters PR findings by handed-over side with --cycle, keeps kj code --retry without --cycle unchanged", async () => {
+    fx.writeContract();
+    const head = await fx.commitApproved("feat: MARKER_FINDINGS", { [SRC]: "export const a = 1;\n", [TEST]: TEST_V1 });
+    const [tCode, tTest, tOther] = [mkThread("PRRT_C1", SRC), mkThread("PRRT_T1", TEST), mkThread("PRRT_U1", "src/u.js")];
+    fx.openPrFixture([tCode, tTest, tOther]);
+    appendCardEvent(fx.repo, CARD, { command: `kj pr --card ${CARD} --cycle`, threads: [{ id: "PRRT_C1", side: "coder" }, { id: "PRRT_T1", side: "tester" }], head });
+
+    const prompts = { codeCycle: "", testCycle: "", codePlain: "" };
+    createAgent.mockImplementation(() => ({ runTask: vi.fn(async ({ prompt }) => { prompts.last = prompt; return { ok: true, exitCode: 0, output: "done", provider: "claude" }; }) }));
+    await codeCommand({ task: null, config: fx.cfg(), logger: fx.logger, flags: { card: CARD, brief: true, retry: true, cycle: true }, deps: { launch: mkLaunch() } });
+    prompts.codeCycle = prompts.last;
+    await codeCommand({ task: null, config: fx.cfg(), logger: fx.logger, flags: { card: CARD, brief: true, retry: true } });
+    prompts.codePlain = prompts.last;
+
+    const testerAgent = vi.fn(() => ({ runTask: vi.fn(async ({ prompt }) => { prompts.testCycle = prompt; fx.put(TEST, `${TEST_V1}// MARKER_T\n`); return { ok: true, exitCode: 0, output: "done", provider: "gemini" }; }) }));
+    const runTestFiles = vi.fn(({ args, cwd }) => {
+      writeFileSync(args.find((a) => a.startsWith("--outputFile=")).slice(13), JSON.stringify({ testResults: [{ name: join(cwd, TEST), status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["red"] }] }] }));
+      return { exitCode: 1, output: "" };
+    });
+    await testAuthorCommand({ config: fx.cfg(), logger: fx.logger, flags: { card: CARD, retry: true, cycle: true }, deps: { assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), takeCard: vi.fn(), createAgent: testerAgent, runTestFiles, launch: mkLaunch() } });
+
+    expect([...handedTo(fx.repo, CARD, "coder")]).toEqual(["PRRT_C1"]);
+    expect([...handedTo(fx.repo, CARD, "tester")]).toEqual(["PRRT_T1"]);
+    expect(prompts.codeCycle).toMatch(/<pr-findings-[0-9a-f]+>[\s\S]*MARKER_BODY_PRRT_C1[\s\S]*<\/pr-findings-[0-9a-f]+>/);
+    expect(prompts.codeCycle).not.toContain("MARKER_BODY_PRRT_T1");
+    expect(prompts.codeCycle).not.toContain("MARKER_BODY_PRRT_U1");
+    expect(prompts.testCycle).toMatch(/<pr-findings-[0-9a-f]+>[\s\S]*MARKER_BODY_PRRT_T1[\s\S]*<\/pr-findings-[0-9a-f]+>/);
+    expect(prompts.testCycle).not.toContain("MARKER_BODY_PRRT_C1");
+    expect(prompts.testCycle).not.toContain("MARKER_BODY_PRRT_U1");
+    expect(prompts.codePlain).toContain("MARKER_BODY_PRRT_C1");
+    expect(prompts.codePlain).toContain("MARKER_BODY_PRRT_T1");
+    expect(prompts.codePlain).toContain("MARKER_BODY_PRRT_U1");
+  });
+
+  it("refuses kj test --retry --cycle and kj code --retry --cycle before starting when GitHub fails to return handed threads", async () => {
+    fx.writeContract();
+    const head = await fx.commitApproved("feat: MARKER_GH_ERR", { [SRC]: "export const a = 1;\n", [TEST]: TEST_V1 });
+    fx.openPrFixture([mkThread("PRRT_ET", TEST), mkThread("PRRT_EC", SRC)]);
+    fx.writeFx({ threadsError: "MARKER_GH_FAIL" });
+    appendCardEvent(fx.repo, CARD, { command: `kj pr --card ${CARD} --cycle`, threads: [{ id: "PRRT_ET", side: "tester" }, { id: "PRRT_EC", side: "coder" }], head });
+    fx.put("note.md", "MARKER_NOTE\n");
+    const [testerAgent, lTest, lCode] = [vi.fn(() => ({ runTask: vi.fn(async () => ({ ok: true, exitCode: 0, output: "done", provider: "gemini" })) })), mkLaunch(), mkLaunch()];
+    createAgent.mockReset();
+    createAgent.mockImplementation(() => ({ runTask: vi.fn(async () => ({ ok: true, exitCode: 0, output: "done", provider: "claude" })) }));
+
+    const rTest = await testAuthorCommand({ config: fx.cfg(), logger: fx.logger, flags: { card: CARD, retry: true, cycle: true, taskFile: join(fx.repo, "note.md") }, deps: { assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), takeCard: vi.fn(), createAgent: testerAgent, launch: lTest } });
+    const evTest = readCardEvents(fx.repo, CARD).at(-1);
+    const rCode = await codeCommand({ task: null, config: fx.cfg(), logger: fx.logger, flags: { card: CARD, brief: true, retry: true, cycle: true, agentNote: "MARKER_NOTE" }, deps: { launch: lCode } });
+    const evCode = readCardEvents(fx.repo, CARD).at(-1);
+
+    expect(testerAgent).not.toHaveBeenCalled();
+    expect(lTest).not.toHaveBeenCalled();
+    expect(rTest).toMatchObject({ ok: false, error: expect.stringContaining("MARKER_GH_FAIL"), cycle: { stop: "anomaly", next: null } });
+    expect(evTest).toMatchObject({ outcome: "failed", stop: "anomaly", next: null });
+    expect(createAgent).not.toHaveBeenCalled();
+    expect(lCode).not.toHaveBeenCalled();
+    expect(rCode).toMatchObject({ ok: false, error: expect.stringContaining("MARKER_GH_FAIL"), cycle: { stop: "anomaly", next: null } });
+    expect(evCode).toMatchObject({ outcome: "failed", stop: "anomaly", next: null });
+  });
+
+  it("routes thread disputes from both coder and tester to kj pr --cycle, keeping staged disputes on kj solomon", async () => {
+    fx.writeContract();
+    const head = await fx.commitApproved("feat: MARKER_DISPUTE", { [SRC]: "export const a = 1;\n", [TEST]: TEST_V1 });
+    fx.openPrFixture([mkThread("PRRT_DC", SRC), mkThread("PRRT_DT", TEST)]);
+    appendCardEvent(fx.repo, CARD, { command: `kj pr --card ${CARD} --cycle`, threads: [{ id: "PRRT_DC", side: "coder" }, { id: "PRRT_DT", side: "tester" }], head });
+
+    const [lCoderThread, lCoderReview, lTesterThread, lTesterDirty] = [mkLaunch(), mkLaunch(), mkLaunch(), mkLaunch()];
+    createAgent.mockImplementation(() => ({ runTask: vi.fn(async () => ({ ok: true, exitCode: 0, provider: "claude", output: JSON.stringify({ dispute: { against: "reviewer", finding: "PRRT_DC", position: "MARKER_CODER_THREAD" } }) })) }));
+    await codeCommand({ task: null, config: fx.cfg(), logger: fx.logger, flags: { card: CARD, brief: true, retry: true, cycle: true, base: "main" }, deps: { launch: lCoderThread } });
+
+    createAgent.mockImplementation(() => ({ runTask: vi.fn(async () => ({ ok: true, exitCode: 0, provider: "claude", output: JSON.stringify({ dispute: { against: "reviewer", finding: "R-1", position: "MARKER_CODER_STAGED" } }) })) }));
+    await codeCommand({ task: null, config: fx.cfg(), logger: fx.logger, flags: { card: CARD, brief: true, retry: true, cycle: true, base: "main" }, deps: { launch: lCoderReview } });
+
+    const mkTesterDeps = (edit, launch) => ({
+      assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), takeCard: vi.fn(), launch,
+      createAgent: vi.fn(() => ({ runTask: vi.fn(async () => { if (edit) fx.put(TEST, `${TEST_V1}// MARKER_DIRTY\n`); return { ok: true, exitCode: 0, provider: "gemini", output: JSON.stringify({ dispute: { against: "reviewer", finding: "PRRT_DT", position: "MARKER_TESTER_THREAD" } }) }; }) })),
+    });
+    const resTester = await testAuthorCommand({ config: fx.cfg(), logger: fx.logger, flags: { card: CARD, retry: true, cycle: true, base: "main" }, deps: mkTesterDeps(false, lTesterThread) });
+    const evTester = readCardEvents(fx.repo, CARD).at(-1);
+    const resDirty = await testAuthorCommand({ config: fx.cfg(), logger: fx.logger, flags: { card: CARD, retry: true, cycle: true, base: "main" }, deps: mkTesterDeps(true, lTesterDirty) });
+
+    expect(lCoderThread.mock.calls[0][0].command).toBe(`kj pr --card ${CARD} --cycle --base main`);
+    expect(lCoderReview.mock.calls[0][0].command).toBe("kj solomon --cycle");
+    expect(resTester.ok).toBe(true);
+    expect(evTester).toMatchObject({ dispute: { against: "reviewer", finding: "PRRT_DT", position: "MARKER_TESTER_THREAD" }, next: `kj pr --card ${CARD} --cycle --base main` });
+    expect(lTesterThread.mock.calls[0][0].command).toBe(`kj pr --card ${CARD} --cycle --base main`);
+    expect(resDirty.cycle.stop).toBe("anomaly");
+    expect(lTesterDirty).not.toHaveBeenCalled();
+    expect(readFileSync(join(fx.repo, TEST), "utf8")).toBe(TEST_V1);
+  });
+
+  it("documents kj pr beside kj commit and mentions re-running kj pr --card <id> --cycle for later reviews", () => {
+    const readDoc = (rel) => readFileSync(join(REPO_ROOT, rel), "utf8");
+    const [en, es, skill] = ["apps/landing/docs/src/content/docs/v4/commands.md", "apps/landing/docs/src/content/docs/es/v4/commands.md", "templates/agent-guide/SKILL.md"].map(readDoc);
+    expect(en).toMatch(/kj commit[\s\S]*kj pr/);
+    expect(en).toMatch(/kj pr --card .*--cycle/);
+    expect(es).toMatch(/kj commit[\s\S]*kj pr/);
+    expect(es).toMatch(/kj pr --card .*--cycle/);
+    expect(skill).toContain("kj pr");
+  });
+});

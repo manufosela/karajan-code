@@ -1495,6 +1495,7 @@ export function registerMeta(program, { pkgVersion }) {
     .option("--base <branch>", "Base branch of the pull request (an open one keeps its own base: another is refused)")
     .option("--draft", "Open the pull request as a draft")
     .option("--json", "Emit { number, url, moved, created, published, writtenBy } as JSON")
+    .option("--cycle", "Part of the card's cycle: hand each open review thread to the coder or the tester, or stop for a person")
     .action(async (flags) => {
       await withConfig(pkgVersion, "pr", flags, async ({ config }) => {
         await prCommand({ config, flags });

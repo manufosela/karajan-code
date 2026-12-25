@@ -10,10 +10,10 @@ import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
 import { diffHash } from "../review/verdict-store.js";
 import { readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
+import { handOvers } from "../review/pr-threads.js";
 import { readCardEvents } from "./card-events.js";
 import { assertStep, prOf } from "./step-gate.js";
 import { takeTestRequests } from "./card-cycle-test-requests.js";
-import { baseBranchFrom } from "../config/base-branch.js";
 import { COMMITER_ROLE } from "./commit-writer.js";
 import { readPrState } from "./next-command.js";
 import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, human, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot } from "./card-cycle.js";
@@ -37,6 +37,12 @@ export function disputeIn(output) {
   if (!position) return null;
   if (d.against === "tester" && target) return { against: "tester", target, position };
   return d.against === "reviewer" && finding ? { against: "reviewer", finding, position } : null;
+}
+
+/** HU-5937: a dispute of a review thread handed over to a side goes to kj pr --cycle, whose settleThreads asks Solomon; any other, to kj solomon on the staged diff. */
+function disputeRoute(projectDir, cardId, dispute, by) {
+  const thread = dispute.against === "reviewer" && handOvers(readCardEvents(projectDir, cardId)).has(dispute.finding);
+  return { outcome: `dispute against the ${dispute.against}`, next: thread ? "pr" : "solomon", extra: { dispute: { ...dispute, by } } };
 }
 
 /** Solomon's ruling on a test dispute, for the side that applies it (the tester on a retry, the coder after), or null; a chain's start does not hide it. */
@@ -108,8 +114,9 @@ export async function cycleTest({ config, flags, deps = {}, run }) {
   const hop = { command: CYCLE_COMMANDS[flags.retry ? "test_retry" : "test"](cardId), agent, model, base: flags.base ?? null };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const res = await run();
-    const route = res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res }) : { stop: anomaly(res.error) };
-    const outcome = res.ok ? `tests written, red ${res.red}` : "failed";
+    const disputed = res.ok && res.dispute ? disputeRoute(projectDir, cardId, res.dispute, res.ranBy ?? agent) : null; // HU-5937: the tester disputes a thread as the coder does
+    const { outcome: said, ...route } = disputed ?? (res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res }) : { stop: anomaly(res.error) });
+    const outcome = said ?? (res.ok ? `tests written, red ${res.red}` : "failed");
     return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
   } });
 }
@@ -120,7 +127,7 @@ function afterCoder({ projectDir, cardId, agent, base, res, before }) {
   const dispute = disputeIn(res.output);
   const changed = changedSince(projectDir, before);
   if (dispute && changed.length) return { outcome: "failed", stop: anomaly(`the coder's dispute against the ${dispute.against} came with file changes, and a dispute changes no file: ${changed.join(", ")}`) };
-  if (dispute) return { outcome: `dispute against the ${dispute.against}`, next: "solomon", extra: { dispute: { ...dispute, by: res.ranBy ?? agent } } };
+  if (dispute) return disputeRoute(projectDir, cardId, dispute, res.ranBy ?? agent);
   const asked = takeTestRequests({ projectDir, cardId, changed, output: res.output, dirty: new Set(before.keys()) }); // HU-6026: a test it had to change goes to the tester, never to the review
   if (asked?.failed) return { outcome: "failed", stop: anomaly(asked.failed) };
   if (asked?.dirty) return { outcome: "failed", stop: anomaly(`the coder edited tests that already had changes, and kj undid nothing: ${asked.dirty.join(", ")}. Commit or set aside their changes, then run the step again`) };
@@ -156,11 +163,13 @@ async function recordedTestsRun(projectDir, cardId, runTests) {
   return { ...res, status: res.error ? "unverified" : res.status, paths };
 }
 
-const TESTS_SAY = { none: "the card has no recorded tests", green: "the card's recorded tests pass" };
-const testsSaid = ({ status, error }) => TESTS_SAY[status] ?? `kj could not run the card's recorded tests${error ? ` (${error})` : ", it says why above"}`;
+const unrun = ({ error }) => {
+  const why = error ? ` (${error})` : ", it says why above";
+  return `kj could not run the card's recorded tests${why}`;
+};
 
 /** What follows the commit: failing recorded tests leave the card another delivery (kj code; a human once its PR is open, kj code --retry needs a note of what is left), else the PR. */
-async function afterCommit({ projectDir, cardId, base, sha, runTests }) {
+async function afterCommit({ projectDir, cardId, sha, runTests }) {
   const tests = await recordedTestsRun(projectDir, cardId, runTests);
   const { pr, warning } = await prOf(projectDir, readPrState);
   const open = pr?.state === "open";
@@ -168,10 +177,9 @@ async function afterCommit({ projectDir, cardId, base, sha, runTests }) {
     if (!open && !warning) return { next: "code" };
     return { stop: human(`commit ${sha} is made, but the card's recorded tests do not all pass (${tests.paths.join(", ")}) and ${open ? `its PR #${pr.number} is open` : warning}: kj code --retry needs a note of what is left`) };
   }
-  if (tests.status === "unverified") return { stop: human(`commit ${sha} is made, but ${testsSaid(tests)}: run the card's recorded tests (${tests.paths.join(", ")}) before the pull request`) };
+  if (tests.status === "unverified") return { stop: human(`commit ${sha} is made, but ${unrun(tests)}: run the card's recorded tests (${tests.paths.join(", ")}) before the pull request`) };
   if (warning) return { stop: human(`commit ${sha} is made, but the state of the PR is unknown (${warning}): find out whether one is open before the pull request`) };
-  const prStep = open ? `git push (the commit goes to the open PR #${pr.number})` : `gh pr create --fill --base ${base}`;
-  return { stop: { stop: "done", reason: `committed ${sha}; ${testsSaid(tests)}` }, extra: { next: prStep } };
+  return { next: "pr" }; // HU-5937: kj pr opens the pull request, or brings the open one up to date, and tends its review threads
 }
 
 /** kj commit --card <id> --cycle: its hop names the commiter that ran and the commit it made, then launches what follows the commit. */
@@ -181,8 +189,7 @@ export async function cycleCommit({ config, flags, deps = {}, run }) {
   const hop = { command: CYCLE_COMMANDS.commit(cardId), agent, model, base: flags.base ?? null };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const res = await run();
-    const base = flags.base || baseBranchFrom({ config, projectDir, announce: false });
-    const route = await afterCommit({ projectDir, cardId, base, sha: res.sha, runTests: deps.runTests });
+    const route = await afterCommit({ projectDir, cardId, sha: res.sha, runTests: deps.runTests });
     const worked = { ranBy: res.writtenBy.agent, ranModel: res.writtenBy.model };
     return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked, hop: { ...hop, outcome: `committed ${res.sha}` }, ...route }) };
   } });

@@ -70,7 +70,9 @@ async function runCode({ task, config, logger, flags }) {
     // HU-3533: a retry carries the review's findings and climbs to the most capable model.
     // HU-5521: a --task-file is a review of its own (a pair design review), so no rejected verdict is needed.
     // HU-5832: the findings come from the recorded rejection and the PR; a --task-file only adds the agent's note.
-    const brief = flags.retry ? await retryBrief({ projectDir, note: flags.agentNote ?? null, logger }) : null;
+    const own = flags.cycle && card && !card.external ? { cardId: card.huId, side: "coder" } : {}; // HU-5937: in the cycle, only the threads handed to the coder
+    const brief = flags.retry ? await retryBrief({ projectDir, note: flags.agentNote ?? null, logger, ...own }) : null;
+    if (brief?.refusal) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: brief.refusal });
     const review = brief?.review ?? null;
     // HU-5497: Solomon's new approach is the retry's task, over a written task or the card's title; card and findings stay context.
     const effectiveTask = review?.approach ?? taskOrCardTitle(task, card) ?? (brief ? RETRY_TASK : null);
