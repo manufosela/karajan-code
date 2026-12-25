@@ -157,6 +157,8 @@ beforeEach(() => {
 
   fs.mkdirSync(main, { recursive: true });
   git(main, "init", "-q", "-b", "main");
+  git(main, "config", "--local", "user.name", "MARKER_AUTHOR");
+  git(main, "config", "--local", "user.email", "marker@example.com");
   fs.writeFileSync(path.join(main, ".gitignore"), ".karajan/\n.karajan/identity.local.yml\nnode_modules/\n");
   fs.writeFileSync(path.join(main, "notes.md"), "MARKER_NOTE_INIT_HU6115\n");
   git(main, "add", ".gitignore", "notes.md");
@@ -171,6 +173,9 @@ beforeEach(() => {
   process.env.LANG = "es_ES.UTF-8";
   process.env.LC_ALL = "es_ES.UTF-8";
   process.env.KJ_PLANS_DIR = plansDir;
+  process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+  process.env.GIT_CONFIG_SYSTEM = "/dev/null";
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
   clearBinCache();
 });
 
