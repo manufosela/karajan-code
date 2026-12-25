@@ -54,16 +54,19 @@ async function ensureLabels(repo, run) {
 
 const section = (title, items) => (items.length ? [`## ${title}`, ...items.map((i) => `- ${i}`), ""] : []);
 const CRITERIA_TITLE = "Acceptance criteria";
+// HU-5935: the story above the criteria; its estimate and who wrote it below them.
+const storyAbove = (story) => (story ? [`As ${story.as}, I want ${story.want}, so that ${story.so}`, ""] : []);
+const storyBelow = (estimate, by) => [...(estimate ? [`Estimate: ${estimate}`] : []), ...(by ? [`Written by: ${by.role} (${by.agent}, ${by.model ?? "default model"})`] : []), ...(estimate || by ? [""] : [])];
 
 /** Create the HU as an issue; returns its id, never one made up when GitHub did not answer. */
-export async function createHu({ repo, title, acceptanceCriteria = [], tests = [], ref = null, tier = null, taskType = null, run = runCommand }) {
+export async function createHu({ repo, title, acceptanceCriteria = [], tests = [], ref = null, tier = null, taskType = null, story = null, estimate = null, writtenBy = null, run = runCommand }) {
   if (tier && !TIERS.includes(tier.level)) throw new TypeError(`story tier ${JSON.stringify(tier.level)} must be one of ${TIERS.join(", ")}`);
   if (taskType && !TASK_TYPES.includes(taskType)) throw new TypeError(`task type ${JSON.stringify(taskType)} must be one of ${TASK_TYPES.join(", ")}`);
   await ensureLabels(repo, run);
   const because = tier?.reason ? " - " + tier.reason : "";
   const tierLines = tier ? [`Tier: ${tier.level}${because}`, ""] : [];
   const typeLines = taskType ? [`Type: ${taskType}`, ""] : [];
-  const body = [...section(CRITERIA_TITLE, acceptanceCriteria), ...section("Tests", tests), ...(ref ? [`Ref: ${ref}`, ""] : []), ...tierLines, ...typeLines, "<!-- kj:hu -->"].join("\n");
+  const body = [...storyAbove(story), ...section(CRITERIA_TITLE, acceptanceCriteria), ...storyBelow(estimate, writtenBy), ...section("Tests", tests), ...(ref ? [`Ref: ${ref}`, ""] : []), ...tierLines, ...typeLines, "<!-- kj:hu -->"].join("\n");
   const wanted = [HU_LABEL, statusLabel("pending"), ...(tier ? [tierLabel(tier.level)] : [])];
   const url = (await gh(run, ["issue", "create", "-R", repo, "--title", title, "--body", body, ...wanted.flatMap((l) => ["--label", l])])).trim();
   const number = Number(/\/issues\/(\d+)$/.exec(url)?.[1]);

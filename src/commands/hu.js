@@ -27,6 +27,7 @@ import { listWithCache, queueMove, flushQueue } from "../hu/team-board-cache.js"
 import { writeTeamMirror } from "../hu/team-board-mirror.js";
 import { boardKey } from "../hu/board-key.js";
 import { startAction } from "./hu-start.js";
+import { addFromRequest } from "./hu-from.js";
 import { traceCard } from "../hu/card-trace.js";
 import { removeCardNotebook } from "../notebook/close-notebook.js";
 import { replicaMcpOf, takeAction } from "../hu/take-card.js";
@@ -101,6 +102,7 @@ async function addToTeamBoard({ projectDir, key, title, flags, deps, emit }) {
   if (!judged) console.warn(NO_TIER_HINT);
   else if (!tier) console.warn(`⚠ ${key.service} does not keep each story's tier: the HU is created without it, and kj code uses the coder's usual model`);
   const taskType = keptTaskType(flags.taskType, deps.manager, key.service);
+  const written = keptStory(flags.written, deps.manager, key.service);
   try {
     const manager = deps.manager;
     existing = await manager.list();
@@ -112,7 +114,7 @@ async function addToTeamBoard({ projectDir, key, title, flags, deps, emit }) {
       const candidates = similar.map((h) => `  · ${h.short_id} (${h.status}) "${h.title}"`).join("\n");
       console.warn("⚠ possible duplicate — check before working it:\n" + candidates);
     }
-    hu = await manager.create({ title, acceptanceCriteria: criteria, tests: linesOf(flags.tests), ref, ...(tier ? { tier } : {}), ...(taskType ? { taskType } : {}) });
+    hu = await manager.create({ title, acceptanceCriteria: criteria, tests: linesOf(flags.tests), ref, ...(tier ? { tier } : {}), ...(taskType ? { taskType } : {}), ...written });
   } catch (err) {
     // KJC-TSK-1165: an id is only ever minted by the manager; nothing is created offline.
     if (isOffline(err)) throw new Error(`creating a HU needs the network: ${key.service} gives it its id and no local one is made up (${err.message})`, { cause: err });
@@ -129,6 +131,14 @@ function keptTaskType(taskType, manager, service) {
   if (manager.capabilities?.taskType === true) return taskType;
   console.warn(`⚠ ${service} does not keep each story's task type: the HU is created without ${taskType}, and kj test treats it as a card with no type`);
   return null;
+}
+
+// HU-5935: a written card's story, estimate and author, kept only where the manager declares story.
+function keptStory(written, manager, service) {
+  if (!written) return {};
+  if (manager.capabilities?.story === true) return written;
+  console.warn(`⚠ ${service} does not keep each story's "as, want, so", estimate and author: the HU is created without them`);
+  return {};
 }
 
 /**
@@ -466,6 +476,10 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
 
   // KJC-TSK-1257: one function per action on the local board (add also routes to the shared one).
   if (action === "list") return listLocal({ projectDir, flags });
+  if (action === "add" && flags.from) {
+    const addCard = async (title, cardFlags) => tracedAdd(projectDir, [title], await addAction({ projectDir, board, args: [title], flags: cardFlags, deps, emit: emitterOf(cardFlags), externalBoard: externalBoardOf(config) }));
+    return addFromRequest({ config, projectDir, shared, args, flags, deps, addCard }); // HU-5935: the card-writer role writes the cards
+  }
   if (action === "add") return tracedAdd(projectDir, args, await addAction({ projectDir, board, args, flags, deps, emit, externalBoard: externalBoardOf(config) }));
   if (action === "move") return tracedMove(projectDir, args, await moveLocal({ projectDir, args, flags, deps: moveDeps, emit }));
   if (CARD_ACTIONS[action]) return CARD_ACTIONS[action]({ config, args, flags, deps, shared, projectDir, who, emit, key });
@@ -606,6 +620,7 @@ async function addAction({ projectDir, board, args, flags, deps, emit, externalB
   });
   hu.created_by = creatorLabel();
   if (flags.ref) hu.external_ref = String(flags.ref).trim();
+  if (flags.written) Object.assign(hu, { story: flags.written.story, estimate: flags.written.estimate, written_by: flags.written.writtenBy }); // HU-5935
   // HU-3533: the shape kj plan wrote and the coder routing reads (story.complexity.tier).
   if (tier) hu.complexity = { tier: tier.level, reason: tier.reason };
   await savePlan(projectDir, plan);

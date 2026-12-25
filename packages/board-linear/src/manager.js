@@ -8,6 +8,9 @@ import { Q } from "./queries.js";
 import { BoardRejectedError, HuClaimedError } from "./board-errors.js";
 
 const section = (title, items) => (items.length ? [`## ${title}\n${items.map((i) => `- ${i}`).join("\n")}`] : []);
+// HU-5935: the story above the criteria; its estimate and who wrote it below them.
+const storyAbove = (story) => (story ? [`As ${story.as}, I want ${story.want}, so that ${story.so}`] : []);
+const storyBelow = (estimate, by) => [...(estimate ? [`Estimate: ${estimate}`] : []), ...(by ? [`Written by: ${by.role} (${by.agent}, ${by.model ?? "default model"})`] : [])];
 
 // HU-5531: the "- " bullets of a section create wrote, read back up to the first line that is not one.
 const bulletsOf = (description, title) => {
@@ -90,13 +93,13 @@ export function createLinearManager({ config: raw, apiKey, getToken, fetch, warn
 
   return {
     idHint: `${config.team}-123`,
-    capabilities: { acceptanceCriteria: "body", dependencies: "graph", assignee: true, verdicts: "comment", offline: true },
+    capabilities: { acceptanceCriteria: "body", dependencies: "graph", assignee: true, verdicts: "comment", offline: true, story: true },
     credentials: ["LINEAR_API_KEY"],
     isId: (ref) => idPattern.test(ref),
     canonicalId,
-    async create({ title, acceptanceCriteria = [], tests = [], ref = null }) {
+    async create({ title, acceptanceCriteria = [], tests = [], ref = null, story = null, estimate = null, writtenBy = null }) {
       const { teamId, labelId } = await setup();
-      const description = [...section("Acceptance criteria", acceptanceCriteria), ...section("Tests", tests), ...(ref ? [`Ref: ${ref}`] : [])].join("\n\n");
+      const description = [...storyAbove(story), ...section("Acceptance criteria", acceptanceCriteria), ...storyBelow(estimate, writtenBy), ...section("Tests", tests), ...(ref ? [`Ref: ${ref}`] : [])].join("\n\n");
       const input = { teamId, title, description, labelIds: [labelId], stateId: await stateIdOf("pending") };
       return toHu((await gql(Q.create, { input })).issueCreate.issue);
     },

@@ -360,7 +360,8 @@ export function registerMeta(program, { pkgVersion }) {
     });
 
   const hu = program.command("hu").description("Track work in the HU Board from any host agent (card first)");
-  hu.command("add <title>")
+  hu.command("add [title]")
+    .option("--from <file>", "The person's request: the card-writer role writes the cards (no title, --ac, --criteria, --tier, --tier-reason, --task-type, --id, --tests or --scope)")
     .option("--id <shortId>", "Human-readable short id")
     .option("--ac <criterion>", "Acceptance criterion (repeatable; multiline strings split per line)", (v, acc) => [...acc, v], [])
     .option("--tests <test>", "Acceptance test (repeatable; multiline strings split per line)", (v, acc) => [...acc, v], [])
@@ -373,7 +374,8 @@ export function registerMeta(program, { pkgVersion }) {
     .option("--json", "Machine-readable output")
     .action(async (title, flags) => {
       await withConfig(pkgVersion, "hu", flags, async ({ config }) => {
-        await huCommand({ config, action: "add", args: [title], flags });
+        const added = await huCommand({ config, action: "add", args: [title], flags });
+        if (added?.questions) process.exitCode = 2; // HU-5935: the card-writer asked instead of guessing
       });
     });
   hu.command("adopt <number>")

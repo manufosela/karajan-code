@@ -78,7 +78,7 @@ runStoryContract("Linear", () => {
 describe("Linear manager", () => {
   it("declares its capabilities, credentials and id format", () => {
     const manager = make(fakeLinear().fetch);
-    expect(manager.capabilities).toEqual({ acceptanceCriteria: "body", dependencies: "graph", assignee: true, verdicts: "comment", offline: true });
+    expect(manager.capabilities).toEqual({ acceptanceCriteria: "body", dependencies: "graph", assignee: true, verdicts: "comment", offline: true, story: true });
     expect(manager.credentials).toEqual(["LINEAR_API_KEY"]);
     expect(["TRI-12", "tri-12", "HU-12", "TRI-x"].map(manager.isId)).toEqual([true, true, false, false]);
     expect(manager.canonicalId("tri-12")).toBe("TRI-12");

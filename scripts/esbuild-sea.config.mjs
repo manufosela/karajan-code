@@ -46,6 +46,13 @@ const seaTransformPlugin = {
         modified = true;
       }
 
+      // HU-5935: a role's built-in instructions read at load time (the card-writer's) are inlined the same way.
+      const ROLE_TEMPLATE_READ = /readFileSync\(new URL\("((?:\.\.\/)+templates\/roles\/[\w-]+\.md)", import\.meta\.url\), "utf8"\)/g;
+      if (ROLE_TEMPLATE_READ.test(contents)) {
+        contents = contents.replace(ROLE_TEMPLATE_READ, (_m, rel) => JSON.stringify(readFileSync(path.resolve(path.dirname(args.path), rel), "utf8")));
+        modified = true;
+      }
+
       // KJC-TSK-1188: a family package that reads its own version next to its module
       // (atril's src/index.js) gets that version inlined from the real file, before
       // import.meta.url goes: in the bundle ../package.json would point at /tmp.
