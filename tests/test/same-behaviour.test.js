@@ -1,0 +1,123 @@
+// HU-6127: unit tests pinning strictness of isRename and lostLines in src/test/same-behaviour.js.
+import { describe, expect, it } from "vitest";
+import { isRename, lostLines } from "../../src/test/same-behaviour.js";
+
+describe("isRename", () => {
+  it.each([
+    ["another matcher (toBe to toBeTruthy)", 'expect(fn()).toBe("MARKER_A");', 'expect(fn()).toBeTruthy("MARKER_A");'],
+    ["it to it.skip", 'it("works", () => { expect(fn()).toBe("MARKER_A"); });', 'it.skip("works", () => { expect(fn()).toBe("MARKER_A"); });'],
+    ["not. removed", 'expect(fn()).not.toBe("MARKER_A");', 'expect(fn()).toBe("MARKER_A");'],
+    ["renamed identifier", 'expect(oldFn()).toBe("MARKER_A");', 'expect(newFn()).toBe("MARKER_A");'],
+    ["changed regex literal", "expect(val).toMatch(/abc/);", "expect(val).toMatch(/./);"],
+    ["changed regex literal with a quote", "expect(val).toMatch(/a'b/);", "expect(val).toMatch(/c'd/);"],
+    ["changed regex literal with a slash inside a class", "expect(val).toMatch(/[a/b]/);", "expect(val).toMatch(/[c/d]/);"],
+    ["regex after return", "function f() { return /1/; }", "function f() { return /2/; }"],
+    ["regex after closing paren of if", "if (ok) /1/.test(val);", "if (ok) /2/.test(val);"],
+    ["regex with quotes after typeof", 'const f = () => typeof /"a"/;', 'const f = () => typeof /"b"/;'],
+    [
+      "regex with one backtick after return and changed matcher before another backtick",
+      'function f() { return /`/; }\nconst x = 1;\nexpect(val).toBe("MARKER_A");\nexpect(other).toBe("`");',
+      'function f() { return /`/; }\nconst x = 1;\nexpect(val).toEqual("MARKER_A");\nexpect(other).toBe("`");',
+    ],
+    [
+      "# comment with one backtick and changed check before another backtick",
+      '# note with ` backtick\nassert first == "MARKER_A"\nassert second == "MARKER_B"\n# closing ` backtick',
+      '# note with ` backtick\nassert first == "MARKER_A"\nassert second != "MARKER_B"\n# closing ` backtick',
+    ],
+    ["changed # comment", '# "MARKER_COMMENT_OLD"\nassert val == "MARKER_A"', '# "MARKER_COMMENT_NEW"\nassert val == "MARKER_A"'],
+    ["changed comment", "// MARKER_COMMENT_OLD\nexpect(val).toBe(1);", "// MARKER_COMMENT_NEW\nexpect(val).toBe(1);"],
+    ["comment with apostrophe followed by changed matcher", "// don't\nexpect(val).toBe(1);", "// don't\nexpect(val).toEqual(1);"],
+    ["check commented out", 'expect(val).toBe("MARKER_A");', '// expect(val).toBe("MARKER_A");'],
+    ["template literal with interpolation whose text changes", "expect(val).toBe(`pre ${v} MARKER_OLD`);", "expect(val).toBe(`pre ${v} MARKER_NEW`);"],
+    ["value emptied", 'expect(val).toBe("MARKER_ABC");', 'expect(val).toBe("");'],
+    ["value filled from empty", 'expect(val).toBe("");', 'expect(val).toBe("MARKER_ABC");'],
+    [
+      "one old value becomes two new ones",
+      'expect(a).toBe("MARKER_OLD");\nexpect(b).toBe("MARKER_OLD");',
+      'expect(a).toBe("MARKER_NEW_1");\nexpect(b).toBe("MARKER_NEW_2");',
+    ],
+    [
+      "two old values become the same one",
+      'expect(a).toBe("MARKER_OLD_1");\nexpect(b).toBe("MARKER_OLD_2");',
+      'expect(a).toBe("MARKER_SAME");\nexpect(b).toBe("MARKER_SAME");',
+    ],
+    ["quote style change", 'expect(val).toBe("MARKER_A");', "expect(val).toBe('MARKER_A');"],
+    ["identical texts", 'expect(val).toBe("MARKER_A");', 'expect(val).toBe("MARKER_A");'],
+    ["line added", 'expect(val).toBe("MARKER_A");', 'expect(val).toBe("MARKER_A");\nexpect(other).toBe("MARKER_B");'],
+    ["line removed", 'expect(val).toBe("MARKER_A");\nexpect(other).toBe("MARKER_B");', 'expect(val).toBe("MARKER_A");'],
+    ["nested template", 'const x = `a ${`foo`} old`;', 'const x = `a ${`foo`} new`;'],
+    ["code in nested template", 'const x = `${a ? `x` : "y"}`;', 'const x = `${a ? `x` : fallback()}`;'],
+    ["digit of Unicode name", "const α1 = 0;", "const α2 = 0;"],
+    [
+      "Python docstring over several lines with backtick and changed check before another backtick",
+      '"""\ndoc ` tick\n"""\nassert a == "MARKER_A"\nassert b == "`"',
+      '"""\ndoc ` tick\n"""\nassert a != "MARKER_A"\nassert b == "`"',
+    ],
+    ["multiline plain template literal", "const s = `a\nMARKER_OLD`;", "const s = `a\nMARKER_NEW`;"],
+    ["Ruby string interpolation", '"#{one}"', '"#{two}"'],
+    ["Kotlin string interpolation", '"$one"', '"$two"'],
+    ["Swift string interpolation", '"\\(one)"', '"\\(two)"'],
+    ["Python f-string interpolation", 'f"{one}"', 'f"{two}"'],
+    ["interpolated string with inner quotes", '"${f("x") + g("y")}"', '"${f("x") + h("y")}"'],
+  ])("returns false for %s", (_label, oldText, newText) => {
+    expect(isRename(oldText, newText)).toBe(false);
+  });
+
+  it.each([
+    [
+      "a string renamed in every place",
+      'expect(a).toBe("MARKER_OLD");\nexpect(b).toBe("MARKER_OLD");',
+      'expect(a).toBe("MARKER_NEW");\nexpect(b).toBe("MARKER_NEW");',
+    ],
+    ["a number changed", "expect(val).toBe(1);", "expect(val).toBe(42);"],
+    ["a plain template literal", "expect(val).toBe(`MARKER_OLD`);", "expect(val).toBe(`MARKER_NEW`);"],
+    ["an escaped quote inside a string", 'expect(val).toBe("say \\"MARKER_OLD\\"");', 'expect(val).toBe("say \\"MARKER_NEW\\"");'],
+    [
+      "two values renamed at once one to one",
+      'expect(a).toBe("MARKER_A_OLD");\nexpect(b).toBe("MARKER_B_OLD");',
+      'expect(a).toBe("MARKER_A_NEW");\nexpect(b).toBe("MARKER_B_NEW");',
+    ],
+    [
+      "a string renamed after a division",
+      'const half = total / 2;\nexpect(half).toBe("MARKER_OLD");',
+      'const half = total / 2;\nexpect(half).toBe("MARKER_NEW");',
+    ],
+    [
+      "a string renamed after a # comment with a pair of backticks",
+      '# checks `one` and `two`\nassert actual == "MARKER_OLD"',
+      '# checks `one` and `two`\nassert actual == "MARKER_NEW"',
+    ],
+    [
+      "a string renamed after a line with a simple interpolated template",
+      'const n = `a ${b}`;\nexpect(n).toBe("MARKER_OLD");',
+      'const n = `a ${b}`;\nexpect(n).toBe("MARKER_NEW");',
+    ],
+  ])("returns true for %s", (_label, oldText, newText) => {
+    expect(isRename(oldText, newText)).toBe(true);
+  });
+});
+
+describe("lostLines", () => {
+  it.each([
+    [
+      "a dropped check beside a rename names only that line",
+      'expect(a).toBe("MARKER_OLD");\nexpect(b).toBe("MARKER_DROP");',
+      'expect(a).toBe("MARKER_NEW");',
+      ['expect(b).toBe("MARKER_DROP");'],
+    ],
+    [
+      "a renamed value with nothing dropped gives []",
+      'expect(a).toBe("MARKER_OLD");\nexpect(b).toBe("MARKER_KEEP");',
+      'expect(a).toBe("MARKER_NEW");\nexpect(b).toBe("MARKER_KEEP");',
+      [],
+    ],
+    [
+      "two equal checks with one dropped names one",
+      'expect(a).toBe("MARKER_DUP");\nexpect(a).toBe("MARKER_DUP");',
+      'expect(a).toBe("MARKER_DUP");',
+      ['expect(a).toBe("MARKER_DUP");'],
+    ],
+  ])("%s", (_label, oldText, newText, expected) => {
+    expect(lostLines(oldText, newText)).toEqual(expected);
+  });
+});

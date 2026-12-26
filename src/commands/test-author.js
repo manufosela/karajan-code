@@ -23,6 +23,7 @@ import { chooseRunner, classify, lastLines, packageRunner, testHome } from "../t
 import { changedFrom, putBackRefused, stateOf } from "../test/refused-run.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
+import { isRename, lostLines } from "../test/same-behaviour.js";
 import { followMergedContract } from "../test/merged-contract.js";
 import { requestedFiles } from "../hu/card-cycle-test-requests.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
@@ -161,16 +162,37 @@ async function retryRun({ projectDir, base, changed, contract, drop = [], retire
   const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
   const testers = new Set([...paths, ...drop, ...retired]); // HU-6024: the contract's files, the ones the tester changed and the validated drops
   const inPlace = treeChanges(projectDir, base).every((c) => testers.has(c.path)); // the original is the commit plus them: the red is checked in place; any other change, a test helper or fixture too, is not in the commit and sends it to the copy
-  const failing = mustFail({ projectDir, base, paths, changed });
+  const { failing, onlyValues } = mustFail({ projectDir, base, paths, changed, leaving: [...drop, ...retire] });
   if (!worked) return { error: "the tester changed no test, nothing recorded" };
-  const ran = await redAndUnchanged({ projectDir, base, paths, failing, drop: [...drop, ...retired], logger, deps, inHeadCopy: !inPlace });
-  return ran.green ? { error: `${ran.error} (${failing.join(", ")})` } : { ...ran, retired }; // a retry names the files it asked red of
+  const run = onlyValues ? { ...deps, allowGreen: true } : deps; // HU-6127: a change that only renames values may record green, as an add-tests card does
+  const ran = await redAndUnchanged({ projectDir, base, paths, failing, drop: [...drop, ...retired], logger, deps: run, inHeadCopy: !inPlace });
+  if (onlyValues && ran.red === "green") logger.info("Recorded without a red: the tests only change values.");
+  return ran.green ? { error: `${ran.error} (${failing.join(", ")})${lostNote(projectDir, base, failing)}` } : { ...ran, retired }; // a retry names the files it asked red of
 }
-function mustFail({ projectDir, base, paths, changed }) { // HU-6041: a test the commit already has passes by design, so a retry asks red of the files the commit lacks, else of the ones the tester changed, else (a --drop alone) of all
+function committed(projectDir, base, p) { // the file as the commit has it, null when the commit lacks it
+  const r = spawnSync("git", ["show", `${base}:./${p}`], { cwd: projectDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout : null;
+}
+function renamedOnly(projectDir, base, p) { // HU-6127: a file the commit lacks is never a rename
+  const old = committed(projectDir, base, p);
+  return old !== null && isRename(old, fs.readFileSync(join(projectDir, p), "utf8"));
+}
+function lostIn(projectDir, base, p) { // HU-6127: the committed lines of p whose code has no counterpart left in the new file
+  const old = committed(projectDir, base, p);
+  return old === null ? [] : lostLines(old, fs.readFileSync(join(projectDir, p), "utf8"));
+}
+function lostNote(projectDir, base, files) {
+  const lost = files.flatMap((p) => lostIn(projectDir, base, p));
+  return lost.length ? `; the change lost these lines: ${lost.join(" | ")}` : "";
+}
+function mustFail({ projectDir, base, paths, changed, leaving = [] }) { // HU-6041: a test the commit already has passes by design, so a retry asks red of the files the commit lacks, else of the ones the tester changed, else (a --drop alone) of all; HU-6127: leaving, the tests a --drop or a --retire takes out
   const missing = paths.filter((p) => spawnSync("git", ["cat-file", "-e", `${base}:./${p}`], { cwd: projectDir }).status !== 0); // ./: git reads the path from projectDir, which may sit inside the repository, not from its root
-  if (missing.length) return missing;
+  if (missing.length) return { failing: missing };
   const touched = paths.filter((p) => changed.includes(p));
-  return touched.length ? touched : paths;
+  const real = touched.filter((p) => !renamedOnly(projectDir, base, p)); // HU-6127: red is asked of what is not a rename
+  if (touched.length && !real.length && !leaving.length) return { failing: touched, onlyValues: true }; // a retry that takes a test out is never only values
+  if (real.length) return { failing: real };
+  return { failing: touched.length ? touched : paths };
 }
 function touchedError({ projectDir, paths, contract }) { // HU-5986: a contract file deleted without --drop is named apart, with the way to let it go
   const inContract = new Set(contract.files.map((f) => f.path));
