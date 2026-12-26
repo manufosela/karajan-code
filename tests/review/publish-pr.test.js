@@ -295,7 +295,11 @@ describe("publishPrReview", () => {
   });
   it("del Sonar", async () => {
     const { c1, c2, xs } = await setup(2); await mr(c1, c2, []);
-    await expect(pub(xs.slice(0, 2))).rejects.toThrow(`${s7(c1)} (t1): Sonar is mandatory for code`); expect(p).toHaveLength(0);
+    let res, err;
+    try { res = await pub(xs.slice(0, 2)); } catch (e) { err = e; }
+    expect(err).toBeUndefined();
+    expect(res).toMatchObject({ published: true, commits: 2 });
+    expect(p[0].find((a) => a.startsWith("body="))).toContain(`- \`${s7(c1)}\` t1: approved by codex together with the commits up to \`${s7(c2)}\` (diff ${diffHash(d(c1, c2)).slice(0, 12)}) · sonar n/a`);
   });
   it("publishes when gh lists the range end before the rejected commit", async () => {
     const { c1, c2 } = await setup("d");
@@ -454,5 +458,74 @@ describe("publishPrReview", () => {
     expect(await av(x, [side])).toBeNull();
     await saveVerdict(dir, "", { verdict: "approved", reviewer: "codex", ...sn(["x.js"]), range: { from: g("rev-parse", `${y}^`).trim(), to: x } });
     expect(await av(y, [x])).toBeNull();
+  });
+
+  it("publishes an empty-net-diff range A^..B with a docs-only proof when B removes A's source file, and verify-pr accepts it", async () => {
+    ci("0", "R", "0\n");
+    const a = ci("feat a", "a.js", "a=1\n");
+    const b = ci("undo a", "", "", "a.js");
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, { sonar: { ran: true, covered: [], mode: "docs-only" } });
+    await mr(a, b, undefined, `${a}^`, { sonar: { ran: true, covered: [], mode: "docs-only" } });
+    let res, err;
+    try { res = await pub([[a, "feat a"], [b, "undo a"]]); } catch (e) { err = e; }
+    expect(err).toBeUndefined();
+    expect(res).toMatchObject({ published: true, commits: 2 });
+    const body = p[0].find((arg) => arg.startsWith("body=")).slice("body=".length);
+    expect(body).toContain(`- \`${s7(a)}\` feat a: approved by codex together with the commits up to \`${s7(b)}\` (diff ${diffHash("").slice(0, 12)}) · sonar n/a`);
+    const commits = [{ oid: a, messageHeadline: "feat a" }, { oid: b, messageHeadline: "undo a" }];
+    const verified = await verifyPrReview({
+      projectDir: dir,
+      pr: 42,
+      run: async (cmd, args, opts) => {
+        if (cmd === "git") return runCommand(cmd, args, opts);
+        if (cmd === "gh" && args[0] === "pr") return { exitCode: 0, stdout: JSON.stringify({ headRefOid: b, commits }) };
+        if (cmd === "gh" && args.includes("--jq")) return { exitCode: 0, stdout: JSON.stringify({ body, author_association: "OWNER", state: "COMMENTED", user: { login: "o" } }) };
+        if (cmd === "gh" && args[0] === "api") return { exitCode: 0, stdout: "[]" };
+        throw new Error(`unexpected ${cmd} ${args.join(" ")}`);
+      },
+    });
+    expect(verified).toMatchObject({ ok: true, commits: 2, problems: [] });
+  });
+
+  it("still asks Sonar proof when A brings two source files and only one is gone at the head", async () => {
+    ci("0", "R", "0\n");
+    fs.writeFileSync(`${dir}/keep.js`, "k=1\n");
+    fs.writeFileSync(`${dir}/gone.js`, "g=1\n");
+    g("add", "keep.js", "gone.js");
+    g("commit", "-qm", "feat both");
+    const a = g("rev-parse", "HEAD").trim();
+    const b = ci("rm gone", "", "", "gone.js");
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, sn());
+    await mr(a, b, ["gone.js"]);
+    await expect(pub([[a, "feat both"], [b, "rm gone"]])).rejects.toThrow(/feat both\): Sonar is mandatory for code.*keep\.js/);
+    expect(p).toHaveLength(0);
+  });
+
+  it("still asks Sonar proof when a source file is removed and added again so it exists at the head", async () => {
+    ci("0", "R", "0\n");
+    const a = ci("feat a", "a.js", "a=1\n");
+    const b = ci("rm a", "", "", "a.js");
+    const c = ci("readd a", "a.js", "a=2\n");
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, sn());
+    await mk(c, c, sn(["a.js"]));
+    await mr(a, b, []);
+    await expect(pub([[a, "feat a"], [b, "rm a"], [c, "readd a"]])).rejects.toThrow(`${s7(a)} (feat a): Sonar is mandatory for code`);
+    expect(p).toHaveLength(0);
+  });
+
+  it("still asks Sonar proof for the new name when a source file is renamed", async () => {
+    ci("0", "R", "0\n");
+    const a = ci("feat old", "old.js", "x=1\n");
+    g("mv", "old.js", "new.js");
+    g("commit", "-qm", "rename");
+    const b = g("rev-parse", "HEAD").trim();
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, sn(["new.js"]));
+    await mr(a, b, ["old.js"]);
+    await expect(pub([[a, "feat old"], [b, "rename"]])).rejects.toThrow(/feat old\): Sonar is mandatory for code.*new\.js/);
+    expect(p).toHaveLength(0);
   });
 });

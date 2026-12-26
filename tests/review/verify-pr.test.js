@@ -233,7 +233,7 @@ describe("verifyPrReview", () => {
 
   const rr = () => {
     const git = (...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@e", ...a], { encoding: "utf8" });
-    const ci = (m, f, b, rm) => { if (rm) git("rm", "-q", rm); fs.writeFileSync(path.join(dir, f), b); git("add", f); git("commit", "-qm", m); return git("rev-parse", "HEAD").trim(); };
+    const ci = (m, f, b, rm) => { if (rm) git("rm", "-q", rm); if (f) { fs.writeFileSync(path.join(dir, f), b); git("add", f); } git("commit", "-qm", m); return git("rev-parse", "HEAD").trim(); };
     const h = (a, b) => diffHash(git("diff", a, b)).slice(0, 12);
     const check = (lines, head, xs) => {
       const gh = fakeRun({ reviews: [{ body: [...lines, MARKER(head)].join("\n"), author_association: "OWNER" }], pr: { headRefOid: head, commits: xs.map(([oid, messageHeadline]) => ({ oid, messageHeadline })) } });
@@ -259,12 +259,11 @@ describe("verifyPrReview", () => {
     expect((await check([sp(side.slice(0, 7), h(`${c1}^`, side)), ln(side, "s", h(`${side}^`, side)), l2], c2, [[c1, "a"], [side, "s"], [c2, "b"]])).problems).toEqual([bad]);
     expect((await check([l0, sp(c2.slice(0, 7), h(`${c1}^`, c1)), l2], c2, xs)).problems).toEqual([bad]);
   });
-  it("requires Sonar on deleted source", async () => {
+  it("needs no Sonar on deleted source", async () => {
     const { ci, h, check, ln } = rr();
     const [a, b] = [ci("t", "t.js", "t=1\n"), ci("d", "README.md", "d\n", "t.js")];
     const r = await check([`- \`${a.slice(0, 7)}\` t: approved by codex together with the commits up to \`${b.slice(0, 7)}\` (diff ${h(`${a}^`, b)}) · sonar n/a`, ln(b, "d", h(`${b}^`, b), "n/a")], b, [[a, "t"], [b, "d"]]);
-    expect(r.ok).toBe(false);
-    expect(r.problems).toEqual([`${a.slice(0, 7)} (t): its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr`]);
+    expect(r).toEqual({ ok: true, commits: 2, problems: [], footprint: expect.objectContaining({ ok: false }) });
   });
   it("a new line for a replaced end is tried although an older line of that commit carries its Sonar proof", async () => {
     const { git, ci, h, ln } = rr();
@@ -290,5 +289,50 @@ describe("verifyPrReview", () => {
       ok: false,
       problems: [`${a.slice(0, 7)} (a): its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr`],
     });
+  });
+
+  it("passes an empty-net-diff range A^..B with sonar n/a when B removes A's source file", async () => {
+    const { ci, h, check, ln } = rr();
+    const [a, b] = [ci("feat a", "a.js", "a=1\n"), ci("undo a", "", "", "a.js")];
+    const lineA = `- \`${a.slice(0, 7)}\` feat a: approved by codex together with the commits up to \`${b.slice(0, 7)}\` (diff ${h(`${a}^`, b)}) · sonar n/a`;
+    const r = await check([lineA, ln(b, "undo a", h(`${b}^`, b), "n/a")], b, [[a, "feat a"], [b, "undo a"]]);
+    expect(r).toEqual({ ok: true, commits: 2, problems: [], footprint: expect.objectContaining({ ok: false }) });
+  });
+
+  it("asks Sonar proof when A brings two source files and only one is gone at the head", async () => {
+    const { git, ci, h, check, ln } = rr();
+    fs.writeFileSync(path.join(dir, "keep.js"), "k=1\n");
+    fs.writeFileSync(path.join(dir, "gone.js"), "g=1\n");
+    git("add", "keep.js", "gone.js");
+    git("commit", "-qm", "feat both");
+    const a = git("rev-parse", "HEAD").trim();
+    const b = ci("rm gone", "", "", "gone.js");
+    const lineA = `- \`${a.slice(0, 7)}\` feat both: approved by codex together with the commits up to \`${b.slice(0, 7)}\` (diff ${h(`${a}^`, b)}) · sonar n/a`;
+    const r = await check([lineA, ln(b, "rm gone", h(`${b}^`, b), "n/a")], b, [[a, "feat both"], [b, "rm gone"]]);
+    expect(r.ok).toBe(false);
+    expect(r.problems).toEqual([`${a.slice(0, 7)} (feat both): its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr`]);
+  });
+
+  it("asks Sonar proof when a source file is removed and added again so it exists at the head", async () => {
+    const { ci, h, check, ln } = rr();
+    const a = ci("feat a", "a.js", "a=1\n");
+    const b = ci("rm a", "", "", "a.js");
+    const c = ci("readd a", "a.js", "a=2\n");
+    const lineA = `- \`${a.slice(0, 7)}\` feat a: approved by codex together with the commits up to \`${b.slice(0, 7)}\` (diff ${h(`${a}^`, b)}) · sonar n/a`;
+    const r = await check([lineA, ln(b, "rm a", h(`${b}^`, b), "n/a"), ln(c, "readd a", h(`${c}^`, c), "ok")], c, [[a, "feat a"], [b, "rm a"], [c, "readd a"]]);
+    expect(r.ok).toBe(false);
+    expect(r.problems).toEqual([`${a.slice(0, 7)} (feat a): its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr`]);
+  });
+
+  it("asks Sonar proof when a source file is renamed and listed without Sonar proof", async () => {
+    const { git, h, check, ln, ci } = rr();
+    const a = ci("feat old", "old.js", "x=1\n");
+    git("mv", "old.js", "new.js");
+    git("commit", "-qm", "rename");
+    const b = git("rev-parse", "HEAD").trim();
+    const lineA = `- \`${a.slice(0, 7)}\` feat old: approved by codex together with the commits up to \`${b.slice(0, 7)}\` (diff ${h(`${a}^`, b)}) · sonar n/a`;
+    const r = await check([lineA, ln(b, "rename", h(`${b}^`, b), "ok")], b, [[a, "feat old"], [b, "rename"]]);
+    expect(r.ok).toBe(false);
+    expect(r.problems).toEqual([`${a.slice(0, 7)} (feat old): its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr`]);
   });
 });
