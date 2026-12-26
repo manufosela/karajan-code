@@ -11,8 +11,12 @@ const logger = { error: (line) => errors.push(line) };
 const line = (entry) => JSON.stringify(entry);
 const toolResult = (text) => ({ type: "user", message: { content: [{ type: "tool_result", content: text }] } });
 // A Bash call and its result, paired by id as the transcript writes them.
-const bash = (id, command, text) => [
-  { type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } },
+const bash = (id, command, text, input = {}) => [
+  { type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command, ...input } }] } },
+  { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: text }] } },
+];
+const agent = (id, text) => [
+  { type: "assistant", message: { content: [{ type: "tool_use", id, name: "Agent", input: { run_in_background: true } }] } },
   { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: text }] } },
 ];
 const said = (text) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
@@ -79,6 +83,29 @@ describe("kj continuation gate", () => {
     expect(await gate()).toBe(0);
     await mirror({ status: "running", claimed_by: "me" });
     expect(await gate()).toBe(2);
+  });
+  it("lets a stated stop end the turn while a background subagent runs, and holds once its notice arrives", async () => {
+    const card = bash("c1", "kj hu move HU-7 running", "✓ HU-7 → running");
+    const launched = agent("a1", "Async agent launched successfully. (This tool result is internal metadata)\nagentId: aaabbb111 (internal ID - do not mention to user)\nThe agent is working in the background.");
+    const stop = said("Me paro por esperar al subagente");
+    write(...card, ...launched, stop);
+    expect(await gate()).toBe(0);
+
+    const notice = { type: "user", message: { content: "<task-notification>\n<task-id>aaabbb111</task-id>\n<status>completed</status>\n</task-notification>" } };
+    write(...card, ...launched, stop, notice, stop);
+    expect(await gate()).toBe(2);
+  });
+  it("holds a stated stop when only a grep of a transcript shows a background task text", async () => {
+    const card = bash("c1", "kj hu move HU-7 running", "✓ HU-7 → running");
+    const grepped = bash("g1", "grep agentId transcript.jsonl", "Async agent launched successfully.\nagentId: aaabbb111\nThe agent is working in the background.");
+    write(...card, ...grepped, said("Me paro por esperar al subagente"));
+    expect(await gate()).toBe(2);
+  });
+  it("lets a stated stop end the turn while a background tail -f runs", async () => {
+    const card = bash("c1", "kj hu move HU-7 running", "✓ HU-7 → running");
+    const tailed = bash("t1", "tail -f app.log", "Command running in background with ID: aaa111. Output is being written to: /x", { run_in_background: true });
+    write(...card, ...tailed, said("Me paro por esperar al tail"));
+    expect(await gate()).toBe(0);
   });
   it("gets out of the way when the transcript cannot be read", async () => {
     rmSync(transcript);
