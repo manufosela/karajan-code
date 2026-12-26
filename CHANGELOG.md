@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **`kj test --retry` records a change that only renames the values of JavaScript, TypeScript and Python tests** without a red, instead of refusing it with nothing recorded, when every test of those files runs and passes. A value counts only when it is certain: a text or a number that names no code (a module, a member, a property) and holds none. A test in another language, and a retry that drops or retires a test, are asked their red as before, and a refusal for lost lines now names them (#6127).
+- **A `kj rag query` in a lane counts for `method.rag.code` on hosts without the Sentinel hook** (Antigravity): the review blocked every staged source whatever had been asked. Queries from the main tree and from the MCP tool are still not counted there, and once the lane takes another card the queries asked before stay with the previous one (#6107, thanks to @jorgecasar).
 
 ### Security
 - **The lockfile takes the patched versions of two dependencies**: semver 7.8.6 and hono 4.13.28. A fresh install of kj already got them; the standalone binaries take them from the next version (#6146).

@@ -11,15 +11,17 @@
  * never run at once in a lane, which has one working tree and one branch. A closed card's
  * file is removed when the next card is taken. The Sentinel hooks are untouched.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { readLaneSentinelState } from "../harden/sentinel-lane-state.js";
 import { resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { readBoardConfig } from "../hu/board-config.js";
 import { boardKey } from "../hu/board-key.js";
 import { readCache } from "../hu/team-board-cache.js";
 import { listPlans, loadPlan } from "../plan/plan-store.js";
+import { isLane } from "../utils/is-lane.js";
+import { forgetCliQueriesBefore, readRagState } from "./rag-cli-ledger.js";
+
+export { isLane };
 
 const CARD_ID = /^[\w-]+$/;
 const CLOSED = new Set(["done", "failed", "skipped"]);
@@ -37,15 +39,6 @@ function writeJson(file, value) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2));
   renameSync(tmp, file);
-}
-
-/** A linked worktree: `git rev-parse --git-dir` differs from `--git-common-dir`. */
-export function isLane(dir) {
-  try {
-    const out = execFileSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const [gitDir, common] = out.trim().split("\n");
-    return Boolean(gitDir) && Boolean(common) && gitDir !== common;
-  } catch { return false; }
 }
 
 /** Joins the queries (sorted by `ts`, one per `ts` and `text`) and the deduplicated hits of every session. */
@@ -94,7 +87,10 @@ export function startCardQueries(projectDir, cardId, { now = Date.now() } = {}) 
   if (!root) return null;
   const active = readActiveCard(root);
   if (active?.card === cardId) return active;
-  if (active) keepCardQueries(root, active.card, { until: now }); // the outgoing card's end is the new one's start: no query is of both
+  if (active) {
+    keepCardQueries(root, active.card, { until: now }); // the outgoing card's end is the new one's start: no query is of both
+    forgetCliQueriesBefore(root, now); // HU-6107: kept for the outgoing card, its CLI queries never reach the new one's live ledger
+  }
   const started = { card: cardId, since: now };
   writeJson(activeFile(root), started);
   return started;
@@ -104,7 +100,7 @@ export function startCardQueries(projectDir, cardId, { now = Date.now() } = {}) 
 function askedSinceStart(root, cardId, until) {
   const active = readActiveCard(root);
   if (active?.card !== cardId) return { rag_queries: [], rag_hits: [] };
-  const sessions = Object.values(readLaneSentinelState(root)?.sessions ?? {});
+  const sessions = Object.values(readRagState(root)?.sessions ?? {});
   const asked = sessions.flatMap((s) => listOf(s?.rag_queries)).filter((q) => q?.ts >= active.since && q.ts < until);
   return { rag_queries: asked, rag_hits: asked.flatMap((q) => listOf(q?.hits)) };
 }

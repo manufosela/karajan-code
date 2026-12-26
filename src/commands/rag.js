@@ -22,6 +22,7 @@ import { countProjectChunks, countProjectSources, emptyIndexRemedy, migrateProje
 import { openLibraryStore, openProjectStore, projectDbPath } from "../rag/project-store.js";
 import { noteRagAnswer, noteRagIndex, noteRagQuery } from "../rag/answer-note.js";
 import { staleFromUpdate, traceRagQuery } from "../rag/rag-trace.js";
+import { noteCliRagQuery } from "../review/rag-cli-ledger.js";
 import { resolveLaneDir } from "../utils/lane-dir.js";
 
 // HU-5553: the rag root is config.projectDir, else the repo top level of the cwd (so a subfolder
@@ -246,6 +247,7 @@ export async function ragQueryCommand({ text, config, logger, flags = {} }) {
     const latencyMs = performance.now() - startedAt;
     printHits(hits, flags, logger);
     noteRagAnswer({ projectDir, text, hits });
+    if (!library) noteCliRagQuery({ projectDir, text, hits }); // HU-6107: what the review reads without a Sentinel hook
     traceRagQuery(projectDir, { source: "cli", hits, latencyMs, stale: staleFromUpdate(update) }, { logger }); // HU-4867
     return hits;
   } finally {
