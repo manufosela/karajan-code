@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.61.0] - 2026-12-26
+
+kj writes the card from your request and commits the approved change itself. This version also fixes several cases where a lane or a card was left blocked: the lane locked after a commit, a review or a notebook run on claude, and the retries of `kj test` that had no way to go on. The git hooks change, so run `kj harden` in each repo after updating.
+
 ### Added
 - **`kj hu add --from <file>` has the card-writer role write the card** from a person's request: title, story, criteria, tier and a Fibonacci estimate, split above 13. It reads the RAG, ADRs, rules and board, and asks questions or names a duplicate instead of creating a card (#5935).
 - **The tester can delete the tests of code a card retires**: `kj test --retire <file>`, on a first run or with `--retry`, names them, and the tester may delete those and no other. In a card cycle, the tests the coder asks to change count as named (#6029).
@@ -27,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The post-merge hook no longer ends early** when the indexer of an earlier merge frees its lock while the hook looks at it: the repo's own post-merge was skipped. It changes the template, so run `kj harden` in each repo (#6083).
 - **`kj review` no longer rejects captured data for its wording**: a small data file the base branch marks linguist-generated stays whole in the reviewer prompt, now with a note that names it and says to judge only its path, metadata, secrets and personal data (#6113).
 - **`kj test` finds the tester's files in the runner's report through a symbolic link**: a project or the temporary copy of `kj test --retry` reached through a link (macOS keeps its temporary folder behind one) is compared by its real path, so its files are no longer refused as "is not in the report", and vitest 3's quoted importer of a module the card creates is read as a verified red. A `kj test` or `kj test --retry` that records nothing now puts back every file its tester changed, keeps what the tester left in `.karajan/harness/refused-tests/<card id>/` and names that folder, so the next run is legal; when the tester moved HEAD or changed the index it puts nothing back and says so (#6122).
+- **The board no longer posts "an agent is working on it" on the issues of closed cards** (HU-6129): a card counts as worked on only when the GitHub board copy, if newer than the card's last line, lists it as running.
 
 ## [5.60.0] - 2026-12-24
 

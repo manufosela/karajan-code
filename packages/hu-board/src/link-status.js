@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 import { mergeCards } from '../public/stage/cards.js';
 import { KJ_CLI } from './command-runner.js';
 import { sweepTargets } from './lane-sweeper.js';
+import { closedByBoardCopy } from './stage-board-cache.js';
 import { laneStates } from './stage-state.js';
 import { teamCards } from './stage-team.js';
 import { WORKING_TEXT, readTeamStatus } from './team-status.js';
@@ -63,7 +64,9 @@ const sendStatus = (cwd, p) => promisify(execFile)(process.execPath,
 /** Posts what is due for the project at `dir`; a post that fails is logged and tried again later. */
 export async function beatStatus(dir, { lanesOf = laneStates, send = sendStatus, now = Date.now, log = console } = {}) {
   const lanes = lanesOf(dir);
-  const cards = mergeCards(lanes.map((l) => l.cards ?? []));
+  const merged = mergeCards(lanes.map((l) => l.cards ?? []));
+  const closed = closedByBoardCopy(dir, merged);
+  const cards = merged.filter((c) => !closed.has(c.id));
   const last = readRecord(dir);
   const at = now();
   const { posts } = statusPosts(lanes, cards, last, at);

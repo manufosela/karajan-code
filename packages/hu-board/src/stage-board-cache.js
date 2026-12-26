@@ -32,6 +32,19 @@ export function boardStatuses(projectDir) {
 }
 
 /**
+ * HU-6129: the cards a newer copy of the GitHub board (`board-cache.json`, where HU-<issue> live)
+ * contradicts: it does not list them as running (it holds only the newest 1000 cards). The
+ * copies of other boards say nothing of them.
+ */
+export function closedByBoardCopy(projectDir, cards) {
+  const copy = readJson(join(projectDir, '.karajan', 'board-cache.json'));
+  const copyAt = Date.parse(copy?.updatedAt);
+  if (!Array.isArray(copy?.hus) || Number.isNaN(copyAt)) return new Set();
+  const running = new Set(copy.hus.filter((hu) => hu?.status === 'running').map((hu) => hu.short_id));
+  return new Set(cards.filter((card) => copyAt > Date.parse(card.at) && !running.has(card.id)).map((card) => card.id));
+}
+
+/**
  * The cards with the cache's status where it is newer than their last line and one kj stage knows,
  * dated when the cache said it (KJC-TSK-1587: so the open stage takes it as newer than what it holds).
  */
