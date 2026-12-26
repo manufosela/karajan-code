@@ -19,6 +19,15 @@ const REVIEW_STATE = { APPROVED: "approved", CHANGES_REQUESTED: "changes_request
 const checkThread = (thread, kinds = ["issue", "pull_request"]) => {
   if (!kinds.includes(thread?.kind) || !Number.isInteger(thread.number) || thread.number < 1) throw new TypeError(`thread ${JSON.stringify(thread)} must be { kind: ${kinds.join("|")}, number: positive integer }`);
 };
+const checkCommentId = (id) => {
+  if (typeof id !== "string" || !/^\d{1,19}$/.test(id)) throw new TypeError(`comment id ${JSON.stringify(id)} must be a string of digits`);
+};
+// HU-6148: a comment belongs to the issue or pull request whose number ends its issue_url; an id of another thread is never edited.
+const assertCommentOn = (comment, id, thread) => {
+  const [, digits] = /\/issues\/(\d+)$/.exec(comment?.issue_url ?? "") ?? [];
+  if (digits === undefined) throw new BoardRejectedError(`comment ${id} names no issue (no issue_url): it is not edited on #${thread.number}`);
+  if (Number(digits) !== thread.number) throw new BoardRejectedError(`comment ${id} belongs to #${digits}, not to #${thread.number}: it is not edited`);
+};
 const checkLabel = (label) => {
   if (typeof label !== "string" || label.length < 1 || label.length > MAX_LABEL || [...label].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) throw new TypeError(`label ${JSON.stringify(label)} must be 1 to ${MAX_LABEL} characters, no control characters`);
 };
@@ -79,6 +88,22 @@ export function createGithubMessageReader({ repo, run = runCommand, sleep = (ms)
       checkBody(message);
       const c = await write(["POST", `repos/${repo}/issues/${thread.number}/comments`, "-f", `body=${message.body}`]);
       return { id: String(c.id), author: c.user?.login ?? "ghost", serverTime: c.created_at };
+    },
+    // HU-6148: edits one comment in place (a board keeps one status comment per card), only once a read shows it is of
+    // `thread`. 404 on the read or on the PATCH gives null: the caller posts a new one.
+    async update(thread, id, message) {
+      checkThread(thread);
+      checkCommentId(id);
+      checkBody(message);
+      const path = `repos/${repo}/issues/comments/${id}`;
+      try {
+        assertCommentOn(await api(path), id, thread); // a read: it takes no turn in the write queue
+        const c = await write(["PATCH", path, "-f", `body=${message.body}`]);
+        return { id: String(c.id), author: c.user?.login ?? "ghost", serverTime: c.updated_at };
+      } catch (err) {
+        if (/HTTP 404/.test(err.message)) return null;
+        throw err;
+      }
     },
     readLabels,
     async setLabel(card, label, on) {

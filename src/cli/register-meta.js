@@ -215,6 +215,7 @@ export function registerMeta(program, { pkgVersion }) {
     .argument("<thread>", "issue:<n> or pr:<n>").requiredOption("--type <type>", "message type (status, blocker, decision_needed, ...)")
     .requiredOption("--to <user|all>", "who it is for").requiredOption("--text <conclusion>", "the one-line conclusion")
     .option("--reply-to <id>", "id of the message answered").option("--context <ref>", "card or PR the message is about")
+    .option("--edit <id>", "edit the message with this id instead of posting a new one")
     .action((thread, flags) => link("send", { ...flags, thread }));
   linkCmd.command("inbox").description("What arrived: each message inside an untrusted wrapper; the cursor moves only with --mark-read")
     .option("--thread <thread>", "issue:<n> or pr:<n>; without it, every thread that has a record").option("--json", "Output structured JSON")

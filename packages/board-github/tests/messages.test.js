@@ -151,6 +151,94 @@ describe("publish", () => {
   });
 });
 
+const edited = ok({ id: 501, user: { login: "kj-bot" }, created_at: "2026-11-03T08:00:00Z", updated_at: "2026-11-03T09:00:00Z" });
+const commentOn = (number) => ok({ id: 501, issue_url: `https://api.github.com/repos/o/r/issues/${number}` });
+
+describe("update", () => {
+  it("offers update", () => {
+    const { adapter } = writer({});
+    expect(typeof adapter.update).toBe("function");
+  });
+
+  it("reads the comment first, then edits it with the body as one argument and returns its id", async () => {
+    const { adapter, calls } = writer({ "-X PATCH": edited, "issues/comments/501": commentOn(7) });
+    const text = "hi; $(rm -rf /) `x` \"q\"\nline two";
+    expect(await adapter.update(thread, "501", { body: text })).toMatchObject({ id: "501" });
+    expect(calls.map((c) => c.args)).toEqual([
+      ["api", "repos/o/r/issues/comments/501"],
+      ["api", "-X", "PATCH", "repos/o/r/issues/comments/501", "-f", `body=${text}`],
+    ]);
+  });
+
+  it("reads without waiting, shares the write queue and pause with publish, and concurrent calls wait their turn", async () => {
+    const { adapter, calls, sleeps } = writer({ "-X POST": posted, "-X PATCH": edited, "issues/comments/501": commentOn(7) });
+    await adapter.publish(thread, { body: "one" });
+    expect(sleeps).toEqual([]);
+    await Promise.all([adapter.update(thread, "501", { body: "two" }), adapter.update(thread, "501", { body: "three" })]);
+    expect(calls.map((c) => ({ write: c.args.includes("-X"), at: c.at }))).toEqual([
+      { write: true, at: 0 },
+      { write: false, at: 0 },
+      { write: false, at: 0 },
+      { write: true, at: 1000 },
+      { write: true, at: 2000 },
+    ]);
+    expect(sleeps).toEqual([1000, 1000]);
+  });
+
+  it("gives null and sends no PATCH when the read gives HTTP 404", async () => {
+    const { adapter, calls } = writer({ "-X PATCH": edited, "issues/comments/501": fail("gh: Not Found (HTTP 404)") });
+    expect(await adapter.update(thread, "501", { body: "x" })).toBeNull();
+    expect(calls.map((c) => c.args)).toEqual([["api", "repos/o/r/issues/comments/501"]]);
+  });
+
+  it("gives null on HTTP 404 from PATCH after a good read and frees the write queue for the next call", async () => {
+    const { adapter, calls, sleeps } = writer({ "-X PATCH": fail("gh: Not Found (HTTP 404)"), "issues/comments/501": commentOn(7), "-X POST": posted });
+    expect(await adapter.update(thread, "501", { body: "x" })).toBeNull();
+    expect(await adapter.publish(thread, { body: "new" })).toMatchObject({ id: "501" });
+    expect(calls.map((c) => (c.args[0] === "api" && c.args[1] === "-X" ? c.args[2] : "GET"))).toEqual(["GET", "PATCH", "POST"]);
+    expect(sleeps).toEqual([1000]);
+  });
+
+  it("refuses with BoardRejectedError naming both numbers and sends no PATCH when the comment belongs to another issue", async () => {
+    const { adapter, calls } = writer({ "-X PATCH": edited, "issues/comments/501": commentOn(42) });
+    const err = await adapter.update(thread, "501", { body: "x" }).catch((e) => e);
+    expect(err).toBeInstanceOf(BoardRejectedError);
+    expect(err.message).toMatch(/\b42\b/);
+    expect(err.message).toMatch(/\b7\b/);
+    expect(calls.map((c) => c.args)).toEqual([["api", "repos/o/r/issues/comments/501"]]);
+  });
+
+  it.each([[ok({ id: 501 })], [ok({ id: 501, issue_url: null })], [ok({ id: 501, issue_url: "" })]])("refuses with BoardRejectedError and sends no PATCH when the comment answer %j has no issue_url", async (answer) => {
+    const { adapter, calls } = writer({ "-X PATCH": edited, "issues/comments/501": answer });
+    await expect(adapter.update(thread, "501", { body: "x" })).rejects.toThrow(BoardRejectedError);
+    expect(calls.map((c) => c.args)).toEqual([["api", "repos/o/r/issues/comments/501"]]);
+  });
+
+  it.each([[fail("gh: Forbidden (HTTP 403)"), BoardRejectedError], [fail("gh: Unprocessable (HTTP 422)"), BoardRejectedError], [fail("gh: Server Error (HTTP 502)"), BoardRejectedError], [fail("dial tcp: no such host"), BoardOfflineError]])("throws on %j and never retries", async (answer, error) => {
+    const { adapter, calls } = writer({ "-X PATCH": answer, "issues/comments/501": commentOn(7) });
+    await expect(adapter.update(thread, "501", { body: "x" })).rejects.toThrow(error);
+    await expect(adapter.update(thread, "501", { body: "x" })).rejects.toThrow(error);
+    expect(calls.filter((c) => c.args.includes("PATCH"))).toHaveLength(2);
+    expect(calls).toHaveLength(4);
+  });
+
+  it.each([[""], ["abc"], ["501a"], ["../501"], ["501/comments"], ["-5"], ["5 01"], [501], [null], [undefined]])("rejects non-digit id %j before any gh call", async (badId) => {
+    const { adapter, calls } = writer({});
+    await expect(adapter.update(thread, badId, { body: "x" })).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([[thread, { body: "" }], [thread, { body: "x".repeat(60001) }], [thread, { body: 5 }], [thread, null], [{ kind: "issue", number: 0 }, { body: "x" }], [{ kind: "wiki", number: 7 }, { body: "x" }]])("rejects %j %j before any gh call", async (bad, message) => {
+    const { adapter, calls } = writer({});
+    await expect(adapter.update(bad, "501", message)).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("accepts a body of exactly 60,000 characters", async () => {
+    await expect(writer({ "-X PATCH": edited, "issues/comments/501": commentOn(7) }).adapter.update(thread, "501", { body: "x".repeat(60000) })).resolves.toMatchObject({ id: "501" });
+  });
+});
+
 describe("labels", () => {
   const present = (names) => ({ "issues/7/labels?": ok(names.map((name) => ({ name }))), "labels/bug": ok({ name: "bug" }) });
   it("lists the names of the labels of a card", async () => {
