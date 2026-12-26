@@ -1,7 +1,7 @@
 // KJC-TSK-1552 (ADR 0054, slice 4a; decided by the maintainer on 2026-11-12): while an agent works
 // on a HU in progress, the board posts a status on the HU's issue at most once an hour, and a
 // stopped status once when its lane stops.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -55,5 +55,66 @@ describe('beatStatus', () => {
     expect(warned).toHaveLength(1);
     const record = JSON.parse(readFileSync(join(dir, '.karajan', 'link-status.json'), 'utf8'));
     expect(record).toEqual({ 'HU-10': { state: 'working', at: 7 } });
+  });
+
+  const CARD_AT = '2026-11-10T10:00:00Z';
+  const CACHE_AT = '2026-11-11T10:00:00Z';
+  const AFTER_CACHE_AT = '2026-11-11T12:00:00Z';
+  const NOW = Date.parse('2026-11-11T12:05:00Z');
+  const writeCache = (hus, updatedAt = CACHE_AT) => {
+    mkdirSync(join(dir, '.karajan'), { recursive: true });
+    writeFileSync(join(dir, '.karajan', 'board-cache.json'), JSON.stringify({ hus, updatedAt, queue: [] }));
+  };
+  const laneAt = (at) => () => [{ lane: 'a', working: [{ role: 'host' }], cards: [{ id: 'HU-10', status: 'running', lane: 'a', at }] }];
+
+  it('posts no working status when a newer board copy does not list the card (HU-6129)', async () => {
+    writeCache([{ short_id: 'HU-99', status: 'running' }]);
+    const sent = [];
+    await beatStatus(dir, { lanesOf: laneAt(CARD_AT), send: async (cwd, p) => { sent.push([cwd, p.issue, p.state]); }, now: () => NOW });
+    expect(sent).toEqual([]);
+  });
+
+  it('posts one stopped status and nothing after when a worked-on card drops off a newer copy (HU-6129)', async () => {
+    writeCache([{ short_id: 'HU-99', status: 'running' }]);
+    writeFileSync(join(dir, '.karajan', 'link-status.json'), JSON.stringify({ 'HU-10': { state: 'working', at: NOW - HOUR } }));
+    const sent = [];
+    const send = async (cwd, p) => { sent.push([cwd, p.issue, p.state]); };
+    await beatStatus(dir, { lanesOf: laneAt(CARD_AT), send, now: () => NOW });
+    await beatStatus(dir, { lanesOf: laneAt(CARD_AT), send, now: () => NOW + 5 * 60 * 1000 });
+    expect(sent).toEqual([[dir, 10, 'stopped']]);
+  });
+
+  it('posts working when the card line is newer than the board copy (HU-6129)', async () => {
+    writeCache([{ short_id: 'HU-99', status: 'running' }]);
+    const sent = [];
+    await beatStatus(dir, { lanesOf: laneAt(AFTER_CACHE_AT), send: async (cwd, p) => { sent.push([cwd, p.issue, p.state]); }, now: () => NOW });
+    expect(sent).toEqual([[dir, 10, 'working']]);
+  });
+
+  it('posts working when the project has no board copy (HU-6129)', async () => {
+    const sent = [];
+    await beatStatus(dir, { lanesOf: laneAt(CARD_AT), send: async (cwd, p) => { sent.push([cwd, p.issue, p.state]); }, now: () => NOW });
+    expect(sent).toEqual([[dir, 10, 'working']]);
+  });
+
+  it('posts working and repeats after an hour when a newer copy lists the card as running (HU-6129)', async () => {
+    writeCache([{ short_id: 'HU-10', status: 'running' }]);
+    const sent = [];
+    const send = async (cwd, p) => { sent.push([cwd, p.issue, p.state]); };
+    await beatStatus(dir, { lanesOf: laneAt(CARD_AT), send, now: () => NOW });
+    await beatStatus(dir, { lanesOf: laneAt(CARD_AT), send, now: () => NOW + HOUR - 1 });
+    await beatStatus(dir, { lanesOf: laneAt(CARD_AT), send, now: () => NOW + HOUR });
+    expect(sent).toEqual([[dir, 10, 'working'], [dir, 10, 'working']]);
+  });
+
+  it('posts nothing through real laneStates when cards.jsonl is older than a copy omitting the card (HU-6129)', async () => {
+    const tNow = Date.now();
+    mkdirSync(join(dir, '.karajan', 'traces'), { recursive: true });
+    writeCache([{ short_id: 'HU-99', status: 'running' }], new Date(tNow - 30 * 60 * 1000).toISOString());
+    writeFileSync(join(dir, '.karajan', 'traces', 'cards.jsonl'), `${JSON.stringify({ at: new Date(tNow - 2 * HOUR).toISOString(), action: 'move', id: 'HU-10', status: 'running' })}\n`);
+    writeFileSync(join(dir, '.karajan', 'traces', 'agent-activity.jsonl'), `${JSON.stringify({ at: new Date(tNow - 60_000).toISOString(), agent: 'claude', role: 'host', phase: 'start', id: 's1', tool: 'Bash' })}\n`);
+    const sent = [];
+    await beatStatus(dir, { send: async (cwd, p) => { sent.push([cwd, p.issue, p.state]); }, now: () => tNow });
+    expect(sent).toEqual([]);
   });
 });
