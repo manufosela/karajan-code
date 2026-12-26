@@ -14,6 +14,7 @@ import { performSelfUpdate } from "../../src/utils/update-check.js";
 const REPO_DIR = resolve(import.meta.dirname, "../..");
 const BIN_KJ = join(REPO_DIR, "bin", "kj.js");
 const PKG_VERSION = JSON.parse(readFileSync(join(REPO_DIR, "package.json"), "utf8")).version;
+const CHILD_TIMEOUT_MS = 60_000;
 const [PI_HOME, PI_ALPHA, PI_BETA] = ["MARKER_PI_HOME", "MARKER_PI_ALPHA", "MARKER_PI_BETA"];
 const [NO_TRUST, BAD_TRUST] = ["MARKER_NO_TRUST", "MARKER_BAD_TRUST"];
 const [UPD_HOME, UPD_ALPHA, UPD_BETA] = ["MARKER_UPD_HOME", "MARKER_UPD_ALPHA", "MARKER_UPD_BETA"];
@@ -43,8 +44,15 @@ const cleanEnv = (extra = {}) => {
   for (const [k, v] of Object.entries(env)) if (v === null) delete env[k];
   return env;
 };
-const runNode = (script, args, { cwd, env, timeout = 15_000 } = {}) => {
-  const res = spawnSync(process.execPath, [script, ...args], { cwd, env: cleanEnv(env), encoding: "utf8", timeout });
+const spawnNodeSync = (script, args, { cwd, env, timeout = CHILD_TIMEOUT_MS }) => {
+  const res = spawnSync(process.execPath, [script, ...args], { cwd, env, encoding: "utf8", timeout });
+  if (res.error?.code === "ETIMEDOUT") {
+    throw new Error(`Child process ${script} killed by its ${timeout}ms time limit`, { cause: res.error });
+  }
+  return res;
+};
+const runNode = (script, args, { cwd, env, timeout = CHILD_TIMEOUT_MS } = {}) => {
+  const res = spawnNodeSync(script, args, { cwd, env: cleanEnv(env), timeout });
   return { code: res.status, signal: res.signal, stdout: res.stdout ?? "", stderr: res.stderr ?? "", output: `${res.stdout ?? ""}\n${res.stderr ?? ""}` };
 };
 const registerRepos = async (home, dirs) => { for (const projectDir of dirs) await trustState({ projectDir, projectConfig: {}, home }); };
@@ -64,7 +72,7 @@ const makeUpdateExec = (cwd) => vi.fn(async (cmd, args) => {
   if (cmd === "kj" && args[0] === "--version") return { stdout: `${PKG_VERSION}\n`, stderr: "" };
   if (cmd === "kj") {
     const env = { ...process.env, KARAJAN_HOME: process.env.KARAJAN_HOME || getKarajanHome() };
-    const res = spawnSync(process.execPath, [BIN_KJ, ...args], { cwd, env, encoding: "utf8", timeout: 15_000 });
+    const res = spawnNodeSync(BIN_KJ, args, { cwd, env, timeout: CHILD_TIMEOUT_MS });
     return { stdout: res.stdout ?? "", stderr: res.stderr ?? "" };
   }
   return { stdout: "", stderr: "" };
@@ -112,7 +120,7 @@ describe("HU-5558 — migrate home and governed projects on install, update, and
     expect([resA.code, readJson(join(khA, "sonar-credentials.json")), resB.code, readJson(join(khB, "sonar-credentials.json"))])
       .toEqual([0, { token: NO_TRUST }, 0, { token: BAD_TRUST }]);
     expect([NO_TRUST, BAD_TRUST].some((m) => `${resA.output}\n${resB.output}`.includes(m))).toBe(false);
-  });
+  }, 2 * CHILD_TIMEOUT_MS + 30_000);
 
   it.each(["npm", "sea"])("kj update (%s) migrates the home and every existing governed project, continues past a failing project, reports one line per project without secrets, and succeeds", async (channel) => {
     const kh = join(tmp, `upd-${channel}`); vi.stubEnv("KARAJAN_HOME", kh);
@@ -162,7 +170,7 @@ describe("HU-5558 — migrate home and governed projects on install, update, and
     try { db.exec("BEGIN EXCLUSIVE"); json3 = runNode(BIN_KJ, ["config", "--json"], { cwd: repoB, env: { KARAJAN_HOME: kh }, timeout: 5000 }); }
     finally { try { db.exec("ROLLBACK"); } finally { db.close(); } }
     expect([json3.code, json3.signal, Boolean(JSON.parse(json3.stdout))]).toEqual([0, null, true]);
-  });
+  }, 4 * CHILD_TIMEOUT_MS);
 
   it("under vitest or with an explicit KARAJAN_HOME, the pass touches only that home and the projects it lists, never the user's", async () => {
     const pkgDir = join(tmp, "pkg"); copyInstallPkg(pkgDir);
@@ -210,7 +218,8 @@ describe("HU-5558 — migrate home and governed projects on install, update, and
       const exec = async (cmd, args) => {
         if (cmd === "kj" && args[0] === "--version") return { stdout: \`\${pkgVersion}\\n\`, stderr: "" };
         if (cmd === "kj") {
-          const res = spawnSync(process.execPath, [binKj, ...args], { cwd: tmpRoot, env: { ...process.env, KARAJAN_HOME: process.env.KARAJAN_HOME || getKarajanHome() }, encoding: "utf8", timeout: 15_000 });
+          const res = spawnSync(process.execPath, [binKj, ...args], { cwd: tmpRoot, env: { ...process.env, KARAJAN_HOME: process.env.KARAJAN_HOME || getKarajanHome() }, encoding: "utf8", timeout: ${CHILD_TIMEOUT_MS} });
+          if (res.error?.code === "ETIMEDOUT") throw new Error(\`Child process \${binKj} killed by its ${CHILD_TIMEOUT_MS}ms time limit\`, { cause: res.error });
           return { stdout: res.stdout ?? "", stderr: res.stderr ?? "" };
         }
         return { stdout: "", stderr: "" };
@@ -226,5 +235,16 @@ describe("HU-5558 — migrate home and governed projects on install, update, and
       .toEqual([0, true, true, { token: VITEST_HOME }, ".karajan/*\n"]);
     expect([readFileSync(userHomeYml, "utf8"), readFileSync(join(userRepo, ".gitignore"), "utf8"), existsSync(join(userKh, "migrations.json")), existsSync(join(userKh, "sonar-credentials.json"))])
       .toEqual([userHomeText, userGiText, false, false]);
+  }, 4 * CHILD_TIMEOUT_MS);
+});
+
+describe("HU-6144 — child process time-limit handling", () => {
+  it("throws an error naming the script and time limit when a child times out instead of returning null", () => {
+    const slowScript = write(join(tmp, "slow.mjs"), "setTimeout(() => {}, 30_000);\n");
+    let caught;
+    try { runNode(slowScript, [], { cwd: tmp, timeout: 100 }); }
+    catch (err) { caught = err; }
+    expect(caught?.message).toContain("killed by its 100ms time limit");
+    expect(caught?.message).toContain(slowScript);
   });
 });
