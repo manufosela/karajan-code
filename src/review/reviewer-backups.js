@@ -8,6 +8,7 @@
  */
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
+import { effectiveFamily, resolveRole } from "../config/role-resolver.js";
 import { hasQuotaStatus, isQuotaExhausted } from "./reviewer-fallback.js";
 
 /** A throw because every registered account is out of its limit reads as an out-of-quota answer; any other throw propagates. */
@@ -28,9 +29,32 @@ export const autoFallbackOn = (config) => config?.reviewer_options?.auto_fallbac
  */
 export const withoutLegacyPin = (config) => ({ ...config, reviewer_options: { ...config?.reviewer_options, model: null } });
 
-export const authorOf = (provider, { hostAgent, coder }) => {
+/** The config a backup reviews with: its own provider and model, never the declared reviewer's legacy pin. */
+const backupConfig = (config, provider, model) => withoutLegacyPin(withRoleModel(config, "reviewer", provider, model));
+
+// HU-6104: two families, both known and different: agy on Gemini and agy on Claude are two AIs on one CLI.
+const twoFamilies = (family, other) => Boolean(family && other && family !== other);
+
+export const authorOf = (provider, { hostAgent, coder, model = null, coderModel = null }) => {
   if (provider === hostAgent) return "host";
-  return provider === coder ? "panel coder" : null;
+  // HU-6104: the coder's CLI is its AI unless the models both run prove two families, and another CLI running a model
+  // of an author's family is no other AI. The host is told by its CLI's family: kj never sees the model it runs.
+  const family = effectiveFamily(provider, model);
+  const coderFamily = effectiveFamily(coder, coderModel);
+  if (provider === coder && !twoFamilies(family, coderFamily)) return "panel coder";
+  if (!family) return null;
+  if (family === effectiveFamily(hostAgent)) return `${family} family of the host`;
+  return family === coderFamily ? `${family} family of the panel coder` : null;
+};
+
+/**
+ * HU-6104: the agent of the review whose family nobody knows (the reviewer, the host or the panel coder), or null.
+ * Its review is no proof of another AI, so kj says the family is unknown instead of calling it cross-AI.
+ */
+export const unknownFamilyOf = (provider, { hostAgent, coder, model = null, coderModel = null }) => {
+  if (!effectiveFamily(provider, model)) return provider;
+  if (hostAgent && !effectiveFamily(hostAgent)) return hostAgent;
+  return coder && !effectiveFamily(coder, coderModel) ? coder : null;
 };
 
 /** HU-5945: the mark a verdict carries when the AI that gave it also wrote the work under review. */
@@ -40,9 +64,15 @@ export const sameAiMark = (provider, author) => (author ? `${provider} is also t
  * The configured backups in order, at most MAX_CHAIN_LINKS links; none with auto_fallback off. A backup that is the host
  * or the panel coder still reviews (ADR 0090): it is said, and carries `sameAi` so its verdict is marked as bias.
  */
-export function* reviewerBackups(config, { hostAgent, coder, logger }) {
+export function* reviewerBackups(config, { hostAgent, coder, coderModel = null, logger }) {
   if (!autoFallbackOn(config)) return;
-  const { ordered, overflow } = orderedChain(config?.roles?.reviewer?.fallback, (provider) => authorOf(provider, { hostAgent, coder }));
+  // HU-6104: a backup is judged by what it runs, as resolveRole reads its config: a model its provider cannot take is
+  // dropped ("sonnet" on agy runs agy's default Gemini model), so the declared name never decides its family.
+  const biasOf = (provider, model) => {
+    const runs = resolveRole(backupConfig(config, provider, model), "reviewer");
+    return authorOf(runs.provider, { hostAgent, coder, coderModel, model: runs.model });
+  };
+  const { ordered, overflow } = orderedChain(config?.roles?.reviewer?.fallback, biasOf);
   for (const { link, bias: author } of ordered) { // the independent backups first; a repeated AI only once they are spent
     if (author) logger?.warn?.(`⚠ the reviewer's backup ${link.provider} is the ${author}: it reviews, and its verdict is marked as the same AI`);
     yield { provider: link.provider, model: link.model ?? null, ...(author ? { sameAi: sameAiMark(link.provider, author) } : {}) };
@@ -74,10 +104,10 @@ async function walkBackups({ answer, from, backups, attempt, logger }) {
  * over to the backups after its place (a follow-up goes on down the chain from the one that answered); a
  * candidate, which has no place, to none, as every backup is spent by then.
  */
-export function reviewerChain(config, { reviewer, hostAgent, coder, logger, declaredSameAi = null }) {
+export function reviewerChain(config, { reviewer, hostAgent, coder, coderModel = null, logger, declaredSameAi = null }) {
   let links;
-  const linksOf = () => (links ??= [...reviewerBackups(config, { hostAgent, coder, logger })]
-    .map((link, i) => ({ ...link, at: i + 1, config: withoutLegacyPin(withRoleModel(config, "reviewer", link.provider, link.model)) })));
+  const linksOf = () => (links ??= [...reviewerBackups(config, { hostAgent, coder, coderModel, logger })]
+    .map((link, i) => ({ ...link, at: i + 1, config: backupConfig(config, link.provider, link.model) })));
   function* after(link) {
     if (Number.isInteger(link.at)) yield* linksOf().slice(link.at);
   }
