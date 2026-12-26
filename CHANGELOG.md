@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **`kj test --retry` records a change that only renames the values of JavaScript, TypeScript and Python tests** without a red, instead of refusing it with nothing recorded, when every test of those files runs and passes. A value counts only when it is certain: a text or a number that names no code (a module, a member, a property) and holds none. A test in another language, and a retry that drops or retires a test, are asked their red as before, and a refusal for lost lines now names them (#6127).
+- **The board keeps one status comment per card and edits it** (`kj link send --edit <id>`, and an `update` in the GitHub message adapter) instead of posting a new one every hour. A comment that was deleted is replaced by one new comment, kept from then on; the status text carries the time in UTC (#6148).
 
 ## [5.61.0] - 2026-12-26
 
