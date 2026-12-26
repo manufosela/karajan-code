@@ -20,6 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { isModelCompatible } from "../config/role-resolver.js";
 import { getKarajanHome } from "../utils/paths.js";
 
 /** A month is long enough to stop paying for it, short enough to be wrong. */
@@ -65,6 +66,9 @@ export function deadModelRecord(provider, model, now = Date.now()) {
   if (!hit.expiresAt || hit.expiresAt <= now) return null; // expired: try it again
   return hit;
 }
+
+/** HU-6104: the model the agent passes on, as BaseAgent.getRoleModel reads it: its default instead of one of another family or retired. */
+export const modelUsed = (provider, model) => (model && isModelCompatible(provider, model) && !deadModelRecord(provider, model) ? model : null);
 
 /** Live entries only, newest first — for `kj doctor` and friends. */
 export function listDeadModels(now = Date.now()) {

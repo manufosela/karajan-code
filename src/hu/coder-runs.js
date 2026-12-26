@@ -8,8 +8,7 @@
  */
 import fs from "node:fs";
 import { dirname, join } from "node:path";
-import { deadModelRecord } from "../agents/dead-models.js";
-import { isModelCompatible } from "../config/role-resolver.js";
+import { modelUsed } from "../agents/dead-models.js";
 import { treeStamp } from "../usage/tree-lines.js";
 import { CARD_ID } from "./card-events.js";
 
@@ -92,9 +91,6 @@ function forgetCoderRun(projectDir, cardId, run, logger) {
     logger?.warn?.(`the failed coder run of ${cardId} on ${labelOf(run)} stays recorded (${err.message})`);
   }
 }
-
-/** The model the agent passes on, as BaseAgent.getRoleModel reads it: its default instead of one of another family or retired. */
-const modelUsed = (provider, model) => (model && isModelCompatible(provider, model) && !deadModelRecord(provider, model) ? model : null);
 
 function stampOf(projectDir) {
   try {

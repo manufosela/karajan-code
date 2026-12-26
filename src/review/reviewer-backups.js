@@ -7,6 +7,7 @@
  * before (candidates, menu).
  */
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
+import { modelUsed } from "../agents/dead-models.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { effectiveFamily, resolveRole } from "../config/role-resolver.js";
 import { hasQuotaStatus, isQuotaExhausted } from "./reviewer-fallback.js";
@@ -35,16 +36,20 @@ const backupConfig = (config, provider, model) => withoutLegacyPin(withRoleModel
 // HU-6104: two families, both known and different: agy on Gemini and agy on Claude are two AIs on one CLI.
 const twoFamilies = (family, other) => Boolean(family && other && family !== other);
 
+/** HU-6104: the family of the model the agent runs: a pin of another family or retired is dropped, and its default runs. */
+export const runningFamily = (provider, model = null) => effectiveFamily(provider, modelUsed(provider, model));
+
 // HU-6104: who wrote the work as the panel coder, each with its family: every agent and model kj code ran the card's
-// coder on (`coders`), else the declared coder and its model.
+// coder on (`coders`, recorded as they ran), else the declared coder and the model it runs.
 const codersOf = ({ coder, coderModel, coders }) =>
-  (coders ?? [{ provider: coder, model: coderModel }]).map(({ provider, model }) => ({ provider, family: effectiveFamily(provider, model) }));
+  coders?.map(({ provider, model }) => ({ provider, family: effectiveFamily(provider, model) }))
+    ?? [{ provider: coder, family: runningFamily(coder, coderModel) }];
 
 export const authorOf = (provider, { hostAgent, coder, model = null, coderModel = null, coders = null }) => {
   if (provider === hostAgent) return "host";
   // HU-6104: the coder's CLI is its AI unless the models both run prove two families, and another CLI running a model
   // of an author's family is no other AI. The host is told by its CLI's family: kj never sees the model it runs.
-  const family = effectiveFamily(provider, model);
+  const family = runningFamily(provider, model);
   const authors = codersOf({ coder, coderModel, coders });
   if (authors.some((c) => c.provider === provider && !twoFamilies(family, c.family))) return "panel coder";
   if (!family) return null;
@@ -57,7 +62,7 @@ export const authorOf = (provider, { hostAgent, coder, model = null, coderModel 
  * Its review is no proof of another AI, so kj says the family is unknown instead of calling it cross-AI.
  */
 export const unknownFamilyOf = (provider, { hostAgent, coder, model = null, coderModel = null, coders = null }) => {
-  if (!effectiveFamily(provider, model)) return provider;
+  if (!runningFamily(provider, model)) return provider;
   if (hostAgent && !effectiveFamily(hostAgent)) return hostAgent;
   return codersOf({ coder, coderModel, coders }).find((c) => c.provider && !c.family)?.provider ?? null;
 };
@@ -71,8 +76,8 @@ export const sameAiMark = (provider, author) => (author ? `${provider} is also t
  */
 export function* reviewerBackups(config, { hostAgent, coder, coderModel = null, coders = null, logger }) {
   if (!autoFallbackOn(config)) return;
-  // HU-6104: a backup is judged by what it runs, as resolveRole reads its config: a model its provider cannot take is
-  // dropped ("sonnet" on agy runs agy's default Gemini model), so the declared name never decides its family.
+  // HU-6104: a backup is judged by what it runs, as resolveRole reads its config: a model its provider cannot take or
+  // kj saw retire is dropped ("sonnet" on agy runs agy's default Gemini model), so the declared name never decides its family.
   const biasOf = (provider, model) => {
     const runs = resolveRole(backupConfig(config, provider, model), "reviewer");
     return authorOf(runs.provider, { hostAgent, coder, coderModel, coders, model: runs.model });

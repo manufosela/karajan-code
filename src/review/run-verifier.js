@@ -6,12 +6,11 @@
  * leaves the review as it was, every finding unverified, and says why.
  */
 import { createAgent } from "../agents/index.js";
-import { effectiveFamily } from "../config/role-resolver.js";
 import { applyVerification, buildVerifierPrompt } from "./finding-verifier.js";
-import { withoutLegacyPin } from "./reviewer-backups.js";
+import { runningFamily, withoutLegacyPin } from "./reviewer-backups.js";
 
-/** HU-6104: the family of the model that runs, the rule kj review applies to cross review; null when unknown. */
-export const familyOf = effectiveFamily;
+/** HU-6104: the family of the model that runs (a dead or incompatible pin runs the default), as kj review judges cross review; null when unknown. */
+export const familyOf = runningFamily;
 
 /** The verdicts in the verifier's answer: the JSON array, even wrapped in prose or a fence; else none. */
 export function parseVerdicts(text) {
