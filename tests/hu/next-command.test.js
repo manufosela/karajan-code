@@ -79,17 +79,13 @@ describe("describeNext", () => {
     expect(describeNext("red_checked", "HU-7", { tester: { drifted: [], findings: 0 } }).command).toBe("kj code --card HU-7 --brief");
   });
 
-  it("refuses the pr step without a resolved base", () => {
-    expect(() => describeNext("committed", "HU-7")).toThrow(/base/);
-  });
-
   it("follows the card for commit, pr and merge", () => {
     expect(describeNext("approved", "HU-7").command).toBe("kj commit --card HU-7");
     expect(describeNext("approved", "HU-7").before).toBeUndefined();
     const pr = describeNext("committed", "HU-7", { base: "develop" });
-    expect(pr.command).toBe("gh pr create --fill --base develop");
-    expect(pr.command).not.toContain("$(");
-    expect(pr.after).toBe("kj review --publish-pr <n>");
+    expect(pr.command).toBe("kj pr --card HU-7");
+    expect(pr.command).not.toContain("gh pr create");
+    expect(pr.after).toBeUndefined();
     const merge = describeNext("pr_open", "HU-7", { pr: PR });
     expect(merge.command).toBe("gh pr merge 42 --merge");
     expect(merge.when).toBe("once CI is green");
@@ -242,10 +238,11 @@ describe("formatNext", () => {
     expect(formatNext({ card: "HU-7", ...describeNext("new", "HU-7") })).toBe("HU-7: new\nnext: kj test --card HU-7");
   });
 
-  it("prints the before and when notes", () => {
+  it("prints the before, after and when notes", () => {
     expect(formatNext({ card: "HU-7", ...describeNext("pr_open", "HU-7", { pr: PR }) })).toBe("HU-7: pr_open\nnext: gh pr merge 42 --merge (once CI is green)");
     expect(formatNext({ card: "HU-7", ...describeNext("approved", "HU-7") })).toBe("HU-7: approved\nnext: kj commit --card HU-7");
-    expect(formatNext({ card: "HU-7", ...describeNext("committed", "HU-7", { base: "main" }) })).toContain("then: kj review --publish-pr <n>");
+    expect(formatNext({ card: "HU-7", ...describeNext("committed", "HU-7", { base: "main" }) })).toBe("HU-7: committed\nnext: kj pr --card HU-7");
+    expect(formatNext({ card: "HU-7", state: "committed", step: "pr", actor: "agent", command: "kj pr --card HU-7", after: "MARKER_AFTER" })).toContain("then: MARKER_AFTER");
   });
 
   it("prints the user's turn with no command", () => {
@@ -290,7 +287,7 @@ describe("nextJson", () => {
   it("carries what goes with the command, as the text does: what to do first, after it and when", () => {
     const retry = nextJson({ card: "HU-7", ...describeNext("tests_written", "HU-7", { tester: { drifted: [], findings: 0 } }) });
     expect(retry).toMatchObject({ next: "test_retry", command: TASK_RETRY, before: UNVERIFIED_NOTE, after: null, when: null });
-    expect(nextJson({ card: "HU-7", ...describeNext("committed", "HU-7", { base: "main" }) }).after).toBe("kj review --publish-pr <n>");
+    expect(nextJson({ card: "HU-7", ...describeNext("committed", "HU-7", { base: "main" }) }).after).toBeNull();
     expect(nextJson({ card: "HU-7", ...describeNext("pr_open", "HU-7", { pr: PR }) }).when).toBe("once CI is green");
   });
 });

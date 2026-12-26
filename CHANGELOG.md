@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`kj pr --card <id>` opens the card's pull request, or brings the open one up to date**: it takes the fresh base, pushes with the project's identity once each commit passes the privacy scan on its own, has the pr-writer role write the title and body, publishes the verdicts, and answers and resolves the review threads fixed in an approved commit. It never merges (#5937).
+- **`kj code --retry --range <A..B>`** works from the rejection of a range already committed, and the fix goes in a commit on top. `kj pr` then reviews the rejected commit together with its fixes, and that approval counts for it (#5937).
+
+### Changed
+- **The card cycle now opens and tends the pull request**: after the commit it runs `kj pr --card <id> --cycle`, which hands each open review thread to the coder or the tester (only their own threads reach each one), takes a disputed thread to Solomon, and stops for you on one that goes round twice. The review says which handed-over threads the diff solves. `kj next` names `kj pr --card <id>`. A review that arrives later: run `kj pr --card <id> --cycle` again (#5937).
+
 ### Fixed
 - **An opencode run that ends on a cancelled request for input counts as finished**: opencode 2 cancels a form `opencode run` cannot answer (the first web search asks for its provider), the model goes on, and opencode exits 1 with that as its last error. kj now keeps that run's work and warns naming the request; any other last error, or another exit code, still fails, and the message of an opencode 2 JSON error event is read too (#6138, thanks to @aitormf).
 - **`kj test --retry` records a change that only renames the values of JavaScript, TypeScript and Python tests** without a red, instead of refusing it with nothing recorded, when every test of those files runs and passes. A value counts only when it is certain: a text or a number that names no code (a module, a member, a property) and holds none. A test in another language, and a retry that drops or retires a test, are asked their red as before, and a refusal for lost lines now names them (#6127).

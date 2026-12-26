@@ -135,13 +135,12 @@ describe("card-cycle commit step and post-commit routing (HU-5936)", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("ends done with gh pr create when recorded tests pass and no PR is open, and with push when a PR is open", async () => {
+  it("launches kj pr --cycle when recorded tests pass, whether no PR is open or one is already open", async () => {
     writeContract(PASS_TEST);
     await stageApproved("// MARKER_PASS_NO_PR\n");
     const lNoPr = mkLaunch();
     const rNoPr = await commitCommand({ config: cfg(), flags: { card: CARD, cycle: true, base: "develop" }, deps: { runRole: roleFn(), launch: lNoPr } });
     const evNoPr = readCardEvents(dir, CARD).at(-1);
-    const exitNoPr = process.exitCode;
 
     setGh("open");
     await stageApproved("// MARKER_PASS_OPEN_PR\n");
@@ -150,22 +149,22 @@ describe("card-cycle commit step and post-commit routing (HU-5936)", () => {
     const rOpen = await commitCommand({ config: cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: lOpen } });
     const evOpen = readCardEvents(dir, CARD).at(-1);
 
-    expect(lNoPr).not.toHaveBeenCalled();
-    expect(exitNoPr).toBe(0);
-    expect(evNoPr).toMatchObject({ stop: "done", next: "gh pr create --fill --base develop", outcome: `committed ${rNoPr.sha}` });
-    expect(evNoPr.reason).toContain(rNoPr.sha);
-    expect(lOpen).not.toHaveBeenCalled();
-    expect(process.exitCode).toBe(0);
-    expect(evOpen).toMatchObject({ stop: "done", outcome: `committed ${rOpen.sha}` });
-    expect(evOpen.next).toMatch(/push/i);
-    expect(evOpen.reason).toContain(rOpen.sha);
+    expect(lNoPr).toHaveBeenCalledTimes(1);
+    expect(lNoPr.mock.calls[0][0].command).toBe(`kj pr --card ${CARD} --cycle --base develop`);
+    expect(evNoPr).toMatchObject({ next: `kj pr --card ${CARD} --cycle --base develop`, outcome: `committed ${rNoPr.sha}` });
+    expect(evNoPr.stop).toBeUndefined();
+    expect(lOpen).toHaveBeenCalledTimes(1);
+    expect(lOpen.mock.calls[0][0].command).toBe(`kj pr --card ${CARD} --cycle --base main`);
+    expect(evOpen).toMatchObject({ next: `kj pr --card ${CARD} --cycle --base main`, outcome: `committed ${rOpen.sha}` });
+    expect(evOpen.stop).toBeUndefined();
     expect(git("rev-parse", "origin/main").trim()).toBe(remoteBefore);
   });
 
-  it("ends done when the card has no recorded tests, and stops for a human when kj cannot run them", async () => {
+  it("launches kj pr --cycle when the card has no recorded tests, and stops for a human when kj cannot run them", async () => {
     const none = await runStep("// MARKER_NO_CONTRACT\n");
-    expect(none.ev).toMatchObject({ stop: "done", next: "gh pr create --fill --base main", outcome: `committed ${none.res.sha}` });
-    expect(none.ev.reason).toContain(none.res.sha);
+    expect(none.launch).toHaveBeenCalledTimes(1);
+    expect(none.ev).toMatchObject({ next: `kj pr --card ${CARD} --cycle --base main`, outcome: `committed ${none.res.sha}` });
+    expect(none.ev.stop).toBeUndefined();
 
     put("package.json", JSON.stringify({ name: "MARKER_NO_RUNNER" }));
     git("add", "--", "package.json");
@@ -190,7 +189,7 @@ describe("card-cycle commit step and post-commit routing (HU-5936)", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("stops for a human when PR state fails with a remote, and ends done without a remote when tests pass", async () => {
+  it("stops for a human when PR state fails with a remote, and launches kj pr --cycle without a remote when tests pass", async () => {
     writeContract(PASS_TEST);
     setGh("err");
     const ghErr = await runStep("// MARKER_GH_FAIL\n");
@@ -198,16 +197,14 @@ describe("card-cycle commit step and post-commit routing (HU-5936)", () => {
     expect(ghErr.ev).toMatchObject({ stop: "human", next: null, outcome: `committed ${ghErr.res.sha}` });
     expect(ghErr.ev.reason).toContain(ghErr.res.sha);
     expect(ghErr.ev.reason).toContain("MARKER_GH_ERR");
-    expect(JSON.stringify(ghErr.ev)).not.toContain("gh pr create");
+    expect(JSON.stringify(ghErr.ev)).not.toContain("kj pr");
     expect(process.exitCode).toBe(1);
 
     git("remote", "remove", "origin");
     const local = await runStep("// MARKER_NO_REMOTE\n");
-    expect(local.launch).not.toHaveBeenCalled();
-    expect(local.ev).toMatchObject({ stop: "done", outcome: `committed ${local.res.sha}` });
-    expect(local.ev.reason).toContain(local.res.sha);
-    expect(local.ev.reason).not.toContain("MARKER_GH_ERR");
-    expect(process.exitCode).toBe(0);
+    expect(local.launch).toHaveBeenCalledTimes(1);
+    expect(local.ev).toMatchObject({ next: `kj pr --card ${CARD} --cycle --base main`, outcome: `committed ${local.res.sha}` });
+    expect(local.ev.stop).toBeUndefined();
   });
 
   it("stops as anomaly on cycle commit failure, and without --cycle commits and launches nothing", async () => {
@@ -262,9 +259,10 @@ describe("card-cycle commit step and post-commit routing (HU-5936)", () => {
     const red = await cycleCommit({ config: cfg(), flags: { card: CARD, base: "main" }, deps: { launch, runTests: async () => ({ status: "verified" }) }, run: async () => ({ sha: "MARKER_SHA1", writtenBy: { agent: "codex", model: "MARKER_MODEL" } }) });
     const green = await cycleCommit({ config: cfg(), flags: { card: CARD, base: "main" }, deps: { launch, runTests: async () => ({ status: "green" }) }, run: async () => ({ sha: "MARKER_SHA2", writtenBy: { agent: "claude", model: "MARKER_MODEL2" } }) });
     expect(red.cycle).toEqual({ next: `kj code --card ${CARD} --brief --cycle --base main` });
-    expect(launch).toHaveBeenCalledTimes(1);
-    expect(green.cycle.stop).toBe("done");
-    expect(readCardEvents(dir, CARD).at(-1)).toMatchObject({ command: `kj commit --card ${CARD} --cycle`, agent: "claude", model: "MARKER_MODEL2", outcome: "committed MARKER_SHA2", stop: "done" });
+    expect(green.cycle).toEqual({ next: `kj pr --card ${CARD} --cycle --base main` });
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(readCardEvents(dir, CARD).at(-1)).toMatchObject({ command: `kj commit --card ${CARD} --cycle`, agent: "claude", model: "MARKER_MODEL2", outcome: "committed MARKER_SHA2", next: `kj pr --card ${CARD} --cycle --base main` });
+    expect(readCardEvents(dir, CARD).at(-1).stop).toBeUndefined();
   });
 
   it("allows three commits in one chain when the first two leave recorded tests failing and the third passes", async () => {
@@ -282,10 +280,11 @@ describe("card-cycle commit step and post-commit routing (HU-5936)", () => {
     expect(d2.ev.stop).toBeUndefined();
     expect(d2.launch).toHaveBeenCalledTimes(1);
     expect(d2.launch.mock.calls[0][0].command).toBe(expectedCode);
-    expect(d3.ev).toMatchObject({ outcome: `committed ${d3.res.sha}`, stop: "done", next: "gh pr create --fill --base main" });
-    expect(d3.launch).not.toHaveBeenCalled();
+    expect(d3.ev).toMatchObject({ outcome: `committed ${d3.res.sha}`, next: `kj pr --card ${CARD} --cycle --base main` });
+    expect(d3.ev.stop).toBeUndefined();
+    expect(d3.launch).toHaveBeenCalledTimes(1);
+    expect(d3.launch.mock.calls[0][0].command).toBe(`kj pr --card ${CARD} --cycle --base main`);
     expect(events.filter((e) => e.start)).toHaveLength(1);
-    expect(events.filter((e) => e.stop)).toHaveLength(1);
-    expect(process.exitCode).toBe(0);
+    expect(events.filter((e) => e.stop)).toHaveLength(0);
   });
 });

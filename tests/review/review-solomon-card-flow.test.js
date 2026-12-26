@@ -276,7 +276,7 @@ describe("AC3: kj solomon with no open conflict refuses saying there is nothing 
       const d = stage("MARKER_ALREADY_SETTLED");
       await recordVerdict(d, { verdict: "approved", reviewer: "solomon:gemini", issues: [], arbitration: { ruling: "approve", reasoning: "MARKER_DONE", solomon: "gemini" }, ...PASSING_EVIDENCE });
     }],
-    ["committed", "gh pr create", async () => { stage("MARKER_COMMITTED"); git("commit", "-qm", "feat: committed step"); }],
+    ["committed", `kj pr --card ${CARD_ID}`, async () => { stage("MARKER_COMMITTED"); git("commit", "-qm", "feat: committed step"); }],
   ];
 
   it.each(noConflictCases)("refuses in state %s saying nothing to arbitrate, naming %s and starting no arbiter", async (state, expectedNext, setup) => {

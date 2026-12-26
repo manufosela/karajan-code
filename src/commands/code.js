@@ -11,6 +11,7 @@ import { composeTask, ragQueryText, resolveMailContext, resolveRagContext } from
 import { resolveRole } from "../config.js";
 import { routedCoderConfig } from "../hu/coder-routing.js";
 import { retryBrief } from "../review/retry-brief.js";
+import { pinnedRetryRange } from "../review/retry-findings.js";
 import { solomonDue } from "../review/correction-rounds.js";
 // KJC-TSK-0859: the agents no longer substitute a dead model behind your back,
 // so the command needs the declared chain, with the one-shot policy a command
@@ -52,9 +53,11 @@ async function runCode({ task, config, logger, flags }) {
     // the card's state, so the legal step is judged on the followed contract; never a rename made by the coder while it runs.
     if (flags.card && card && !card.external) followContractRenames(projectDir, card.huId, { logger });
     if (flags.card && flags.retry && card && !card.external) await followMergedContract(projectDir, card.huId, { base: flags.base, config, logger }); // HU-6108
+    // HU-5937: --range read once (pinnedRetryRange): the step gate and the brief judge the same two commits, wherever a branch moves meanwhile.
+    const range = flags.retry && flags.range ? await pinnedRetryRange({ projectDir, range: flags.range }) : null;
     // HU-5830 (ADR 0087): with --card, only a step legal from the card's state runs; a refusal names the next one.
     const gate = flags.card && card && !card.external
-      ? await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "code_retry" : "code", base: flags.base, config })
+      ? await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "code_retry" : "code", base: flags.base, config, range })
       : null;
     // HU-5492: without the card's table (HU-5831 absorbs it there), 3 rejections since the branch's last approval or ruling call Solomon first.
     const solomon = flags.retry && !gate ? await solomonDue(projectDir) : null;
@@ -70,7 +73,9 @@ async function runCode({ task, config, logger, flags }) {
     // HU-3533: a retry carries the review's findings and climbs to the most capable model.
     // HU-5521: a --task-file is a review of its own (a pair design review), so no rejected verdict is needed.
     // HU-5832: the findings come from the recorded rejection and the PR; a --task-file only adds the agent's note.
-    const brief = flags.retry ? await retryBrief({ projectDir, note: flags.agentNote ?? null, logger }) : null;
+    const own = flags.cycle && card && !card.external ? { cardId: card.huId, side: "coder" } : {}; // HU-5937: in the cycle, only the threads handed to the coder
+    const brief = flags.retry ? await retryBrief({ projectDir, note: flags.agentNote ?? null, logger, range, ...own }) : null;
+    if (brief?.refusal) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: brief.refusal });
     const review = brief?.review ?? null;
     // HU-5497: Solomon's new approach is the retry's task, over a written task or the card's title; card and findings stay context.
     const effectiveTask = review?.approach ?? taskOrCardTitle(task, card) ?? (brief ? RETRY_TASK : null);

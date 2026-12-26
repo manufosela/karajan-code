@@ -25,7 +25,7 @@ around it.
 6. `kj commit --card <id>` writes and checks the message and commits. By hand: header of 100
    characters at most, lowercase subject, no AI attribution lines. `npx commitlint --edit <file>`
    when the repo has commitlint.
-7. Push, open the PR, then `kj review --publish-pr <n>` so the verdicts check finds it.
+7. `kj pr --card <id>` rebases, pushes, writes the PR text and publishes the verdicts; a review that arrives later: `kj pr --card <id> --cycle` again.
 8. Merge only with CI green. Then `kj hu move <id> done` (and the replica in the other tracker,
    with its commits). The stop hook does not let a turn end with a merged card unmoved.
 
