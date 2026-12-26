@@ -73,7 +73,9 @@ describe("kj code and a weakened test (HU-4872)", () => {
       const runTask = keeps();
       expect((await run()).ok).toBe(false);
       expect(runTask).not.toHaveBeenCalled();
-      expect(logger.error).toHaveBeenCalledWith("the tests of HU-9 changed since kj test wrote them: tests/sum.test.js; run kj test --card HU-9 again");
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("the tests of HU-9 changed since kj test wrote them: tests/sum.test.js"));
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("kj test --card HU-9 --retry"));
+      expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining("again"));
     });
 
     it("fails the coder that changes a contract test", async () => {
@@ -81,7 +83,8 @@ describe("kj code and a weakened test (HU-4872)", () => {
       coderWrites(`${SUM}// touched\n`);
       expect(await run()).toEqual(expect.objectContaining({ ok: false, contractDrift: ["tests/sum.test.js"] }));
       expect(process.exitCode).toBe(1);
-      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("the coder changed the tester's tests: tests/sum.test.js. Restore them and run: kj code --card HU-9 --retry"));
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("the coder changed the tester's tests: tests/sum.test.js"));
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("kj test --card HU-9 --retry"));
     });
 
     it("on --retry keeps refusing changes to the tester's files and points to kj test --card <id> --retry (HU-5466)", async () => {
@@ -173,7 +176,8 @@ describe("kj code and a weakened test (HU-4872)", () => {
         expect(result).toEqual(expect.objectContaining({ ok: false, contractDrift: ["tests/sum.test.js"] }));
         expect(result.weakened).toBeUndefined();
         expect(process.exitCode).toBe(1);
-        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("the coder changed the tester's tests: tests/sum.test.js. Restore them and run: kj code --card HU-9 --retry"));
+        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("the coder changed the tester's tests: tests/sum.test.js"));
+        expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("kj test --card HU-9 --retry"));
         expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("The work is in the tree"));
       });
     });

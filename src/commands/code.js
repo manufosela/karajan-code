@@ -166,7 +166,7 @@ async function runCode({ task, config, logger, flags }) {
     }
     const changedTests = contract ? contractDrift(projectDir, contract) : [];
     if (changedTests.length > 0) {
-      const message = `The coder failed: the coder changed the tester's tests: ${changedTests.join(", ")}. Restore them and run: kj code --card ${card.huId} --retry. For review findings on them run: kj test --card ${card.huId} --retry`;
+      const message = `The coder failed: the coder changed the tester's tests: ${changedTests.join(", ")}. ${DRIFT_WAY_OUT(card.huId)}`; // HU-6158
       return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { ...who, contractDrift: changedTests } });
     }
     const created = contract ? createdTestFiles(projectDir, filesBefore, contract) : [];
@@ -185,6 +185,8 @@ async function runCode({ task, config, logger, flags }) {
   });
 }
 
+// HU-6158: kj test --retry is legal from tests_written, code_written and pr_open, and shows the tester what changed
+const DRIFT_WAY_OUT = (cardId) => `Run kj test --card ${cardId} --retry: the tester sees what changed and keeps it or puts it back, then kj code --card ${cardId} --retry`;
 /** HU-5339: the card's tester contract, unchanged since kj test wrote it; an error naming the drifted files otherwise. */
 function testerContract(projectDir, cardId, logger) {
   const contract = readContract(projectDir, cardId);
@@ -193,7 +195,7 @@ function testerContract(projectDir, cardId, logger) {
     return null;
   }
   const drift = contractDrift(projectDir, contract);
-  if (drift.length) return { error: `the tests of ${cardId} changed since kj test wrote them: ${drift.join(", ")}; run kj test --card ${cardId} again`, drift };
+  if (drift.length) return { error: `the tests of ${cardId} changed since kj test wrote them: ${drift.join(", ")}. ${DRIFT_WAY_OUT(cardId)}`, drift };
   const red = contract.red === "verified" ? "" : " (red was not verified: kj did not see them fail)";
   logger.info(`Tester's contract for ${cardId}: ${contract.files.length} test file(s) the coder may not change${red}`);
   return contract;

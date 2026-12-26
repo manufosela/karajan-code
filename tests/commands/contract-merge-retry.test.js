@@ -27,7 +27,7 @@ const BASE_OTHER = "it('b', () => {\n  expect(2).toBe(2);\n});\n";
 const MAIN_TEST = "// MARKER_MAIN_TOP\nit('a', () => {\n  expect(1).toBe(1);\n});\n// MARKER_BOT\n";
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
-let repo, exitBefore, logger, runTask;
+let repo, exitBefore, logger, runTask, contractsBeforeTester;
 const put = (path, text) => { mkdirSync(join(repo, path, ".."), { recursive: true }); writeFileSync(join(repo, path), text); };
 const read = (path) => readFileSync(join(repo, path), "utf8");
 const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8", stdio: "pipe" });
@@ -52,7 +52,7 @@ const run = (command) => command === "code"
   : testAuthorCommand({ config: config(), logger, flags: { card: "HU-7", retry: true, taskFile: join(repo, ".karajan/findings.md") }, deps: {
     resolveCardContext: async () => ({ huId: "HU-7", title: "merge", acceptanceTests: [{ content: "Then retry" }] }),
     assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(), pinnedCommands: async () => ({}), takeCard: vi.fn(),
-    createAgent: () => ({ runTask: async (...args) => { put("tests/extra.test.js", "// MARKER_EXTRA\n"); return { ...await runTask(...args), provider: "agy" }; } }), runTestFiles: vi.fn(),
+    createAgent: () => ({ runTask: async (...args) => { contractsBeforeTester.push(read(CONTRACT)); put("tests/extra.test.js", "// MARKER_EXTRA\n"); return { ...await runTask(...args), provider: "agy" }; } }), runTestFiles: vi.fn(),
   } });
 
 beforeEach(() => {
@@ -65,6 +65,7 @@ beforeEach(() => {
   commitOn("feature", { "src/feat.js": "// MARKER_FEAT\n" }, "feat");
   put(".karajan/findings.md", "MARKER_FINDING\n");
   record();
+  contractsBeforeTester = [];
   logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child() { return this; } };
   runTask = vi.fn(async () => ({ ok: true, provider: "claude", output: "done", exitCode: 0 }));
   createAgent.mockReturnValue({ runTask });
@@ -167,86 +168,85 @@ it.each(["test", "code"])("%s retry accepts a hand-resolved test conflict when t
   expect(loggedLines().some((line) => line.includes(TEST) && /merge/i.test(line))).toBe(true);
 });
 
-it.each(["test", "code"].flatMap((c) => ["none", "rejected", "wrong-merge"].map((v) => [c, v])))("%s retry refuses a hand-resolved test conflict with %s verdict", async (command, verdictKind) => {
+async function setupUnapprovedConflict(verdictKind) {
   const featTest = "// MARKER_FEAT_CONFLICT\nit('a', () => {\n  expect(1).toBe(1);\n});\n// MARKER_BOT\n";
   const resolved = "// MARKER_RESOLVED_CONFLICT\nit('a', () => {\n  expect(1).toBe(1);\n});\n// MARKER_BOT\n";
-  commitOn("feature", { [TEST]: featTest }, "feat conflict");
-  record([{ path: TEST, sha256: sha(featTest) }]);
-  setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main conflict"));
-  git("checkout", "-q", "feature");
-  const parents = startMerge("main");
-  put(TEST, resolved);
-  git("add", TEST);
-  if (verdictKind === "rejected") {
-    await saveVerdict(repo, git("diff", "--cached"), { verdict: "rejected", reviewer: "codex", issues: [{ id: "R-1", severity: "high", file: TEST, line: 1, description: "MARKER_REJECTED" }], merge: mergeBinding(parents) });
-  } else if (verdictKind === "wrong-merge") {
-    await saveVerdict(repo, git("diff", "--cached"), { verdict: "approved", reviewer: "codex", issues: [], merge: mergeBinding([...parents].reverse()) });
-  }
+  commitOn("feature", { [TEST]: featTest }, "feat conflict"); record([{ path: TEST, sha256: sha(featTest) }]);
+  setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main conflict")); git("checkout", "-q", "feature");
+  const parents = startMerge("main"); put(TEST, resolved); git("add", TEST);
+  if (verdictKind === "rejected") await saveVerdict(repo, git("diff", "--cached"), { verdict: "rejected", reviewer: "codex", issues: [{ id: "R-1", severity: "high", file: TEST, line: 1, description: "MARKER_REJECTED" }], merge: mergeBinding(parents) });
+  else if (verdictKind === "wrong-merge") await saveVerdict(repo, git("diff", "--cached"), { verdict: "approved", reviewer: "codex", issues: [], merge: mergeBinding([...parents].reverse()) });
   git("commit", "--no-edit", "-q");
+  return resolved;
+}
+
+it.each(["none", "rejected", "wrong-merge"])("code retry refuses a hand-resolved test conflict with %s verdict", async (verdictKind) => {
+  await setupUnapprovedConflict(verdictKind);
   const before = read(CONTRACT);
-  const result = await run(command);
-  expect(result.ok).toBe(false);
-  expect(result.error).toContain(TEST);
-  expect(runTask).not.toHaveBeenCalled();
-  expect(read(CONTRACT)).toBe(before);
+  expect([await run("code"), runTask.mock.calls.length, read(CONTRACT)]).toEqual([expect.objectContaining({ ok: false, error: expect.stringContaining(TEST) }), 0, before]);
 });
 
-it.each(["test", "code"].flatMap((c) => [
-  "uncommitted-after-merge",
-  "commit-before-merge",
-  "commit-after-merge",
-  "non-base-merge",
-  "no-remote-base",
-  "slipped-without-conflict",
-].map((s) => [c, s])))("%s retry refuses %s naming the file and keeping the contract untouched", async (command, scenario) => {
+it.each(["none", "rejected", "wrong-merge"])("test retry does not rewrite the contract by itself for a hand-resolved test conflict with %s verdict; runs the tester naming the drifted file", async (verdictKind) => {
+  const resolved = await setupUnapprovedConflict(verdictKind);
+  const before = read(CONTRACT);
+  const result = await run("test");
+  expect([result.ok, contractsBeforeTester, runTask.mock.calls[0][0].prompt]).toEqual([true, [before], expect.stringContaining(TEST)]);
+  expect(runTask.mock.calls[0][0].prompt).toMatch(/no copy/i);
+  expect(JSON.parse(read(CONTRACT))).toMatchObject({ ranBy: "agy", files: expect.arrayContaining([{ path: TEST, sha256: sha(resolved) }]) });
+});
+
+const DRIFT_SCENARIOS = ["uncommitted-after-merge", "commit-before-merge", "commit-after-merge", "non-base-merge", "no-remote-base", "slipped-without-conflict"];
+function setupDriftScenario(scenario) {
   if (scenario === "commit-before-merge") {
     commitOn("feature", { [TEST]: "// MARKER_ORDINARY_BEFORE\n" }, "feat test edit");
     setOriginMain(commitOn("main", { "src/up.js": "// MARKER_UP\n" }, "main up"));
-    git("checkout", "-q", "feature");
-    git("merge", "--no-ff", "-qm", "merge main", "main");
+    git("checkout", "-q", "feature"); git("merge", "--no-ff", "-qm", "merge main", "main");
   } else if (scenario === "non-base-merge") {
-    git("checkout", "-qb", "side", "main");
-    commitOn("side", { [TEST]: "// MARKER_SIDE\n" }, "side test");
-    git("checkout", "-q", "feature");
-    git("merge", "--no-ff", "-qm", "merge side", "side");
+    git("checkout", "-qb", "side", "main"); commitOn("side", { [TEST]: "// MARKER_SIDE\n" }, "side test");
+    git("checkout", "-q", "feature"); git("merge", "--no-ff", "-qm", "merge side", "side");
   } else if (scenario === "slipped-without-conflict") {
-    setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main test"));
-    git("checkout", "-q", "feature");
-    startMerge("main");
-    put(TEST, `${MAIN_TEST}// MARKER_SLIPPED\n`);
-    git("add", TEST);
-    git("commit", "--no-edit", "-q");
+    setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main test")); git("checkout", "-q", "feature");
+    startMerge("main"); put(TEST, `${MAIN_TEST}// MARKER_SLIPPED\n`); git("add", TEST); git("commit", "--no-edit", "-q");
   } else {
-    setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main test"));
-    git("checkout", "-q", "feature");
+    setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main test")); git("checkout", "-q", "feature");
     git("merge", "--no-ff", "-qm", "merge main", "main");
     if (scenario === "uncommitted-after-merge") put(TEST, "// MARKER_DIRTY\n");
     if (scenario === "commit-after-merge") commitOn("feature", { [TEST]: "// MARKER_AFTER\n" }, "after merge");
-    if (scenario === "no-remote-base") {
-      git("update-ref", "-d", "refs/remotes/origin/main");
-      git("symbolic-ref", "-d", "refs/remotes/origin/HEAD");
-    }
+    if (scenario === "no-remote-base") { git("update-ref", "-d", "refs/remotes/origin/main"); git("symbolic-ref", "-d", "refs/remotes/origin/HEAD"); }
   }
+}
+
+it.each(DRIFT_SCENARIOS)("code retry refuses %s naming the file and keeping the contract untouched", async (scenario) => {
+  setupDriftScenario(scenario);
   const before = read(CONTRACT);
-  const result = await run(command);
-  expect(result.ok).toBe(false);
-  expect(result.error).toContain(TEST);
-  expect(runTask).not.toHaveBeenCalled();
-  expect(read(CONTRACT)).toBe(before);
+  expect([await run("code"), runTask.mock.calls.length, read(CONTRACT)]).toEqual([expect.objectContaining({ ok: false, error: expect.stringContaining(TEST) }), 0, before]);
 });
 
-it.each(["test", "code"])("%s retry is all-or-nothing when one of two drifted tests is from a base merge and the other is not", async (command) => {
+it.each(DRIFT_SCENARIOS)("test retry does not rewrite the contract by itself for %s; runs the tester naming the drifted file", async (scenario) => {
+  setupDriftScenario(scenario);
+  const before = read(CONTRACT);
+  const result = await run("test");
+  expect([result.ok, contractsBeforeTester, runTask.mock.calls[0][0].prompt, JSON.parse(read(CONTRACT)).ranBy]).toEqual([true, [before], expect.stringContaining(TEST), "agy"]);
+  expect(runTask.mock.calls[0][0].prompt).toMatch(/no copy/i);
+});
+
+it("code retry is all-or-nothing when one of two drifted tests is from a base merge and the other is not", async () => {
   record([{ path: TEST, sha256: sha(BASE_TEST) }, { path: OTHER, sha256: sha(BASE_OTHER) }]);
-  setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main test"));
-  git("checkout", "-q", "feature");
-  git("merge", "--no-ff", "-qm", "merge main", "main");
+  setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main test")); git("checkout", "-q", "feature"); git("merge", "--no-ff", "-qm", "merge main", "main");
   put(OTHER, "// MARKER_OTHER_DIRTY\n");
   const before = read(CONTRACT);
-  const result = await run(command);
-  expect(result.ok).toBe(false);
-  expect(result.error).toContain(OTHER);
-  expect(runTask).not.toHaveBeenCalled();
-  expect(read(CONTRACT)).toBe(before);
+  expect([await run("code"), runTask.mock.calls.length, read(CONTRACT)]).toEqual([expect.objectContaining({ ok: false, error: expect.stringContaining(OTHER) }), 0, before]);
+});
+
+it("test retry is all-or-nothing: does not absorb the merged test when another drifted; runs the tester naming both", async () => {
+  record([{ path: TEST, sha256: sha(BASE_TEST) }, { path: OTHER, sha256: sha(BASE_OTHER) }]);
+  setOriginMain(commitOn("main", { [TEST]: MAIN_TEST }, "main test")); git("checkout", "-q", "feature"); git("merge", "--no-ff", "-qm", "merge main", "main");
+  put(OTHER, "// MARKER_OTHER_DIRTY\n");
+  const before = read(CONTRACT);
+  const result = await run("test");
+  expect([result.ok, contractsBeforeTester, runTask.mock.calls[0][0].prompt, JSON.parse(read(CONTRACT)).ranBy]).toEqual([true, [before], expect.stringContaining(TEST), "agy"]);
+  expect(runTask.mock.calls[0][0].prompt).toContain(OTHER);
+  expect(runTask.mock.calls[0][0].prompt).toMatch(/no copy/i);
 });
 
 it("code retry still refuses when the coder changes a merged contract test during its run", async () => {
