@@ -443,8 +443,17 @@ async function ownCommits(binding) {
   return commits.length > 1 ? commits.filter((c) => c.parent === binding.from) : [];
 }
 
+const OWN_DIFF_NET_EMPTY = "## The commit this range starts with, on its own\nThe net diff of this range is empty: what the commits on top of it bring undoes it entirely. Yet it ships in the history, so its own diff follows and is what you are asked to judge.";
+
+/** HU-6153: a bound range with an empty net diff has something to review only when a start commit has a diff of its own; else it is refused. */
+async function assertOwnDiffToReview({ diff, own, binding }) {
+  if (!binding || diff.trim()) return;
+  const patches = await Promise.all(own.map((c) => rawDiff(`${c.parent}..${c.sha}`)));
+  if (!patches.some((patch) => patch.trim())) throw new Error("nothing to review: the range's net diff is empty and so is the own diff of its start commit");
+}
+
 /** HU-5937: the `own` commits' (ownCommits) own diffs for the reviewer; ownDiffPrivacyGate read what each adds, and every line withholdBlocked blocks (a context line no author can take out of the history) is withheld; a failed scan refuses. */
-async function ownDiffNote({ own, attrBase, generated, config }) {
+async function ownDiffNote({ own, attrBase, generated, config, netEmpty = false }) {
   const read = async (c) => summarizeGeneratedFiles(await (await baseDiffReader({ base: attrBase, range: `${c.parent}..${c.sha}`, git: rawGit }))(), generated);
   const diffs = await Promise.all(own.map(async (c) => ({ c, patch: await read(c) })));
   if (diffs.length === 0) return {};
@@ -452,7 +461,7 @@ async function ownDiffNote({ own, attrBase, generated, config }) {
     const list = loadPrivacyList();
     const shown = diffs.map(({ c, patch }) => ({ c, ...withholdBlocked(patch, { list, config }) }));
     for (const { c, withheld } of shown) for (const w of withheld) console.log(`⚠ privacy: [${w.type}] ${c.short}, line ${w.line} of its own diff, withheld from the reviewer → ${w.masked}`);
-    return { note: [OWN_DIFF, ...shown.map(({ c, text }) => `### ${c.short}\n${text}`)].join("\n") };
+    return { note: [netEmpty ? OWN_DIFF_NET_EMPTY : OWN_DIFF, ...shown.map(({ c, text }) => `### ${c.short}\n${text}`)].join("\n") };
   } catch (err) {
     return { rejection: privacyGateError(err) }; // null in the build without the scanner: the note stays out, never sent unchecked
   }
@@ -1241,6 +1250,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const pol = loadPolicy({ projectDir });
   // HU-5937: the commits of a bound range the reviewer is shown each with its own diff (ownDiffNote); --check shows a reviewer none.
   const own = flags.check ? [] : await ownCommits(binding);
+  if (!flags.check) await assertOwnDiffToReview({ diff, own, binding });
   // KJC-TSK-1257: the pre-gates in their order; the first rejection ends the review.
   const preRejection = await prSizeGate({ projectDir, config, range: flags.range, attrBase, generated, read })
     ?? privacyGate({ diff: rendered, config })
@@ -1292,7 +1302,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   if (cooldown.rejection) return recorded(cooldown.rejection);
   if (ruling) return settledBySolomon({ projectDir, stored, ruling, evidence: gateEvidence({ sonar: sonar.record, rag: rag.record, ui: uiRecord }) });
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
-  const ownNote = await ownDiffNote({ own, attrBase, generated: summarized, config });
+  const ownNote = await ownDiffNote({ own, attrBase, generated: summarized, config, netEmpty: !diff.trim() });
   if (ownNote.rejection) return ownNote.rejection;
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note, ownNote.note].reduce(withNote, flags.task);
 
@@ -1302,7 +1312,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const merge = scope ? mergeBinding(scope.parents) : null;
   const threads = flags.staged && !flags.range && card.huId ? await threadsShown(projectDir, card.huId) : []; // HU-5937: shown in every review while unsettled
   const shownThreads = threads.map((thread) => thread.id);
-  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads });
+  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0 });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

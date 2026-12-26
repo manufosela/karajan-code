@@ -6,7 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { approvedVerdictOf, publishPrReview } from "../../src/review/publish-pr.js";
+import { approvedVerdictOf, MARKER, publishPrReview } from "../../src/review/publish-pr.js";
+import { verifyPrReview } from "../../src/review/verify-pr.js";
 import { mergeBinding } from "../../src/review/merge-scope.js";
 import { rangeBinding } from "../../src/review/range-commits.js";
 import { diffHash, saveVerdict } from "../../src/review/verdict-store.js";
@@ -373,5 +374,85 @@ describe("publishPrReview", () => {
     await mr(m, c2, ["s.js", "c.js"]);
     expect(await av(m, [c2])).toMatchObject({ v: { verdict: "approved" }, from: `${m}^`, to: c2 });
     expect(await av(m, [])).toBeNull();
+  });
+
+  it("finds an empty-net-diff range approval for A^..B, isolates it from another cancelling pair C^..D, publishes it, and passes verify-pr", async () => {
+    ci("0", "R", "0\n");
+    g("checkout", "-qb", "side");
+    const side = ci("side", "s.js", "s=1\n");
+    g("checkout", "-q", "-");
+    const a = ci("feat a", "a.js", "a=1\n");
+    const b = ci("undo a", "", "", "a.js");
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, sn());
+    expect(d(a, b)).toBe("");
+    expect(await av(a, [b])).toBeNull();
+    await mr(a, b, ["a.js"]);
+    expect(await av(a, [b])).toMatchObject({ v: { verdict: "approved" }, from: `${a}^`, to: b });
+
+    const c = ci("feat c", "c.js", "c=1\n");
+    const d2 = ci("undo c", "", "", "c.js");
+    await mk(c, c, { verdict: "rejected", issues: [] });
+    await mk(d2, d2, sn());
+    expect(d(c, d2)).toBe("");
+    expect(await av(c, [d2])).toBeNull();
+    await expect(pub([[a, "feat a"], [b, "undo a"], [c, "feat c"], [d2, "undo c"]], [])).rejects.toThrow(`${s7(c)} (feat c)`);
+
+    expect(await pub([[a, "feat a"], [b, "undo a"]])).toMatchObject({ published: true, commits: 2 });
+    const publishedBody = p[0].find((arg) => arg.startsWith("body=")).slice("body=".length);
+    expect(publishedBody).toContain(
+      `- \`${s7(a)}\` feat a: approved by codex together with the commits up to \`${s7(b)}\` (diff ${diffHash("").slice(0, 12)}) · sonar ok`
+    );
+
+    const verifyWith = (body, commits) => verifyPrReview({
+      projectDir: dir,
+      pr: 42,
+      run: async (cmd, args, opts) => {
+        if (cmd === "git") return runCommand(cmd, args, opts);
+        if (cmd === "gh" && args[0] === "pr") return { exitCode: 0, stdout: JSON.stringify({ headRefOid: commits.at(-1).oid, commits }) };
+        if (cmd === "gh" && args.includes("--jq")) return { exitCode: 0, stdout: JSON.stringify({ body, author_association: "OWNER", state: "COMMENTED", user: { login: "o" } }) };
+        if (cmd === "gh" && args[0] === "api") return { exitCode: 0, stdout: "[]" };
+        throw new Error(`unexpected ${cmd} ${args.join(" ")}`);
+      },
+    });
+    expect(await verifyWith(publishedBody, [{ oid: a, messageHeadline: "feat a" }, { oid: b, messageHeadline: "undo a" }])).toMatchObject({
+      ok: true,
+      commits: 2,
+      problems: [],
+    });
+    const lineFor = (to) => [
+      `- \`${s7(a)}\` feat a: approved by codex together with the commits up to \`${s7(to)}\` (diff ${diffHash("").slice(0, 12)}) · sonar ok`,
+      `- \`${s7(b)}\` undo a: approved by codex (diff ${diffHash(d(b)).slice(0, 12)}) · sonar n/a`,
+      MARKER(to),
+    ].join("\n");
+    expect(await verifyWith(lineFor(side), [{ oid: a, messageHeadline: "feat a" }, { oid: b, messageHeadline: "undo a" }])).toMatchObject({
+      ok: false,
+      problems: [`${s7(a)} (feat a): no approved verdict for the diff it brings`],
+    });
+    const e = ci("feat e", "e.js", "e=1\n");
+    const lineE = `- \`${s7(e)}\` feat e: approved by codex (diff ${diffHash(d(e)).slice(0, 12)}) · sonar ok`;
+    expect(await verifyWith(`${lineFor(e)}\n${lineE}`, [{ oid: a, messageHeadline: "feat a" }, { oid: b, messageHeadline: "undo a" }, { oid: e, messageHeadline: "feat e" }])).toMatchObject({
+      ok: false,
+      problems: [`${s7(a)} (feat a): no approved verdict for the diff it brings`],
+    });
+
+    await mr(c, d2, ["c.js"]);
+    expect(await av(a, [b, c, d2])).toMatchObject({ v: { verdict: "approved" }, from: `${a}^`, to: b });
+    expect(await av(c, [d2])).toMatchObject({ v: { verdict: "approved" }, from: `${c}^`, to: d2 });
+  });
+
+  it("refuses a zero-commit range or a non-descendant end in approvedVerdictOf", async () => {
+    ci("0", "R", "0\n");
+    g("checkout", "-qb", "side");
+    const side = ci("side", "s.js", "s=1\n");
+    g("checkout", "-q", "-");
+    const x = ci("x", "x.js", "x=1\n");
+    const y = ci("y", "", "", "x.js");
+    await saveVerdict(dir, "", { verdict: "approved", reviewer: "codex", ...sn(["x.js"]), range: { from: x, to: x } });
+    expect(await av(x, [x])).toBeNull();
+    await saveVerdict(dir, "", { verdict: "approved", reviewer: "codex", ...sn(["x.js"]), range: { from: g("rev-parse", `${x}^`).trim(), to: side } });
+    expect(await av(x, [side])).toBeNull();
+    await saveVerdict(dir, "", { verdict: "approved", reviewer: "codex", ...sn(["x.js"]), range: { from: g("rev-parse", `${y}^`).trim(), to: x } });
+    expect(await av(y, [x])).toBeNull();
   });
 });

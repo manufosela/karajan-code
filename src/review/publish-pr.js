@@ -60,7 +60,8 @@ async function rangeApprovalOf(projectDir, sha, later, run) {
   for (const to of later) {
     if ((await run("git", ["-C", projectDir, "merge-base", "--is-ancestor", sha, to])).exitCode !== 0) continue;
     const res = await run("git", ["-C", projectDir, "diff", `${sha}^..${to}`]);
-    if (res.exitCode !== 0 || !res.stdout) continue;
+    // HU-6153: a fix that undoes the commit leaves no net diff; only the binding to the two commits counts then, and `to` is a descendant.
+    if (res.exitCode !== 0 || (!res.stdout && to === sha)) continue;
     const bound = { from: parent.stdout.trim(), to };
     const v = await latestVerdictWhere(projectDir, diffHash(res.stdout), (r) => rangeBindingHolds(r, bound));
     if (v?.verdict === "approved" && v.merge === undefined) return { v, from: `${sha}^`, to };

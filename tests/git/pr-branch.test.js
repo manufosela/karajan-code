@@ -296,6 +296,50 @@ describe("uncoveredCommits", () => {
       { sha: child, header: "feat: child" },
     ]);
   });
+
+  it("accepts a rejected commit covered by an empty-net-diff range approval for push, and rejects another binding or non-descendant end", async () => {
+    setupFeatureRepo();
+    const c1 = ci("feat: add", { "a.js": "a=1\n" });
+    gitIn(repoDir, ["rm", "-q", "a.js"]);
+    gitIn(repoDir, ["commit", "-qm", "fix: remove"], HUMAN_ENV);
+    const c2 = refSha(repoDir);
+    expect(gitIn(repoDir, ["diff", `${c1}^..${c2}`])).toBe("");
+    await sv(diffOf(c1), { verdict: "rejected" });
+    await sv(diffOf(c2));
+
+    expect(await u()).toEqual([{ sha: c1, header: "feat: add" }]);
+    await sv("");
+    expect(await u()).toEqual([{ sha: c1, header: "feat: add" }]);
+
+    const mainSha = refSha(repoDir, "main");
+    gitIn(repoDir, ["checkout", "-qb", "side", "main"]);
+    const sideSha = ci("side: commit", { "side.js": "s=1\n" });
+    gitIn(repoDir, ["checkout", "-q", "feat/demo"]);
+    await sv("", { range: { from: mainSha, to: sideSha } });
+    expect(await u()).toEqual([{ sha: c1, header: "feat: add" }]);
+
+    const c3 = ci("feat: c3", { "c.js": "c=1\n" });
+    gitIn(repoDir, ["rm", "-q", "c.js"]);
+    gitIn(repoDir, ["commit", "-qm", "fix: rm c3"], HUMAN_ENV);
+    const c4 = refSha(repoDir);
+    await sv("", { range: await rangeBinding(async (a) => gitIn(repoDir, a), `${c3}^..${c4}`) });
+    await sv(diffOf(c3), { verdict: "rejected" });
+    await sv(diffOf(c4));
+    expect(await u()).toEqual([{ sha: c1, header: "feat: add" }]);
+    expect(await pushReviewedBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" })).toEqual({
+      pushed: false,
+      uncovered: [{ sha: c1, header: "feat: add" }],
+    });
+    expect(gitIn(originDir, ["branch", "--list", "feat/demo"]).trim()).toBe("");
+
+    await sv("", { range: await rangeBinding(async (a) => gitIn(repoDir, a), `${c1}^..${c2}`) });
+    expect(await u()).toEqual([]);
+    expect(await pushReviewedBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" })).toEqual({
+      pushed: true,
+      uncovered: [],
+    });
+    expect(refSha(originDir, "refs/heads/feat/demo")).toBe(c4);
+  });
 });
 
 describe("pushBranch", () => {
