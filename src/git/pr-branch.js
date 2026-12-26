@@ -1,6 +1,6 @@
 /**
  * HU-5937, ADR 0090 point 8: the branch made ready for its pull request. kj checks it is clean, brings the fresh base (rebase
- * while nothing is pushed, merge once it is: kj never pushes with force), names the commits whose exact diff lost its approved
+ * while nothing is pushed, merge once it is: a plain push, except the one lease that lets a published privacy finding warn), names the commits whose exact diff lost its approved
  * verdict, and pushes, with the hooks on, the very commit it checked, from the very base origin still names when it pushes.
  */
 import { existsSync } from "node:fs";
@@ -158,17 +158,45 @@ const declareAdvice = (blocks) => blocks.some((f) => String(f.masked).includes("
   : "";
 
 /**
- * One SHA, privacy-checked from one base SHA and pushed to `refs/heads/<branch>` on origin, never forced nor without hooks, then its upstream:
+ * HU-6152: what origin's branch already publishes for the privacy rule: its head and every commit behind it, only when this clone has
+ * that head and it is an ancestor of `tip`. Otherwise nothing counts as published and every finding blocks.
+ */
+async function publishedCommits(projectDir, branch, tip) {
+  const none = { head: undefined, commits: new Set() };
+  const head = await originHead(projectDir, branch);
+  if (!head) return none;
+  if ((await git(projectDir, ["cat-file", "-e", `${head}^{commit}`])).exitCode !== 0) return none;
+  if ((await git(projectDir, ["merge-base", "--is-ancestor", head, tip])).exitCode !== 0) return none;
+  return { head, commits: new Set(lines(await gitOk(projectDir, ["rev-list", head]))) };
+}
+
+/** HU-6152: the findings in commits already on origin: where they are, never the value, and that a real one has to be revoked. */
+function warnPublished(published, logger = console) {
+  for (const f of published) {
+    logger.warn(`⚠ commit ${f.commit} is already public on origin and holds ${f.source}:${f.line} [${f.type}] (value not shown): it does not stop the push, but if it is a real secret or personal datum, revoke or change it`);
+  }
+}
+
+/**
+ * One SHA, privacy-checked from one base SHA and pushed to `refs/heads/<branch>` on origin, never without hooks, then its upstream:
  * `tip`, the commit whose verdicts the caller checked from `baseSha`, or the branch's own from origin's base fetched now (pushReviewedBranch
  * checks them). A branch or an origin base naming another commit once the scan ends is refused: what the PR gained, or dropped, passed no check.
  * The scan reads every commit of that pinned range on its own, not only where the branch ends: what one commit adds and a later one takes
- * out still ships. Those origin's branch already holds are read too: the push is bound to the base and the tip, never to what that branch names.
+ * out still ships. A finding in a commit origin's branch already holds (this clone has it, and it is an ancestor of the tip) is already
+ * public: refusing the push would not unpublish it, so it warns and only the findings of the commits this push publishes block. A push that
+ * lets such a finding through carries `--force-with-lease=<ref>:<sha read>`: if that branch was deleted or moved since the read, git refuses,
+ * so no commit goes out again without a scan. The lease keeps it a fast-forward; any other push stays a plain one.
  */
 export async function pushBranch({ projectDir, branch, base, tip, baseSha }) {
   const { ref, sha } = await branchTip(projectDir, branch);
   const checked = tip ?? sha;
   const from = await commitOf(projectDir, baseSha ?? (await fetchBase(projectDir, base)));
-  const blocks = await rangeBlocks(`${from}..${checked}`, { cwd: projectDir });
+  const found = await rangeBlocks(`${from}..${checked}`, { cwd: projectDir });
+  const { head, commits } = await publishedCommits(projectDir, branch, checked);
+  const blocks = found.filter((f) => !commits.has(f.sha));
+  const published = found.filter((f) => commits.has(f.sha));
+  warnPublished(published);
+  const lease = published.length > 0 ? [`--force-with-lease=${ref}:${head}`] : [];
   if (blocks.length > 0) {
     const named = blocks.map((f) => `${f.source}:${f.line} [${f.type}] in ${f.commit}`).join(", ");
     throw new Error(`push refused: the branch's commits add personal data or credentials at ${named}${declareAdvice(blocks)}`);
@@ -178,7 +206,7 @@ export async function pushBranch({ projectDir, branch, base, tip, baseSha }) {
   if (now !== checked) throw new Error(`push refused: ${branch} moved from ${checked.slice(0, 7)} to ${now.slice(0, 7)} during its checks, and nothing was pushed: run them again on the new tip`);
   if ((await originHead(projectDir, base)) !== from) throw new Error(`push refused: origin's ${base} no longer names ${from.slice(0, 7)}, the base the checks judged from, and nothing was pushed: run them again on the fresh base`);
   // --no-follow-tags: with push.followTags on, git would also publish the annotated tags on these commits, and no scan read their messages.
-  const res = await git(projectDir, ["push", "--no-follow-tags", submodules, "origin", `${checked}:${ref}`]);
+  const res = await git(projectDir, ["push", "--no-follow-tags", ...lease, submodules, "origin", `${checked}:${ref}`]);
   if (res.exitCode !== 0) throw new Error(`git push origin ${checked}:${ref} failed: ${outputOf(res)}`);
   await setUpstream(projectDir, branch, ref);
 }
