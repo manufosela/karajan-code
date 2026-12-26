@@ -181,6 +181,112 @@ describe("isRename", () => {
       isRename("fun `MARKER_OLD`() { assertEquals(1, 1) }", "fun `MARKER_NEW`() { assertEquals(1, 1) }", "src/test/kotlin/AppTest.kt"),
     ).toBe(false);
   });
+
+  it.each([
+    ['value becoming "\\x73kip" from "concurrent"', 'const mode = "concurrent";', 'const mode = "\\x73kip";', "tests/a.test.js"],
+    ['value becoming "\\x73kip" from "skip"', 'const mode = "skip";', 'const mode = "\\x73kip";', "tests/a.test.js"],
+    ["import from module", 'import { f } from "../src/real.js";', 'import { f } from "../src/stub.js";', "tests/a.test.js"],
+    ["side-effect import", 'import "real";', 'import "stub";', "tests/a.test.js"],
+    ["dynamic import", 'await import("real")', 'await import("stub")', "tests/a.test.js"],
+    ["require call", 'require("real")', 'require("stub")', "tests/a.test.js"],
+    ["vi.mock call", 'vi.mock("real", make)', 'vi.mock("stub", make)', "tests/a.test.js"],
+    ["vi.importActual call", 'vi.importActual("real")', 'vi.importActual("stub")', "tests/a.test.js"],
+    [
+      "multiline import before from",
+      'import {\n  first,\n  second,\n} from "real";',
+      'import {\n  first,\n  second,\n} from "stub";',
+      "tests/a.test.js",
+    ],
+    ["relative path anywhere", 'load("./real.json")', 'load("./stub.json")', "tests/a.test.js"],
+    ["Python patch target", 'patch("app.real")', 'patch("app.stub")', "tests/test_a.py"],
+    ["Python importlib.import_module", 'importlib.import_module("real")', 'importlib.import_module("stub")', "tests/test_a.py"],
+    ["vi.mock call with spaces before module", `vi.mock(${" ".repeat(300)}"real", make)`, `vi.mock(${" ".repeat(300)}"stub", make)`, "tests/a.test.js"],
+    ["from with spaces before module", `from${" ".repeat(300)}"real";`, `from${" ".repeat(300)}"stub";`, "tests/a.test.js"],
+    ["require call with block comment before module", 'require(/* module */ "real")', 'require(/* module */ "stub")', "tests/a.test.js"],
+    ["dynamic import with block and line comments before module", 'import(/* one */ // two\n"real")', 'import(/* one */ // two\n"stub")', "tests/a.test.js"],
+    ["import from with block comment before module", 'import { f } from /* here */ "real";', 'import { f } from /* here */ "stub";', "tests/a.test.js"],
+    ["vi.mock call with block comment before parens", 'vi.mock /* here */ ("real", make)', 'vi.mock /* here */ ("stub", make)', "tests/a.test.js"],
+    ["computed method name with block comment before bracket", 'it/* here */["concurrent"]("works", run);', 'it/* here */["MARKER_NEW"]("works", run);', "tests/a.test.js"],
+    ["quoted option name with block comment before colon", 'it("case", { "concurrent" /* here */ : true }, fn);', 'it("case", { "MARKER_NEW" /* here */ : true }, fn);', "tests/a.test.js"],
+    ["quoted object method", 'const obj = { "run"() {} };', 'const obj = { "go"() {} };', "tests/a.test.js"],
+    ["quoted class method", 'class C { "onClose"() {} }', 'class C { "onOpen"() {} }', "tests/a.test.js"],
+    ["quoted class method with block comment before parens", 'class C { "onClose" /* here */ () {} }', 'class C { "onOpen" /* here */ () {} }', "tests/a.test.js"],
+    ["quoted class field", 'class C { "one" = 1; }', 'class C { "two" = 1; }', "tests/a.test.js"],
+    ["Python patch target with line comment before module", 'patch(  # here\n"app.real")', 'patch(  # here\n"app.stub")', "tests/test_a.py"],
+    ["Python __import__", '__import__("real")', '__import__("stub")', "tests/test_a.py"],
+    ["Python getattr", 'getattr(obj, "real")', 'getattr(obj, "stub")', "tests/test_a.py"],
+    ["Python setattr", 'setattr(obj, "real", fake)', 'setattr(obj, "stub", fake)', "tests/test_a.py"],
+    ["Python patch.object", 'patch.object(obj, "real")', 'patch.object(obj, "stub")', "tests/test_a.py"],
+    ["Python monkeypatch.setattr", 'monkeypatch.setattr("app.real", fake)', 'monkeypatch.setattr("app.stub", fake)', "tests/test_a.py"],
+    ["Python pytest.importorskip", 'pytest.importorskip("real")', 'pytest.importorskip("stub")', "tests/test_a.py"],
+    ["JS vi.spyOn", 'vi.spyOn(obj, "real")', 'vi.spyOn(obj, "stub")', "tests/a.test.js"],
+    ["JS vi.stubGlobal", 'vi.stubGlobal("real", fake)', 'vi.stubGlobal("stub", fake)', "tests/a.test.js"],
+    ["JS vi.stubEnv", 'vi.stubEnv("real", "1")', 'vi.stubEnv("stub", "1")', "tests/a.test.js"],
+    ["JS require.resolve", 'require.resolve("real")', 'require.resolve("stub")', "tests/a.test.js"],
+    ["JS jest.createMockFromModule", 'jest.createMockFromModule("real")', 'jest.createMockFromModule("stub")', "tests/a.test.js"],
+    ["JS Reflect.get", 'Reflect.get(obj, "real")', 'Reflect.get(obj, "stub")', "tests/a.test.js"],
+    ["JS Object.defineProperty", 'Object.defineProperty(obj, "real", d)', 'Object.defineProperty(obj, "stub", d)', "tests/a.test.js"],
+    ["TS optional quoted class method", 'class C { "run"?() {} }', 'class C { "go"?() {} }', "tests/a.test.ts"],
+    ["TS generic quoted class method", 'class C { "run"<T>() {} }', 'class C { "go"<T>() {} }', "tests/a.test.ts"],
+    ["TS definite assignment quoted class field", 'class C { "run"!: string }', 'class C { "go"!: string }', "tests/a.test.ts"],
+    ["Python getattr across newline after floor division", 'x = 10 // getattr(\nobj, "real")', 'x = 10 // getattr(\nobj, "stub")', "tests/test_a.py"],
+    ["Python subscript across newline after floor division", 'x = 10 // obj[\n"real"]', 'x = 10 // obj[\n"stub"]', "tests/test_a.py"],
+    ["JS require opened after division and closed below", 'const x = 10 / require(\n"real");', 'const x = 10 / require(\n"stub");', "tests/a.test.js"],
+    ["JS vi.mock with grouped division closed below", 'vi.mock(a / (b\n), "real");', 'vi.mock(a / (b\n), "stub");', "tests/a.test.js"],
+  ])("returns false for %s", (_label, oldText, newText, path) => {
+    expect(isRename(oldText, newText, path)).toBe(false);
+  });
+
+  it.each([
+    [
+      "a string with an escaped quote renamed",
+      'expect(val).toBe("say \\"MARKER_OLD\\"");',
+      'expect(val).toBe("say \\"MARKER_NEW\\"");',
+      "tests/a.test.js",
+    ],
+    [
+      "a value renamed in a file whose imports do not change",
+      'import { f } from "../src/real.js";\nexpect(f("MARKER_OLD")).toBe("MARKER_OLD");',
+      'import { f } from "../src/real.js";\nexpect(f("MARKER_NEW")).toBe("MARKER_NEW");',
+      "tests/a.test.js",
+    ],
+    [
+      "a text that holds a slash and is not a relative path",
+      'expect(val).toBe("MARKER_OLD/one");',
+      'expect(val).toBe("MARKER_NEW/one");',
+      "tests/a.test.js",
+    ],
+    [
+      "a string renamed after a block comment inside a call",
+      'expect(/* here */ "MARKER_OLD").toBe(value);',
+      'expect(/* here */ "MARKER_NEW").toBe(value);',
+      "tests/a.test.js",
+    ],
+    [
+      "a value compared from the left in Python",
+      'assert "MARKER_OLD" == value',
+      'assert "MARKER_NEW" == value',
+      "tests/test_a.py",
+    ],
+    [
+      "a value compared from the left in JS",
+      'ok("MARKER_OLD" === value);',
+      'ok("MARKER_NEW" === value);',
+      "tests/a.test.js",
+    ],
+    ["a value in a call beside an unchanged vi.spyOn", 'vi.spyOn(obj, "real"); expect(run("MARKER_OLD")).toBe(1);', 'vi.spyOn(obj, "real"); expect(run("MARKER_NEW")).toBe(1);', "tests/a.test.js"],
+    ["a number changed after Python floor division", "assert 10 // 2 == 5", "assert 10 // 3 == 5", "tests/test_a.py"],
+    [
+      "a value renamed after Python floor division",
+      'x = 10 // 2; assert value == "MARKER_OLD"',
+      'x = 10 // 2; assert value == "MARKER_NEW"',
+      "tests/test_a.py",
+    ],
+    ["a value compared with < from the left in Python", 'assert "MARKER_OLD" < value', 'assert "MARKER_NEW" < value', "tests/test_a.py"],
+    ["a value compared with < from the left in JS", 'ok("MARKER_OLD" < value);', 'ok("MARKER_NEW" < value);', "tests/a.test.js"],
+  ])("returns true for %s", (_label, oldText, newText, path) => {
+    expect(isRename(oldText, newText, path)).toBe(true);
+  });
 });
 
 describe("lostLines", () => {
