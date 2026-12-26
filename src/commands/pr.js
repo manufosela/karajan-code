@@ -27,6 +27,7 @@ import { openThreads } from "../review/review-threads.js";
 import { readCardEvents } from "../hu/card-events.js";
 import { cyclePr } from "../hu/card-cycle-pr.js";
 import { arbitrateThreadDispute } from "../review/solomon-arbitration.js";
+import { rangeVerdict } from "../review/retry-findings.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 // Where GitHub reads a pull request template from, in its own order.
@@ -88,11 +89,19 @@ async function cardReference(projectDir, card, hu, repo) {
   return same && Number.isInteger(hu?.number) ? `Closes #${hu.number}` : card.huId;
 }
 
-/** Each commit that lost its approved verdict, reviewed again by kj review as its own process; a rejection stops before the push. */
-async function reviewUncovered({ projectDir, base, cardId, review }) {
-  for (const { sha, header } of await uncoveredCommits({ projectDir, base })) {
-    const res = await review({ projectDir, range: `${sha}^..${sha}` });
-    if (!res?.ok) fail(`review: commit ${sha.slice(0, 7)} (${header}) was rejected and nothing was pushed: the coder fixes it (kj code --card ${cardId} --retry) in a commit on top, never an amend`);
+/**
+ * Each commit that lost its approved verdict, reviewed again by kj review in its own process; one rejected alone with commits on top (its fixes)
+ * is reviewed with them up to the tip, the range approvedVerdictOf reads for it. A rejection stops before the push and names the coder's retry.
+ */
+async function reviewUncovered({ projectDir, base, cardId, review, run }) {
+  const tip = await ok(run, "git", ["-C", projectDir, "rev-parse", "HEAD"]);
+  for (const { sha, header } of await uncoveredCommits({ projectDir, base, tip })) {
+    const alone = `${sha}^..${sha}`;
+    const fixed = sha !== tip && (await rangeVerdict({ projectDir, range: alone, run })).verdict?.verdict === "rejected";
+    const range = fixed ? `${sha}^..${tip}` : alone;
+    const res = await review({ projectDir, range });
+    const judged = fixed ? ` with the commits on top of it up to ${tip.slice(0, 7)}` : "";
+    if (!res?.ok) fail(`review: commit ${sha.slice(0, 7)} (${header})${judged} was rejected and nothing was pushed: the coder fixes it (kj code --card ${cardId} --retry --range ${range}, which reads that rejection) in a commit on top, never an amend`);
   }
 }
 
@@ -211,7 +220,7 @@ async function openOrUpdate({ config, flags, deps }) {
   const identity = resolveRunIdentity({ projectDir });
   if (!identity) fail("no git identity resolves for this clone: declare it with kj identity set");
   const { moved } = await atStep("base", () => bringBase({ projectDir, base, identity }));
-  await atStep("review", () => reviewUncovered({ projectDir, base, cardId: card.huId, review: deps.review ?? reviewRange }));
+  await atStep("review", () => reviewUncovered({ projectDir, base, cardId: card.huId, review: deps.review ?? reviewRange, run }));
   const text = open ? null : await atStep("text", async () => writeText({ projectDir, base, card, reference: await cardReference(projectDir, card, hu, repo), config, runRole: deps.runRole, run }));
   const { pushed, uncovered } = await atStep("push", () => pushReviewedBranch({ projectDir, branch, base }));
   if (!pushed) fail(`push: nothing was pushed, commits without an approved verdict: ${uncovered.map((c) => c.sha.slice(0, 7)).join(", ")}`);

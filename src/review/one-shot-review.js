@@ -144,6 +144,8 @@ export async function runOneShotReview({
   contract = false,
   // HU-6057: the merge whose resolution is reviewed ({ parents }), saved with the verdict and its event; null for none.
   merge = null,
+  // HU-5937: the two commits a reviewed `A..B` runs between ({ from, to }, rangeBinding), saved with the verdict; null for none.
+  range = null,
   // HU-5937: the ids of the PR's review threads the prompt showed; only those count in an approval's solvedThreads.
   shownThreads = [],
 }) {
@@ -222,7 +224,7 @@ export async function runOneShotReview({
     ? mergeBatches(await reviewEach(plan.batches, reviewText), plan.coverage, reviewer)
     : await reviewText(shownText);
 
-  const record = await verdictRecord(parsed, { reviewer: activeReviewer, hostAgent, projectDir, sonar, rag, ui, merge });
+  const record = await verdictRecord(parsed, { reviewer: activeReviewer, hostAgent, projectDir, sonar, rag, ui, merge, range });
   const solved = parsed.approved && Array.isArray(parsed.solvedThreads) ? [...new Set(parsed.solvedThreads)].filter((id) => shownThreads.includes(id)) : [];
   if (solved.length) record.solvedThreads = solved; // any id the prompt did not show is dropped
   if (sameAi) record.same_ai = sameAi;
@@ -328,7 +330,7 @@ function verdictProblems(parsed, { config, contract }) {
   return contract ? contractMarkProblems(parsed) : [];
 }
 
-async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, rag, ui, merge }) {
+async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, rag, ui, merge, range }) {
   return {
     verdict: parsed.approved ? "approved" : "rejected",
     reviewer,
@@ -347,6 +349,8 @@ async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, r
     ...(ui ? { ui } : {}),
     // HU-6057: born bound to its merge, so no approval of a merge's resolution ever exists without it.
     ...(merge ? { merge } : {}),
+    // HU-5937: born bound to its range, so it stands for a commit judged with the commits on top of it only over those two commits.
+    ...(range ? { range } : {}),
     confidence: parsed.confidence ?? null,
   };
 }

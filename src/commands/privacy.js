@@ -97,6 +97,32 @@ export async function rangeBlocks(range, { cwd, loadKjConfig = defaultKjConfig }
   return blocks;
 }
 
+// HU-5937: a withheld line keeps its diff sign; a private key's block, from the line scan.js finds it on, runs through its END line.
+const WITHHELD = "[line withheld: personal data or a credential]";
+const KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
+/** Every line of `patch`, headers too, as an added line of the file its section names, numbered by its place in it: what the output guard reads. */
+const everyLineAdded = (patch) => patch.split("\n").flatMap((text, i) => {
+  const file = /^diff --git a\/.+? b\/(.+)$/.exec(text)?.[1];
+  return [...(file === undefined ? [] : [`+++ b/${file}`]), `@@ -0,0 +${i + 1} @@`, `+ ${text}`];
+}).join("\n");
+
+/** HU-5937: `patch` to be sent whole, EVERY line read by rangeBlocks' detectors (context, deleted, headers); each line they block, withheld and said masked. */
+export function withholdBlocked(patch, { list, config }) {
+  const found = [...credentialFindings(everyLineAdded(patch), config), ...scanText(patch, { list })];
+  const hits = Map.groupBy(found.filter((f) => f.severity === "block"), (f) => f.line);
+  const withheld = [];
+  let key = null;
+  const text = patch.split("\n").map((line, i) => {
+    if (line.startsWith("diff --git ")) key = null; // a key never runs into the next file
+    const own = hits.get(i + 1) ?? (key ? [key] : []);
+    if (own.length === 0) return line;
+    key = KEY_END.test(line) ? null : (own.find((f) => f.type === "private-key") ?? key);
+    withheld.push({ line: i + 1, type: [...new Set(own.map((f) => f.type))].join(", "), masked: [...new Set(own.map((f) => f.masked))].join("; ") });
+    return `${/^[ +-]/.test(line) ? line[0] : ""}${WITHHELD}`;
+  });
+  return { text: text.join("\n"), withheld };
+}
+
 async function collectFindings(paths, flags, ctx) {
   if (flags.range) return rangeFindings(flags.range, ctx);
   if (!flags.staged) return scanPaths(paths, { list: ctx.list });

@@ -230,4 +230,65 @@ describe("verifyPrReview", () => {
       }
     });
   });
+
+  const rr = () => {
+    const git = (...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@e", ...a], { encoding: "utf8" });
+    const ci = (m, f, b, rm) => { if (rm) git("rm", "-q", rm); fs.writeFileSync(path.join(dir, f), b); git("add", f); git("commit", "-qm", m); return git("rev-parse", "HEAD").trim(); };
+    const h = (a, b) => diffHash(git("diff", a, b)).slice(0, 12);
+    const check = (lines, head, xs) => {
+      const gh = fakeRun({ reviews: [{ body: [...lines, MARKER(head)].join("\n"), author_association: "OWNER" }], pr: { headRefOid: head, commits: xs.map(([oid, messageHeadline]) => ({ oid, messageHeadline })) } });
+      return verifyPrReview({ projectDir: dir, pr: 7, run: (c, a, o) => (c === "git" ? runCommand(c, a, o) : gh(c, a, o)) });
+    };
+    const ln = (c, m, hash, sn = "ok") => `- \`${c.slice(0, 7)}\` ${m}: approved by codex (diff ${hash}) · sonar ${sn}`;
+    ci("0", "README.md", "0\n");
+    return { git, ci, h, check, ln };
+  };
+  it("range approval and invalid spans", async () => {
+    const { git, ci, h, check, ln } = rr();
+    const main = git("rev-parse", "--abbrev-ref", "HEAD").trim();
+    git("checkout", "-qb", "s"); const side = ci("s", "s.js", "s=1\n"); git("checkout", "-q", main);
+    const [c0, c1, c2] = [ci("0", "a.js", "a=1\n"), ci("a", "b.js", "b=1\n"), ci("b", "b.js", "b=2\n")];
+    const [l0, l2] = [ln(c0, "0", h(`${c0}^`, c0)), ln(c2, "b", h(`${c2}^`, c2))];
+    const sp = (to, hash) => `- \`${c1.slice(0, 7)}\` a: approved by codex together with the commits up to \`${to}\` (diff ${hash}) · sonar ok`;
+    const xs = [[c0, "0"], [c1, "a"], [c2, "b"]];
+    const bad = `${c1.slice(0, 7)} (a): no approved verdict for the diff it brings`;
+    expect(await check([l0, sp(c2.slice(0, 7), h(`${c1}^`, c2)), l2], c2, xs)).toEqual({ ok: true, commits: 3, problems: [], footprint: expect.objectContaining({ ok: false }) });
+    expect(await check([l0, sp(c2.slice(0, 7), h(`${c1}^`, c2)), l2], c2, [[c0, "0"], [c2, "b"], [c1, "a"]])).toEqual({ ok: true, commits: 3, problems: [], footprint: expect.objectContaining({ ok: false }) });
+    expect((await check([l0, sp(c0.slice(0, 7), h(`${c1}^`, c0)), l2], c2, xs)).problems).toEqual([bad]);
+    expect((await check([l0, sp("deadbef", h(`${c1}^`, c2)), l2], c2, xs)).problems).toEqual([bad]);
+    expect((await check([sp(side.slice(0, 7), h(`${c1}^`, side)), ln(side, "s", h(`${side}^`, side)), l2], c2, [[c1, "a"], [side, "s"], [c2, "b"]])).problems).toEqual([bad]);
+    expect((await check([l0, sp(c2.slice(0, 7), h(`${c1}^`, c1)), l2], c2, xs)).problems).toEqual([bad]);
+  });
+  it("requires Sonar on deleted source", async () => {
+    const { ci, h, check, ln } = rr();
+    const [a, b] = [ci("t", "t.js", "t=1\n"), ci("d", "README.md", "d\n", "t.js")];
+    const r = await check([`- \`${a.slice(0, 7)}\` t: approved by codex together with the commits up to \`${b.slice(0, 7)}\` (diff ${h(`${a}^`, b)}) · sonar n/a`, ln(b, "d", h(`${b}^`, b), "n/a")], b, [[a, "t"], [b, "d"]]);
+    expect(r.ok).toBe(false);
+    expect(r.problems).toEqual([`${a.slice(0, 7)} (t): its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr`]);
+  });
+  it("a new line for a replaced end is tried although an older line of that commit carries its Sonar proof", async () => {
+    const { git, ci, h, ln } = rr();
+    const [a, x] = [ci("a", "a.js", "a=1\n"), ci("x", "b.js", "b=1\n")];
+    const oldReview = {
+      body: [`- \`${a.slice(0, 7)}\` a: approved by codex together with the commits up to \`${x.slice(0, 7)}\` (diff ${h(`${a}^`, x)}) · sonar ok`, ln(x, "x", h(`${x}^`, x)), MARKER(x)].join("\n"),
+      author_association: "OWNER",
+    };
+    fs.writeFileSync(path.join(dir, "b.js"), "b=2\n");
+    git("add", "b.js");
+    git("commit", "--amend", "-qm", "x2");
+    const x2 = git("rev-parse", "HEAD").trim();
+    const review = (sonarA) => ({
+      body: [`- \`${a.slice(0, 7)}\` a: approved by codex together with the commits up to \`${x2.slice(0, 7)}\` (diff ${h(`${a}^`, x2)}) · sonar ${sonarA}`, ln(x2, "x2", h(`${x2}^`, x2)), MARKER(x2)].join("\n"),
+      author_association: "OWNER",
+    });
+    const runWith = (reviews) => {
+      const gh = fakeRun({ reviews, pr: { headRefOid: x2, commits: [{ oid: a, messageHeadline: "a" }, { oid: x2, messageHeadline: "x2" }] } });
+      return verifyPrReview({ projectDir: dir, pr: 7, run: (c, args, opts) => (c === "git" ? runCommand(c, args, opts) : gh(c, args, opts)) });
+    };
+    expect(await runWith([oldReview, review("ok")])).toEqual({ ok: true, commits: 2, problems: [], footprint: expect.objectContaining({ ok: false }) });
+    expect(await runWith([oldReview, review("n/a")])).toMatchObject({
+      ok: false,
+      problems: [`${a.slice(0, 7)} (a): its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr`],
+    });
+  });
 });

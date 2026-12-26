@@ -10,6 +10,7 @@ import { prCommand } from "../../src/commands/pr.js";
 import { appendCardEvent, readCardEvents } from "../../src/hu/card-events.js";
 import { writeIdentity } from "../../src/identity/store.js";
 import { savePlan } from "../../src/plan/plan-store.js";
+import { rangeBinding } from "../../src/review/range-commits.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
@@ -457,5 +458,28 @@ describe("kj pr --card", () => {
     logs = []; await runPr({}, { runRole: roleFn(), review: reviewOk() });
     expect(logs.join("\n")).toContain("review threads: 0 answered, 0 resolved, 0 open");
     expect(logs.join("\n")).not.toMatch(/not handed over|--cycle/);
+  });
+
+  it("reviews rejected commit with fixes up to tip, and unrejected or tip alone", async () => {
+    const [u0, rej, tip] = [commitIn(repo, "feat: u0", { "src/u0.js": "export const u=1;\n" }), commitIn(repo, "feat: rej", { "src/a.js": "export const a=1;\n" }), commitIn(repo, "fix: top", { "src/a.js": "export const a=2;\n" })];
+    for (const s of [rej, tip]) await saveVerdict(repo, gitIn(repo, ["diff", `${s}^..${s}`]), { verdict: "rejected", reviewer: "codex", issues: [] });
+    const runRole = roleFn();
+    const rejRev = vi.fn(async ({ range }) => (range === `${u0}^..${u0}` ? (await approveSha(u0, ["src/u0.js"]), { ok: true, exitCode: 0 }) : { ok: false, exitCode: 1 }));
+    const err = await runPr({}, { runRole, review: rejRev }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(rejRev.mock.calls.map((c) => c[0].range)).toEqual([`${u0}^..${u0}`, `${rej}^..${tip}`]);
+    expect(err.message).toContain(rej.slice(0, 7));
+    expect(err.message).toContain(`with the commits on top of it up to ${tip.slice(0, 7)}`);
+    expect(err.message).toContain(`kj code --card HU-42 --retry --range ${rej}^..${tip}`);
+    expect(gitIn(originDir, ["branch", "--list", "feat/HU-42"]).trim()).toBe("");
+    expect(runRole).not.toHaveBeenCalled();
+    const okRev = vi.fn(async ({ range }) => {
+      const bound = await rangeBinding((a) => gitIn(repo, a), range);
+      await saveVerdict(repo, gitIn(repo, ["diff", range]), { verdict: "approved", reviewer: "codex", sonar: { ran: true, covered: ["src/a.js"] }, ...(bound && { range: bound }) });
+      return { ok: true, exitCode: 0 };
+    });
+    expect(await runPr({ json: true }, { runRole, review: okRev })).toMatchObject({ number: 77, created: true, published: true });
+    expect(okRev.mock.calls.map((c) => c[0].range)).toEqual([`${rej}^..${tip}`, `${tip}^..${tip}`]);
+    expect(gitIn(originDir, ["rev-parse", "refs/heads/feat/HU-42"]).trim()).toBe(tip);
   });
 });

@@ -10,6 +10,7 @@ import { assertBranchReady, bringBase, pushBranch, pushReviewedBranch, uncovered
 import { renderCanonicalHook } from "../../src/harden/harden-engine.js";
 import { canonicalPayload } from "../../src/harden/phone-sign.js";
 import { PROVENANCE_FILE } from "../../src/harden/supervisor-commit.js";
+import { rangeBinding } from "../../src/review/range-commits.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
@@ -265,6 +266,35 @@ describe("uncoveredCommits", () => {
     expect(await uncoveredCommits({ projectDir: repoDir, base: "main" })).toEqual([{ sha: mergeSha, header: "merge: resolved" }]);
     await saveVerdict(repoDir, mergeDiff, { verdict: "approved", reviewer: "codex", merge: { parents: [ours, theirs] } });
     expect(await uncoveredCommits({ projectDir: repoDir, base: "main" })).toEqual([]);
+  });
+  const sv = (d, e = {}) => saveVerdict(repoDir, d, { verdict: "approved", reviewer: "codex", ...e });
+  const u = () => uncoveredCommits({ projectDir: repoDir, base: "main" });
+  const ci = (m, f) => commitIn(repoDir, m, f);
+  it("drops rejected on approved range", async () => {
+    setupFeatureRepo(); const [c1, c2] = [ci("f1", { "a.js": "a=1\n" }), ci("f2", { "a.js": "a=2\n" })];
+    await sv(diffOf(c1), { verdict: "rejected" }); await sv(diffOf(c2));
+    const [d, e] = [gitIn(repoDir, ["diff", `${c1}^..${c2}`]), [{ sha: c1, header: "f1" }]];
+    expect(await u()).toEqual(e); await sv(d, { verdict: "rejected" }); expect(await u()).toEqual(e);
+    await sv(d); expect(await u()).toEqual(e);
+    await sv(d, { range: await rangeBinding(async (a) => gitIn(repoDir, a), `${c1}^..${c2}`) });
+    expect(await u()).toEqual([]);
+  });
+  it("keeps unreviewed on revert", async () => {
+    setupFeatureRepo(); const c1 = ci("u", { "t.js": "t=1\n" });
+    gitIn(repoDir, ["rm", "-q", "t.js"]); gitIn(repoDir, ["commit", "-qm", "rv"], HUMAN_ENV);
+    await sv(diffOf(refSha(repoDir))); await sv(diffOf(ci("o", { "o.js": "o=1\n" })));
+    expect(await u()).toEqual([{ sha: c1, header: "u" }]);
+  });
+  it("lists a child whose dates are older than its parent's after that parent", async () => {
+    setupFeatureRepo();
+    const newer = { ...HUMAN_ENV, GIT_AUTHOR_DATE: "2026-06-02T00:00:00Z", GIT_COMMITTER_DATE: "2026-06-02T00:00:00Z" };
+    const older = { ...HUMAN_ENV, GIT_AUTHOR_DATE: "2026-06-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T00:00:00Z" };
+    const parent = commitIn(repoDir, "feat: parent", { "p.js": "export const p = 1;\n" }, newer);
+    const child = commitIn(repoDir, "feat: child", { "c.js": "export const c = 1;\n" }, older);
+    expect(await uncoveredCommits({ projectDir: repoDir, base: "main" })).toEqual([
+      { sha: parent, header: "feat: parent" },
+      { sha: child, header: "feat: child" },
+    ]);
   });
 });
 

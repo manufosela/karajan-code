@@ -109,18 +109,19 @@ export async function bringBase({ projectDir, base, identity }) {
 }
 
 /**
- * The commits of `<baseSha>..<tip>` with no approved verdict of their exact diff, oldest first. Each end the caller pins none of
- * (`refs/remotes/origin/<base>`, HEAD) is read once, as a SHA: the range and the seal are judged there, wherever the refs go meanwhile.
+ * The commits of `<baseSha>..<tip>` with no approved verdict of their exact diff, each after its parents whatever the dates say. Each end
+ * the caller pins none of (`refs/remotes/origin/<base>`, HEAD) is read once, as a SHA: the range and the seal are judged there, wherever the refs go.
+ * HU-5937: one kj rejected alone and then approved together with the commits on top of it, up to one of the range, is covered (approvedVerdictOf).
  */
 export async function uncoveredCommits({ projectDir, base, tip = "HEAD", baseSha }) {
   const [from, head] = await Promise.all([commitOf(projectDir, baseSha ?? trackingRef(base)), commitOf(projectDir, tip)]);
-  const log = await gitOk(projectDir, ["log", "--reverse", "--format=%H%x09%s", `${from}..${head}`]);
+  const log = await gitOk(projectDir, ["log", "--reverse", "--topo-order", "--format=%H%x09%s", `${from}..${head}`]);
+  const rows = lines(log).map((row) => row.split("\t"));
   const uncovered = [];
   let sealed = null;
-  for (const row of lines(log)) {
-    const [sha, header] = row.split("\t");
+  for (const [i, [sha, header]] of rows.entries()) {
     if (await isCleanMerge(projectDir, sha, runCommand)) continue;
-    if (await approvedVerdictOf(projectDir, sha, runCommand)) continue;
+    if (await approvedVerdictOf(projectDir, sha, runCommand, rows.slice(i + 1).map(([later]) => later))) continue;
     sealed ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true, ref: head });
     if (await isSealCommit(projectDir, sha, runCommand, sealed, head)) continue;
     uncovered.push({ sha, header });
