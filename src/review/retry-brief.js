@@ -69,9 +69,12 @@ Also answer "solvedThreads": the ids of these threads that the code, as the diff
 
 const agentNote = (text) => `## The agent's note\nWritten by the agent that orchestrates, not a finding: context only, it replaces none of the findings.\n${text.trim()}`;
 
-/** The retry's brief: the recorded rejection, the PR's open findings (in the card's cycle, the threads handed to `side`) and the agent's note; throws when there is nothing to retry from. */
-export async function retryBrief({ projectDir, note = null, logger, run = runCommand, cardId = null, side = null }) {
-  const review = await rejectedReview({ projectDir, run, optional: true });
+/**
+ * The retry's brief: the recorded rejection (HU-5937: with `range`, the one of that committed range, which kj pr names), the PR's open
+ * findings (in the card's cycle, the threads handed to `side`) and the agent's note; throws when there is nothing to retry from.
+ */
+export async function retryBrief({ projectDir, note = null, logger, run = runCommand, cardId = null, side = null, range = null }) {
+  const review = await rejectedReview({ projectDir, run, optional: true, range });
   const pr = side ? await sideFindings({ projectDir, cardId, side, run }) : await prFindings({ projectDir, run });
   if (pr.refusal) return { refusal: pr.refusal };
   if (pr.error) logger.warn(`could not read the PR's review threads: ${pr.error}`);

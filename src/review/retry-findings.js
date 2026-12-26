@@ -5,11 +5,53 @@
  * retry from, and kj says so instead of guessing.
  */
 import { runCommand } from "../utils/process.js";
-import { diffHash, loadVerdict } from "./verdict-store.js";
+import { diffHash, latestVerdictWhere, loadVerdict } from "./verdict-store.js";
 import { projectFileReader, splitFindings } from "./unanchored-findings.js";
 import { latestOfBranch } from "./correction-rounds.js";
+import { commitEnds, pinnedRange, rangeBindingHolds, rangeEnds } from "./range-commits.js";
 
 export const NO_REJECTION ="kj code --retry needs the review that rejected the staged work: stage it and run kj review --staged first";
+
+// HU-5937: a --range names the committed work whose rejection the retry works from (kj pr names it when it reviews a commit again).
+const noRangeRejection = (range) => `kj code --retry --range ${range} needs the review that rejected that range: kj keeps none, bound to its two commits or given on its diff alone (kj review --range ${range} records it)`;
+
+/** `run` as the git of range-commits.js: the stdout of a git command in `projectDir`, which throws when git fails. */
+const gitOut = (projectDir, run) => async (args) => {
+  const res = await run("git", args, { cwd: projectDir });
+  if (res.exitCode !== 0) throw new Error(res.stderr?.trim() || `git ${args[0]} failed`);
+  return res.stdout;
+};
+
+/**
+ * HU-5937: a retry's `range` with each end read once (pinnedRange), as the id git names now; any other range as given. kj code reads its
+ * --range so before the step gate and the brief: the rangeVerdict of each then judges those same two commits, wherever a branch moves.
+ */
+export async function pinnedRetryRange({ projectDir, range, run = runCommand }) {
+  return (await pinnedRange(gitOut(projectDir, run), range)).range;
+}
+
+/**
+ * HU-5937: whether a review stands for the range whose ends git resolved to `bound` (its two commits; null for A...B). One born bound to a
+ * range stands for exactly that range: its review was also shown the own diff of the commit the range starts with, which another range of
+ * the same diff may not bring. One bound to no range nor merge was shown the diff alone, so it stands for any range of that diff.
+ */
+const standsFor = (bound) => (review) => (review.range === undefined ? review.merge === undefined : rangeBindingHolds(review, bound ?? {}));
+
+/**
+ * HU-5937: the latest review kj keeps of the exact diff of `range` that stands for it (null when none), and that diff. Each end is read once,
+ * as the full id of the commit it names (commitEnds), and the diff and the binding are built from those two ids alone: no end reaches git
+ * diff as written, and both name the same two commits. A caller that judges one range twice pins it first (kj code: pinnedRetryRange).
+ */
+export async function rangeVerdict({ projectDir, range, run = runCommand }) {
+  const ends = rangeEnds(range);
+  if (!ends) throw new Error(`kj code --retry: --range must be a revision range with both ends written, A..B or A...B, not ${range}`);
+  const { from, to } = await commitEnds(gitOut(projectDir, run), ends);
+  // Raw git always (KJC-BUG-0115): the verdict is keyed by the exact diff, the same bytes as git diff <range>.
+  const res = await run("git", ["diff", `${from}${ends.dots}${to}`, "--"], { cwd: projectDir });
+  if (res.exitCode !== 0) throw new Error(res.stderr?.trim() || `git diff ${range} failed`);
+  const bound = ends.dots === ".." ? { from, to } : null; // as rangeBinding binds A..B; A...B diffs from a merge base, bound to no two commits
+  return { verdict: await latestVerdictWhere(projectDir, diffHash(res.stdout), standsFor(bound)), diff: res.stdout };
+}
 
 const findingLine = (i) => {
   const id = i.id ? `${i.id} ` : ""; // HU-5923: the coder names the finding it disputes by its id
@@ -45,8 +87,11 @@ const unverifiedSection = (unanchored) => (unanchored.length === 0 ? [] : [
   ...unanchored.map(unverifiedLine),
 ]);
 
+/** What the rejected review judged: the staged work, or (HU-5937) a range already committed, fixed in the code as it is now. */
+const rejectedWork = (range) => (range ? `${range}, already committed (fix them in the code as it is now)` : "the staged work");
+
 /** HU-5497: how the section opens: Solomon's new approach is the retry's task, the findings what it must answer. */
-const sectionLead = (verdict, approach) => (approach
+const sectionLead = (verdict, approach, range) => (approach
   ? [
     "## Solomon ruled a new approach",
     "Implement this approach, which answers both the reviewer and the brain:",
@@ -56,7 +101,7 @@ const sectionLead = (verdict, approach) => (approach
   ]
   : [
     "## The review rejected the previous attempt",
-    `${verdict.reviewer} found these blocking issues in the staged work: fix them and keep the rest of it.`,
+    `${verdict.reviewer} found these blocking issues in ${rejectedWork(range)}: fix them and keep the rest of it.`,
   ]);
 
 /**
@@ -72,16 +117,22 @@ async function reviewToRetry(projectDir, staged) {
   return ruledForCoder ? { verdict: latest, diff: latest.diff ?? "" } : {};
 }
 
-/**
- * The rejecting review of the staged diff as a section for the coder's task; throws when there is none.
- * HU-5521: with `optional` (the findings are already the retry's task) there being none gives null.
- */
-export async function rejectedReview({ projectDir, run = runCommand, files = null, optional = false }) {
+/** The review of the staged diff a retry works from (reviewToRetry). */
+async function stagedReview(projectDir, run) {
   // Raw git always (KJC-BUG-0115): the verdict is keyed by the exact staged diff.
   const res = await run("git", ["diff", "--cached"], { cwd: projectDir });
   if (res.exitCode !== 0) throw new Error(res.stderr?.trim() || "git diff --cached failed");
-  const { verdict, diff } = await reviewToRetry(projectDir, res.stdout);
+  return reviewToRetry(projectDir, res.stdout);
+}
+
+/**
+ * The rejecting review of the staged diff (HU-5937: or of `range`, committed) as a section for the coder's task; throws when there is none.
+ * HU-5521: with `optional` (the findings are already the retry's task) there being none gives null; a range asked for is never optional.
+ */
+export async function rejectedReview({ projectDir, run = runCommand, files = null, optional = false, range = null }) {
+  const { verdict, diff } = range === null ? await stagedReview(projectDir, run) : await rangeVerdict({ projectDir, range, run });
   if (verdict?.verdict !== "rejected") {
+    if (range !== null) throw new Error(noRangeRejection(range)); // the retry asked for the review of that range itself
     if (optional) return null;
     throw new Error(NO_REJECTION);
   }
@@ -91,7 +142,7 @@ export async function rejectedReview({ projectDir, run = runCommand, files = nul
   // HU-5497: the approach is the coder's whole task; a tester scoped to its files gets only the findings on them.
   const approach = !files && verdict.arbitration?.ruling === "new_approach" ? verdict.arbitration.approach : null;
   const section = [
-    ...sectionLead(verdict, approach),
+    ...sectionLead(verdict, approach, range),
     ...items,
     ...unverifiedSection(keep(unanchored)),
   ].join("\n");
