@@ -27,9 +27,9 @@ function signedContract(text) {
   return complete ? lines.slice(start + 1, end).join("\n").trim() : null;
 }
 
-/** Said once per card: the marker lives with the lane's harness state, never in a commit. */
+/** Said once per card: the marker lives with the lane's traces, never in a commit, nor in .karajan/harness, whose presence says a Sentinel is installed (#6168). */
 function hintOnce(projectDir, cardId, logger) {
-  const marker = join(projectDir, ".karajan", "harness", "notebook-hint", cardId);
+  const marker = join(projectDir, ".karajan", "traces", "notebook-hint", cardId);
   if (fs.existsSync(marker)) return;
   fs.mkdirSync(dirname(marker), { recursive: true });
   fs.writeFileSync(marker, "");
