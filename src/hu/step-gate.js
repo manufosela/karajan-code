@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { baseBranchSource } from "../config/base-branch.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
+import { contractDrift, readContract } from "../test/contract.js";
 import { cardState, checkTransition, countingRef } from "./card-flow.js";
 import { describeNext, readPrState, testerContract } from "./next-command.js";
 import { CYCLE_COMMANDS } from "./card-cycle.js";
@@ -60,6 +61,14 @@ function cycleLaunchedTestRetry(projectDir, cardId) {
   return base !== "" && !/\s/.test(base);
 }
 
+// HU-6134: the skeleton makes an unverified red verifiable, so it needs one: the tester's tests as kj recorded them, their red unverified.
+function skeletonRule(projectDir, cardId, check) {
+  if (!check.legal || check.step !== "skeleton") return check;
+  const contract = readContract(projectDir, cardId);
+  if (contract?.red === "unverified" && !contractDrift(projectDir, contract).length) return check;
+  return { ...check, legal: false, reason: `skeleton is not legal from ${check.state}: it needs the tester's tests as kj recorded them, their red unverified` };
+}
+
 /**
  * Whether `step` is legal for the card now. The PR is read first, as kj next does: a merged one leaves no step. A read
  * that fails refuses with its error on a committed card, whose legal steps depend on the PR; on any other card the
@@ -71,7 +80,7 @@ export async function assertStep({ projectDir, cardId, step, base, config = null
   const { pr, warning } = await prOf(projectDir, readPr);
   const state = await cardState({ projectDir, cardId, base: resolvedBase, pr });
   if (warning && state === "committed") return { legal: false, state, step, reason: `${cardId}: cannot tell whether ${step} is legal, ${warning}` };
-  const check = checkTransition(state, step);
+  const check = skeletonRule(projectDir, cardId, checkTransition(state, step));
   if (check.legal) return warning ? { ...check, warning } : check;
   if (state === "red_checked" && step === "test_retry" && cycleLaunchedTestRetry(projectDir, cardId)) {
     return { legal: true, state, step, next: step, ...(warning ? { warning } : {}) };
