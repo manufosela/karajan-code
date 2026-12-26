@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`kj code --card <id> --skeleton` makes a red verifiable when the tests use code not written yet**: when the tester's files do not build, `kj test` marks the red unverified as such and `kj next` names the step. The coder writes only the declarations those tests use, with zero-value bodies, and kj runs them again: when every one builds and fails on its assertions, the red is verified and the skeleton files are recorded; otherwise nothing is recorded and the tree goes back. A recorded skeleton file is not code until it changes (#6134).
+
 ### Fixed
 - **`kj test --retry` records a change that only renames the values of JavaScript, TypeScript and Python tests** without a red, instead of refusing it with nothing recorded, when every test of those files runs and passes. A value counts only when it is certain: a text or a number that names no code (a module, a member, a property) and holds none. A test in another language, and a retry that drops or retires a test, are asked their red as before, and a refusal for lost lines now names them (#6127).
 
