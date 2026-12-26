@@ -6,9 +6,9 @@ const NUMBER = /\d[\d_]*(\.\d+)?([eE][+-]?\d+)?/y;
 const CODE_MARK = /[{$]|\\\(/;
 const SIMPLE_INTERPOLATION = /\$\{[^`{}]*\}/g;
 const EXTENDED_REGEX = /#+\//y; // Swift: `#/`, or more `#`, opens a regex that may span lines
-const BEFORE_MEMBER = /[)\].?!"'`\p{ID_Continue}$\u200C\u200D]$/u; // a name, a call, a subscript, `?.`, `?[` or `![` (Swift, C#, Dart, TS), a string
+const BEFORE_MEMBER = /[)\].!"'`\p{ID_Continue}$\u200C\u200D]$/u; // a name, a call, a subscript, `?.`, `![` (TS) or a string
 const BRACKET_DEPTH = new Map([["[", 1], ["]", -1]]);
-const RUBY = /\.rb$/i;
+const SCANNED = /\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|py)$/i;
 const NAMES_PROPERTY = /\s*(?::|=>)/y; // a literal before `:` or `=>` names a property, it is code; a ternary's first branch is copied too, on the strict side
 const SWITCHES_OFF = new Set(["skip", "only", "todo", "fails", "skipif", "runif", "xit", "xdescribe", "fixme", "ignore", "disabled"]); // words that switch a test off or narrow the run, case aside
 
@@ -94,7 +94,7 @@ function mapsOneToOne(before, after) { // an old value becomes one new value eve
 }
 /** True when the two texts differ only in the content of literals, mapped one to one over the whole file; `path`, optional, names the file. */
 export function isRename(oldText, newText, path = "") {
-  if (RUBY.test(path)) return false; // Ruby: its regexes and its `%` literals may span lines, and the scanner cannot read them
+  if (path && !SCANNED.test(path)) return false; // only JavaScript, TypeScript and Python: each language has literals of its own that this scanner does not read
   const [a, b] = [scan(oldText), scan(newText)];
   return a.skeleton === b.skeleton && oldText !== newText && mapsOneToOne(a.values, b.values);
 }

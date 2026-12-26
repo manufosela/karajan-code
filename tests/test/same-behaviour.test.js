@@ -144,6 +144,43 @@ describe("isRename", () => {
   it("returns true for the same plain string rename with a JS test path", () => {
     expect(isRename('expect(val).toBe("MARKER_OLD");', 'expect(val).toBe("MARKER_NEW");', "tests/a.test.js")).toBe(true);
   });
+
+  it.each([
+    "src/test/kotlin/AppTest.kt",
+    "src/test/java/AppTest.java",
+    "tests/AppTest.php",
+    "app_test.go",
+    "Tests/AppTests.swift",
+    "test/app_test.dart",
+    "AppTests.cs",
+    "tests/unknown",
+    "src/test/scala/AppSpec.scala",
+  ])("returns false for a plain string rename in %s", (path) => {
+    expect(isRename('expect(val).toBe("MARKER_OLD");', 'expect(val).toBe("MARKER_NEW");', path)).toBe(false);
+  });
+
+  it.each([
+    "tests/a.test.js",
+    "tests/a.test.mjs",
+    "tests/a.test.cjs",
+    "tests/a.test.jsx",
+    "tests/a.test.ts",
+    "tests/a.test.mts",
+    "tests/a.test.cts",
+    "tests/a.test.tsx",
+    "tests/test_a.py",
+    "tests/a.test.JS",
+    "tests/a.test.TS",
+    "tests/test_a.PY",
+  ])("returns true for a plain string rename in %s", (path) => {
+    expect(isRename('expect(val).toBe("MARKER_OLD");', 'expect(val).toBe("MARKER_NEW");', path)).toBe(true);
+  });
+
+  it("returns false when a Kotlin name between backticks changes in a .kt file", () => {
+    expect(
+      isRename("fun `MARKER_OLD`() { assertEquals(1, 1) }", "fun `MARKER_NEW`() { assertEquals(1, 1) }", "src/test/kotlin/AppTest.kt"),
+    ).toBe(false);
+  });
 });
 
 describe("lostLines", () => {
