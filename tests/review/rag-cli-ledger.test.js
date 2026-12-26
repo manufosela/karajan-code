@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedRagLedger } from "./_seed-rag-ledger.js";
 import { ragQueryCommand } from "../../src/commands/rag.js";
-import { forgetCliQueriesBefore, noteCliRagQuery, readRagState } from "../../src/review/rag-cli-ledger.js";
+import { forgetCliQueriesBefore, forgetCliQueriesOffBranch, noteCliRagQuery, readRagState } from "../../src/review/rag-cli-ledger.js";
 import { readRagLedger } from "../../src/review/rag-ledger.js";
 import { checkRagRequirement } from "../../src/review/rag-requirement.js";
 import { keepCardQueries, readCardQueries, startCardQueries } from "../../src/review/rag-card-ledger.js";
@@ -156,6 +156,132 @@ describe("HU-6107 CLI RAG ledger", () => {
     expect(checkRagRequirement({ stagedFiles: ["src/a.js"], ledger: readRagLedger(lane, { cardId: "HU-1" }) }).ok).toBe(true);
   });
 
+  it("keeps pre-start CLI queries asked on the incoming card's own branch when handing over the lane", () => {
+    git(lane, "checkout", "-q", "-b", "feat/hu-1");
+    startCardQueries(lane, "HU-1", { now: 1000 });
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_HU1_OWN", hits: [{ source: "hu1/a.js" }], env: {}, now: 1500 });
+
+    git(lane, "checkout", "-q", "-b", "feat/hu-2");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_HU2_BEFORE_TAKE", hits: [{ source: "hu2/b.js" }], env: {}, now: 1800 });
+    startCardQueries(lane, "HU-2", { now: 2000 });
+
+    expect(readCardQueries(lane, "HU-1").hits).toEqual(["hu1/a.js"]);
+    expect(checkRagRequirement({ stagedFiles: ["hu2/b.js"], ledger: readRagLedger(lane, { cardId: "HU-2" }) }).ok).toBe(true);
+    expect(checkRagRequirement({ stagedFiles: ["hu1/a.js"], ledger: readRagLedger(lane, { cardId: "HU-2" }) }).ok).toBe(false);
+    expect(keepCardQueries(lane, "HU-2").hits).toEqual(["hu2/b.js"]);
+  });
+
+  it("never absorbs CLI queries asked on another branch into the outgoing card before or on handover", () => {
+    git(lane, "checkout", "-q", "-b", "feat/hu-1");
+    startCardQueries(lane, "HU-1", { now: 1000 });
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_HU1_KEPT", hits: [{ source: "hu1/a.js" }], env: {}, now: 1200 });
+
+    git(lane, "checkout", "-q", "-b", "feat/hu-2");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_HU2_NOT_HU1", hits: [{ source: "hu2/b.js" }], env: {}, now: 1800 });
+    expect(keepCardQueries(lane, "HU-1")).toEqual({
+      queries: [{ ts: 1200, text: "MARKER_HU1_KEPT", hits: ["hu1/a.js"], branch: "feat/hu-1" }],
+      hits: ["hu1/a.js"],
+    });
+    expect(readCardQueries(lane, "HU-1")).toEqual({
+      queries: [{ ts: 1200, text: "MARKER_HU1_KEPT", hits: ["hu1/a.js"], branch: "feat/hu-1" }],
+      hits: ["hu1/a.js"],
+    });
+
+    startCardQueries(lane, "HU-2", { now: 2000 });
+
+    expect(readCardQueries(lane, "HU-1")).toEqual({
+      queries: [{ ts: 1200, text: "MARKER_HU1_KEPT", hits: ["hu1/a.js"], branch: "feat/hu-1" }],
+      hits: ["hu1/a.js"],
+    });
+    expect(checkRagRequirement({ stagedFiles: ["hu2/b.js"], ledger: readRagLedger(lane, { cardId: "HU-2" }) }).ok).toBe(true);
+  });
+
+  it("leaves the outgoing card ledger empty before and on handover when only the incoming branch was queried", () => {
+    git(lane, "checkout", "-q", "-b", "feat/hu-1");
+    startCardQueries(lane, "HU-1", { now: 1000 });
+
+    git(lane, "checkout", "-q", "-b", "feat/hu-2");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_HU2_ONLY", hits: [{ source: "hu2/c.js" }], env: {}, now: 1800 });
+    expect(keepCardQueries(lane, "HU-1")).toEqual({ queries: [], hits: [] });
+    expect(readCardQueries(lane, "HU-1")).toBeNull();
+
+    startCardQueries(lane, "HU-2", { now: 2000 });
+
+    expect(readCardQueries(lane, "HU-1")).toBeNull();
+    expect(checkRagRequirement({ stagedFiles: ["hu2/c.js"], ledger: readRagLedger(lane, { cardId: "HU-2" }) }).ok).toBe(true);
+  });
+
+  it("never leaks queries from an intermediate branch to the outgoing card or a third-branch card", () => {
+    git(lane, "checkout", "-q", "-b", "feat/hu-1");
+    startCardQueries(lane, "HU-1", { now: 1000 });
+
+    git(lane, "checkout", "-q", "-b", "feat/hu-2");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_HU2_INTERMEDIATE", hits: [{ source: "hu2/c.js" }], env: {}, now: 1800 });
+    expect(keepCardQueries(lane, "HU-1")).toEqual({ queries: [], hits: [] });
+
+    git(lane, "checkout", "-q", "-b", "feat/hu-3");
+    startCardQueries(lane, "HU-3", { now: 2000 });
+
+    expect(readCardQueries(lane, "HU-1")).toBeNull();
+    expect(checkRagRequirement({ stagedFiles: ["hu2/c.js"], ledger: readRagLedger(lane, { cardId: "HU-3" }) }).ok).toBe(false);
+  });
+
+  it("retains the timestamp rule for untagged hook and detached CLI queries while filtering branch-tagged queries", () => {
+    git(lane, "checkout", "-q", "-b", "feat/hu-1");
+    startCardQueries(lane, "HU-1", { now: 1000 });
+    fs.writeFileSync(
+      path.join(lane, ".karajan", "harness", "sentinel-state.json"),
+      JSON.stringify({
+        sessions: {
+          s1: {
+            at: 1500,
+            rag_queries: [
+              { ts: 500, text: "MARKER_HOOK_BEFORE", hits: ["old/hook.js"] },
+              { ts: 1500, text: "MARKER_HOOK_AFTER", hits: ["new/hook.js"] },
+            ],
+            rag_hits: ["old/hook.js", "new/hook.js"],
+          },
+        },
+      }),
+    );
+
+    git(lane, "checkout", "-q", "--detach");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_DETACHED_CLI", hits: [{ source: "detached/cli.js" }], env: {}, now: 1600 });
+
+    git(lane, "checkout", "-q", "-b", "feat/hu-2");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_OTHER_BRANCH_CLI", hits: [{ source: "other/branch.js" }], env: {}, now: 1700 });
+
+    const kept = keepCardQueries(lane, "HU-1");
+    expect(kept.queries.map((q) => q.text)).toEqual(["MARKER_HOOK_AFTER", "MARKER_DETACHED_CLI"]);
+    expect(kept.hits).toEqual(["new/hook.js", "detached/cli.js"]);
+  });
+
+  it("drops earlier CLI queries from another branch when starting the lane's first card", () => {
+    git(lane, "checkout", "-q", "-b", "feat/a");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_FEAT_A", hits: [{ source: "feat-a/a.js" }], env: {}, now: 1000 });
+
+    git(lane, "checkout", "-q", "-b", "feat/b");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_FEAT_B", hits: [{ source: "feat-b/b.js" }], env: {}, now: 1500 });
+    startCardQueries(lane, "HU-1", { now: 2000 });
+
+    expect(checkRagRequirement({ stagedFiles: ["feat-a/a.js"], ledger: readRagLedger(lane, { cardId: "HU-1" }) }).ok).toBe(false);
+    expect(checkRagRequirement({ stagedFiles: ["feat-b/b.js"], ledger: readRagLedger(lane, { cardId: "HU-1" }) }).ok).toBe(true);
+    expect(keepCardQueries(lane, "HU-1").hits).toEqual(["feat-b/b.js"]);
+  });
+
+  it("keeps only branchless CLI queries when the lane's first card starts on a detached HEAD", () => {
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_DETACHED", hits: [{ source: "detached/a.js" }], env: {}, now: 1000 });
+    git(lane, "checkout", "-q", "-b", "feat/a");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_BRANCHED", hits: [{ source: "branched/b.js" }], env: {}, now: 1500 });
+
+    git(lane, "checkout", "-q", "--detach");
+    startCardQueries(lane, "HU-1", { now: 2000 });
+
+    expect(readRagState(lane).sessions["kj-cli"].rag_queries.map((q) => q.text)).toEqual(["MARKER_DETACHED"]);
+    expect(checkRagRequirement({ stagedFiles: ["branched/b.js"], ledger: readRagLedger(lane, { cardId: "HU-1" }) }).ok).toBe(false);
+    expect(checkRagRequirement({ stagedFiles: ["detached/a.js"], ledger: readRagLedger(lane, { cardId: "HU-1" }) }).ok).toBe(true);
+  });
+
   it("writes nothing under Claude Code, whose hook records the query", async () => {
     vi.stubEnv("CLAUDECODE", "1");
     await ask(lane);
@@ -290,5 +416,49 @@ describe("noteCliRagQuery and readRagState", () => {
 
     fs.rmSync(path.join(lane, ".karajan"), { recursive: true });
     expect(() => forgetCliQueriesBefore(lane, 2000)).not.toThrow();
+  });
+
+  it("records the checked-out branch on CLI queries and keeps exceptBranch in forgetCliQueriesBefore", () => {
+    git(lane, "checkout", "-q", "-b", "feat/branch-one");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_BRANCH_ONE", hits: [{ source: "src/one.js" }], env: {}, now: 1000 });
+    git(lane, "checkout", "-q", "-b", "feat/branch-two");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_BRANCH_TWO", hits: [{ source: "src/two.js" }], env: {}, now: 1500 });
+
+    forgetCliQueriesBefore(lane, 2000, { exceptBranch: "feat/branch-two" });
+
+    const cli = readRagState(lane).sessions["kj-cli"];
+    expect(cli.rag_queries).toEqual([{ ts: 1500, text: "MARKER_BRANCH_TWO", hits: ["src/two.js"], branch: "feat/branch-two" }]);
+  });
+
+  it("keeps only queries on the target branch before the cutoff in forgetCliQueriesOffBranch", () => {
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_DETACHED", hits: [{ source: "src/detached.js" }], env: {}, now: 1000 });
+    git(lane, "checkout", "-q", "-b", "feat/a");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_ON_A", hits: [{ source: "src/a.js" }], env: {}, now: 1200 });
+    git(lane, "checkout", "-q", "-b", "feat/b");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_ON_B", hits: [{ source: "src/b.js" }], env: {}, now: 1500 });
+    git(lane, "checkout", "-q", "feat/a");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_AT_CUTOFF", hits: [{ source: "src/at.js" }], env: {}, now: 2000 });
+
+    forgetCliQueriesOffBranch(lane, 2000, "feat/b");
+
+    const cli = readRagState(lane).sessions["kj-cli"];
+    expect(cli.rag_queries.map((q) => q.text)).toEqual(["MARKER_ON_B", "MARKER_AT_CUTOFF"]);
+    expect(cli.rag_hits).toEqual(["src/b.js", "src/at.js"]);
+  });
+
+  it("keeps only branchless queries before the cutoff when forgetCliQueriesOffBranch receives null", () => {
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_DETACHED", hits: [{ source: "src/detached.js" }], env: {}, now: 1000 });
+    git(lane, "checkout", "-q", "-b", "feat/a");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_ON_A", hits: [{ source: "src/a.js" }], env: {}, now: 1200 });
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_AT_CUTOFF", hits: [{ source: "src/at.js" }], env: {}, now: 2000 });
+
+    forgetCliQueriesOffBranch(lane, 2000, null);
+
+    const cli = readRagState(lane).sessions["kj-cli"];
+    expect(cli.rag_queries.map((q) => q.text)).toEqual(["MARKER_DETACHED", "MARKER_AT_CUTOFF"]);
+    expect(cli.rag_hits).toEqual(["src/detached.js", "src/at.js"]);
+
+    fs.rmSync(path.join(lane, ".karajan"), { recursive: true });
+    expect(() => forgetCliQueriesOffBranch(lane, 2000, "feat/a")).not.toThrow();
   });
 });

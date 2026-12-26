@@ -9,12 +9,16 @@
  * reading joins the latest KEPT_QUERIES, writing removes the older ones. When the lane
  * takes another card, the outgoing one keeps its queries in its own file and the ones
  * asked before go: a reused lane never hands the new card what the previous one asked.
+ * Each query names the branch it was asked on, so the ones asked on the new card's own
+ * branch before the step that takes it (a change the agent writes itself, then its review) stay its own,
+ * and the lane's first card takes none asked on another branch.
  */
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readLaneSentinelState } from "../harden/sentinel-lane-state.js";
 import { resolveSentinelRoot } from "../harden/sentinel-hooks.js";
+import { checkedOutBranch } from "../utils/checked-out-branch.js";
 import { isLane } from "../utils/is-lane.js";
 
 const KEPT_QUERIES = 50;
@@ -53,18 +57,35 @@ function forgetOlderQueries(root) {
   for (const n of queryFiles(root).slice(0, -KEPT_QUERIES)) rmSync(path.join(harnessOf(root), n), { force: true });
 }
 
-/** Removes the queries of the lane at `root` asked before `before`, by the time their file is named after. */
-export function forgetCliQueriesBefore(root, before) {
-  const older = queryFiles(root).filter((n) => Number(QUERY_FILE.exec(n)[1]) < before);
-  for (const n of older) rmSync(path.join(harnessOf(root), n), { force: true });
+/** Removes the queries of the lane at `root` asked before `before`, by the time their file is named after, but for the files `stays` holds. */
+function forgetQueriesBefore(root, before, stays) {
+  const older = queryFiles(root).filter((n) => Number(QUERY_FILE.exec(n)[1]) < before).map((n) => path.join(harnessOf(root), n));
+  for (const file of older) if (!stays(file)) rmSync(file, { force: true });
 }
 
-/** Keeps one answered CLI query of a lane that has a harness; anywhere else it does nothing. */
+/** Removes the queries of the lane at `root` asked before `before`, by the time their file is named after, but for those asked on `exceptBranch`. */
+export function forgetCliQueriesBefore(root, before, { exceptBranch = null } = {}) {
+  forgetQueriesBefore(root, before, (file) => Boolean(exceptBranch) && readJson(file)?.branch === exceptBranch);
+}
+
+/**
+ * Removes the queries of the lane at `root` asked before `before` on another branch than `branch`; with none (a
+ * detached HEAD), those asked on a branch. The lane's first card takes, of what was asked before it, only its branch's.
+ */
+export function forgetCliQueriesOffBranch(root, before, branch) {
+  forgetQueriesBefore(root, before, (file) => {
+    const query = readJson(file);
+    return Boolean(query) && (query.branch ?? null) === (branch ?? null);
+  });
+}
+
+/** Keeps one answered CLI query of a lane that has a harness, with the branch it was asked on (none when detached); anywhere else it does nothing. */
 export function noteCliRagQuery({ projectDir, text, hits, env = process.env, now = Date.now() }) {
   if (env.CLAUDECODE) return;
   const root = resolveSentinelRoot(projectDir);
   if (!isLane(root) || !existsSync(harnessOf(root))) return;
-  writeQuery(root, { ts: now, text: String(text).slice(0, 200), hits: insideRoot(root, hits) });
+  const branch = checkedOutBranch(root);
+  writeQuery(root, { ts: now, text: String(text).slice(0, 200), hits: insideRoot(root, hits), ...(branch ? { branch } : {}) });
   forgetOlderQueries(root);
 }
 
