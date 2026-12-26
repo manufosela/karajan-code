@@ -80,7 +80,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.60.0: una card recorre su ciclo entero, y agy ocupa el lugar del CLI de Gemini (actual)
+### v5.61.0: kj escribe la card y hace el commit, y los carriles ya no se quedan bloqueados (actual)
+
+`kj hu add --from <fichero>` convierte lo que pides en una card con sus criterios y su estimación, y `kj commit --card <id>` escribe el mensaje y hace el commit del cambio aprobado. El ciclo de la card termina ahora con el commit hecho. Un commit, una revisión o un notebook ejecutados con claude ya no te bloquean tu carril, y un `kj test` rechazado deja a la card una forma de seguir. `kj init` da un suplente a cada rol. Los hooks de git cambian: ejecuta `kj harden` en cada repo después de actualizar.
+
+### v5.60.0: una card recorre su ciclo entero, y agy ocupa el lugar del CLI de Gemini
 
 `kj test --card <id> --cycle` va de los tests a un cambio revisado y listo para el commit: cada paso lanza el siguiente y Solomon resuelve las disputas. `kj hu events --card <id> --follow` lo muestra según ocurre. Google ha retirado el CLI de Gemini, así que kj usa Antigravity (`agy`) en su lugar: una configuración que nombra `gemini` sigue funcionando, y kj dice qué claves cambiar. El suplente configurado entra ahora también cuando agy se queda sin créditos de IA.
 
