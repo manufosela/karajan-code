@@ -9,6 +9,7 @@ import { loadPrivacyList, scanPaths, scanText, privacyConfigPath } from "../priv
 import { CREDENTIAL_PATTERNS, extractAddedLines, scanDiff } from "../guards/output-guard.js";
 import { loadConfig } from "../config.js";
 import { rangeIsOnlySeals } from "../review/seal-commit.js";
+import { rangeCommits, remergedTree } from "../review/range-commits.js";
 
 const SEAL_ONLY = "privacy scan: the range only brings the signed seal (kj harden --commit), verified against the roster; nothing to scan";
 
@@ -68,11 +69,32 @@ async function rangeFindings(range, { cwd, list, loadKjConfig }) {
   return found;
 }
 
-/** HU-5937: the blocking hits of a range as `--range` judges them (the signed seal passes), with no report and no exit code. */
+const gitIn = (cwd) => (args) => runCommand("git", ["-C", cwd, ...args]);
+
+async function gitOut(cwd, args) {
+  const res = await gitIn(cwd)(args);
+  if (res.exitCode !== 0) throw new Error(`git ${args[0]} failed: ${(res.stderr || "").trim()}`);
+  return res.stdout || "";
+}
+
+/** HU-5937: what one commit adds, a merge's over git's automatic merge (as pr-size), as text: a `-diff`, `binary` or textconv would hide it. */
+async function commitDiff(cwd, { sha, parent, merge, extraParents }) {
+  const from = merge ? await remergedTree(gitIn(cwd), sha, extraParents) : parent;
+  return gitOut(cwd, ["diff", "--text", "--no-textconv", "--no-ext-diff", from, sha, "--"]);
+}
+
+/** HU-5937: each commit's blocking hits by its short sha (the signed seal passes), no report: a value one adds and a later one removes still ships. */
 export async function rangeBlocks(range, { cwd, loadKjConfig = defaultKjConfig } = {}) {
   const list = loadPrivacyList();
   if (await rangeIsOnlySeals({ projectDir: cwd, range, run: runCommand })) return [];
-  return (await rangeFindings(range, { cwd, list, loadKjConfig })).filter((f) => f.severity === "block");
+  const config = await loadKjConfig(cwd);
+  const blocks = [];
+  for (const commit of await rangeCommits((args) => gitOut(cwd, args), range)) {
+    const diff = await commitDiff(cwd, commit);
+    const found = [...credentialFindings(diff, config), ...piiFindings(diff, list)];
+    blocks.push(...found.filter((f) => f.severity === "block").map((f) => ({ ...f, commit: commit.short })));
+  }
+  return blocks;
 }
 
 async function collectFindings(paths, flags, ctx) {

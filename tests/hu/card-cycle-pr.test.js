@@ -1,16 +1,17 @@
 // HU-5937, delivery 5 of 5 (ADR 0090): kj pr --cycle, side-filtered PR findings, thread disputes for coder & tester, and docs.
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, CARD, PR_URL, SRC, TEST, TEST_V1, mkLaunch, mkThread, roleFn, setupPrCycleFixture } from "../_helpers/pr-cycle-fixture.js";
 import { registerMeta } from "../../src/cli/register-meta.js";
-import { CYCLE_COMMANDS, currentChain, headOf, stepArgs } from "../../src/hu/card-cycle.js";
+import { CYCLE_COMMANDS, currentChain, headOf, launchStep, stepArgs } from "../../src/hu/card-cycle.js";
 import { cyclePr } from "../../src/hu/card-cycle-pr.js";
 import { appendCardEvent, readCardEvents } from "../../src/hu/card-events.js";
+import { assertStep } from "../../src/hu/step-gate.js";
 import { backToSide } from "../../src/review/pr-threads.js";
-import { handedTo } from "../../src/review/retry-brief.js";
+import { handedThreads, handedTo, sideFindings } from "../../src/review/retry-brief.js";
 
 vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
 vi.mock("../../src/agents/availability.js", () => ({ assertAgentsAvailable: vi.fn() }));
@@ -261,5 +262,29 @@ describe("HU-5937 delivery 5: kj pr --cycle and thread routing", () => {
     expect(es).toMatch(/kj commit[\s\S]*kj pr/);
     expect(es).toMatch(/kj pr --card .*--cycle/);
     expect(skill).toContain("kj pr");
+  });
+
+  it("launches the next step pinned to origin so step gates, sideFindings and handedThreads read origin's PR in a fork clone", async () => {
+    const forkBin = join(dirname(fx.repo), "fork-bin"), baseGh = join(process.env.PATH.split(delimiter)[0], "gh"), seen = join(forkBin, "seen.json");
+    mkdirSync(forkBin, { recursive: true });
+    writeFileSync(join(forkBin, "gh"), `#!/usr/bin/env node\nimport { execFileSync } from "node:child_process";\nimport { writeFileSync } from "node:fs";\nconst a = process.argv.slice(2);\nif (!(a[0] === "repo" && a[1] === "view")) {\n  if (process.env.GH_HOST !== "github.com" || process.env.GH_REPO !== "github.com/fork/app") { if (a[0] === "pr" && a[1] === "view") process.stderr.write("no pull requests found for branch\\n"); process.exit(1); }\n  writeFileSync(${JSON.stringify(seen)}, JSON.stringify([process.env.GH_HOST, process.env.GH_REPO]));\n}\ntry { process.stdout.write(execFileSync(${JSON.stringify(baseGh)}, a, { env: process.env })); } catch (e) { process.stderr.write(e.stderr ?? ""); process.exit(e.status ?? 1); }\n`);
+    chmodSync(join(forkBin, "gh"), 0o755);
+    process.env.PATH = `${forkBin}${delimiter}${process.env.PATH}`;
+    fx.writeFx({ repo: "fork/app" });
+    await fx.commitApproved("feat: MARKER_FORK", { [SRC]: "export const a = 1;\n" });
+    fx.openPrFixture([mkThread("PRRT_FORK", SRC)]);
+    const lFork = mkLaunch();
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: lFork } });
+    const pin = lFork.mock.calls[0][0].env;
+    expect(pin).toEqual({ GH_HOST: "github.com", GH_REPO: "github.com/fork/app" });
+    expect((await assertStep({ projectDir: fx.repo, cardId: CARD, step: "code_retry", base: "main", config: fx.cfg() })).legal).toBe(false);
+    expect((await sideFindings({ projectDir: fx.repo, cardId: CARD, side: "coder" })).count).toBe(0);
+    expect(await handedThreads({ projectDir: fx.repo, cardId: CARD })).toEqual([]);
+    expect(launchStep({ args: ["kj", "next", "--card", CARD, "--base", "main", "--json"], cwd: fx.repo, env: pin })).toMatchObject({ ok: true, exitCode: 0 });
+    expect(JSON.parse(readFileSync(seen, "utf8"))).toEqual(["github.com", "github.com/fork/app"]);
+    Object.assign(process.env, pin);
+    expect(await assertStep({ projectDir: fx.repo, cardId: CARD, step: "code_retry", base: "main", config: fx.cfg() })).toMatchObject({ legal: true, state: "pr_open" });
+    expect(await sideFindings({ projectDir: fx.repo, cardId: CARD, side: "coder" })).toMatchObject({ count: 1, error: null, section: expect.stringContaining("MARKER_BODY_PRRT_FORK") });
+    expect(await handedThreads({ projectDir: fx.repo, cardId: CARD })).toEqual([expect.objectContaining({ id: "PRRT_FORK" })]);
   });
 });

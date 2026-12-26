@@ -160,15 +160,17 @@ const declareAdvice = (blocks) => blocks.some((f) => String(f.masked).includes("
  * One SHA, privacy-checked from one base SHA and pushed to `refs/heads/<branch>` on origin, never forced nor without hooks, then its upstream:
  * `tip`, the commit whose verdicts the caller checked from `baseSha`, or the branch's own from origin's base fetched now (pushReviewedBranch
  * checks them). A branch or an origin base naming another commit once the scan ends is refused: what the PR gained, or dropped, passed no check.
+ * The scan reads every commit of that pinned range on its own, not only where the branch ends: what one commit adds and a later one takes
+ * out still ships. Those origin's branch already holds are read too: the push is bound to the base and the tip, never to what that branch names.
  */
 export async function pushBranch({ projectDir, branch, base, tip, baseSha }) {
   const { ref, sha } = await branchTip(projectDir, branch);
   const checked = tip ?? sha;
   const from = await commitOf(projectDir, baseSha ?? (await fetchBase(projectDir, base)));
-  const blocks = await rangeBlocks(`${from}...${checked}`, { cwd: projectDir });
+  const blocks = await rangeBlocks(`${from}..${checked}`, { cwd: projectDir });
   if (blocks.length > 0) {
-    const named = blocks.map((f) => `${f.source}:${f.line} [${f.type}]`).join(", ");
-    throw new Error(`push refused: the branch adds personal data or credentials at ${named}${declareAdvice(blocks)}`);
+    const named = blocks.map((f) => `${f.source}:${f.line} [${f.type}] in ${f.commit}`).join(", ");
+    throw new Error(`push refused: the branch's commits add personal data or credentials at ${named}${declareAdvice(blocks)}`);
   }
   const submodules = await submodulesFlag(projectDir);
   const now = (await branchTip(projectDir, branch)).sha;

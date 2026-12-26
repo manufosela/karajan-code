@@ -191,7 +191,8 @@ function report(flags, value) {
 /** kj pr --card <ref> [--base <branch>] [--draft] [--json] [--cycle]; with --cycle (HU-5937) it writes its hop and hands the open review threads over. */
 export async function prCommand({ config, flags = {}, deps = {} }) {
   if (!flags.card) fail("--card <id> is required");
-  return flags.cycle ? cyclePr({ config, flags, deps, run: () => openOrUpdate({ config, flags, deps }) }) : openOrUpdate({ config, flags, deps });
+  if (flags.cycle) return cyclePr({ config, flags, deps, run: () => openOrUpdate({ config, flags, deps }) });
+  return (await openOrUpdate({ config, flags, deps })).value;
 }
 
 async function openOrUpdate({ config, flags, deps }) {
@@ -220,5 +221,5 @@ async function openOrUpdate({ config, flags, deps }) {
   const { published } = await atStep("publish", () => publishPrReview({ projectDir, pr: pr.number, config, run: gh }));
   const tended = open ?? (flags.cycle ? await atStep("pr view", () => openPr(gh, projectDir, base)) : null); // HU-5937: a pull request just created is read again in the cycle, its author with it
   const threads = tended ? { threads: await tendThreads({ projectDir, card, open: tended, config, deps, gh, cycle: flags.cycle }) } : {};
-  return report(flags, { number: pr.number, url: pr.url, moved, created: !open, published, writtenBy: text?.writtenBy ?? null, ...threads });
+  return { value: report(flags, { number: pr.number, url: pr.url, moved, created: !open, published, writtenBy: text?.writtenBy ?? null, ...threads }), pin };
 }

@@ -31,15 +31,18 @@ function afterPr(projectDir, cardId, res) {
   return { next: side === "tester" ? "test_retry" : "code_retry", extra: { threads: routed.filter((t) => t.side === side), head: headOf(projectDir) } };
 }
 
-/** kj pr --card <id> --cycle: its hop names the pull request, then hands its open review threads over or ends the chain. */
+/**
+ * kj pr --card <id> --cycle: its hop names the pull request, then hands its open review threads over or ends the chain. `run` gives
+ * kj pr's result and its pin to origin's repo (GH_HOST, GH_REPO), which the step it launches keeps: in a fork clone gh's default is upstream.
+ */
 export async function cyclePr({ config, flags, deps = {}, run }) {
   const [projectDir, cardId] = [config?.projectDir || process.cwd(), flags.card];
   const { provider: agent = null, model = null } = resolveRole(config, PR_WRITER_ROLE);
   const hop = { command: CYCLE_COMMANDS.pr(cardId), agent, model, base: flags.base ?? null };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
-    const res = await run();
+    const { value: res, pin } = await run();
     const worked = res.writtenBy ? { ranBy: res.writtenBy.agent, ranModel: res.writtenBy.model } : {};
     const outcome = `${res.created ? "opened" : "updated"} ${res.url}`;
-    return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked, hop: { ...hop, outcome }, ...afterPr(projectDir, cardId, res) }) };
+    return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, env: pin, worked, hop: { ...hop, outcome }, ...afterPr(projectDir, cardId, res) }) };
   } });
 }

@@ -319,6 +319,19 @@ describe("pushBranch", () => {
     expect(err.message).not.toContain("non_secret_assignments");
     expect(err.message).not.toContain(personalVal);
   });
+  it("refuses denylist origin holds", async () => {
+    setupFeatureRepo();
+    const [m0, pf, m, rf] = [refSha(repoDir, "main"), join(root, "p.yml"), "MARKER_ALREADY_PUSHED", "refs/heads/feat/demo"];
+    writeFileSync(pf, `personal:\n  - "${m}"\n`); vi.stubEnv("KJ_PRIVACY_CONFIG", pf);
+    const leak = commitIn(repoDir, "l", { "l.js": `v="${m}"\n` });
+    gitIn(repoDir, ["push", "-q", "-u", "origin", "feat/demo"]); commitIn(repoDir, "ok", { "ok.js": "ok=1\n" });
+    const pb = () => pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" }).catch((e) => e);
+    const e1 = await pb();
+    expect(e1.message).toMatch(/l\.js.*1.*denylist/is); expect(e1.message).not.toContain(m); expect(refSha(originDir, rf)).toBe(leak);
+    gitIn(originDir, ["update-ref", rf, m0]);
+    const e2 = await pb();
+    expect(e2.message).toContain("l.js"); expect(e2.message).not.toContain(m); expect(refSha(originDir, rf)).toBe(m0);
+  });
   it("pushes with -u origin <branch> and hooks enabled when clean", async () => {
     setupFeatureRepo();
     const head = commitIn(repoDir, "feat: clean", { "clean.js": "export const ok = true;\n" });

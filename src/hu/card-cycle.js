@@ -31,9 +31,9 @@ export function stepArgs(step, cardId, base) {
   return base && ["test", "code", "commit", "pr"].includes(args[1]) ? [...args, "--base", base] : args;
 }
 
-/** Runs a kj step as its own process on this terminal. */
-export function launchStep({ args, cwd }) {
-  const run = spawnSync(process.execPath, [KJ_BIN, ...args.slice(1)], { cwd, stdio: "inherit" });
+/** Runs a kj step as its own process on this terminal, `env` over this process's (HU-5937: kj pr's pin to origin's repo), which the steps it launches keep. */
+export function launchStep({ args, cwd, env = {} }) {
+  const run = spawnSync(process.execPath, [KJ_BIN, ...args.slice(1)], { cwd, stdio: "inherit", env: { ...process.env, ...env } });
   return run.error ? { ok: false, error: run.error.message } : { ok: true, exitCode: run.status, signal: run.signal };
 }
 
@@ -166,8 +166,9 @@ function workedBy(hop, { ranBy, ranModel }) {
  * anomaly (unless it `progresses`), and so does a launched step that ends, well or not,
  * with no event of its own: whoever follows the card would wait for it forever.
  * The next step counts the card from the `base` its last kj test or kj code had (null: kj's own), which the events carry past kj review and kj solomon.
+ * HU-5937: it runs with `env` over this process's (kj pr's pin to origin's repo), so its gh calls read the pull request kj pr read.
  */
-export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = null, stop = null, launch = launchStep, extra = {} }) {
+export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = null, stop = null, launch = launchStep, extra = {}, env = {} }) {
   const chain = currentChain(projectDir, cardId);
   const fingerprint = fingerprintOf(projectDir, [...chain, hop], extra.dispute ?? null);
   const twice = next && !progresses(cardId, hop, next, extra) && chain.some((e) => e.command === hop.command && e.fingerprint === fingerprint);
@@ -178,7 +179,7 @@ export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = nu
   appendCardEvent(projectDir, cardId, { ...workedBy(hop, worked), next: command, fingerprint, ...extra, ...halt });
   if (!command) return { next: null, ...halt };
   const written = readCardEvents(projectDir, cardId).length;
-  const end = endOf(await launch({ command, args, cwd: projectDir }));
+  const end = endOf(await launch({ command, args, cwd: projectDir, env }));
   if (!end || readCardEvents(projectDir, cardId).length > written) return { next: command };
   const silent = anomaly(`${command} ${end}`);
   appendCardEvent(projectDir, cardId, silent);

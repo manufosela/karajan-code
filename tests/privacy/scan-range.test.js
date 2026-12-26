@@ -98,4 +98,27 @@ describe("kj privacy scan --range", () => {
       expect.objectContaining({ source: "src/pay.js", line: 2, type: "stripe-key" }),
     );
   });
+
+  it("rangeBlocks blocks a denylisted value added in an intermediate commit to a -diff or textconv file even when a later commit removes it", async () => {
+    const denyTxt = "MARKER_DENY_TXT_HU5937";
+    const denyConv = "MARKER_DENY_CONV_HU5937";
+    const privacyFile = join(repo, ".git", "privacy-deny.yml");
+    writeFileSync(privacyFile, `personal:\n  - "${denyTxt}"\n  - "${denyConv}"\n`);
+    process.env.KJ_PRIVACY_CONFIG = privacyFile;
+
+    git("config", "diff.maskconv.textconv", "sh -c 'echo clean'");
+    commit(".gitattributes", "*.txt -diff\n*.conv diff=maskconv\n");
+    commit("src/notes.txt", `entry=${denyTxt}\n`);
+    const txtSha = git("rev-parse", "--short", "HEAD").toString().trim();
+    commit("src/notes.conv", `entry=${denyConv}\n`);
+    const convSha = git("rev-parse", "--short", "HEAD").toString().trim();
+    commit("src/notes.txt", "entry=clean\n");
+    commit("src/notes.conv", "entry=clean\n");
+
+    const blocks = await rangeBlocks("base...HEAD", { cwd: repo, loadKjConfig: async () => ({}) });
+    expect(blocks).toContainEqual(expect.objectContaining({ source: "src/notes.txt", line: 1, type: "denylist", commit: txtSha }));
+    expect(blocks).toContainEqual(expect.objectContaining({ source: "src/notes.conv", line: 1, type: "denylist", commit: convSha }));
+    expect(JSON.stringify(blocks)).not.toContain(denyTxt);
+    expect(JSON.stringify(blocks)).not.toContain(denyConv);
+  });
 });
