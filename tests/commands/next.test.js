@@ -78,10 +78,10 @@ describe("kj next on a real tree", () => {
   });
 
   // Counted from feat/x the card has no commit: its tester contract decides the step.
-  it("a contract whose tests drifted from it: restore them first, then the retry with a task file", async () => {
+  it("a contract whose tests drifted from it: runs kj test --card <id> --retry directly, no task file or restore needed", async () => {
     writeContract("verified", "0".repeat(64));
     expect(await kjNext(NO_PR, false, "feat/x"))
-      .toBe(`HU-7: tests_written\nfirst: restore the tester's tests as kj recorded them: tests/a.test.js\n${TASK_RETRY}`);
+      .toBe("HU-7: tests_written\nnext: kj test --card HU-7 --retry");
   });
 
   it("an unverified red with no rejected review: the retry with a task file saying why, and nothing changes", async () => {

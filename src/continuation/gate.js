@@ -4,8 +4,25 @@
 import { headIndex, shellSegments } from "../harden/sentinel/sentinel-shell.mjs";
 
 const CARD_LINE = /HU created: (HU-\d+) \((\w+)\)|✓ (HU-\d+) → (\w+)/g;
-const STARTED = /Command running in background with ID: (\w+)/g;
-const NOTIFIED = /<task-id>(\w+)<\/task-id>/g;
+// HU-6139: the last line of an output that is not blank, past the note Claude Code may add after its own.
+const closingLine = (text) => {
+  const lines = text.split("\n").filter((line) => line.trim());
+  if (lines.at(-1)?.startsWith("Session cwd remains ")) lines.pop();
+  return lines.at(-1) ?? "";
+};
+// HU-6139: Claude Code's start texts of background work, told by the call that gets them and the place,
+// as 150 real transcripts show them. Each opens its call's output: a Bash call's only when it was launched
+// with run_in_background (one that was not, such as a cat or a grep of a transcript, quotes it), an
+// agent's, a monitor's. A command moved there (out of time, or so that a message reaches the agent) gets
+// its line last, followed at most by a "Session cwd remains" note. Anywhere else the text is a quote.
+const STARTS = [
+  { tools: ["Bash"], launched: true, pattern: /^Command running in background with ID: (\w+)/g },
+  { tools: ["Bash"], at: closingLine, pattern: /^Command (?:did not complete within its .*?)?was moved to the background \(ID: (\w+)\)/g },
+  { tools: ["Agent", "Task"], pattern: /^Async agent launched successfully[^]*?\nagentId: (\w+)/g },
+  { tools: ["Monitor"], pattern: /^Monitor started \(task (\w+),/g },
+];
+const STOPPED = /Successfully stopped task: (\w+)/g;
+const NOTICE_ID = /<task-id>(\w+)<\/task-id>/;
 const STATED_STOP = /^\s*(Me paro por|Stopping because)\b/im;
 const OPEN = new Set(["pending", "running"]);
 
@@ -57,15 +74,29 @@ export function settleWithBoard(cards, board, me) {
   return settled;
 }
 
-/** The background tasks the session started whose completion notice has not come yet. */
+const idsIn = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
+// No known producer keeps counting, as in sessionCards; a call that says it was not launched only quotes.
+const printsStart = ({ tool, background }, { tools, launched }) => (!tool || tools.includes(tool)) && (!launched || background !== false);
+const startedIn = (output) => STARTS.filter((start) => printsStart(output, start))
+  .flatMap(({ pattern, at = (text) => text }) => idsIn(at(output.text), pattern));
+const stoppedIn = ({ tool, text }) => (!tool || tool === "TaskStop" ? idsIn(text, STOPPED) : []);
+// HU-6139: a notice ends its task only with a <status>; without one it tells an event of a monitor.
+const endedIn = (text) => text.split("<task-notification>").slice(1)
+  .filter((notice) => notice.includes("<status>"))
+  .flatMap((notice) => notice.match(NOTICE_ID)?.[1] ?? []);
+
+/** The background tasks the session started that have not ended: no completion notice, not stopped. */
 export function runningBackground(texts) {
   const started = [];
-  const notified = new Set();
-  for (const { kind, text } of texts) {
-    if (kind === "output") for (const m of text.matchAll(STARTED)) started.push(m[1]);
-    if (kind === "user") for (const m of text.matchAll(NOTIFIED)) notified.add(m[1]);
+  const ended = new Set();
+  for (const output of texts) {
+    if (output.kind === "output") {
+      started.push(...startedIn(output));
+      for (const id of stoppedIn(output)) ended.add(id);
+    }
+    if (output.kind === "user") for (const id of endedIn(output.text)) ended.add(id);
   }
-  return started.filter((id) => !notified.has(id));
+  return started.filter((id) => !ended.has(id));
 }
 
 const closesWithQuestion = (text) => text.split("\n").map((l) => l.trim()).filter(Boolean).slice(-3).some((l) => l.endsWith("?"));

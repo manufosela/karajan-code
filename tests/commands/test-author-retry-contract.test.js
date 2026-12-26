@@ -1,7 +1,7 @@
 // HU-5466 / HU-5481: kj test --retry refuses tests changed since kj recorded them, records the hash of each file as it is on disk, and its red check runs on the commit the tester started from, resolving workspace packages in that copy and never changing the coder's tree or its copy.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -16,13 +16,35 @@ const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.e
 const deps = (text, commits = false) => ({ resolveCardContext: async () => ({ huId: "HU-7", title: "slugify", acceptanceTests: [{ content: "Then kebab" }] }), assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(), pinnedCommands: async () => ({}), takeCard: vi.fn(), runTestFiles: vi.fn(), createAgent: vi.fn(() => ({ runTask: async () => { put(TEST, text); if (commits) { git("add", "-A"); git("commit", "-qm", "tester"); } return { ok: true, provider: "agy" }; } })) });
 const retry = (d, warn = vi.fn()) => testAuthorCommand({ config: { projectDir: repo, roles: { coder: { provider: "claude" }, solomon: { provider: "agy" } } }, logger: { info: vi.fn(), warn, error: vi.fn() }, flags: { card: "HU-7", retry: true, taskFile: join(repo, ".karajan/findings.md") }, deps: d });
 beforeEach(() => {
-  repo = mkdtempSync(join(tmpdir(), "kj-test-retry-contract-")); put(TEST, HEAD_TEST); put(SRC, BASE_SRC); put(".gitignore", "node_modules/\n"); git("init", "-q"); git("add", "-A"); git("commit", "-qm", "init");
+  repo = mkdtempSync(join(tmpdir(), "kj-test-retry-contract-")); put(TEST, HEAD_TEST); put(SRC, BASE_SRC); put(".gitignore", "node_modules/\n.karajan/\n"); git("init", "-q"); git("add", "-A"); git("commit", "-qm", "init");
   put(TEST, OLD_TEST); put(SRC, "// MARKER_CODER_SRC\n"); put(".karajan/findings.md", "MARKER_FINDING\n"); put(CONTRACT, JSON.stringify({ card: "HU-7", files: [{ path: TEST, sha256: sha(OLD_TEST) }] }));
 });
 afterEach(() => { process.exitCode = undefined; rmSync(repo, { recursive: true, force: true }); });
-it("refuses the retry and runs nothing when a contract test changed since kj test recorded it", async () => {
-  put(TEST, "// MARKER_CODER\n"); const [contract, d] = [read(CONTRACT), deps("// MARKER_NEW\n")];
-  expect([await retry(d), d.takeCard.mock.calls.length, d.createAgent.mock.calls.length, read(CONTRACT), read(TEST)]).toMatchObject([{ ok: false, error: expect.stringContaining(TEST) }, 0, 0, contract, "// MARKER_CODER\n"]);
+it("passes drifted contract tests with their diff from the recorded copy to the tester on retry, and records the updated contract and copy", async () => {
+  put(`.karajan/harness/test-contract/HU-7/${sha(OLD_TEST)}`, OLD_TEST);
+  put(TEST, "// MARKER_CODER\n");
+  const prompts = [];
+  const d = deps("// MARKER_NEW\n");
+  d.createAgent = vi.fn(() => ({ runTask: vi.fn(async ({ prompt }) => { prompts.push(prompt); put(TEST, "// MARKER_NEW\n"); return { ok: true, provider: "agy" }; }) }));
+  const result = await retry(d);
+  expect(result).toMatchObject({ ok: true, files: [{ path: TEST, sha256: sha("// MARKER_NEW\n") }] });
+  expect(d.takeCard).toHaveBeenCalledTimes(1);
+  expect(d.createAgent).toHaveBeenCalledTimes(1);
+  expect(prompts[0]).toContain(TEST);
+  expect(prompts[0]).toMatch(/^-.*MARKER_OLD/m);
+  expect(prompts[0]).toMatch(/^\+.*MARKER_CODER/m);
+  expect(prompts[0].indexOf(TEST)).toBeLessThan(prompts[0].indexOf("MARKER_FINDING"));
+  expect(read(`.karajan/harness/test-contract/HU-7/${sha("// MARKER_NEW\n")}`)).toBe("// MARKER_NEW\n");
+  expect(existsSync(join(repo, ".karajan/harness/test-contract/HU-7", sha(OLD_TEST)))).toBe(false);
+  expect(readdirSync(join(repo, ".karajan/harness/test-contract/HU-7"))).toEqual([sha("// MARKER_NEW\n")]);
+  expect(JSON.parse(read(CONTRACT)).files).toEqual([{ path: TEST, sha256: sha("// MARKER_NEW\n") }]);
+});
+it("still refuses kj test --retry before running the tester when a retired test came back on disk", async () => {
+  const retired = "tests/retired.test.js";
+  put(CONTRACT, JSON.stringify({ card: "HU-7", files: [{ path: TEST, sha256: sha(OLD_TEST) }], retired: [retired] }, null, 2));
+  put(retired, "// MARKER_RETIRED_BACK\n");
+  const [contract, d] = [JSON.parse(read(CONTRACT)), deps("// MARKER_NEW\n")];
+  expect([await retry(d), d.takeCard.mock.calls.length, d.createAgent.mock.calls.length, JSON.parse(read(CONTRACT))]).toMatchObject([{ ok: false, error: expect.stringContaining(retired) }, 0, 0, contract]);
 });
 it("records the sha256 of each file as it is on disk, also of a test the tester restored to its HEAD content", async () => {
   expect([await retry(deps(HEAD_TEST)), JSON.parse(read(CONTRACT)).files]).toEqual([expect.objectContaining({ ok: true }), [{ path: TEST, sha256: sha(HEAD_TEST) }]]);

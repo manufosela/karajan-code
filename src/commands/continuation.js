@@ -30,7 +30,10 @@ function textOf(value) {
 function outputOf(part, calls) {
   const output = { kind: "output", text: textOf(part.content) };
   const call = calls.get(part.tool_use_id);
-  return call ? { ...output, tool: call.name, command: call.input?.command } : output;
+  if (!call) return output;
+  // HU-6139: a call launched with run_in_background gets Claude Code's start text, whatever its command.
+  const background = call.input?.run_in_background === true;
+  return { ...output, tool: call.name, command: call.input?.command, background };
 }
 
 /** The transcript as ordered texts: kj's outputs, what reaches the agent as the user, what it said. */

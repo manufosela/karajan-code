@@ -21,7 +21,7 @@ const OLD = "tests/old.test.js", NEW = "tests/renamed.test.js", CONTRACT = ".kar
 const CONTENT = "it('contract', () => { expect(1).toBe(1); }); // MARKER_CONTRACT\n";
 const BASE = "it('base', () => { expect(2).toBe(2); }); // MARKER_BASE\n";
 const sha = (s) => createHash("sha256").update(s).digest("hex");
-let repo, exitBefore, logger, runTask;
+let repo, exitBefore, logger, runTask, contractsBeforeTester;
 const put = (path, text) => { mkdirSync(join(repo, path, ".."), { recursive: true }); writeFileSync(join(repo, path), text); };
 const read = (path) => readFileSync(join(repo, path), "utf8");
 const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
@@ -32,14 +32,14 @@ const run = (command, extraFlags = {}) => command === "code"
   : testAuthorCommand({ config: config(), logger, flags: { card: "HU-7", retry: true, taskFile: join(repo, ".karajan/findings.md"), ...extraFlags }, deps: {
     resolveCardContext: async () => ({ huId: "HU-7", title: "rename", acceptanceTests: [{ content: "Then retry" }] }),
     assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(), pinnedCommands: async () => ({}), takeCard: vi.fn(),
-    createAgent: () => ({ runTask: async (...args) => { put("tests/extra.test.js", "// MARKER_EXTRA\n"); return { ...await runTask(...args), provider: "agy" }; } }), runTestFiles: vi.fn(),
+    createAgent: () => ({ runTask: async (...args) => { contractsBeforeTester.push(read(CONTRACT)); put("tests/extra.test.js", "// MARKER_EXTRA\n"); return { ...await runTask(...args), provider: "agy" }; } }), runTestFiles: vi.fn(),
   } });
 
 beforeEach(() => {
   exitBefore = process.exitCode; process.exitCode = undefined;
   repo = mkdtempSync(join(tmpdir(), "kj-contract-rename-"));
   put(".gitignore", ".karajan/\n"); put(OLD, BASE); git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
-  put(".karajan/findings.md", "MARKER_FINDING\n"); record();
+  put(".karajan/findings.md", "MARKER_FINDING\n"); record(); contractsBeforeTester = [];
   logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child() { return this; } };
   runTask = vi.fn(async () => ({ ok: true, provider: "claude", output: "done", exitCode: 0 }));
   createAgent.mockReturnValue({ runTask });
@@ -79,37 +79,62 @@ it.each(["test", "code"]) ("%s retry follows a unique rename when the old path i
   expect(JSON.parse(read(CONTRACT)).files.map((file) => file.path)).not.toContain(OLD);
 });
 
-it.each(["test", "code"].flatMap((command) => ["none", "ambiguous", "non-test", "already contracted"].map((scenario) => [command, scenario])))
-("%s retry refuses %s candidates without recording anything", async (command, scenario) => {
+function setupRenameCandidate(scenario) {
   if (scenario === "ambiguous") { put(NEW, CONTENT); put("tests/second.test.js", CONTENT); }
   if (scenario === "non-test") put("src/copy.js", CONTENT);
   if (scenario === "already contracted") { put(NEW, CONTENT); record([{ path: OLD, sha256: sha(CONTENT) }, { path: NEW, sha256: sha(CONTENT) }]); }
+}
+
+it.each(["none", "ambiguous", "non-test", "already contracted"])("code retry refuses %s candidates without recording anything", async (scenario) => {
+  setupRenameCandidate(scenario);
   const before = read(CONTRACT);
-  const result = await run(command);
-  expect(result.ok).toBe(false);
-  expect(runTask).not.toHaveBeenCalled();
-  expect(read(CONTRACT)).toBe(before);
+  expect([await run("code"), runTask.mock.calls.length, read(CONTRACT)]).toEqual([expect.objectContaining({ ok: false }), 0, before]);
 });
 
-it.each(["test", "code"]) ("%s retry refuses when only one of two drifted files has a copy", async (command) => {
+it.each(["none", "ambiguous", "non-test", "already contracted"])("test retry does not follow %s rename by itself; runs the tester naming the drifted file", async (scenario) => {
+  setupRenameCandidate(scenario);
+  const before = read(CONTRACT);
+  const result = await run("test");
+  expect([result.ok, contractsBeforeTester, runTask.mock.calls[0][0].prompt, JSON.parse(read(CONTRACT)).files]).toEqual([
+    true, [before], expect.stringContaining(OLD), expect.arrayContaining([{ path: OLD, sha256: sha(BASE) }]),
+  ]);
+  expect(runTask.mock.calls[0][0].prompt).toMatch(/no copy/i);
+  if (scenario !== "already contracted") expect(JSON.parse(read(CONTRACT)).files.map((f) => f.path)).not.toContain(NEW);
+});
+
+it("code retry refuses when only one of two drifted files has a copy", async () => {
+  record([{ path: OLD, sha256: sha(CONTENT) }, { path: "tests/other.test.js", sha256: sha(BASE) }]);
+  put(NEW, CONTENT);
+  const before = read(CONTRACT);
+  expect([await run("code"), runTask.mock.calls.length, read(CONTRACT)]).toEqual([expect.objectContaining({ ok: false }), 0, before]);
+});
+
+it("test retry does not follow rename when only one of two drifted files has a copy; runs the tester naming both", async () => {
   const second = "tests/other.test.js";
   record([{ path: OLD, sha256: sha(CONTENT) }, { path: second, sha256: sha(BASE) }]);
   put(NEW, CONTENT);
   const before = read(CONTRACT);
-  const result = await run(command);
-  expect(result.ok).toBe(false);
-  expect(runTask).not.toHaveBeenCalled();
-  expect(read(CONTRACT)).toBe(before);
+  const result = await run("test");
+  expect([result.ok, contractsBeforeTester, runTask.mock.calls[0][0].prompt, read(CONTRACT)]).toEqual([false, [before], expect.stringContaining(OLD), before]);
+  expect(runTask.mock.calls[0][0].prompt).toContain(second);
+  expect(runTask.mock.calls[0][0].prompt).toMatch(/no copy/i);
 });
 
-it.each(["test", "code"]) ("%s retry refuses two drifted files competing for the same copy", async (command) => {
+it("code retry refuses two drifted files competing for the same copy", async () => {
   record([{ path: OLD, sha256: sha(CONTENT) }, { path: "tests/other.test.js", sha256: sha(CONTENT) }]);
   put(NEW, CONTENT);
   const before = read(CONTRACT);
-  const result = await run(command);
-  expect(result.ok).toBe(false);
-  expect(runTask).not.toHaveBeenCalled();
-  expect(read(CONTRACT)).toBe(before);
+  expect([await run("code"), runTask.mock.calls.length, read(CONTRACT)]).toEqual([expect.objectContaining({ ok: false }), 0, before]);
+});
+
+it("test retry does not follow two drifted files competing for the same copy; runs the tester naming both", async () => {
+  record([{ path: OLD, sha256: sha(CONTENT) }, { path: "tests/other.test.js", sha256: sha(CONTENT) }]);
+  put(NEW, CONTENT);
+  const before = read(CONTRACT);
+  const result = await run("test");
+  expect([result.ok, contractsBeforeTester, runTask.mock.calls[0][0].prompt, read(CONTRACT)]).toEqual([false, [before], expect.stringContaining(OLD), before]);
+  expect(runTask.mock.calls[0][0].prompt).toContain("tests/other.test.js");
+  expect(runTask.mock.calls[0][0].prompt).toMatch(/no copy/i);
 });
 
 it("test retry drops one drifted file while following another rename", async () => {
