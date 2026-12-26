@@ -119,15 +119,15 @@ describe("runningBackground", () => {
     expect(runningBackground(texts)).toEqual(["b2q000555"]);
   });
   it.each([
-    ["a grep of a transcript for a background command", "Bash", 'grep "Command running in background" transcript.jsonl', "Command running in background with ID: aaa111. Output is being written to: /x"],
-    ["a cat of a transcript for a timed-out command", "Bash", "cat transcript.jsonl", "line 1\nCommand did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /x\nline 2"],
-    ["a grep of a transcript for a subagent", "Bash", "grep agentId transcript.jsonl", "Async agent launched successfully.\nagentId: aaabbb111\nThe agent is working in the background."],
-    ["a cat of a transcript for a monitor", "Bash", "cat transcript.jsonl", "Monitor started (task bqm000222, expires in 30m unless the source ends first)"],
-    ["a Read tool call", "Read", undefined, "Command running in background with ID: aaa111\nAsync agent launched successfully.\nagentId: aaabbb111\nMonitor started (task bqm000222, expires in 30m)"],
-    ["a Monitor output quoting an agent launch", "Monitor", undefined, "Async agent launched successfully.\nagentId: aaabbb111\nThe agent is working in the background."],
-    ["an Agent output quoting a monitor start", "Agent", undefined, "Monitor started (task bqm000222, expires in 30m unless the source ends first)"],
-  ])("ignores background start texts printed by %s", (_name, tool, command, text) => {
-    expect(runningBackground([from(tool, command, text)])).toEqual([]);
+    ["a grep of a transcript for a background command", "Bash", 'grep "Command running in background" transcript.jsonl', "Command running in background with ID: aaa111. Output is being written to: /x", { background: false }],
+    ["a cat of a transcript for a timed-out command", "Bash", "cat transcript.jsonl", "line 1\nCommand did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /x\nline 2", { background: false }],
+    ["a grep of a transcript for a subagent", "Bash", "grep agentId transcript.jsonl", "Async agent launched successfully.\nagentId: aaabbb111\nThe agent is working in the background.", { background: false }],
+    ["a cat of a transcript for a monitor", "Bash", "cat transcript.jsonl", "Monitor started (task bqm000222, expires in 30m unless the source ends first)", { background: false }],
+    ["a Read tool call", "Read", undefined, "Command running in background with ID: aaa111\nAsync agent launched successfully.\nagentId: aaabbb111\nMonitor started (task bqm000222, expires in 30m)", {}],
+    ["a Monitor output quoting an agent launch", "Monitor", undefined, "Async agent launched successfully.\nagentId: aaabbb111\nThe agent is working in the background.", {}],
+    ["an Agent output quoting a monitor start", "Agent", undefined, "Monitor started (task bqm000222, expires in 30m unless the source ends first)", {}],
+  ])("ignores background start texts printed by %s", (_name, tool, command, text, extra) => {
+    expect(runningBackground([{ ...from(tool, command, text), ...extra }])).toEqual([]);
   });
   it("ignores background start texts quoted by the user or the assistant", () => {
     const quoted = [
@@ -177,15 +177,22 @@ describe("runningBackground", () => {
       user("<task-notification>\n<task-id>b4d000111</task-id>\n<status>completed</status>\n</task-notification>"),
     ])).toEqual([]);
   });
-  it("counts a text-showing command when launched with background: true, and ignores it without background", () => {
+  it("counts Command running in background only when launched in background or without background metadata, never when background: false", () => {
     const text = "Command running in background with ID: aaa111. Output is being written to: /x";
     expect(runningBackground([{ ...from("Bash", "tail -f app.log", text), background: true }])).toEqual(["aaa111"]);
-    expect(runningBackground([from("Bash", "tail -f app.log", text)])).toEqual([]);
+    expect(runningBackground([{ ...from("Bash", "cat notes.txt", text), background: false }])).toEqual([]);
+    expect(runningBackground([{ ...from("Bash", "cd /x && cat notes.txt", text), background: false }])).toEqual([]);
+    expect(runningBackground([from("Bash", "tail -f app.log", text)])).toEqual(["aaa111"]);
   });
-  it("counts a text-showing command that timed out at the end of its output, and ignores the line in the middle of a file", () => {
+  it("counts a command moved to the background at the end of its output (even before Session cwd remains), and ignores it in the middle", () => {
     const timedOut = "Command did not complete within its 120s timeout and was moved to the background (ID: b4d000111). Output is being written to: /x";
+    const cwdNote = "Session cwd remains /x; directory changes made by the backgrounded command do not apply to subsequent commands.";
     expect(runningBackground([from("Bash", "grep -r x /", `match 1\n${timedOut}`)])).toEqual(["b4d000111"]);
+    expect(runningBackground([{ ...from("Bash", "cd /x && npm test", `running\n${timedOut}\n${cwdNote}\n`), background: false }])).toEqual(["b4d000111"]);
+    expect(runningBackground([{ ...from("Bash", "cat notes.txt", `line 1\n${timedOut}\n${cwdNote}`), background: false }])).toEqual(["b4d000111"]);
     expect(runningBackground([from("Bash", "cat notes.txt", `header\n${timedOut}\nmore notes`)])).toEqual([]);
+    expect(runningBackground([{ ...from("Bash", "cd /x && cat notes.txt", `header\n${timedOut}\nmore notes`), background: false }])).toEqual([]);
+    expect(runningBackground([{ ...from("Bash", "cat notes.txt", `header\n${timedOut}\n${cwdNote}\nmore notes`), background: false }])).toEqual([]);
   });
 });
 

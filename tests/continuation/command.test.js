@@ -107,6 +107,12 @@ describe("kj continuation gate", () => {
     write(...card, ...tailed, said("Me paro por esperar al tail"));
     expect(await gate()).toBe(0);
   });
+  it("holds a stated stop when cd && cat prints a moved-to-background line in the middle of a file", async () => {
+    const card = bash("c1", "kj hu move HU-7 running", "✓ HU-7 → running");
+    const catted = bash("c2", "cd x && cat notes.txt", "header\nCommand did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /x\nmore notes");
+    write(...card, ...catted, said("Me paro por esperar al comando"));
+    expect(await gate()).toBe(2);
+  });
   it("gets out of the way when the transcript cannot be read", async () => {
     rmSync(transcript);
     expect(await gate()).toBe(0);
