@@ -50,16 +50,16 @@ const pathsFrom = (dir, base, before) => [...new Set(before.files.keys()).union(
 export const changedFrom = (dir, base, before) => [...movedFrom(dir, before), ...pathsFrom(dir, base, before)];
 
 /** HU-6122: after a run that recorded nothing, the tree as `found` ({ base, ...stateOf }) had it, said in one warning naming the copy of what the tester left; a failure here is warned, never thrown over the refusal's own error. */
-export function putBackRefused({ projectDir, found, cardId, logger }) {
+export function putBackRefused({ projectDir, found, cardId, logger, who = "the tester" }) { // HU-6134: the coder's refused skeleton too
   try {
     const moved = movedFrom(projectDir, found);
-    if (moved.length) return logger.warn(`${cardId}: kj puts nothing back, as the tester changed ${moved.join(" and ")}: the tree stays as the tester left it.`);
+    if (moved.length) return logger.warn(`${cardId}: kj puts nothing back, as ${who} changed ${moved.join(" and ")}: the tree stays as ${who} left it.`);
     const changed = pathsFrom(projectDir, found.base, found);
     if (!changed.length) return;
     const folder = `.karajan/harness/refused-tests/${cardId}`;
     const left = putBack(projectDir, found, changed, folder);
-    const why = left.length ? `; left as the tester left them, as kj cannot put them back safely: ${left.join(", ")}` : "";
-    logger.warn(`${cardId}: kj recorded nothing, so it put the tree back as the run found it; what the tester left is kept in ${folder}${why}.`);
+    const why = left.length ? `; left as ${who} left them, as kj cannot put them back safely: ${left.join(", ")}` : "";
+    logger.warn(`${cardId}: kj recorded nothing, so it put the tree back as the run found it; what ${who} left is kept in ${folder}${why}.`);
   } catch (err) {
     logger.warn(`${cardId}: kj could not put the tree back after the refusal: ${err.message}`);
   }

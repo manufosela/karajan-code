@@ -23,6 +23,7 @@ const needBase = (base) => {
 export const STEP_COMMANDS = Object.freeze({
   test: (id) => `kj test --card ${id}`,
   test_retry: (id) => `kj test --card ${id} --retry`,
+  skeleton: (id) => `kj code --card ${id} --skeleton`,
   code: (id) => `kj code --card ${id} --brief`,
   code_retry: (id) => `kj code --card ${id} --brief --retry`,
   review: () => "kj review --staged",
@@ -65,13 +66,15 @@ function testRetry(cardId, { drifted, findings }) {
 export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [] } = {}) {
   // tests_written with a tester contract (its red unverified or its tests drifted): kj test --retry works on that contract.
   const retrying = state === "tests_written" && tester !== null;
-  const step = retrying ? "test_retry" : nextStep(state);
+  // HU-6134: a red unverified as the tester's files do not build is made verifiable by the skeleton, not by the tester.
+  const skeleton = retrying && tester.unbuilt === true && !tester.drifted?.length && !tester.findings;
+  const step = skeleton ? "skeleton" : retrying ? "test_retry" : nextStep(state);
   if (!step) return { state, step: null, actor: null, command: null, user: null };
   if (user) return { state, step, actor: "user", command: null, user };
   if (prUnknown && PR_STEPS.has(step)) return { state, step: null, actor: null, command: null, user: null, prUnknown: true };
   const build = STEP_COMMANDS[step];
   if (!build) throw new Error(`no command is defined for the step ${step}`);
-  const built = retrying ? testRetry(cardId, tester) : { command: build(cardId, pr, base), ...STEP_NOTES[step], ...stageNote(step, outside) };
+  const built = retrying && !skeleton ? testRetry(cardId, tester) : { command: build(cardId, pr, base), ...STEP_NOTES[step], ...stageNote(step, outside) };
   return { state, step, actor: "agent", user: null, ...built };
 }
 
@@ -85,7 +88,8 @@ export async function testerContract(projectDir, cardId, { read = readContract, 
   const drifted = drift(projectDir, contract);
   if (drifted.length) return { drifted, findings: null };
   const rejected = await review({ projectDir, files: contract.files.map((f) => f.path), optional: true });
-  return { drifted, findings: rejected ? rejected.count : 0 };
+  const unbuilt = contract.red === "unverified" && contract.unbuilt === true; // HU-6134: kj test saw the tests not build
+  return { drifted, findings: rejected ? rejected.count : 0, ...(unbuilt && { unbuilt }) };
 }
 
 // The store is shared by every worktree: only a blocking handoff registered from this one stops the card.

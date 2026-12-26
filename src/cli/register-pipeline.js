@@ -87,6 +87,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--retry", "After a rejected kj review --staged (or with a review as --task-file): the coder gets the findings, on the most capable model")
     .option("--base <branch>", BASE_HELP)
     .option("--cycle", CYCLE_HELP)
+    .option("--skeleton", "With --card, on an unverified red: the coder writes only the declarations the tester's tests use, then kj checks their red again")
     .action(async (task, flags) => {
       if (flags.agent && flags.coder && flags.agent !== flags.coder) {
         console.error(`kj code: --agent ${flags.agent} and --coder ${flags.coder} name different agents — pick one`);

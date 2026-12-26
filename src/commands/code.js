@@ -28,17 +28,19 @@ import { followMergedContract } from "../test/merged-contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
+import { skeletonBaseline, skeletonTask, verifySkeleton } from "./code-skeleton.js";
 import { cycleCode, DISPUTE_RULE, rulingNote } from "../hu/card-cycle-steps.js";
 import { forgetCardsClosedOnBoard, keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
 
 /** HU-5923 (ADR 0090): with --cycle (and --card) the step writes its hop and launches the next one by its outcome. */
 export async function codeCommand({ task, config, logger, flags = {}, deps = {} }) {
-  if (!flags.cycle) return runCode({ task, config, logger, flags });
+  if (flags.skeleton && (!flags.card || flags.retry || flags.cycle)) throw new Error("kj code --skeleton needs --card <id>, and takes neither --retry nor --cycle");
+  if (!flags.cycle) return runCode({ task, config, logger, flags, deps });
   if (!flags.card) throw new Error("kj code --cycle needs --card <id>: the cycle is the card's");
   return cycleCode({ config, flags, deps, run: () => runCode({ task, config, logger, flags }) });
 }
 
-async function runCode({ task, config, logger, flags }) {
+async function runCode({ task, config, logger, flags, deps = {} }) {
   // KJC-BUG-0512: a config without projectDir is the project kj runs in, as for every other command.
   const projectDir = config?.projectDir || process.cwd();
   return withCliRunLog("code", { projectDir, logger }, async ({ runLog }) => {
@@ -54,7 +56,7 @@ async function runCode({ task, config, logger, flags }) {
     if (flags.card && flags.retry && card && !card.external) await followMergedContract(projectDir, card.huId, { base: flags.base, config, logger }); // HU-6108
     // HU-5830 (ADR 0087): with --card, only a step legal from the card's state runs; a refusal names the next one.
     const gate = flags.card && card && !card.external
-      ? await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "code_retry" : "code", base: flags.base, config })
+      ? await assertStep({ projectDir, cardId: card.huId, step: codeStep(flags), base: flags.base, config })
       : null;
     // HU-5492: without the card's table (HU-5831 absorbs it there), 3 rejections since the branch's last approval or ruling call Solomon first.
     const solomon = flags.retry && !gate ? await solomonDue(projectDir) : null;
@@ -77,6 +79,7 @@ async function runCode({ task, config, logger, flags }) {
     if (!effectiveTask) throw new Error("No task provided. Pass a task argument or --task-file <path>.");
     const contract = card && !card.external ? testerContract(projectDir, card.huId, logger) : null;
     if (contract?.error) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: contract.error, extra: { contractDrift: contract.drift } });
+    if (flags.skeleton && !contract) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: "kj code --skeleton needs the card's tester contract on a board kj reads: run kj test --card first" });
     const notebook = notebookContractSection({ projectDir, card, logger }); // HU-5705: the no-notebook hint is said once per card, by whichever of kj test and kj code comes first
     const cycle = flags.cycle && card && !card.external ? [rulingNote(projectDir, card.huId), DISPUTE_RULE] : []; // HU-5923: disputes, never test edits
     // HU-3533: the card's tier picks the coder's model, as kj run's coder stage did.
@@ -96,7 +99,7 @@ async function runCode({ task, config, logger, flags }) {
     // declared coder got a weaker prompt from the session than from `kj run`.
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the coder runs
     const prompt = await buildCoderPrompt({
-      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, guard.section, mail, ...cycle]),
+      task: composeTask(flags.skeleton ? skeletonTask(contract) : effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, guard.section, mail, ...cycle]),
       coderRules,
       methodology: config.development?.methodology || "tdd",
       projectDir,
@@ -112,6 +115,7 @@ async function runCode({ task, config, logger, flags }) {
     // HU-5768: what the tree had already lost before the coder ran is not the coder's.
     const baseline = weakenedBaseline(projectDir, contract);
     const filesBefore = contract ? new Set(workingTreeFiles(projectDir)) : null; // HU-5949
+    const found = flags.skeleton ? skeletonBaseline(projectDir) : null; // HU-6134: put back when the skeleton verifies nothing
     try {
       run = await guard.watch(() => withBrainRecovery({
         agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: routed.route?.model ?? coderRole.model },
@@ -163,6 +167,12 @@ async function runCode({ task, config, logger, flags }) {
     if (created.length > 0) {
       const message = `The coder failed: it created test files, and tests are the tester's: ${created.join(", ")}. Remove them, have the tester write what they covered (kj test --card ${card.huId} --retry --task-file <what to cover>) and then run kj code --card ${card.huId} --retry`;
       return failCoder({ logger, runLog, provider: coderRole.provider, card, message, extra: { ...who, createdTests: created } });
+    }
+    if (flags.skeleton) {
+      const checked = await verifySkeleton({ projectDir, cardId: card.huId, contract, found, logger, runTests: deps.runTests });
+      if (!checked.ok) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: checked.error, extra: who });
+      await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base });
+      return { ok: true, provider: coderRole.provider, ...who, card: card.huId, skeleton: checked.skeleton, output: result.output };
     }
     // The work is in the tree, not committed: the gate is the next step and a
     // DIFFERENT AI runs it. Saying so here is what keeps the panel honest.
@@ -266,6 +276,9 @@ function newSince(before, after) {
   const known = Map.groupBy(before, key);
   return after.filter((f) => !known.get(key(f))?.pop());
 }
+
+/** The card's step this run takes (HU-6134: the skeleton, a retry, or the code). */
+const codeStep = (flags) => (flags.skeleton ? "skeleton" : flags.retry ? "code_retry" : "code");
 
 /** A written task wins; with --card and none, the card's title says what to do. */
 const RETRY_TASK = "Answer the findings above and keep the rest of the work.";

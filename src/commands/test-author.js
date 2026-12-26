@@ -101,7 +101,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     if (sameAi.same_ai && config?.panel?.single_agent === true) logger.warn(`Single-agent panel: the tester ${ranBy} is also the coder; the contract is marked as the same AI.`);
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drop, retire, logger, deps: d }) : await firstRun({ projectDir, base, retire, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error, who);
-    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.unbuilt && { unbuilt: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     return { ...recorded, ...who };
@@ -199,7 +199,7 @@ async function redAndUnchanged({ projectDir, base, paths, failing = paths, drop 
   const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base, paths, failing, drop, logger, deps }) : checkRed({ projectDir, paths: failing, logger, deps })));
   if (red.error) return red;
   const all = [...new Set([...(red.copyChanged ?? []), ...changed])].toSorted();
-  return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files };
+  return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files, ...(red.unbuilt && { unbuilt: true }) }; // HU-6134: unverified as the tests do not build
 }
 async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made), with only its files copied over, always removed
   const [wt, git] = [fs.mkdtempSync(join(os.tmpdir(), "kj-red-head-")), (args) => spawnSync("git", args, { cwd: projectDir, encoding: "utf8" })];
@@ -290,14 +290,16 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
   if ((await deps.pinnedCommands(projectDir)).test) return unverified(logger, "the pinned test command's output cannot be read reliably");
   const homes = byTestHome(projectDir, paths);
   const statuses = [];
+  let unbuilt = false; // HU-6134: a runner could not build the tests, which use code the card has not written yet
   for (const [home, files] of Object.entries(homes)) { // HU-5620: a workspace package's files run with its own runner (vitest, or node:test: HU-6060), from its directory, with paths relative to it
     const red = await checkRedIn({ projectDir: join(projectDir, home), cwd: join(cwd, home), boundary: cwd, paths: files.map((f) => f.slice(home ? home.length + 1 : 0)), ownRunner: Boolean(home), logger, deps });
     if (red.error) return red;
     statuses.push(red.status);
+    unbuilt ||= Boolean(red.unbuilt);
   }
   // HU-6014: unverified when a runner could not tell; green only when every runner's files pass (an add-tests card's tests:
   // only it gets green); else verified: a runner saw a red, failing tests the card's code still owes, whatever passes beside them
-  if (statuses.includes("unverified")) return { status: "unverified" };
+  if (statuses.includes("unverified")) return { status: "unverified", ...(unbuilt && { unbuilt }) };
   return { status: statuses.length > 0 && statuses.every((status) => status === "green") ? "green" : "verified" };
 }
 /** HU-5936: the card's recorded tests run as kj test proves them red, a passing run read file by file: { status: green | verified (some fail) | unverified } or { error }. */
@@ -326,7 +328,7 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger,
     const judge = (only) => classify({ runner: runner.name, exitCode, report, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: deps.allowGreen });
     const { verdict, reason } = judge(files);
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
-    if (verdict === "unverified") return unverified(logger, reason);
+    if (verdict === "unverified") return { ...unverified(logger, reason), ...(UNBUILT.test(reason) && { unbuilt: true }) };
     if (verdict === "green" && deps.allowGreen) return offline.length ? { status: "unverified" } : addTestsRun(logger, files.map((file) => judge([file])), exitCode); // HU-6014: an add-tests card's tests may pin code that already works; one that never ran tells nothing
     logger.error(lastLines(output));
     const green = verdict === "green"; // HU-6041: said by data, so a retry can name the files it asked red of
@@ -370,6 +372,7 @@ function reportsIn({ root, dir, since, logger }) { // the TEST-*.xml this run wr
     return [];
   }
 }
+const UNBUILT = /code the card has not written yet/; // HU-6134: the reasons classify gives a test file that does not build
 const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${why}.`); return { status: "unverified" }; };
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 const readSource = (file) => { try { return readText(file); } catch { return ""; } }; // unreadable: no package to read
