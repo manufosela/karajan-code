@@ -144,6 +144,10 @@ export async function runOneShotReview({
   contract = false,
   // HU-6057: the merge whose resolution is reviewed ({ parents }), saved with the verdict and its event; null for none.
   merge = null,
+  // HU-5937: the two commits a reviewed `A..B` runs between ({ from, to }, rangeBinding), saved with the verdict; null for none.
+  range = null,
+  // HU-5937: the ids of the PR's review threads the prompt showed; only those count in an approval's solvedThreads.
+  shownThreads = [],
 }) {
   if (!diff || !diff.trim()) {
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
@@ -220,7 +224,9 @@ export async function runOneShotReview({
     ? mergeBatches(await reviewEach(plan.batches, reviewText), plan.coverage, reviewer)
     : await reviewText(shownText);
 
-  const record = await verdictRecord(parsed, { reviewer: activeReviewer, hostAgent, projectDir, sonar, rag, ui, merge });
+  const record = await verdictRecord(parsed, { reviewer: activeReviewer, hostAgent, projectDir, sonar, rag, ui, merge, range });
+  const solved = parsed.approved && Array.isArray(parsed.solvedThreads) ? [...new Set(parsed.solvedThreads)].filter((id) => shownThreads.includes(id)) : [];
+  if (solved.length) record.solvedThreads = solved; // any id the prompt did not show is dropped
   if (sameAi) record.same_ai = sameAi;
   if (!parsed.approved) {
     record.issues = split.blocking;
@@ -288,6 +294,8 @@ function mergeBatches(results, coverage, reviewer) {
     non_blocking_suggestions: verdicts.flatMap((v) => v.non_blocking_suggestions ?? []),
     summary: verdicts.map((v) => v.summary || v.raw_summary || "").filter(Boolean).join("\n"),
     confidence: minConfidence(verdicts.map((v) => v.confidence)),
+    // Each batch sees only its own files: the union of what they name; a batch with no array adds nothing.
+    solvedThreads: [...new Set(verdicts.flatMap((v) => (Array.isArray(v.solvedThreads) ? v.solvedThreads : [])))],
   };
   const split = {
     // The files no prompt could hold are blocking as they are: they anchor to no hunk by design.
@@ -322,7 +330,7 @@ function verdictProblems(parsed, { config, contract }) {
   return contract ? contractMarkProblems(parsed) : [];
 }
 
-async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, rag, ui, merge }) {
+async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, rag, ui, merge, range }) {
   return {
     verdict: parsed.approved ? "approved" : "rejected",
     reviewer,
@@ -341,6 +349,8 @@ async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, r
     ...(ui ? { ui } : {}),
     // HU-6057: born bound to its merge, so no approval of a merge's resolution ever exists without it.
     ...(merge ? { merge } : {}),
+    // HU-5937: born bound to its range, so it stands for a commit judged with the commits on top of it only over those two commits.
+    ...(range ? { range } : {}),
     confidence: parsed.confidence ?? null,
   };
 }

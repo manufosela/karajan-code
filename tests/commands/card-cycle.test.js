@@ -18,6 +18,7 @@ import { registerMeta } from "../../src/cli/register-meta.js";
 import { registerPipeline } from "../../src/cli/register-pipeline.js";
 import { savePlan } from "../../src/plan/plan-store.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
+import { appendCardEvent } from "../../src/hu/card-events.js";
 import { seedRagLedger } from "../review/_seed-rag-ledger.js";
 
 const [reviewMock, diffTestsMock] = [vi.fn(), vi.fn()];
@@ -332,6 +333,7 @@ describe("AC5: card hop events and kj hu events --card <id> --follow", () => {
     await runCode({}, launch);
     await runReview(launch);
     await runCommit(launch);
+    appendCardEvent(dir, CARD_ID, { command: `kj pr --card ${CARD_ID} --cycle`, outcome: "opened https://github.com/acme/app/pull/1", next: null, stop: "done", reason: "pull request https://github.com/acme/app/pull/1: no review thread is left open" });
     const finished = await following;
     const allOut = printed.join("\n");
     const ev = await readEvents();
@@ -347,7 +349,9 @@ describe("AC5: card hop events and kj hu events --card <id> --follow", () => {
     expect(hops[0]).toMatchObject({ command: expect.stringContaining("kj test"), agent: "gemini", model: "gemini-3-pro", outcome: expect.any(String), next: expect.stringContaining("kj code") });
     expect(hops[1]).toMatchObject({ command: expect.stringContaining("kj code"), agent: "claude", model: "claude-sonnet-4-6", outcome: expect.any(String), next: expect.stringContaining("kj review") });
     expect(hops[2]).toMatchObject({ command: expect.stringContaining("kj review"), agent: "codex", model: "gpt-5.3-codex", outcome: expect.any(String), next: `kj commit --card ${CARD_ID} --cycle` });
-    expect(hops[3]).toMatchObject({ command: `kj commit --card ${CARD_ID} --cycle`, agent: "claude", model: "claude-sonnet-4-6", outcome: expect.stringMatching(/^committed [0-9a-f]+/), stop: "done" });
+    expect(hops[3]).toMatchObject({ command: `kj commit --card ${CARD_ID} --cycle`, agent: "claude", model: "claude-sonnet-4-6", outcome: expect.stringMatching(/^committed [0-9a-f]+/) });
+    expect(hops[3].next?.startsWith(`kj pr --card ${CARD_ID} --cycle`)).toBe(true);
+    expect(hops[3].stop).toBeUndefined();
   });
 
   it("ends --follow printing human with recommendation on a human stop", async () => {
@@ -373,7 +377,7 @@ describe("AC5: card hop events and kj hu events --card <id> --follow", () => {
 });
 
 describe("AC6: host launches only the first command, never writing task files or Solomon positions", () => {
-  it("runs test -> code -> review (reject) -> code --retry -> review (approve) -> commit from a single host launch", async () => {
+  it("runs test -> code -> review (reject) -> code --retry -> review (approve) -> commit -> pr from a single host launch", async () => {
     const chain = [];
     let [codeCalls, reviewCalls] = [0, 0];
     coderReply = async () => { codeCalls += 1; put(SRC, `export const MARKER_VAL = 'ATTEMPT_${codeCalls}';\n`); return { ok: true, output: "done", exitCode: 0, provider: "claude" }; };
@@ -391,14 +395,14 @@ describe("AC6: host launches only the first command, never writing task files or
     });
     await runTest({}, launch);
     const ev = await readEvents();
-    expect(chain).toHaveLength(5);
+    expect(chain).toHaveLength(6);
     expect(chain[0]).toMatch(new RegExp(`kj code\\b.*--card ${CARD_ID}`));
     expect(chain[1]).toContain("kj review --staged");
     expect(chain[2]).toMatch(new RegExp(`kj code\\b.*--card ${CARD_ID}.*--retry`));
     expect(chain[3]).toContain("kj review --staged");
     expect(chain[4]).toBe(`kj commit --card ${CARD_ID} --cycle`);
+    expect(chain[5]).toBe(`kj pr --card ${CARD_ID} --cycle`);
     expect(chain.every((c) => !c.includes("--task-file") && !c.includes("--position"))).toBe(true);
     expect(ev.ok).toBe(true);
-    expect(ev.text).toContain("done");
   });
 });

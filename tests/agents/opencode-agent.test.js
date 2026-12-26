@@ -191,4 +191,104 @@ describe("OpenCodeAgent", () => {
       expect(result.cached_tokens).toBeUndefined();
     });
   });
+
+  // HU-6138: opencode 2.4.4 exits 1 when a tool opens a form (e.g. Web Search)
+  // that noninteractive run cancels, while the model continues and finishes.
+  describe("cancelled request for input and opencode 2 error events (HU-6138)", () => {
+    it("treats runTask exit 1 as finished when the last stderr error is a cancelled request for input, keeps output, and warns once naming the request", async () => {
+      const stderr = [
+        "~ Running tool",
+        "Error: Tool call failed: MARKER_EARLIER_TOOL_ERROR",
+        "~ Continuing response",
+        "\x1b[91m\x1b[1mError: \x1b[0mCancelled a request for input this run cannot answer: Web Search",
+        ""
+      ].join("\n");
+      runCommand.mockResolvedValue({ exitCode: 1, stdout: "MARKER_OPENCODE_OUTPUT\n", stderr });
+      const result = await new OpenCodeAgent("opencode", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
+      expect(result.ok).toBe(true);
+      expect(result.output).toBe("MARKER_OPENCODE_OUTPUT\n");
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn.mock.calls[0][0]).toContain("Web Search");
+    });
+
+    it("treats reviewTask exit 1 as finished when the last JSON error event is a cancelled request for input, keeps output, and warns once naming the request", async () => {
+      const stdout = [
+        JSON.stringify({ type: "text", timestamp: 1, sessionID: "ses_x", part: { text: "MARKER_REVIEW_ANSWER" } }),
+        JSON.stringify({ type: "error", timestamp: 2, sessionID: "ses_x", error: { type: "unknown", message: "Cancelled a request for input this run cannot answer: Web Search" } }),
+        ""
+      ].join("\n");
+      runCommand.mockResolvedValue({ exitCode: 1, stdout, stderr: "" });
+      const result = await new OpenCodeAgent("opencode", baseConfig, logger).reviewTask({ prompt: "r", role: "reviewer" });
+      expect(result.ok).toBe(true);
+      expect(result.output).toBe(stdout);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn.mock.calls[0][0]).toContain("Web Search");
+    });
+
+    it("fails runTask on exit 1 when another stderr error follows a cancelled request for input, returning that last message", async () => {
+      const stderr = [
+        "\x1b[91m\x1b[1mError: \x1b[0mCancelled a request for input this run cannot answer: Web Search",
+        "\x1b[91m\x1b[1mError: \x1b[0mMARKER_LAST_STDERR_ERROR",
+        ""
+      ].join("\n");
+      runCommand.mockResolvedValue({ exitCode: 1, stdout: "partial", stderr });
+      const result = await new OpenCodeAgent("opencode", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain("MARKER_LAST_STDERR_ERROR");
+    });
+
+    it("fails reviewTask on exit 1 when another JSON error event follows a cancelled request for input, returning that last message", async () => {
+      const stdout = [
+        JSON.stringify({ type: "error", timestamp: 1, sessionID: "ses_x", error: { type: "unknown", message: "Cancelled a request for input this run cannot answer: Web Search" } }),
+        JSON.stringify({ type: "error", timestamp: 2, sessionID: "ses_x", error: { type: "unknown", message: "MARKER_LAST_JSON_ERROR" } }),
+        ""
+      ].join("\n");
+      runCommand.mockResolvedValue({ exitCode: 1, stdout, stderr: "" });
+      const result = await new OpenCodeAgent("opencode", baseConfig, logger).reviewTask({ prompt: "r", role: "reviewer" });
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain("MARKER_LAST_JSON_ERROR");
+    });
+
+    it("fails runTask on exit 1 when the cancelled-request text appears only in stdout model output, not stderr", async () => {
+      runCommand.mockResolvedValue({
+        exitCode: 1,
+        stdout: "Error: Cancelled a request for input this run cannot answer: Web Search\n",
+        stderr: "Error: MARKER_STDERR_FAILURE\n"
+      });
+      const result = await new OpenCodeAgent("opencode", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain("MARKER_STDERR_FAILURE");
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("fails reviewTask on exit 1 when the cancelled-request text appears only in a JSON text event, not an error event", async () => {
+      const stdout = [
+        JSON.stringify({ type: "text", timestamp: 1, sessionID: "ses_x", part: { text: "Cancelled a request for input this run cannot answer: Web Search" } }),
+        JSON.stringify({ type: "error", timestamp: 2, sessionID: "ses_x", error: { type: "unknown", message: "MARKER_REVIEW_FAILURE" } }),
+        ""
+      ].join("\n");
+      runCommand.mockResolvedValue({ exitCode: 1, stdout, stderr: "" });
+      const result = await new OpenCodeAgent("opencode", baseConfig, logger).reviewTask({ prompt: "r", role: "reviewer" });
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain("MARKER_REVIEW_FAILURE");
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it.each([130, 137, null])("fails with exitCode=%s even when stderr ends with a cancelled request for input", async (exitCode) => {
+      const stderr = "\x1b[91m\x1b[1mError: \x1b[0mCancelled a request for input this run cannot answer: Web Search\n";
+      runCommand.mockResolvedValue({ exitCode, stdout: "partial\n", stderr });
+      const result = await new OpenCodeAgent("opencode", baseConfig, logger).runTask({ prompt: "t", role: "coder" });
+      expect(result.ok).toBe(false);
+      expect(result.exitCode).toBe(exitCode);
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("reads the message of an opencode 2 JSON error event into result.error", async () => {
+      const event = { type: "error", error: { type: "unknown", message: "MARKER_V2" } };
+      runCommand.mockResolvedValue({ exitCode: 1, stdout: `${JSON.stringify(event)}\n`, stderr: "" });
+      const result = await new OpenCodeAgent("opencode", baseConfig, logger).reviewTask({ prompt: "r", role: "reviewer" });
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain("MARKER_V2");
+    });
+  });
 });

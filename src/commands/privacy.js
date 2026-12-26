@@ -9,6 +9,7 @@ import { loadPrivacyList, scanPaths, scanText, privacyConfigPath } from "../priv
 import { CREDENTIAL_PATTERNS, extractAddedLines, scanDiff } from "../guards/output-guard.js";
 import { loadConfig } from "../config.js";
 import { rangeIsOnlySeals } from "../review/seal-commit.js";
+import { rangeCommits, remergedTree } from "../review/range-commits.js";
 
 const SEAL_ONLY = "privacy scan: the range only brings the signed seal (kj harden --commit), verified against the roster; nothing to scan";
 
@@ -66,6 +67,60 @@ async function rangeFindings(range, { cwd, list, loadKjConfig }) {
   const found = [...credentialFindings(diff, await loadKjConfig(cwd)), ...pii];
   found.discardedByContext = pii.discardedByContext;
   return found;
+}
+
+const gitIn = (cwd) => (args) => runCommand("git", ["-C", cwd, ...args]);
+
+async function gitOut(cwd, args) {
+  const res = await gitIn(cwd)(args);
+  if (res.exitCode !== 0) throw new Error(`git ${args[0]} failed: ${(res.stderr || "").trim()}`);
+  return res.stdout || "";
+}
+
+/** HU-5937: what one commit adds, a merge's over git's automatic merge (as pr-size), as text: a `-diff`, `binary` or textconv would hide it. */
+async function commitDiff(cwd, { sha, parent, merge, extraParents }) {
+  const from = merge ? await remergedTree(gitIn(cwd), sha, extraParents) : parent;
+  return gitOut(cwd, ["diff", "--text", "--no-textconv", "--no-ext-diff", from, sha, "--"]);
+}
+
+/** HU-5937: each commit's blocking hits by its short sha (the signed seal passes), no report: a value one adds and a later one removes still ships. */
+export async function rangeBlocks(range, { cwd, loadKjConfig = defaultKjConfig } = {}) {
+  const list = loadPrivacyList();
+  if (await rangeIsOnlySeals({ projectDir: cwd, range, run: runCommand })) return [];
+  const config = await loadKjConfig(cwd);
+  const blocks = [];
+  for (const commit of await rangeCommits((args) => gitOut(cwd, args), range)) {
+    const diff = await commitDiff(cwd, commit);
+    const found = [...credentialFindings(diff, config), ...piiFindings(diff, list)];
+    blocks.push(...found.filter((f) => f.severity === "block").map((f) => ({ ...f, commit: commit.short })));
+  }
+  return blocks;
+}
+
+// HU-5937: a withheld line keeps its diff sign; a private key's block, from the line scan.js finds it on, runs through its END line.
+const WITHHELD = "[line withheld: personal data or a credential]";
+const KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
+/** Every line of `patch`, headers too, as an added line of the file its section names, numbered by its place in it: what the output guard reads. */
+const everyLineAdded = (patch) => patch.split("\n").flatMap((text, i) => {
+  const file = /^diff --git a\/.+? b\/(.+)$/.exec(text)?.[1];
+  return [...(file === undefined ? [] : [`+++ b/${file}`]), `@@ -0,0 +${i + 1} @@`, `+ ${text}`];
+}).join("\n");
+
+/** HU-5937: `patch` to be sent whole, EVERY line read by rangeBlocks' detectors (context, deleted, headers); each line they block, withheld and said masked. */
+export function withholdBlocked(patch, { list, config }) {
+  const found = [...credentialFindings(everyLineAdded(patch), config), ...scanText(patch, { list })];
+  const hits = Map.groupBy(found.filter((f) => f.severity === "block"), (f) => f.line);
+  const withheld = [];
+  let key = null;
+  const text = patch.split("\n").map((line, i) => {
+    if (line.startsWith("diff --git ")) key = null; // a key never runs into the next file
+    const own = hits.get(i + 1) ?? (key ? [key] : []);
+    if (own.length === 0) return line;
+    key = KEY_END.test(line) ? null : (own.find((f) => f.type === "private-key") ?? key);
+    withheld.push({ line: i + 1, type: [...new Set(own.map((f) => f.type))].join(", "), masked: [...new Set(own.map((f) => f.masked))].join("; ") });
+    return `${/^[ +-]/.test(line) ? line[0] : ""}${WITHHELD}`;
+  });
+  return { text: text.join("\n"), withheld };
 }
 
 async function collectFindings(paths, flags, ctx) {

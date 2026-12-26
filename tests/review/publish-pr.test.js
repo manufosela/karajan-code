@@ -6,8 +6,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { publishPrReview } from "../../src/review/publish-pr.js";
-import { saveVerdict } from "../../src/review/verdict-store.js";
+import { approvedVerdictOf, publishPrReview } from "../../src/review/publish-pr.js";
+import { mergeBinding } from "../../src/review/merge-scope.js";
+import { rangeBinding } from "../../src/review/range-commits.js";
+import { diffHash, saveVerdict } from "../../src/review/verdict-store.js";
 import { runSolomonArbitration } from "../../src/review/solomon-arbitration.js";
 import { runCommand } from "../../src/utils/process.js";
 import { typeChangeCommit } from "./_type-change.js";
@@ -235,5 +237,141 @@ describe("publishPrReview", () => {
     const reviews = [{ body: PUBLISHED, author_association: "CONTRIBUTOR", user: { login: "jorge" } }];
     expect(await publishPrReview({ projectDir: dir, pr: 42, run: fakeRun({ posted, reviews }) })).toMatchObject({ published: false });
     expect(posted).toHaveLength(0);
+  });
+
+  it("approvedVerdictOf returns the approved verdict for a commit's exact diff and null when rejected or missing", async () => {
+    await saveVerdict(dir, DIFFS.aaa1111, { verdict: "approved", reviewer: "codex", sonar: SONAR });
+    await saveVerdict(dir, DIFFS.bbb2222, { verdict: "rejected", reviewer: "codex", issues: [] });
+    const run = fakeRun();
+    expect(await approvedVerdictOf(dir, "aaa1111", run)).toMatchObject({ v: { verdict: "approved", reviewer: "codex" }, from: "aaa1111^" });
+    expect(await approvedVerdictOf(dir, "bbb2222", run)).toBeNull();
+    expect(await approvedVerdictOf(dir, "ccc3333", run)).toBeNull();
+  });
+
+  let p;
+  beforeEach(() => { p = []; });
+  const g = (...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@e", ...a], { encoding: "utf8" });
+  const ci = (m, f, b, rm) => { if (rm) g("rm", "-q", rm); if (f) { fs.writeFileSync(`${dir}/${f}`, b); g("add", f); } g("commit", "-qm", m); return g("rev-parse", "HEAD").trim(); };
+  const d = (a, b = a) => g("diff", `${a}^..${b}`), sn = (c = []) => ({ sonar: { ran: true, covered: c } }), s7 = (x) => x.slice(0, 7);
+  const mk = (a, b = a, e = {}) => saveVerdict(dir, d(a, b), { verdict: "approved", reviewer: "codex", ...e });
+  const mr = async (a, b = a, c, f = `${a}^`, e = {}) => mk(a, b, { ...(c && sn(c)), range: await rangeBinding(async (x) => g(...x), `${f}..${b}`), ...e });
+  const av = (c, r) => approvedVerdictOf(dir, c, runCommand, r);
+  const pub = (xs, out = p) => publishPrReview({ projectDir: dir, pr: 42, run: (c, a, o) => (c === "git" ? runCommand : fakeRun({ posted: out, pr: { headRefOid: xs.at(-1)[0], commits: xs.map(([oid, m]) => ({ oid, messageHeadline: m })) } }))(c, a, o) });
+  const setup = async (k) => {
+    ci("0", "R", "0\n"); let s, xs;
+    if (k === "s") { g("checkout", "-qb", "s"); s = ci("s", "s.js", "s=1\n"); g("checkout", "-q", "-"); }
+    if (k > -1) {
+      const c1 = ci("t1", "t.js", "t=1\n"), c2 = ci("rv", k > 1 ? "R" : "", "2\n", "t.js"), c3 = ci("c3", "c.js", "c=3\n");
+      await mk(c2, c2, sn()); await mk(c3, c3, sn(["c.js"])); xs = [[c1, "t1"], [c2, "rv"], [c3, "c3"]];
+    } else {
+      const c1 = ci("d1", "R", "1\n"), c2 = ci("f2", "f.js", "f=1\n");
+      await mk(c2, c2, sn(["f.js"])); xs = [[c1, "d1"], [c2, "f2"]];
+    }
+    if (k) await mk(xs[0][0], xs[0][0], { verdict: "rejected", issues: [] });
+    return { c1: xs[0][0], c2: xs[1][0], c3: xs[2]?.[0], s, xs };
+  };
+  it("range + Sonar", async () => {
+    const { c1, c2, s, xs } = await setup("s");
+    await mr(c1, s, ["s.js"]); expect(await av(c1, [])).toBeNull(); expect(await av(c1, [s])).toBeNull();
+    await mr(c1, c2); expect(await av(c1, [c2])).toMatchObject({ v: { verdict: "approved" }, from: `${c1}^`, to: c2 });
+    await expect(pub(xs, [])).rejects.toThrow(/d1\): Sonar is mandatory for code/);
+    await mr(c1, c2, ["f.js"]); expect(await pub(xs)).toMatchObject({ published: true, commits: 2 });
+    expect(p[0].find((a) => a.startsWith("body="))).toContain(`- \`${s7(c1)}\` d1: approved by codex together with the commits up to \`${s7(c2)}\` (diff ${diffHash(d(c1, c2)).slice(0, 12)}) · sonar ok`);
+  });
+  it("merge-bound", async () => {
+    const { c1, c2, xs } = await setup("d"); await mr(c1, c2, ["f.js"], `${c1}^`, { merge: mergeBinding([c1, c2]) });
+    expect(await av(c1, [c2])).toBeNull(); await expect(pub(xs)).rejects.toThrow(`${s7(c1)} (d1)`); expect(p).toHaveLength(0);
+  });
+  it("unrev revert", async () => {
+    const { c1, c2, c3, xs } = await setup(0); expect(await av(c1, [c2, c3])).toBeNull();
+    await expect(pub(xs)).rejects.toThrow(`${s7(c1)} (t1)`); expect(p).toHaveLength(0);
+  });
+  it("rev range", async () => {
+    const { c1, c2, c3, xs } = await setup(1), v = () => av(c1, [c2, c3]);
+    expect(d(c1, c3)).toBe(d(c3)); expect(await v()).toBeNull(); await expect(pub(xs)).rejects.toThrow(`${s7(c1)} (t1)`); expect(p).toHaveLength(0);
+    await mr(c3, c3, ["c.js"], c2); expect(await v()).toBeNull(); await mr(c1, c3, ["c.js"]);
+    expect(await v()).toMatchObject({ v: { verdict: "approved" }, from: `${c1}^`, to: c3 });
+  });
+  it("del Sonar", async () => {
+    const { c1, c2, xs } = await setup(2); await mr(c1, c2, []);
+    await expect(pub(xs.slice(0, 2))).rejects.toThrow(`${s7(c1)} (t1): Sonar is mandatory for code`); expect(p).toHaveLength(0);
+  });
+  it("publishes when gh lists the range end before the rejected commit", async () => {
+    const { c1, c2 } = await setup("d");
+    await mr(c1, c2, ["f.js"]);
+    const pr = { headRefOid: c2, commits: [{ oid: c2, messageHeadline: "f2" }, { oid: c1, messageHeadline: "d1" }] };
+    const r = await publishPrReview({ projectDir: dir, pr: 42, run: (c, a, o) => (c === "git" ? runCommand : fakeRun({ posted: p, pr }))(c, a, o) });
+    expect(r).toMatchObject({ published: true, commits: 2 });
+    expect(p[0].find((a) => a.startsWith("body="))).toContain(`- \`${s7(c1)}\` d1: approved by codex together with the commits up to \`${s7(c2)}\` (diff ${diffHash(d(c1, c2)).slice(0, 12)}) · sonar ok`);
+  });
+  it("ignores a commit approval bound to another range with the same diff, allowing range-up-to or own-range", async () => {
+    ci("0", "R", "0\n");
+    g("checkout", "-qb", "side"); const s = ci("s", "f.js", "f=1\n"); g("checkout", "-q", "-");
+    const c1 = ci("c1", "f.js", "f=1\n"), c2 = ci("c2", "g.js", "g=1\n");
+    await mk(c2, c2, sn(["g.js"]));
+    await mr(c1, s, ["f.js"]);
+    expect(d(c1, s)).toBe(d(c1));
+    expect(await av(c1, [c2])).toBeNull();
+    await expect(pub([[c1, "c1"], [c2, "c2"]])).rejects.toThrow(`${s7(c1)} (c1)`);
+    expect(p).toHaveLength(0);
+    await mr(c1, c2, ["f.js", "g.js"]);
+    expect(await av(c1, [c2])).toMatchObject({ v: { verdict: "approved" }, from: `${c1}^`, to: c2 });
+    expect(await pub([[c1, "c1"], [c2, "c2"]])).toMatchObject({ published: true, commits: 2 });
+    expect(p[0].find((a) => a.startsWith("body="))).toContain(`- \`${s7(c1)}\` c1: approved by codex together with the commits up to \`${s7(c2)}\``);
+    await mr(c1, c1, ["f.js"]);
+    const alone = await av(c1, [c2]);
+    expect(alone).toMatchObject({ v: { verdict: "approved" }, from: `${c1}^` });
+    expect(alone.to).toBeUndefined();
+    const p2 = [];
+    expect(await pub([[c1, "c1"], [c2, "c2"]], p2)).toMatchObject({ published: true, commits: 2 });
+    expect(p2[0].find((a) => a.startsWith("body="))).not.toContain("together with the commits up to");
+  });
+  it("publishes when the approved range and its tip's own diff have the same hash, whichever was saved first", async () => {
+    ci("0", "R", "0\n");
+    const [c1, c2, c3] = [ci("t1", "t.js", "t=1\n"), ci("rv", "", "2\n", "t.js"), ci("c3", "c.js", "c=3\n")];
+    const xs = [[c1, "t1"], [c2, "rv"], [c3, "c3"]];
+    expect(diffHash(d(c1, c3))).toBe(diffHash(d(c3)));
+    for (const rangeFirst of [false, true]) {
+      fs.rmSync(path.join(dir, ".karajan"), { recursive: true, force: true });
+      await mk(c1, c1, { verdict: "rejected", issues: [] });
+      await mk(c2, c2, sn());
+      if (rangeFirst) {
+        await mr(c1, c3, ["t.js", "c.js"]);
+        await mr(c3, c3, ["c.js"]);
+      } else {
+        await mr(c3, c3, ["c.js"]);
+        await mr(c1, c3, ["t.js", "c.js"]);
+      }
+      const out = [];
+      expect(await pub(xs, out)).toMatchObject({ published: true, commits: 3 });
+      const lines = out[0].find((a) => a.startsWith("body=")).split("\n");
+      expect(lines.find((l) => l.startsWith(`- \`${s7(c1)}\``))).toContain(`approved by codex together with the commits up to \`${s7(c3)}\``);
+      expect(lines.find((l) => l.startsWith(`- \`${s7(c3)}\``))).toMatch(/approved by codex \(diff [0-9a-f]{12}\) · sonar ok$/);
+      expect(lines.find((l) => l.startsWith(`- \`${s7(c3)}\``))).not.toContain("together with the commits up to");
+    }
+  });
+  it("accepts a commit with no own verdict when a range approval covers from its parent to a later commit, and refuses it without one", async () => {
+    ci("0", "R", "0\n");
+    const c1 = ci("c1", "a.js", "a=1\n"), c2 = ci("c2", "b.js", "b=1\n");
+    await mk(c2, c2, sn(["b.js"]));
+    expect(await av(c1, [c2])).toBeNull();
+    await expect(pub([[c1, "c1"], [c2, "c2"]])).rejects.toThrow(`${s7(c1)} (c1)`);
+    expect(p).toHaveLength(0);
+    await mr(c1, c2, ["a.js", "b.js"]);
+    expect(await av(c1, [c2])).toMatchObject({ v: { verdict: "approved" }, from: `${c1}^`, to: c2 });
+    expect(await pub([[c1, "c1"], [c2, "c2"]])).toMatchObject({ published: true, commits: 2 });
+    expect(p[0].find((a) => a.startsWith("body="))).toContain(`- \`${s7(c1)}\` c1: approved by codex together with the commits up to \`${s7(c2)}\``);
+  });
+  it("accepts a range approval for a merge commit whose own diff holds a merge verdict bound to other parents, and returns null without one", async () => {
+    const c0 = ci("0", "R", "0\n");
+    g("checkout", "-qb", "side"); const s = ci("s", "s.js", "s=1\n"); g("checkout", "-q", "-");
+    const p1 = ci("p1", "p.js", "p=1\n");
+    g("merge", "--no-ff", "-qm", "merge side", s);
+    const m = g("rev-parse", "HEAD").trim(), c2 = ci("c2", "c.js", "c=1\n");
+    await mk(m, m, { ...sn(["s.js"]), merge: mergeBinding([c0, p1]) });
+    expect(await av(m, [c2])).toBeNull();
+    await mr(m, c2, ["s.js", "c.js"]);
+    expect(await av(m, [c2])).toMatchObject({ v: { verdict: "approved" }, from: `${m}^`, to: c2 });
+    expect(await av(m, [])).toBeNull();
   });
 });

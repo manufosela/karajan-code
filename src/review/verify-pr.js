@@ -24,8 +24,9 @@ import { KJ_INSTALL, KJ_REQUIRED_FROM } from "../harden/kj-required.js";
 
 // The marker of a kj review for any head: what MARKER writes up to the head itself.
 const MARKER_PREFIX = MARKER("\0").split("\0")[0];
-// One line per commit, as publish-pr writes it: - `<sha7>` headline: approved by X (diff <hash12>)... · sonar <proof>
-const LISTED = /^- `([0-9a-f]{7})` .*?\(diff ([0-9a-f]{12})\)(.*)$/gm;
+// One line per commit, as publish-pr writes it: - `<sha7>` headline: approved by X (diff <hash12>)... · sonar <proof>;
+// HU-5937: one judged with the commits on top of it names the last: ...approved by X together with the commits up to `<sha7>` (diff...
+const LISTED = /^- `([0-9a-f]{7})` .*?(?:up to `([0-9a-f]{7})` )?\(diff ([0-9a-f]{12})\)(.*)$/gm;
 // HU-4046: the marks that prove code was analysed, or that a human granted the Sonar rule.
 const PROVED = [SONAR_MARKS.pass, SONAR_MARKS.granted];
 const NO_SONAR = "its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr";
@@ -45,12 +46,17 @@ const POLL_MS = 30_000;
 const UNSETTLED = new Set(["other-commit", "in-progress"]);
 const FOOTPRINT_MINUTES = 5;
 
-/** The commits each kj review lists; a line with its Sonar proof wins over one without it. */
+/**
+ * The lines the kj reviews list for each commit, each one once. HU-5937: all of them, as which one proves the commit is known only once its
+ * span and hash are checked (holdingLines): an older review may list it judged up to a commit a rebase or a force-push has replaced.
+ */
 function listedCommits(kjReviews) {
   const listed = new Map();
   for (const m of kjReviews.flatMap((r) => [...r.body.matchAll(LISTED)])) {
-    const entry = { hash: m[2], proved: PROVED.some((mark) => m[3].endsWith(mark)) };
-    if (!listed.get(m[1])?.proved) listed.set(m[1], entry);
+    const entry = { hash: m[3], upTo: m[2] ?? null, proved: PROVED.some((mark) => m[4].endsWith(mark)) };
+    const lines = listed.get(m[1]) ?? [];
+    const same = (line) => line.hash === entry.hash && line.upTo === entry.upTo && line.proved === entry.proved;
+    if (!lines.some(same)) listed.set(m[1], [...lines, entry]);
   }
   return listed;
 }
@@ -58,11 +64,57 @@ function listedCommits(kjReviews) {
 /**
  * Whether a commit touches code, by the extension rule and config the commit gate uses. HU-6057: measured from the
  * commit itself, never from what the published review says: a merge by what it adds over git's automatic merge.
+ * HU-5937: with `span`, a range its verdict judged (`from`..`to`), measured over that range.
  */
-export async function touchesCode(projectDir, sha, run, config, layout, base) {
-  const { from } = await commitBaseline(projectDir, sha, run);
-  const { files, generated } = await commitFiles(projectDir, sha, run, base, from);
+export async function touchesCode(projectDir, sha, run, config, layout, base, span = null) {
+  const { from } = span ?? (await commitBaseline(projectDir, sha, run));
+  const { files, generated } = await commitFiles(projectDir, span?.to ?? sha, run, base, from);
   return sonarSourcesOf({ config, files, generated, layout }).length > 0;
+}
+
+/** HU-5937: whether a line needs its Sonar proof: the commit touches code or, judged up to a later one (`span`, null for none), that range does. */
+async function needsSonarProof(projectDir, sha, span, { run, config, layout, base }) {
+  if (await touchesCode(projectDir, sha, run, config, layout, base)) return true;
+  return span !== null && touchesCode(projectDir, sha, run, config, layout, base, span);
+}
+
+/**
+ * HU-5937: what the line of commit `i` judged: its own diff or, naming the commit it was judged up to, the range from its parent to that
+ * other commit of the PR on top of it, in any order gh lists them (null when none is), whose review was shown the commit's own diff too.
+ */
+async function listedSpan(projectDir, commits, i, upTo, run) {
+  const sha = commits[i].oid;
+  if (!upTo) return { from: `${sha}^`, to: sha };
+  const to = commits.find((c, j) => j !== i && c.oid.startsWith(upTo))?.oid;
+  if (!to) return null;
+  return (await run("git", ["-C", projectDir, "merge-base", "--is-ancestor", sha, to])).exitCode === 0 ? { from: `${sha}^`, to } : null;
+}
+
+/**
+ * HU-5937: the `lines` listed for commit `i` that prove it was reviewed, each with the span it judged: its span holds (listedSpan) and its
+ * hash matches. Every line is tried, as an older one may name a range end a rebase or a force-push replaced; each span is hashed once.
+ */
+async function holdingLines(projectDir, commits, i, lines, run) {
+  const spans = new Map();
+  const holding = [];
+  for (const line of lines) {
+    if (!spans.has(line.upTo)) {
+      const span = await listedSpan(projectDir, commits, i, line.upTo, run);
+      spans.set(line.upTo, span && { span, hashes: await hashesOf(projectDir, span, run) });
+    }
+    const judged = spans.get(line.upTo);
+    if (judged?.hashes.has(line.hash)) holding.push({ line, span: judged.span });
+  }
+  return holding;
+}
+
+/** HU-4046 + HU-5937: whether one of the `holding` lines meets its Sonar requirement: it carries its proof, or what it judged needs none. */
+async function sonarMet(projectDir, sha, holding, ctx) {
+  if (holding.some(({ line }) => line.proved)) return true;
+  for (const [upTo, span] of new Map(holding.map((held) => [held.line.upTo, held.span]))) {
+    if (!(await needsSonarProof(projectDir, sha, upTo ? span : null, ctx))) return true;
+  }
+  return false;
 }
 
 async function json(run, args, cwd) {
@@ -76,12 +128,12 @@ async function json(run, args, cwd) {
 // same diff with ids of other lengths.
 const ABBREVS = Array.from({ length: 37 }, (_, i) => i + 4);
 
-/** The diff hashes of a commit under every abbreviation git may have used where it was reviewed. */
-async function hashesOf(projectDir, sha, run) {
+/** The diff hashes of what a listed line judged (listedSpan) under every abbreviation git may have used where it was reviewed. */
+async function hashesOf(projectDir, { from, to }, run) {
   const hashes = new Set();
   for (const n of ABBREVS) {
-    const res = await run("git", ["-C", projectDir, "diff", `--abbrev=${n}`, `${sha}^`, sha]);
-    if (res.exitCode !== 0) throw new Error(`git diff ${sha.slice(0, 7)} failed: ${(res.stderr || "").trim()}`);
+    const res = await run("git", ["-C", projectDir, "diff", `--abbrev=${n}`, from, to]);
+    if (res.exitCode !== 0) throw new Error(`git diff ${to.slice(0, 7)} failed: ${(res.stderr || "").trim()}`);
     hashes.add(diffHash(res.stdout).slice(0, 12));
   }
   return hashes;
@@ -217,14 +269,14 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
   const rosterCommits = [];
   let seal = sealed;
   let cleanMerges = 0;
-  for (const c of commits) {
+  for (const [i, c] of commits.entries()) {
     if (await isCleanMerge(projectDir, c.oid, run)) {
       cleanMerges += 1;
       continue;
     }
-    const entry = listed.get(c.oid.slice(0, 7));
-    if (entry && (await hashesOf(projectDir, c.oid, run)).has(entry.hash)) {
-      if (!entry.proved && (await touchesCode(projectDir, c.oid, run, config, layout, prBaseRef(info)))) problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): ${NO_SONAR}`);
+    const holding = await holdingLines(projectDir, commits, i, listed.get(c.oid.slice(0, 7)) ?? [], run);
+    if (holding.length > 0) {
+      if (!(await sonarMet(projectDir, c.oid, holding, { run, config, layout, base: prBaseRef(info) }))) problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): ${NO_SONAR}`);
       continue;
     }
     seal ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true });

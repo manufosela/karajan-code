@@ -68,6 +68,7 @@ export const CODER_INHERITED_ROLES = new Set([
   "translator",
   "card-writer", // HU-5935: writes the card from the person's request
   "commiter", // HU-5936: writes the commit message of a reviewed diff
+  "pr-writer", // HU-5937: writes the title and the body of the pull request
 ]);
 
 function resolveProvider(roleConfig, role, roles, legacyCoder, legacyReviewer) {

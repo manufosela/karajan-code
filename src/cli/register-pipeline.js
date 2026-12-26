@@ -85,11 +85,16 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--coder-model <name>")
     .option("--brief", "For the agent that orchestrates: no live stream, only the end of the coder's answer")
     .option("--retry", "After a rejected kj review --staged (or with a review as --task-file): the coder gets the findings, on the most capable model")
+    .option("--range <range>", "With --retry: the committed range, A..B or A...B with both ends commits, whose recorded rejection the retry works from (kj pr names it when a commit it reviews again is rejected)")
     .option("--base <branch>", BASE_HELP)
     .option("--cycle", CYCLE_HELP)
     .action(async (task, flags) => {
       if (flags.agent && flags.coder && flags.agent !== flags.coder) {
         console.error(`kj code: --agent ${flags.agent} and --coder ${flags.coder} name different agents — pick one`);
+        process.exit(2);
+      }
+      if (flags.range && !flags.retry) {
+        console.error("kj code: --range goes with --retry: it names the committed range whose rejection the retry works from");
         process.exit(2);
       }
       if (flags.agent) flags.coder = flags.agent;

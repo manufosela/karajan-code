@@ -33,16 +33,18 @@ afterEach(() => {
 });
 
 describe("card-cycle --base propagation and stepArgs", () => {
-  it("builds stepArgs with --base only for kj test, kj code and kj commit steps when a base is given", () => {
+  it("builds stepArgs with --base only for kj test, kj code, kj commit and kj pr steps when a base is given", () => {
     expect(stepArgs("code", "HU-1", "develop")).toEqual(["kj", "code", "--card", "HU-1", "--brief", "--cycle", "--base", "develop"]);
     expect(stepArgs("code_retry", "HU-1", "develop")).toEqual(["kj", "code", "--card", "HU-1", "--brief", "--retry", "--cycle", "--base", "develop"]);
     expect(stepArgs("test", "HU-1", "develop")).toEqual(["kj", "test", "--card", "HU-1", "--cycle", "--base", "develop"]);
     expect(stepArgs("test_retry", "HU-1", "develop")).toEqual(["kj", "test", "--card", "HU-1", "--retry", "--cycle", "--base", "develop"]);
     expect(stepArgs("commit", "HU-1", "develop")).toEqual(["kj", "commit", "--card", "HU-1", "--cycle", "--base", "develop"]);
+    expect(stepArgs("pr", "HU-1", "develop")).toEqual(["kj", "pr", "--card", "HU-1", "--cycle", "--base", "develop"]);
     expect(stepArgs("review", "HU-1", "develop")).toEqual(["kj", "review", "--staged", "--cycle"]);
     expect(stepArgs("solomon", "HU-1", "develop")).toEqual(["kj", "solomon", "--cycle"]);
     expect(stepArgs("code", "HU-1")).toEqual(["kj", "code", "--card", "HU-1", "--brief", "--cycle"]);
     expect(stepArgs("commit", "HU-1")).toEqual(["kj", "commit", "--card", "HU-1", "--cycle"]);
+    expect(stepArgs("pr", "HU-1")).toEqual(["kj", "pr", "--card", "HU-1", "--cycle"]);
   });
 
   it("carries --base develop from the first step to kj code and past kj review and kj solomon to retries and commit, while review and solomon never carry --base", async () => {

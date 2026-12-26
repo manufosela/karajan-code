@@ -4,6 +4,8 @@ import { judgeStop, runningBackground, sessionCards, settleWithBoard } from "../
 
 const out = (text) => ({ kind: "output", text });
 const user = (text) => ({ kind: "user", text });
+const assistant = (text) => ({ kind: "assistant", text });
+const from = (tool, command, text) => ({ ...out(text), tool, command });
 
 describe("sessionCards", () => {
   it("follows the cards the session created and moved, to their last status", () => {
@@ -20,7 +22,6 @@ describe("sessionCards", () => {
     expect(sessionCards([out("HU-20 pending - someone else's card")])).toEqual(new Map());
   });
   // KJC-BUG-0680: a test run prints kj's lines from its fixtures; only kj hu speaks for the session.
-  const from = (tool, command, text) => ({ ...out(text), tool, command });
   it.each([
     ["a test run", "Bash", "npx vitest run"],
     ["a file read", "Read", undefined],
@@ -62,6 +63,136 @@ describe("runningBackground", () => {
       user("<task-notification>\n<task-id>aaa111</task-id>\n<status>completed</status>"),
     ];
     expect(runningBackground(texts)).toEqual(["bbb222"]);
+  });
+  it("counts a background subagent, a timed-out command, and a monitor until their completion notice arrives", () => {
+    const started = [
+      from("Agent", undefined, "Async agent launched successfully. (This tool result is internal metadata)\nagentId: aaabbb111 (internal ID - do not mention to user)\nThe agent is working in the background."),
+      from("Task", undefined, "Async agent launched successfully. (This tool result is internal metadata)\nagentId: cccddd222 (internal ID - do not mention to user)\nThe agent is working in the background."),
+      from("Bash", "npm test", "Command did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /tmp/out"),
+      from("Monitor", undefined, "Monitor started (task bqm000222, expires in 30m unless the source ends first)"),
+    ];
+    expect(runningBackground(started)).toEqual(["aaabbb111", "cccddd222", "b4d000111", "bqm000222"]);
+
+    const partial = [
+      ...started,
+      user("<task-notification>\n<task-id>aaabbb111</task-id>\n<status>completed</status>\n</task-notification>"),
+      user("<task-notification>\n<task-id>b4d000111</task-id>\n<status>completed</status>\n</task-notification>"),
+    ];
+    expect(runningBackground(partial)).toEqual(["cccddd222", "bqm000222"]);
+
+    const allDone = [
+      ...partial,
+      user("<task-notification>\n<task-id>cccddd222</task-id>\n<status>completed</status>\n</task-notification>"),
+      user("<task-notification>\n<task-id>bqm000222</task-id>\n<status>completed</status>\n</task-notification>"),
+    ];
+    expect(runningBackground(allDone)).toEqual([]);
+  });
+  it("keeps counting an output with no known tool for every background start form", () => {
+    const texts = [
+      out("Async agent launched successfully.\nagentId: aaabbb111\nThe agent is working in the background."),
+      out("Command did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /tmp/out"),
+      out("Monitor started (task bqm000222, expires in 30m unless the source ends first)"),
+    ];
+    expect(runningBackground(texts)).toEqual(["aaabbb111", "b4d000111", "bqm000222"]);
+  });
+  it("does not end a running task on a notice without <status>", () => {
+    const texts = [
+      from("Monitor", undefined, "Monitor started (task bqm000222, expires in 30m unless the source ends first)"),
+      user("<task-notification>\n<task-id>bqm000222</task-id>\n<summary>Monitor event: build finished</summary>\n</task-notification>"),
+    ];
+    expect(runningBackground(texts)).toEqual(["bqm000222"]);
+
+    const ended = [
+      ...texts,
+      user("<task-notification>\n<task-id>bqm000222</task-id>\n<status>completed</status>\n</task-notification>"),
+    ];
+    expect(runningBackground(ended)).toEqual([]);
+  });
+  it("stops counting a background task that was stopped by hand without a completion notice", () => {
+    const texts = [
+      from("Bash", "kj test", "Command running in background with ID: b2q000333. Output is being written to: /x"),
+      from("Bash", "npm test", "Command running in background with ID: b2q000444. Output is being written to: /y"),
+      from("Bash", "node server.js", "Command running in background with ID: b2q000555. Output is being written to: /z"),
+      out('{"message":"Successfully stopped task: b2q000333 (kj test)","task_id":"b2q000333","task_type":"local_bash"}'),
+      from("TaskStop", undefined, '{"message":"Successfully stopped task: b2q000444 (npm test)","task_id":"b2q000444","task_type":"local_bash"}'),
+    ];
+    expect(runningBackground(texts)).toEqual(["b2q000555"]);
+  });
+  it.each([
+    ["a grep of a transcript for a background command", "Bash", 'grep "Command running in background" transcript.jsonl', "Command running in background with ID: aaa111. Output is being written to: /x", { background: false }],
+    ["a cat of a transcript for a timed-out command", "Bash", "cat transcript.jsonl", "line 1\nCommand did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /x\nline 2", { background: false }],
+    ["a grep of a transcript for a subagent", "Bash", "grep agentId transcript.jsonl", "Async agent launched successfully.\nagentId: aaabbb111\nThe agent is working in the background.", { background: false }],
+    ["a cat of a transcript for a monitor", "Bash", "cat transcript.jsonl", "Monitor started (task bqm000222, expires in 30m unless the source ends first)", { background: false }],
+    ["a Read tool call", "Read", undefined, "Command running in background with ID: aaa111\nAsync agent launched successfully.\nagentId: aaabbb111\nMonitor started (task bqm000222, expires in 30m)", {}],
+    ["a Monitor output quoting an agent launch", "Monitor", undefined, "Async agent launched successfully.\nagentId: aaabbb111\nThe agent is working in the background.", {}],
+    ["an Agent output quoting a monitor start", "Agent", undefined, "Monitor started (task bqm000222, expires in 30m unless the source ends first)", {}],
+  ])("ignores background start texts printed by %s", (_name, tool, command, text, extra) => {
+    expect(runningBackground([{ ...from(tool, command, text), ...extra }])).toEqual([]);
+  });
+  it("ignores background start texts quoted by the user or the assistant", () => {
+    const quoted = [
+      "Command running in background with ID: aaa111. Output is being written to: /x",
+      "Command did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /y",
+      "Async agent launched successfully.\nagentId: aaabbb111\nThe agent is working in the background.",
+      "Monitor started (task bqm000222, expires in 30m unless the source ends first)",
+    ].join("\n");
+    expect(runningBackground([user(quoted), assistant(quoted)])).toEqual([]);
+  });
+  it("ignores background start texts printed inside a git diff", () => {
+    const diff = [
+      '@@ -60,2 +60,4 @@ describe("runningBackground", () => {',
+      '+      out("Command running in background with ID: aaa111. Output is being written to: /x"),',
+      '+      out("Command did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /x"),',
+    ].join("\n");
+    expect(runningBackground([from("Bash", "git diff", diff)])).toEqual([]);
+  });
+  it("ignores background start texts printed by a test run", () => {
+    expect(runningBackground([
+      from("Bash", "npx vitest run", "  ✓ counts Command running in background with ID: aaa111"),
+    ])).toEqual([]);
+  });
+  it("counts a command moved to the background at the start of a line after its own output", () => {
+    const output = [
+      "running suite 1",
+      "3 passed",
+      "waiting on integration...",
+      "Command did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /x",
+    ].join("\n");
+    expect(runningBackground([from("Bash", "kj test --all | tail -5", output)])).toEqual(["b4d000111"]);
+  });
+  it("still clears a line-started background task on TaskStop or a completion notice", () => {
+    const output = [
+      "line 1",
+      "line 2",
+      "line 3",
+      "Command did not complete within its 600s timeout and was moved to the background (ID: b4d000111). Output is being written to: /x",
+    ].join("\n");
+    const started = from("Bash", "kj test --all | tail -5", output);
+    expect(runningBackground([
+      started,
+      from("TaskStop", undefined, '{"message":"Successfully stopped task: b4d000111 (kj test)","task_id":"b4d000111","task_type":"local_bash"}'),
+    ])).toEqual([]);
+    expect(runningBackground([
+      started,
+      user("<task-notification>\n<task-id>b4d000111</task-id>\n<status>completed</status>\n</task-notification>"),
+    ])).toEqual([]);
+  });
+  it("counts Command running in background only when launched in background or without background metadata, never when background: false", () => {
+    const text = "Command running in background with ID: aaa111. Output is being written to: /x";
+    expect(runningBackground([{ ...from("Bash", "tail -f app.log", text), background: true }])).toEqual(["aaa111"]);
+    expect(runningBackground([{ ...from("Bash", "cat notes.txt", text), background: false }])).toEqual([]);
+    expect(runningBackground([{ ...from("Bash", "cd /x && cat notes.txt", text), background: false }])).toEqual([]);
+    expect(runningBackground([from("Bash", "tail -f app.log", text)])).toEqual(["aaa111"]);
+  });
+  it("counts a command moved to the background at the end of its output (even before Session cwd remains), and ignores it in the middle", () => {
+    const timedOut = "Command did not complete within its 120s timeout and was moved to the background (ID: b4d000111). Output is being written to: /x";
+    const cwdNote = "Session cwd remains /x; directory changes made by the backgrounded command do not apply to subsequent commands.";
+    expect(runningBackground([from("Bash", "grep -r x /", `match 1\n${timedOut}`)])).toEqual(["b4d000111"]);
+    expect(runningBackground([{ ...from("Bash", "cd /x && npm test", `running\n${timedOut}\n${cwdNote}\n`), background: false }])).toEqual(["b4d000111"]);
+    expect(runningBackground([{ ...from("Bash", "cat notes.txt", `line 1\n${timedOut}\n${cwdNote}`), background: false }])).toEqual(["b4d000111"]);
+    expect(runningBackground([from("Bash", "cat notes.txt", `header\n${timedOut}\nmore notes`)])).toEqual([]);
+    expect(runningBackground([{ ...from("Bash", "cd /x && cat notes.txt", `header\n${timedOut}\nmore notes`), background: false }])).toEqual([]);
+    expect(runningBackground([{ ...from("Bash", "cat notes.txt", `header\n${timedOut}\n${cwdNote}\nmore notes`), background: false }])).toEqual([]);
   });
 });
 
