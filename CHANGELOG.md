@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **The lockfile takes the patched versions of two dependencies**: semver 7.8.6 and hono 4.13.28. A fresh install of kj already got them; the standalone binaries take them from the next version (#6146).
+
 ## [5.61.0] - 2026-12-26
 
 kj writes the card from your request and commits the approved change itself. This version also fixes several cases where a lane or a card was left blocked: the lane locked after a commit, a review or a notebook run on claude, and the retries of `kj test` that had no way to go on. The git hooks change, so run `kj harden` in each repo after updating.
