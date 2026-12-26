@@ -92,7 +92,7 @@ export async function rangeBlocks(range, { cwd, loadKjConfig = defaultKjConfig }
   for (const commit of await rangeCommits((args) => gitOut(cwd, args), range)) {
     const diff = await commitDiff(cwd, commit);
     const found = [...credentialFindings(diff, config), ...piiFindings(diff, list)];
-    blocks.push(...found.filter((f) => f.severity === "block").map((f) => ({ ...f, commit: commit.short })));
+    blocks.push(...found.filter((f) => f.severity === "block").map((f) => ({ ...f, commit: commit.short, sha: commit.sha })));
   }
   return blocks;
 }

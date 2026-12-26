@@ -81,7 +81,7 @@ if (args[0] !== "label") process.stdout.write("{}\\n");
 process.exit(0);
 `;
 
-let root, originDir, repo, otherDir, plansDir, fxPath, logPath, logs, savedEnv;
+let root, originDir, repo, otherDir, plansDir, fxPath, logPath, logs, warns, savedEnv;
 const ENV_KEYS = ["PATH", "KJ_PLANS_DIR", "KJ_PRIVACY_CONFIG", "KJ_TEST_GH_FIXTURE", "KJ_TEST_GH_LOG", "GH_TOKEN", "GITHUB_TOKEN", "GH_REPO", "GH_HOST", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"];
 const HUMAN = { GIT_AUTHOR_NAME: "Human", GIT_AUTHOR_EMAIL: "human@example.test", GIT_COMMITTER_NAME: "Human", GIT_COMMITTER_EMAIL: "human@example.test" };
 const gitIn = (dir, args, env = {}) => execFileSync("git", ["-C", dir, ...args], { env: { ...isolatedGitEnv(), ...env }, encoding: "utf8", stdio: "pipe" });
@@ -134,8 +134,9 @@ beforeEach(async () => {
   gitIn(repo, ["checkout", "-qb", "feat/HU-42"]);
   await savePlan(repo, { planId: "plan-pr", version: 2, hus: [{ id: "hu_42", short_id: "HU-42", title: "MARKER_CARD_TITLE", status: "running", acceptance_criteria: ["Given MARKER_GIVEN, then MARKER_THEN"] }] });
   logs = [];
+  warns = [];
   vi.spyOn(console, "log").mockImplementation((...a) => logs.push(a.join(" ")));
-  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation((...a) => warns.push(a.join(" ")));
   vi.mocked(createAgent).mockReset();
 });
 
@@ -481,5 +482,24 @@ describe("kj pr --card", () => {
     expect(await runPr({ json: true }, { runRole, review: okRev })).toMatchObject({ number: 77, created: true, published: true });
     expect(okRev.mock.calls.map((c) => c[0].range)).toEqual([`${rej}^..${tip}`, `${tip}^..${tip}`]);
     expect(gitIn(originDir, ["rev-parse", "refs/heads/feat/HU-42"]).trim()).toBe(tip);
+  });
+
+  it("pushes and warns the person when a commit already on origin holds a value the privacy scan flags", async () => {
+    const privacy = join(root, "privacy.yml");
+    const markerVal = "MARKER_PUBLISHED_DATUM";
+    writeFileSync(privacy, `personal:\n  - "${markerVal}"\n`);
+    process.env.KJ_PRIVACY_CONFIG = privacy;
+    const published = await commitApproved("feat: published leak", { "src/published.js": `export const x = 1;\nexport const p = "${markerVal}";\n` });
+    gitIn(repo, ["push", "-q", "-u", "origin", "feat/HU-42"]);
+    writeFx({ pr: { number: 77, state: "OPEN", url: "https://github.com/acme/app/pull/77", baseRefName: "main", headRefName: "feat/HU-42" } });
+    const cleanHead = await commitApproved("feat: clean followup", { "src/clean.js": "export const clean = 1;\n" });
+
+    await expect(runPr({}, { runRole: roleFn(), review: reviewOk() })).resolves.toMatchObject({ number: 77, url: "https://github.com/acme/app/pull/77", published: true });
+    expect(gitIn(originDir, ["rev-parse", "refs/heads/feat/HU-42"]).trim()).toBe(cleanHead);
+    const warnText = warns.join("\n");
+    expect(warnText).toContain(published.slice(0, 7));
+    expect(warnText).toMatch(/(?:src\/published\.js.{0,20}\b2\b|\bline\s*2\b.{0,20}src\/published\.js)/i);
+    expect(warnText).toMatch(/denylist/i);
+    expect(warnText).not.toContain(markerVal);
   });
 });
