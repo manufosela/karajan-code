@@ -18,7 +18,7 @@ I want to use Karajan in this project: read https://karajancode.com/start.md
 and do what it says.
 ```
 
-The router prompt makes your agent check whether kj is installed (and set up the whole machine if not), detect whether this is a new project or an existing codebase, activate the environment accordingly, and **stop and WAIT for you** whenever a step needs your permission (sudo/administrator), an account, or `kj` exits with code 3 (`PENDING USER ACTION`) — a partial install is a failed install. The prompts are versioned with kj itself ([docs/prompts/](https://github.com/manufosela/karajan-code/tree/main/docs/prompts)).
+The router prompt makes your agent show what it will install, what each piece touches and what you lose without it, and ask you once what to leave out. Then it installs what you accepted, detects whether this is a new project or an existing codebase, activates the environment accordingly, and **stops and WAITS for you** whenever a step needs your permission (sudo/administrator), an account, or `kj` exits with code 3 (`PENDING USER ACTION`). The prompts are versioned with kj itself ([docs/prompts/](https://github.com/manufosela/karajan-code/tree/main/docs/prompts)).
 
 Prefer to drive each phase yourself? The three flows below are the same thing, split out.
 
@@ -29,8 +29,8 @@ Prefer to drive each phase yourself? The three flows below are the same thing, s
 
 ```text
 Read https://karajancode.com/install-machine.md and do what it says: install
-Karajan Code on this machine, FULLY operational. Ask me before each install;
-if a step needs elevated privileges (sudo/administrator) or kj exits
+Karajan Code on this machine. Show me first what you will install and let me
+leave things out; if a step needs elevated privileges (sudo/administrator) or kj exits
 with code 3, STOP, show me the exact commands and WAIT for my go-ahead.
 ```
 

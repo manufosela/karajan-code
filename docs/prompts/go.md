@@ -21,6 +21,20 @@ When that happens: show, in plain words, the ONE thing they must do (e.g.
 opens"), wait until they say it is done, then continue. Never continue with a
 half-installed setup and never invent your own judgement about the product.
 
+## Before step 1: say what is coming
+
+Send ONE short message in the user's language, then start. It is a notice, not
+a question: do not wait for an answer. Say, in plain words:
+
+- You will install Karajan and a few free helper tools on this computer, and
+  add Karajan's rules to this project.
+- Karajan and its helpers add themselves to the Claude and Codex settings of
+  this computer, so other projects will see them too.
+- You will stop if you need them: to confirm their GitHub account and email, to
+  log in, or to install something that asks for their password.
+- Saving code changes usually needs two more free programs, Docker and Ollama.
+  If they are missing, you will say so and help.
+
 ## Steps
 
 1. **Is `kj` installed?** Run `kj --version`.

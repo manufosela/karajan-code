@@ -39,7 +39,7 @@ Quiero usar Karajan en este proyecto: lee https://karajancode.com/start.md
 y haz lo que dice.
 ```
 
-El prompt enrutador instala el stack completo si hace falta, detecta si el proyecto es nuevo o existente, activa el entorno, y **para a esperarte** cuando un paso necesita sudo o una cuenta (código de salida 3 de `kj` = pendiente de ti — una instalación parcial es una instalación fallida).
+El prompt enrutador primero enseña qué va a instalar, qué toca cada pieza y qué pierdes sin ella, y te deja quitar cosas. Después instala lo que aceptaste, detecta si el proyecto es nuevo o existente, activa el entorno, y **para a esperarte** cuando un paso necesita sudo o una cuenta (código de salida 3 de `kj` = pendiente de ti).
 
 Equivalente manual:
 

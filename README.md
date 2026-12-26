@@ -70,7 +70,7 @@ I want to use Karajan in this project: read https://karajancode.com/start.md
 and do what it says.
 ```
 
-The router prompt installs the full stack if needed, detects new vs existing project, activates the environment, and **stops to wait for you** whenever a step needs sudo or an account (`kj` exit code 3 = pending user action — a partial install is a failed install).
+The router prompt first shows what it will install, what each piece touches and what you lose without it, and lets you leave things out. Then it installs what you accepted, detects new vs existing project, activates the environment, and **stops to wait for you** whenever a step needs sudo or an account (`kj` exit code 3 = pending user action).
 
 Manual equivalent:
 
