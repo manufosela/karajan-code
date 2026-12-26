@@ -175,7 +175,7 @@ function committed(projectDir, base, p) { // the file as the commit has it, null
 }
 function renamedOnly(projectDir, base, p) { // HU-6127: a file the commit lacks is never a rename
   const old = committed(projectDir, base, p);
-  return old !== null && isRename(old, fs.readFileSync(join(projectDir, p), "utf8"));
+  return old !== null && isRename(old, fs.readFileSync(join(projectDir, p), "utf8"), p);
 }
 function lostIn(projectDir, base, p) { // HU-6127: the committed lines of p whose code has no counterpart left in the new file
   const old = committed(projectDir, base, p);

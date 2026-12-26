@@ -59,6 +59,12 @@ describe("isRename", () => {
     ["Swift string interpolation", '"\\(one)"', '"\\(two)"'],
     ["Python f-string interpolation", 'f"{one}"', 'f"{two}"'],
     ["interpolated string with inner quotes", '"${f("x") + g("y")}"', '"${f("x") + h("y")}"'],
+    ["computed method name", 'it["concurrent"]("works", run);', 'it["skip"]("works", run);'],
+    ["computed method name after a call", 'expect(val)["toBe"](1);', 'expect(val)["toBeTruthy"](1);'],
+    ["computed method name after an optional chain", 'it?.["concurrent"]("works", run);', 'it?.["skip"]("works", run);'],
+    ["computed name built in parts", 'it["sk" + "ip"]', 'it["on" + "ly"]'],
+    ["changed index", 'expect(calls[0]).toBe("MARKER_A");', 'expect(calls[1]).toBe("MARKER_A");'],
+    ["Swift extended regex over several lines whose number changes", "#/\n123\n/#", "#/\n456\n/#"],
   ])("returns false for %s", (_label, oldText, newText) => {
     expect(isRename(oldText, newText)).toBe(false);
   });
@@ -92,8 +98,26 @@ describe("isRename", () => {
       'const n = `a ${b}`;\nexpect(n).toBe("MARKER_OLD");',
       'const n = `a ${b}`;\nexpect(n).toBe("MARKER_NEW");',
     ],
+    ["a string renamed inside an array literal", 'run(["MARKER_OLD", "b"]);', 'run(["MARKER_NEW", "b"]);'],
+    [
+      "a string renamed on a line with an unchanged index",
+      'expect(calls[0]).toBe("MARKER_OLD");',
+      'expect(calls[0]).toBe("MARKER_NEW");',
+    ],
   ])("returns true for %s", (_label, oldText, newText) => {
     expect(isRename(oldText, newText)).toBe(true);
+  });
+
+  it("returns false for a plain string rename in a Ruby file", () => {
+    expect(isRename('expect(val).toBe("MARKER_OLD");', 'expect(val).toBe("MARKER_NEW");', "spec/a_spec.rb")).toBe(false);
+  });
+
+  it("returns true for the same plain string rename without a path", () => {
+    expect(isRename('expect(val).toBe("MARKER_OLD");', 'expect(val).toBe("MARKER_NEW");')).toBe(true);
+  });
+
+  it("returns true for the same plain string rename with a JS test path", () => {
+    expect(isRename('expect(val).toBe("MARKER_OLD");', 'expect(val).toBe("MARKER_NEW");', "tests/a.test.js")).toBe(true);
   });
 });
 

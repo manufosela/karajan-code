@@ -5,6 +5,10 @@ const IDENT = /[\p{ID_Start}_$][\p{ID_Continue}$\u200C\u200D]*/uy; // a digit in
 const NUMBER = /\d[\d_]*(\.\d+)?([eE][+-]?\d+)?/y;
 const CODE_MARK = /[{$]|\\\(/;
 const SIMPLE_INTERPOLATION = /\$\{[^`{}]*\}/g;
+const EXTENDED_REGEX = /#+\//y; // Swift: `#/`, or more `#`, opens a regex that may span lines
+const BEFORE_MEMBER = /[)\].?!"'`\p{ID_Continue}$\u200C\u200D]$/u; // a name, a call, a subscript, `?.`, `?[` or `![` (Swift, C#, Dart, TS), a string
+const BRACKET_DEPTH = new Map([["[", 1], ["]", -1]]);
+const RUBY = /\.rb$/i;
 
 function matchAt(re, text, i) {
   re.lastIndex = i;
@@ -34,11 +38,26 @@ function quoted(text, i) { // a string or template literal opened at i: its cont
   const value = text.slice(i + 1, end);
   return CODE_MARK.test(value) ? { end: lineRest(text, i) } : { end: end + 1, literal: { kind: text[i], value } };
 }
+function readsMember(text, i) { // HU-6127: a `[` after one of BEFORE_MEMBER, spaces aside, reads a member: a literal inside it names what is read, it is no value
+  let j = i;
+  while (text[j - 1] === " " || text[j - 1] === "\t") j--;
+  return BEFORE_MEMBER.test(text.slice(Math.max(0, j - 2), j));
+}
+function bracketEnd(text, i) { // the index just past the `]` that closes the `[` at i, nested brackets included, or the end of the text
+  for (let j = i, depth = 0; j < text.length;) {
+    depth += BRACKET_DEPTH.get(text[j]) ?? 0;
+    if (depth === 0) return j + 1;
+    j = BRACKET_DEPTH.has(text[j]) ? j + 1 : spanAt(text, j).end; // a string holding a bracket never closes it
+  }
+  return text.length;
+}
 function spanAt(text, i) { // { end, literal? } of the token at i: a literal's content is what may change, anything else is copied as it is
   const [c, next, triple] = [text[i], text[i + 1], text.slice(i, i + 3)];
   if (c === "/" && next === "/") return { end: endAfter(text, "\n", i) };
   if (c === "/" && next === "*") return { end: endAfter(text, "*/", i + 2) };
+  if (matchAt(EXTENDED_REGEX, text, i)) return { end: text.length }; // it may go on below: the rest of the text is copied
   if (c === "/" || c === "#") return { end: lineRest(text, i) };
+  if (c === "[" && readsMember(text, i)) return { end: bracketEnd(text, i) };
   if (triple === '"""' || triple === "'''") return { end: endAfter(text, triple, i + 3) };
   if (c === "'" || c === '"' || c === "`") return quoted(text, i);
   const word = matchAt(IDENT, text, i);
@@ -69,8 +88,9 @@ function mapsOneToOne(before, after) { // an old value becomes one new value eve
     return true;
   });
 }
-/** True when the two texts differ only in the content of literals, mapped one to one over the whole file. */
-export function isRename(oldText, newText) {
+/** True when the two texts differ only in the content of literals, mapped one to one over the whole file; `path`, optional, names the file. */
+export function isRename(oldText, newText, path = "") {
+  if (RUBY.test(path)) return false; // Ruby: its regexes and its `%` literals may span lines, and the scanner cannot read them
   const [a, b] = [scan(oldText), scan(newText)];
   return a.skeleton === b.skeleton && oldText !== newText && mapsOneToOne(a.values, b.values);
 }
