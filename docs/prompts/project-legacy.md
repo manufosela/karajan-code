@@ -41,6 +41,9 @@ kj review --install-gate   # commits now REQUIRE a cross-AI verdict
 git config core.hooksPath .karajan/hooks
 ```
 
+`kj env install` exits 3 if this clone has no declared identity. Declare the one
+the user confirmed: `kj identity set --gh <user> --email <email>`.
+
 The RAG index over the existing code is the main prize: from now on you query
 it (`kj rag query`) instead of guessing what the codebase does.
 

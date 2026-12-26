@@ -27,8 +27,10 @@ kj review --install-gate   # commits now REQUIRE a cross-AI verdict
 git config core.hooksPath .karajan/hooks
 ```
 
-`kj env install` exits 3 if the RAG cannot index (missing embedder) — stop
-and wait, as always. With `--no-rag` it does not try.
+`kj env install` exits 3 if this clone has no declared identity. Declare the one
+the user confirmed: `kj identity set --gh <user> --email <email>`. It also exits 3
+if the RAG cannot index (missing embedder): stop and wait, as always. With
+`--no-rag` it does not try.
 
 ## 3. Commit the contract
 

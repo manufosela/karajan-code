@@ -13,8 +13,8 @@ user the exact commands to run themselves, then **WAIT** until they say
 "done". Never time out into "continuing with my own judgment", never continue
 with a degraded setup. A setup left partial by an error or a pending step (e.g.
 an empty RAG because Docker/Ollama is missing) is a FAILED setup. What the user
-declined in step 1, knowing the consequence, is not a failure: respect it, and
-repeat the consequence at the end.
+declined, in step 1 or later, knowing the consequence, is not a failure: respect
+it, and repeat the consequence at the end.
 
 Detect the operating system FIRST — every install route below depends on it.
 
@@ -25,25 +25,31 @@ an active project are there. Look at the files only: `kj check` waits for step 3
 If the user already chose, reuse the answer and do not ask again. Otherwise
 install nothing until they have answered.
 
-Look first, with commands that change nothing: `command -v` for each tool
-(`where` on Windows), `docker info`, `gh auth status`, `git remote -v`. Do not
-run `kj` for this: any `kj` command may write its cache and call npm.
+Look first, with commands that change nothing: `command -v` for each tool, Node.js
+and Docker (`where` on Windows), `docker ps` (SonarQube and Ollama run there),
+`gh auth status`, `git remote -v`, `git config user.email`. Do not run `kj` for
+this: any `kj` command may write its cache and call npm.
 
 Then show ONE message with the three lists below, marking what is already on
 this machine, and ask ONCE what to leave out.
 
 **Always part of Karajan** (tell, do not offer):
 
-- `kj`, installed globally. It registers its MCP server in `~/.claude.json` and
+- `kj`, installed globally. Without Node.js 22.12 or newer, it brings its own copy
+  in `~/.karajan/node`. It registers its MCP server in `~/.claude.json` and
   `~/.codex/config.toml`, and migrates the projects kj already governs.
-- git and a logged-in agent CLI. With a second, different one, the review comes
-  from another AI. With only one, kj can be set up to let it review its own work.
-- In this project: `.karajan/`, the rules file, git hooks and CI workflows. kj may
-  commit the files it generates.
-- The GitHub account and git email this clone works with. The user confirms them.
+- git and a logged-in agent CLI. If there is none, kj installs Claude Code and
+  Codex. With a second, different one, the review comes from another AI. With only
+  one, kj can be set up to let it review its own work.
+- In this project: `.karajan/`, git hooks, CI workflows and rules in `AGENTS.md`.
+  What they wrote in `CLAUDE.md` or `GEMINI.md` moves there, and kj deletes those
+  files. kj may commit the files it generates.
+- The GitHub user and git email this clone works with. The user confirms them, and
+  kj asks for both even without a remote.
 
 **Needed before the first code commit.** They can wait, but until both work the
-review blocks every commit that contains code:
+review blocks every commit that contains code. kj runs both in Docker, which
+usually needs administrator rights to install:
 
 | Item | What for | What it touches | To leave it out |
 |---|---|---|---|
