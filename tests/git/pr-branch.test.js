@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertBranchReady, bringBase, pushBranch, pushReviewedBranch, uncoveredCommits } from "../../src/git/pr-branch.js";
 import { renderCanonicalHook } from "../../src/harden/harden-engine.js";
@@ -83,7 +83,7 @@ beforeEach(() => {
   for (const [k, v] of [["GIT_CONFIG_GLOBAL", "/dev/null"], ["GIT_CONFIG_SYSTEM", "/dev/null"], ["GIT_CONFIG_NOSYSTEM", "1"], ["KJ_PRIVACY_CONFIG", join(root, "no-privacy.yml")]]) vi.stubEnv(k, v);
 });
 
-afterEach(() => { vi.unstubAllEnvs(); process.exitCode = undefined; rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); process.exitCode = undefined; rmSync(root, { recursive: true, force: true }); });
 
 describe("assertBranchReady", () => {
   it("returns { branch } on a clean feature branch and ignores untracked files", async () => {
@@ -349,18 +349,174 @@ describe("pushBranch", () => {
     expect(err.message).not.toContain("non_secret_assignments");
     expect(err.message).not.toContain(personalVal);
   });
-  it("refuses denylist origin holds", async () => {
+  it("warns and pushes when flagged values (denylist and credential shape) are only in commits origin already holds", async () => {
     setupFeatureRepo();
-    const [m0, pf, m, rf] = [refSha(repoDir, "main"), join(root, "p.yml"), "MARKER_ALREADY_PUSHED", "refs/heads/feat/demo"];
-    writeFileSync(pf, `personal:\n  - "${m}"\n`); vi.stubEnv("KJ_PRIVACY_CONFIG", pf);
-    const leak = commitIn(repoDir, "l", { "l.js": `v="${m}"\n` });
-    gitIn(repoDir, ["push", "-q", "-u", "origin", "feat/demo"]); commitIn(repoDir, "ok", { "ok.js": "ok=1\n" });
-    const pb = () => pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" }).catch((e) => e);
-    const e1 = await pb();
-    expect(e1.message).toMatch(/l\.js.*1.*denylist/is); expect(e1.message).not.toContain(m); expect(refSha(originDir, rf)).toBe(leak);
+    const [m0, pf, personalVal, credVal, rf] = [
+      refSha(repoDir, "main"),
+      join(root, "p.yml"),
+      "MARKER_ALREADY_PUSHED",
+      ["npm", "a".repeat(36)].join("_"),
+      "refs/heads/feat/demo",
+    ];
+    writeFileSync(pf, `personal:\n  - "${personalVal}"\n`);
+    vi.stubEnv("KJ_PRIVACY_CONFIG", pf);
+    const leak = commitIn(repoDir, "feat: old personal", { "l.js": `const a = 1;\nconst v = "${personalVal}";\n` });
+    const cred = commitIn(repoDir, "feat: old cred", { "c.js": `const x = 1;\nconst y = 2;\nconst z = "${credVal}";\n` });
+    gitIn(repoDir, ["push", "-q", "-u", "origin", "feat/demo"]);
+    const clean = commitIn(repoDir, "feat: clean", { "ok.js": "export const ok = 1;\n" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" });
+    expect(refSha(originDir, rf)).toBe(clean);
+    expect(gitIn(repoDir, ["rev-parse", "--abbrev-ref", "@{u}"]).trim()).toBe("origin/feat/demo");
+    const warned = warn.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(warned).toContain(leak.slice(0, 7));
+    expect(warned).toMatch(/(?:l\.js.{0,20}\b2\b|\bline\s*2\b.{0,20}l\.js)/i);
+    expect(warned).toMatch(/denylist/i);
+    expect(warned).toContain(cred.slice(0, 7));
+    expect(warned).toMatch(/(?:c\.js.{0,20}\b3\b|\bline\s*3\b.{0,20}c\.js)/i);
+    expect(warned).toMatch(/npm-token/i);
+    expect(warned).not.toContain(personalVal);
+    expect(warned).not.toContain(credVal);
     gitIn(originDir, ["update-ref", rf, m0]);
-    const e2 = await pb();
-    expect(e2.message).toContain("l.js"); expect(e2.message).not.toContain(m); expect(refSha(originDir, rf)).toBe(m0);
+    const e2 = await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" }).catch((e) => e);
+    expect(e2).toBeInstanceOf(Error);
+    expect(e2.message).toContain("l.js");
+    expect(e2.message).not.toContain(personalVal);
+    expect(refSha(originDir, rf)).toBe(m0);
+  });
+  it("refuses when a new commit also holds a flagged value, naming only the new commit and leaving origin unchanged", async () => {
+    setupFeatureRepo();
+    const [pf, oldPersonal, newPersonal, credVal, rf] = [
+      join(root, "p.yml"),
+      "MARKER_OLD_PERSONAL",
+      "MARKER_NEW_PERSONAL",
+      ["npm", "a".repeat(36)].join("_"),
+      "refs/heads/feat/demo",
+    ];
+    writeFileSync(pf, `personal:\n  - "${oldPersonal}"\n  - "${newPersonal}"\n`);
+    vi.stubEnv("KJ_PRIVACY_CONFIG", pf);
+    const leak = commitIn(repoDir, "feat: old personal", { "old-leak.js": `const v = "${oldPersonal}";\n` });
+    const cred = commitIn(repoDir, "feat: old cred", { "old-cred.js": `const z = "${credVal}";\n` });
+    gitIn(repoDir, ["push", "-q", "-u", "origin", "feat/demo"]);
+    const newLeak = commitIn(repoDir, "feat: new leak", { "new-leak.js": `const a = 1;\nconst b = "${newPersonal}";\n` });
+    const err = await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toContain(newLeak.slice(0, 7));
+    expect(err.message).toMatch(/(?:new-leak\.js.{0,20}\b2\b|\bline\s*2\b.{0,20}new-leak\.js)/i);
+    expect(err.message).toMatch(/denylist/i);
+    expect(err.message).not.toContain(leak.slice(0, 7));
+    expect(err.message).not.toContain(cred.slice(0, 7));
+    expect(err.message).not.toContain("old-leak.js");
+    expect(err.message).not.toContain("old-cred.js");
+    expect(err.message).not.toContain(oldPersonal);
+    expect(err.message).not.toContain(credVal);
+    expect(err.message).not.toContain(newPersonal);
+    expect(refSha(originDir, rf)).toBe(cred);
+  });
+  it("refuses when origin's branch is deleted after kj read it, leaving no such branch on origin", async () => {
+    setupFeatureRepo();
+    const [pf, marker] = [join(root, "p.yml"), "MARKER_MID_DELETE"];
+    writeFileSync(pf, `personal:\n  - "${marker}"\n`);
+    vi.stubEnv("KJ_PRIVACY_CONFIG", pf);
+    commitIn(repoDir, "feat: old leak", { "leak.js": `const v = "${marker}";\n` });
+    gitIn(repoDir, ["push", "-q", "-u", "origin", "feat/demo"]);
+    commitIn(repoDir, "feat: clean", { "ok.js": "export const ok = 1;\n" });
+    installHook(repoDir, "pre-push", `unset GIT_DIR\ngit -C "${originDir}" update-ref -d refs/heads/feat/demo`);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const err = await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(gitIn(originDir, ["branch", "--list", "feat/demo"]).trim()).toBe("");
+  });
+  it("refuses when origin's branch moves back to an older commit meanwhile, leaving origin at that commit", async () => {
+    setupFeatureRepo();
+    const [m0, pf, marker, rf] = [refSha(repoDir, "main"), join(root, "p.yml"), "MARKER_MID_REWIND", "refs/heads/feat/demo"];
+    writeFileSync(pf, `personal:\n  - "${marker}"\n`);
+    vi.stubEnv("KJ_PRIVACY_CONFIG", pf);
+    commitIn(repoDir, "feat: old leak", { "leak.js": `const v = "${marker}";\n` });
+    gitIn(repoDir, ["push", "-q", "-u", "origin", "feat/demo"]);
+    commitIn(repoDir, "feat: clean", { "ok.js": "export const ok = 1;\n" });
+    installHook(repoDir, "pre-push", `unset GIT_DIR\ngit -C "${originDir}" update-ref "${rf}" "${m0}"`);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const err = await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(refSha(originDir, rf)).toBe(m0);
+  });
+  it("blocks findings as today when origin's branch names a commit that is not an ancestor of the tip (present or missing locally)", async () => {
+    setupFeatureRepo();
+    const [pf, marker, rf] = [join(root, "p.yml"), "MARKER_NOT_ANCESTOR", "refs/heads/feat/demo"];
+    writeFileSync(pf, `personal:\n  - "${marker}"\n`);
+    vi.stubEnv("KJ_PRIVACY_CONFIG", pf);
+    const divergedLocal = commitIn(repoDir, "feat: diverged", { "other.js": "export const o = 1;\n" });
+    gitIn(repoDir, ["push", "-q", "-u", "origin", "feat/demo"]);
+    gitIn(repoDir, ["reset", "--hard", "origin/main"]);
+    commitIn(repoDir, "feat: leak", { "leak.js": `const a = 1;\nconst v = "${marker}";\n` });
+    const errLocal = await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" }).catch((e) => e);
+    expect(errLocal).toBeInstanceOf(Error);
+    expect(errLocal.message).toContain("leak.js");
+    expect(errLocal.message).toMatch(/denylist/i);
+    expect(errLocal.message).not.toContain(marker);
+    expect(refSha(originDir, rf)).toBe(divergedLocal);
+
+    gitIn(otherDir, ["fetch", "-q", "origin"]);
+    gitIn(otherDir, ["checkout", "-qb", "feat/demo2", "origin/main"]);
+    const remoteOnly = commitIn(otherDir, "feat: remote only", { "r.js": "export const r = 1;\n" });
+    gitIn(otherDir, ["push", "-q", "origin", "feat/demo2"]);
+    gitIn(repoDir, ["checkout", "-qb", "feat/demo2", "origin/main"]);
+    commitIn(repoDir, "feat: leak2", { "leak2.js": `const b = 1;\nconst w = "${marker}";\n` });
+    const errMissing = await pushBranch({ projectDir: repoDir, branch: "feat/demo2", base: "main" }).catch((e) => e);
+    expect(errMissing).toBeInstanceOf(Error);
+    expect(errMissing.message).toContain("leak2.js");
+    expect(errMissing.message).toMatch(/denylist/i);
+    expect(errMissing.message).not.toContain(marker);
+    expect(refSha(originDir, "refs/heads/feat/demo2")).toBe(remoteOnly);
+  });
+  it("uses --force-with-lease only when letting a published finding through, never on clean pushes, and never --force or -f alone", async () => {
+    const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const fakeBin = join(root, "fake-bin");
+    const pushLog = join(root, "git-push.log");
+    mkdirSync(fakeBin);
+    writeFileSync(pushLog, "");
+    writeFileSync(
+      join(fakeBin, "git"),
+      `#!/bin/sh\nfor a in "$@"; do\n  if [ "$a" = "push" ]; then\n    printf '%s\\n' "$@" >> "$KJ_TEST_GIT_PUSH_LOG"\n    printf -- '---\\n' >> "$KJ_TEST_GIT_PUSH_LOG"\n    break\n  fi\ndone\nexec "$KJ_TEST_REAL_GIT" "$@"\n`,
+    );
+    chmodSync(join(fakeBin, "git"), 0o755);
+    const readPushes = () => readFileSync(pushLog, "utf8").split("\n---\n").map((s) => s.split("\n").filter(Boolean)).filter((a) => a.length > 0);
+
+    setupFeatureRepo();
+    vi.stubEnv("KJ_TEST_REAL_GIT", realGit);
+    vi.stubEnv("KJ_TEST_GIT_PUSH_LOG", pushLog);
+    vi.stubEnv("PATH", `${fakeBin}${delimiter}${process.env.PATH}`);
+
+    const c1 = commitIn(repoDir, "feat: clean one", { "a.js": "export const a = 1;\n" });
+    writeFileSync(pushLog, "");
+    await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" });
+    const [args1] = readPushes();
+    expect(refSha(originDir, "refs/heads/feat/demo")).toBe(c1);
+    expect(args1.some((a) => a.startsWith("--force-with-lease"))).toBe(false);
+    expect(args1.some((a) => a === "--force" || a === "-f")).toBe(false);
+
+    const c2 = commitIn(repoDir, "feat: clean two", { "b.js": "export const b = 2;\n" });
+    writeFileSync(pushLog, "");
+    await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" });
+    const [args2] = readPushes();
+    expect(refSha(originDir, "refs/heads/feat/demo")).toBe(c2);
+    expect(args2.some((a) => a.startsWith("--force-with-lease"))).toBe(false);
+    expect(args2.some((a) => a === "--force" || a === "-f")).toBe(false);
+
+    const pf = join(root, "p.yml");
+    writeFileSync(pf, 'personal:\n  - "MARKER_LEASE_CHECK"\n');
+    vi.stubEnv("KJ_PRIVACY_CONFIG", pf);
+    const leak = commitIn(repoDir, "feat: published leak", { "leak.js": 'const x = "MARKER_LEASE_CHECK";\n' });
+    gitIn(repoDir, ["push", "-q", "origin", "feat/demo"]);
+    const c3 = commitIn(repoDir, "feat: clean three", { "c.js": "export const c = 3;\n" });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    writeFileSync(pushLog, "");
+    await pushBranch({ projectDir: repoDir, branch: "feat/demo", base: "main" });
+    const [args3] = readPushes();
+    expect(refSha(originDir, "refs/heads/feat/demo")).toBe(c3);
+    expect(args3.some((a, i) => a === `--force-with-lease=refs/heads/feat/demo:${leak}` || (a === "--force-with-lease" && args3[i + 1] === `refs/heads/feat/demo:${leak}`))).toBe(true);
+    expect(args3.some((a) => a === "--force" || a === "-f")).toBe(false);
   });
   it("pushes with -u origin <branch> and hooks enabled when clean", async () => {
     setupFeatureRepo();
