@@ -473,7 +473,7 @@ const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytes
 const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
 /** A run judged per file of the tester's `files` (`root` resolves relative ones; a missing module must be in `boundary`, the project, `root` by default), so no file rides on another's failure.
  * HU-6014: with `proveGreen` a passed vitest, jest or pytest run is read from its report too: green then needs a passed test in every file. */
-export function classify({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks, proveGreen = false }) {
+function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks, proveGreen = false }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
   if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests, frameworks }); // a passed run is read from the report too
   const byReport = ["phpunit", "swift", "go", "mocha", "node-test", "rspec"].includes(runner) || runner in JVM || DART.has(runner); // their passed run is read from the report too
@@ -494,5 +494,38 @@ export function classify({ runner = "vitest", exitCode, report, files, root = "/
   const cases = readTestcases(report);
   const judged = byExit(exitCode, files.map((file) => judgePytest(file, cases, root)));
   return exitCode === PYTEST_INTERRUPTED && judged.verdict === "red" ? error("pytest: interrupted") : judged;
+}
+// HU-6127: each test's status by file, for the runners JavaScript, TypeScript and Python tests run with: their reports give it test by test
+const vitestStatuses = (report, file, root) => (ownEntries(report, [file], root)[0].assertionResults ?? []).map((a) => a.status);
+const MOCHA_LISTS = { passes: "passed", pending: "pending", failures: "failed" };
+const nodeTestStatus = (e) => {
+  if (e.skip) return "skipped or todo"; // kj's node:test reporter writes a todo as a skip
+  return e.result === "pass" ? "passed" : "failed";
+};
+const TEST_STATUSES = {
+  vitest: vitestStatuses,
+  jest: vitestStatuses,
+  mocha: (report, file, root) => Object.entries(MOCHA_LISTS).flatMap(([list, status]) => (report[list] ?? []).filter(isOwn(file, root)).map(() => status)),
+  "node-test": (report, file, root) => jsonLines(report).filter(isOwn(file, root)).map(nodeTestStatus),
+  pytest: (report, file, root) => casesOf(file, readTestcases(report), root).map((t) => t.outcome),
+};
+const RED_STATUSES = new Set(["failed", "failure", "error"]); // pytest's JUnit says failure or error
+/** HU-6127: whether kj reads from the runner's report each test's status: vitest's, jest's, mocha's, node:test's and pytest's. */
+export const readsEachTest = (runner) => Object.hasOwn(TEST_STATUSES, runner);
+/** HU-6127: the first file with no failed test and a test its report gives as anything but passed (skipped, todo, pending, disabled), with that status; else null. */
+function testNotRun({ runner, report, files, root }) {
+  for (const file of files) {
+    const statuses = TEST_STATUSES[runner](report, file, root);
+    const status = statuses.some((s) => RED_STATUSES.has(s)) ? null : statuses.find((s) => s !== "passed");
+    if (status) return { file, status };
+  }
+  return null;
+}
+/** The run's verdict, as judgeRun gives it. HU-6127: with `everyTest`, a green run of a runner readsEachTest names is an error when a file that
+ * passes has a test that did not run: a retry that only changes values is recorded without a red only when every test of its files passed. */
+export function classify({ everyTest = false, runner = "vitest", root = "/", ...run }) {
+  const judged = judgeRun({ ...run, runner, root });
+  const off = everyTest && judged.verdict === "green" && readsEachTest(runner) ? testNotRun({ ...run, runner, root }) : null;
+  return off ? error(`${off.file}: a test did not run, ${runner} reports it as ${off.status}`) : judged;
 }
 export const lastLines = (text, count = 20) => text.trimEnd().split("\n").slice(-count).join("\n");

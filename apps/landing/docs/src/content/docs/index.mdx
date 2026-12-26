@@ -80,7 +80,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.60.0: a card runs its whole cycle, and agy takes the place of the Gemini CLI (current)
+### v5.61.0: kj writes the card and makes the commit, and lanes no longer stay blocked (current)
+
+`kj hu add --from <file>` turns your request into a card with its criteria and estimate, and `kj commit --card <id>` writes the message and commits the approved change. The card cycle now ends with the commit made. A commit, a review or a notebook run on claude no longer locks you out of your lane, and a `kj test` that is refused leaves the card a way to go on. `kj init` gives every role a backup. The git hooks change: run `kj harden` in each repo after updating.
+
+### v5.60.0: a card runs its whole cycle, and agy takes the place of the Gemini CLI
 
 `kj test --card <id> --cycle` goes from the tests to a reviewed change ready to commit: each step launches the next one, and Solomon settles the disputes. `kj hu events --card <id> --follow` shows it as it happens. Google retired the Gemini CLI, so kj uses Antigravity (`agy`) in its place: a config that names `gemini` keeps working, and kj says which keys to change. A configured backup now also steps in when agy runs out of AI credits.
 
