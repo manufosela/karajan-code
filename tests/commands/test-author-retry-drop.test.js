@@ -223,22 +223,42 @@ describe("kj test --retry --drop (HU-5916)", () => {
     expect(read(CONTRACT)).toBe(beforeContract);
   });
 
-  it.each([
-    ["changed", () => put("tests/keep.test.js", UPDATED_KEEP_TEST)],
-    ["deleted", () => rmSync(join(repo, "tests/keep.test.js"))],
-  ])("refuses before running the tester when another contract file was already %s on disk", async (_label, tamper) => {
-    setupContract();
-    tamper();
-    const beforeContract = read(CONTRACT);
-    const d = makeDeps(() => rmSync(join(repo, "tests/move.test.js")));
-
+  it("runs the tester naming the drifted file when another contract file was already changed on disk and fails without the card code, recording only after", async () => {
+    setupContract(); put("tests/keep.test.js", UPDATED_KEEP_TEST);
+    const beforeContract = read(CONTRACT), prompts = [];
+    let contractDuringRun;
+    const d = makeDeps(() => { contractDuringRun = read(CONTRACT); rmSync(join(repo, "tests/move.test.js")); }, prompts);
+    d.runTestFiles.mockImplementation(({ args, cwd }) => { writeFailReport(args, cwd, ["tests/keep.test.js"]); return { exitCode: 1, output: "" }; });
     const result = await retry(d, { drop: "tests/move.test.js" });
+    expect([result, prompts[0], contractDuringRun, manifest().files]).toEqual([
+      expect.objectContaining({ ok: true, red: "verified", files: [{ path: "tests/keep.test.js", sha256: sha(UPDATED_KEEP_TEST) }] }),
+      expect.stringContaining("tests/keep.test.js"), beforeContract, [{ path: "tests/keep.test.js", sha256: sha(UPDATED_KEEP_TEST) }],
+    ]);
+    expect(prompts[0]).toMatch(/no copy/i);
+  });
 
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("tests/keep.test.js");
-    expect(process.exitCode).toBe(1);
-    expect(d.createAgent).not.toHaveBeenCalled();
-    expect(read(CONTRACT)).toBe(beforeContract);
+  it("refuses at the red check and records nothing when another contract file was already changed on disk so it passes without the card code", async () => {
+    setupContract(); put("tests/keep.test.js", "import { it, expect } from 'vitest';\nit('keeps', () => { expect(1).toBe(1); }); // MARKER_PASS\n");
+    const beforeContract = read(CONTRACT), prompts = [];
+    const d = makeDeps(() => rmSync(join(repo, "tests/move.test.js")), prompts);
+    d.runTestFiles.mockImplementation(({ args, cwd }) => {
+      writeFileSync(args.find((a) => a.startsWith("--outputFile=")).slice(13), JSON.stringify({ testResults: [{ name: join(cwd, "tests/keep.test.js"), status: "passed", assertionResults: [{ status: "passed" }] }] }));
+      return { exitCode: 0, output: "" };
+    });
+    const result = await retry(d, { drop: "tests/move.test.js" });
+    expect([result.ok, result.error, process.exitCode, prompts[0], read(CONTRACT)]).toEqual([
+      false, expect.stringMatching(/already pass/i), 1, expect.stringContaining("tests/keep.test.js"), beforeContract,
+    ]);
+  });
+
+  it("runs the tester naming the missing file when another contract file was already deleted on disk and refuses recording if it stays missing", async () => {
+    setupContract(); rmSync(join(repo, "tests/keep.test.js"));
+    const beforeContract = read(CONTRACT), prompts = [];
+    const result = await retry(makeDeps(() => rmSync(join(repo, "tests/move.test.js")), prompts), { drop: "tests/move.test.js" });
+    expect([result.ok, result.error, process.exitCode, prompts[0], read(CONTRACT)]).toEqual([
+      false, expect.stringContaining("tests/keep.test.js"), 1, expect.stringContaining("tests/keep.test.js"), beforeContract,
+    ]);
+    expect(prompts[0]).toMatch(/no copy/i);
   });
 
   it("still refuses a deleted contract file during kj test --retry without --drop", async () => {

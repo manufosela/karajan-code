@@ -60,10 +60,11 @@ describe("describeNext", () => {
     expect(describeNext("red_checked", "HU-7", { outside: ["src/a.js"] }).before).toBeUndefined();
   });
 
-  it("a contract whose tests drifted: restore them first, then the retry with a task file, findings or not", () => {
+  it("a contract whose tests drifted: runs kj test --card <id> --retry directly, no task file or restore needed", () => {
     const tester = { drifted: ["tests/a.test.js", "tests/b.test.js"], findings: null };
-    expect(describeNext("tests_written", "HU-7", { tester })).toMatchObject({ step: "test_retry", command: TASK_RETRY,
-      before: "restore the tester's tests as kj recorded them: tests/a.test.js, tests/b.test.js" });
+    const next = describeNext("tests_written", "HU-7", { tester });
+    expect(next).toMatchObject({ step: "test_retry", command: "kj test --card HU-7 --retry" });
+    expect(next.before).toBeUndefined();
   });
 
   it("an unverified red: a task file saying why, or the plain retry on the rejected review's findings", () => {

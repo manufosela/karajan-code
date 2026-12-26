@@ -8,7 +8,8 @@ import { createAgent } from "../agents/index.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { takeCard } from "../hu/take-card.js";
-import { assertStep } from "../hu/step-gate.js";
+import { assertStep, gateBase } from "../hu/step-gate.js";
+import { countingRef } from "../hu/card-flow.js";
 import { syncStep } from "../hu/board-sync.js";
 import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
@@ -25,6 +26,7 @@ import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { isRename, lostLines } from "../test/same-behaviour.js";
 import { followMergedContract } from "../test/merged-contract.js";
+import { driftSection, followCopy, writeContractCopy } from "../test/contract-copy.js";
 import { requestedFiles } from "../hu/card-cycle-test-requests.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { gapSection, narrowGap, readGap } from "./export-gap.js";
@@ -67,7 +69,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   if (flags.cycle && flags.retry) retire.push(...requestedRetirements(projectDir, card.huId, retire, logger)); // a coder's request the tester decides may end in a deletion
   // HU-5985: a retry follows a pure rename of the contract's tests before the card's state is read; a dropped path is leaving it.
   if (flags.retry) followContractRenames(projectDir, card.huId, { leaving: drop, logger });
-  if (flags.retry) await followMergedContract(projectDir, card.huId, { base: flags.base, config, leaving: drop, logger }); // HU-6108
+  if (flags.retry) followCopy({ projectDir, cardId: card.huId, merged: await followMergedContract(projectDir, card.huId, { base: flags.base, config, leaving: drop, logger }) }); // HU-6108; HU-6158: the copy keeps the merged content
   // HU-5830 (ADR 0087): only a step legal from the card's state runs; a refusal names the next one.
   const gate = await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "test_retry" : "test", base: flags.base, config });
   if (!gate.legal) return refuse(logger, gate.reason);
@@ -105,7 +107,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     if (dispute?.against === "reviewer") return changed.length ? refuse(logger, `the tester's dispute of ${dispute.finding} came with file changes, and a dispute changes no file: ${changed.join(", ")}`, who) : { ok: true, dispute, ...who };
     const sameAi = ranBy === resolveRole(config, "coder").provider ? { same_ai: `${ranBy} is also the coder` } : {}; // HU-5945: allowed (a declared backup, or a single-agent panel), never silent
     if (sameAi.same_ai && config?.panel?.single_agent === true) logger.warn(`Single-agent panel: the tester ${ranBy} is also the coder; the contract is marked as the same AI.`);
-    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drop, retire, logger, deps: d }) : await firstRun({ projectDir, base, retire, logger, deps: d });
+    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drifted: prior.drifted, drop, retire, logger, deps: d, cardBase: { branch: flags.base, config } }) : await firstRun({ projectDir, base, retire, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error, who);
     recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
@@ -149,22 +151,34 @@ async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null
   const outside = drop.filter((p) => !insideProject(p)); // kj deletes the dropped files from its red-check copy too: never a path out of it
   if (outside.length) return { error: `--drop names paths outside the project: ${outside.join(", ")}` };
   const whole = drop.length > 0 && recorded.every((p) => drop.includes(p)); // HU-5986: dropping every file swaps the contract for the tests the tester writes instead
-  const drift = contractDrift(projectDir, { ...contract, files: contract.files.filter((f) => !drop.includes(f.path)) });
-  if (drift.length) return { error: `the tester's tests changed since kj test recorded them: ${drift.join(", ")}. Restore them, then run kj test --card ${cardId} --retry` };
+  const staying = contract.files.filter((f) => !drop.includes(f.path));
+  const refused = refusedDrift(contract, contractDrift(projectDir, { ...contract, files: staying }));
+  if (refused) return { error: refused };
+  const drifted = contractDrift(projectDir, { ...contract, files: staying, retired: [] }); // HU-6158: changed tests are a finding of their own, shown first
+  const changedText = drifted.length ? driftSection(projectDir, cardId, staying.filter((f) => drifted.includes(f.path))) : null;
   const replace = whole ? " Then write the new test files that replace them." : "";
   const instruction = drop.length ? `These files leave the contract of this card: delete ${drop.join(", ")}.${replace}` : null;
   const gap = gapSection(readGap(projectDir, cardId)); // HU-5953: exports no test names are findings of their own
-  const withExtra = (text) => [text, gap, instruction].filter(Boolean).join("\n\n");
-  if (taskFile || note) return { contract, findings: withExtra(taskFile ? fs.readFileSync(taskFile, "utf8") : note) }; // HU-5923: an explicit --task-file wins over Solomon's ruling
+  const withExtra = (text) => [changedText, text, gap, instruction].filter(Boolean).join("\n\n");
+  if (taskFile || note) return { contract, drifted, findings: withExtra(taskFile ? fs.readFileSync(taskFile, "utf8") : note) }; // HU-5923: an explicit --task-file wins over Solomon's ruling
   const review = await rejectedReview({ projectDir, files: [...recorded, ...(contract.retired ?? [])] }).catch((err) => ({ count: 0, error: err.message }));
-  if (review.count) return { contract, findings: withExtra(review.section) };
-  if (gap || (instruction && !whole)) return { contract, findings: withExtra(null) }; // the drop alone says enough only when some files stay
+  if (review.count) return { contract, drifted, findings: withExtra(review.section) };
+  if (changedText || gap || (instruction && !whole)) return { contract, drifted, findings: withExtra(null) }; // the drop alone says enough only when some files stay
   if (whole) return { error: "--drop names every file of the tester's contract and nothing says what to write instead: pass a --task-file with what the new tests must cover" };
   return { error: review.error ?? "the last rejected review has no findings on the tester's files: nothing to send back (or pass --task-file)" };
 }
-async function retryRun({ projectDir, base, changed, contract, drop = [], retire = [], logger, deps }) { // only test files change; the red check runs in place while the tree holds only the tester's files (HU-6024), else in a throwaway copy of the commit the tester started from, never in the coder's tree
+// HU-6158: a retired test back on disk, or a contract path outside the project, still refuses the retry
+function refusedDrift(contract, drift) {
+  const retired = new Set((contract.retired ?? []).map(String));
+  const back = drift.filter((p) => retired.has(p));
+  const outside = drift.filter((p) => !retired.has(p) && !insideProject(p));
+  if (back.length) return `tests the card retired are back on disk: ${back.join(", ")}. Delete them, then run kj test --card ${contract.card} --retry`;
+  return outside.length ? `the tester's contract names paths outside the project: ${outside.join(", ")}` : null;
+}
+async function retryRun({ projectDir, base, changed: byTester, contract, drifted = [], drop = [], retire = [], logger, deps, cardBase = {} }) { // only test files change; the red check runs in place while the tree holds only the tester's files (HU-6024), else in a throwaway copy of the commit the tester started from, never in the coder's tree; HU-6158: a drifted test's, see askRed
   const left = drop.filter((p) => fs.existsSync(join(projectDir, p)));
   if (left.length) return { error: `the tester did not delete the dropped files, nothing recorded: ${left.join(", ")}` };
+  const changed = [...new Set([...byTester, ...drifted])]; // HU-6158: a drifted test counts as changed, also when the tester leaves it as it is
   const retired = [...new Set([...(contract.retired ?? []), ...retire])].filter((p) => !fs.existsSync(join(projectDir, p))).toSorted(); // HU-6029: the declared tests the tester deleted, with the ones already recorded
   const paths = [...new Set(contract.files.map((f) => f.path)).union(new Set(changed))].filter((p) => !drop.includes(p) && !retired.includes(p)).toSorted();
   const touched = touchedError({ projectDir, paths, contract });
@@ -173,12 +187,34 @@ async function retryRun({ projectDir, base, changed, contract, drop = [], retire
   const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
   const testers = new Set([...paths, ...drop, ...retired]); // HU-6024: the contract's files, the ones the tester changed and the validated drops
   const inPlace = treeChanges(projectDir, base).every((c) => testers.has(c.path)); // the original is the commit plus them: the red is checked in place; any other change, a test helper or fixture too, is not in the commit and sends it to the copy
-  const { failing, onlyValues } = mustFail({ projectDir, base, paths, changed, leaving: [...drop, ...retire] });
+  const { failing, onlyValues } = mustFail({ projectDir, base, paths, changed, drifted, leaving: [...drop, ...retire] });
   if (!worked) return { error: "the tester changed no test, nothing recorded" };
   const run = onlyValues && !deps.allowGreen ? { ...deps, allowGreen: true, strictGreen: true } : deps; // HU-6127: a change that only renames values may record green, if every test of its files ran; an add-tests card's green stays as it is
-  const ran = await redAndUnchanged({ projectDir, base, paths, failing, drop: [...drop, ...retired], logger, deps: run, inHeadCopy: !inPlace });
+  const ran = await askRed({ projectDir, base, paths, failing, drifted, cardBase, drop: [...drop, ...retired], logger, deps: run, inHeadCopy: !inPlace });
   if (onlyValues && ran.red === "green") logger.info("Recorded without a red: the tests only change values.");
   return ran.green ? { error: `${ran.error} (${failing.join(", ")})${lostNote(projectDir, base, failing)}` } : { ...ran, retired }; // a retry names the files it asked red of
+}
+// HU-6158: a drifted test that stays is asked red in a copy of the commit where the card's branch left its base, the code without the card's:
+// with that code committed, the commit the tester started from holds it and a right test would be refused for passing. That run asks the
+// other failing files too, which must fail without the card's code as well, and they are still asked as today: the contract is recorded
+// only when both runs are red. When where the branch left its base is the commit the tester started from, one run, as before.
+async function askRed({ projectDir, base, failing, drifted, cardBase, ...run }) {
+  const { start = base, error } = failing.some((p) => drifted.includes(p)) ? cardStart({ projectDir, base, ...cardBase }) : {};
+  if (error) return { error };
+  const ask = (more) => redAndUnchanged({ ...run, projectDir, base, failing, ...more });
+  if (start === base) return ask();
+  const fromStart = await ask({ inHeadCopy: true, copyOf: start });
+  const others = failing.filter((p) => !drifted.includes(p));
+  if (fromStart.error || !others.length) return fromStart;
+  const asToday = await ask({ failing: others });
+  return asToday.error ? asToday : { ...asToday, red: mergedRed([fromStart.red, asToday.red]) };
+}
+// HU-6158: the merge base of the ref kj counts the card's commits from (countingRef) and the commit the tester started from
+function cardStart({ projectDir, base, branch, config }) {
+  const { ref, name } = gateBase({ projectDir, base: branch, config });
+  const from = ref ? countingRef(projectDir, ref) : null;
+  const found = from ? spawnSync("git", ["merge-base", from, base], { cwd: projectDir, encoding: "utf8" }) : null;
+  return found?.status === 0 ? { start: found.stdout.trim() } : { error: `cannot tell where the card's branch left ${name}, so kj cannot check the changed tests against the code without the card's` };
 }
 function committed(projectDir, base, p) { // the file as the commit has it, null when the commit lacks it
   const r = spawnSync("git", ["show", `${base}:./${p}`], { cwd: projectDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -196,11 +232,11 @@ function lostNote(projectDir, base, files) {
   const lost = files.flatMap((p) => lostIn(projectDir, base, p));
   return lost.length ? `; the change lost these lines: ${lost.join(" | ")}` : "";
 }
-function mustFail({ projectDir, base, paths, changed, leaving = [] }) { // HU-6041: a test the commit already has passes by design, so a retry asks red of the files the commit lacks, else of the ones the tester changed, else (a --drop alone) of all; HU-6127: leaving, the tests a --drop or a --retire takes out
+function mustFail({ projectDir, base, paths, changed, drifted = [], leaving = [] }) { // HU-6041: a test the commit already has passes by design, so a retry asks red of the files the commit lacks, else of the ones the tester changed, else (a --drop alone) of all; HU-6127: leaving, the tests a --drop or a --retire takes out
   const missing = paths.filter((p) => spawnSync("git", ["cat-file", "-e", `${base}:./${p}`], { cwd: projectDir }).status !== 0); // ./: git reads the path from projectDir, which may sit inside the repository, not from its root
-  if (missing.length) return { failing: missing };
+  if (missing.length) return { failing: paths.filter((p) => missing.includes(p) || drifted.includes(p)) }; // HU-6158: each drifted test that stays is asked red too, the commit's copy of it says nothing
   const touched = paths.filter((p) => changed.includes(p));
-  const real = touched.filter((p) => !renamedOnly(projectDir, base, p)); // HU-6127: red is asked of what is not a rename
+  const real = touched.filter((p) => drifted.includes(p) || !renamedOnly(projectDir, base, p)); // HU-6127: red is asked of what is not a rename; HU-6158: base already holds a drifted test's change, the wrong base to call it one
   if (touched.length && !real.length && !leaving.length) return { failing: touched, onlyValues: true }; // a retry that takes a test out is never only values
   if (real.length) return { failing: real };
   return { failing: touched.length ? touched : paths };
@@ -227,14 +263,14 @@ async function firstRun({ projectDir, base, retire = [], logger, deps }) { // th
   const ran = await redAndUnchanged({ projectDir, base, paths: written, logger, deps });
   return ran.error ? ran : { ...ran, retired: deleted.toSorted() };
 }
-async function redAndUnchanged({ projectDir, base, paths, failing = paths, drop = [], logger, deps, inHeadCopy = false }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing
+async function redAndUnchanged({ projectDir, base, paths, failing = paths, drop = [], logger, deps, inHeadCopy = false, copyOf = base }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing; HU-6158: copyOf, the commit the copy is made of
   const files = paths.map((path) => ({ path, sha256: sha256Of(join(projectDir, path)) })); // each file as it is on disk now, never an old hash
-  const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base, paths, failing, drop, logger, deps }) : checkRed({ projectDir, paths: failing, logger, deps })));
+  const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base: copyOf, paths, failing, drop, logger, deps }) : checkRed({ projectDir, paths: failing, logger, deps })));
   if (red.error) return red;
   const all = [...new Set([...(red.copyChanged ?? []), ...changed])].toSorted();
   return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files };
 }
-async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made), with only its files copied over, always removed
+async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made; HU-6158: or of where the card's branch left its base), with only its files copied over, always removed
   const [wt, git] = [fs.mkdtempSync(join(os.tmpdir(), "kj-red-head-")), (args) => spawnSync("git", args, { cwd: projectDir, encoding: "utf8" })];
   try {
     const added = git(["worktree", "add", "--detach", wt, base]);
@@ -328,10 +364,14 @@ async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) {
     if (red.error) return red;
     statuses.push(red.status);
   }
-  // HU-6014: unverified when a runner could not tell; green only when every runner's files pass (an add-tests card's tests:
-  // only it gets green); else verified: a runner saw a red, failing tests the card's code still owes, whatever passes beside them
-  if (statuses.includes("unverified")) return { status: "unverified" };
-  return { status: statuses.length > 0 && statuses.every((status) => status === "green") ? "green" : "verified" };
+  return { status: mergedRed(statuses) };
+}
+// HU-6014: unverified when a runner could not tell; green only when every runner's files pass (an add-tests card's tests:
+// only it gets green); else verified: a runner saw a red, failing tests the card's code still owes, whatever passes beside them.
+// HU-6158: a retry's two runs merge the same way.
+function mergedRed(statuses) {
+  if (statuses.includes("unverified")) return "unverified";
+  return statuses.length > 0 && statuses.every((status) => status === "green") ? "green" : "verified";
 }
 /** HU-5936: the card's recorded tests run as kj test proves them red, a passing run read file by file: { status: green | verified (some fail) | unverified } or { error }. */
 export const runRecordedTests = ({ projectDir, paths, logger }) => checkRed({ projectDir, paths, logger, deps: { ...DEFAULT_DEPS, allowGreen: true } });
@@ -428,6 +468,7 @@ const redNote = ({ red, card }) => ({ // HU-6014: an add-tests card's tests that
 function record({ projectDir, logger, manifest, backupOf }) {
   const file = contractFile(projectDir, manifest.card);
   fs.mkdirSync(dirname(file), { recursive: true });
+  writeContractCopy({ projectDir, cardId: manifest.card, paths: manifest.files.map((f) => f.path) }); // HU-6158: what a retry diffs against; before the contract, so a copy that fails records nothing
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
   const why = backupOf ? `, the backup of ${backupOf}, which hit its quota or rate limit` : "";
   logger.info(`Tests written by ${manifest.ranBy} (${manifest.tester.source}${why}): ${manifest.files.length} file(s), ${redNote(manifest)} (the coder may not change them).`);

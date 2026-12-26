@@ -42,13 +42,13 @@ const quote = (path) => `'${path.replaceAll("'", ESCAPED_QUOTE)}'`;
 const stageNote = (step, outside) => (step === "review" && outside.length ? { before: `git --literal-pathspecs add -- ${outside.map(quote).join(" ")}` } : {});
 
 /**
- * The retry kj test --retry accepts: on the tests as kj recorded them, so drifted ones are restored first and it takes a task
- * file; an unverified red takes the rejected review's findings on the tester's files or, with none, a task file saying why.
+ * The retry kj test --retry accepts: drifted tests take the plain retry, which shows the tester what changed (HU-6158); an
+ * unverified red takes the rejected review's findings on the tester's files or, with none, a task file saying why.
  */
 function testRetry(cardId, { drifted, findings }) {
   const retry = STEP_COMMANDS.test_retry(cardId);
   const withTask = (before) => ({ command: `${retry} --task-file <file>`, before });
-  if (drifted.length) return withTask(`restore the tester's tests as kj recorded them: ${drifted.join(", ")}`);
+  if (drifted.length) return { command: retry }; // HU-6158: nothing to restore first
   return findings > 0 ? { command: retry } : withTask("write in <file> why the red check could not be verified, for the tester");
 }
 
