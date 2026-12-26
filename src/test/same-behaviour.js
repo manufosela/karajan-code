@@ -1,5 +1,5 @@
 // HU-6127: decides from two versions of a test file whether the change only renames the content of literals.
-// A literal may change only when it is certain: it opens and closes on its line and its content holds no `{`, `$` or `\(`
+// A literal may change only when it is certain: it opens and closes on its line, names no property and its content holds no `{`, `$` or `\(`
 // (what the languages kj runs use to put code inside a string). Anything else is copied as it is.
 const IDENT = /[\p{ID_Start}_$][\p{ID_Continue}$\u200C\u200D]*/uy; // a digit inside a name is never a number
 const NUMBER = /\d[\d_]*(\.\d+)?([eE][+-]?\d+)?/y;
@@ -9,6 +9,8 @@ const EXTENDED_REGEX = /#+\//y; // Swift: `#/`, or more `#`, opens a regex that 
 const BEFORE_MEMBER = /[)\].?!"'`\p{ID_Continue}$\u200C\u200D]$/u; // a name, a call, a subscript, `?.`, `?[` or `![` (Swift, C#, Dart, TS), a string
 const BRACKET_DEPTH = new Map([["[", 1], ["]", -1]]);
 const RUBY = /\.rb$/i;
+const NAMES_PROPERTY = /\s*(?::|=>)/y; // a literal before `:` or `=>` names a property, it is code; a ternary's first branch is copied too, on the strict side
+const SWITCHES_OFF = new Set(["skip", "only", "todo", "fails", "skipif", "runif", "xit", "xdescribe", "fixme", "ignore", "disabled"]); // words that switch a test off or narrow the run, case aside
 
 function matchAt(re, text, i) {
   re.lastIndex = i;
@@ -36,7 +38,8 @@ function quoted(text, i) { // a string or template literal opened at i: its cont
   const end = closeOnLine(text, i);
   if (end < 0) return { end: text.length }; // it may go on below, code inside it too: the rest of the text is copied
   const value = text.slice(i + 1, end);
-  return CODE_MARK.test(value) ? { end: lineRest(text, i) } : { end: end + 1, literal: { kind: text[i], value } };
+  if (CODE_MARK.test(value)) return { end: lineRest(text, i) };
+  return matchAt(NAMES_PROPERTY, text, end + 1) ? { end: end + 1 } : { end: end + 1, literal: { kind: text[i], value } }; // HU-6127: a property name is copied as it is
 }
 function readsMember(text, i) { // HU-6127: a `[` after one of BEFORE_MEMBER, spaces aside, reads a member: a literal inside it names what is read, it is no value
   let j = i;
@@ -76,13 +79,14 @@ function scan(text) { // the code with each literal's content taken out (a liter
   }
   return { skeleton, values };
 }
-const emptied = (a, b) => a.value !== b.value && (a.value === "" || b.value === "");
+// a value emptied, filled from empty, or become, whole, a word of SWITCHES_OFF (HU-6127: a constant holding it may name a method later in the file)
+const refused = (a, b) => a.value !== b.value && (a.value === "" || b.value === "" || SWITCHES_OFF.has(b.value.toLowerCase()));
 const keyOf = (v) => `${v.kind}:${v.value}`;
 function mapsOneToOne(before, after) { // an old value becomes one new value everywhere, and two old values never become one
   const [forward, backward] = [new Map(), new Map()];
   return before.every((a, i) => {
     const [from, to] = [keyOf(a), keyOf(after[i])];
-    if (emptied(a, after[i]) || (forward.get(from) ?? to) !== to || (backward.get(to) ?? from) !== from) return false;
+    if (refused(a, after[i]) || (forward.get(from) ?? to) !== to || (backward.get(to) ?? from) !== from) return false;
     forward.set(from, to);
     backward.set(to, from);
     return true;

@@ -65,6 +65,21 @@ describe("isRename", () => {
     ["computed name built in parts", 'it["sk" + "ip"]', 'it["on" + "ly"]'],
     ["changed index", 'expect(calls[0]).toBe("MARKER_A");', 'expect(calls[1]).toBe("MARKER_A");'],
     ["Swift extended regex over several lines whose number changes", "#/\n123\n/#", "#/\n456\n/#"],
+    ["quoted option name", 'it("case", { "concurrent": true }, fn);', 'it("case", { "skip": true }, fn);'],
+    ["quoted option name with spaces before colon", 'it("case", { "concurrent" : true }, fn);', 'it("case", { "skip" : true }, fn);'],
+    ["quoted option name with single quotes", "it(\"case\", { 'concurrent': true }, fn);", "it(\"case\", { 'skip': true }, fn);"],
+    [
+      "quoted option name with single quotes and spaces before colon",
+      "it(\"case\", { 'concurrent' : true }, fn);",
+      "it(\"case\", { 'skip' : true }, fn);",
+    ],
+    ["PHP key", 'run(["one" => 1]);', 'run(["two" => 1]);'],
+    ['value becoming "skip"', 'const mode = "concurrent";', 'const mode = "skip";'],
+    ['value becoming "only"', 'const mode = "concurrent";', 'const mode = "only";'],
+    ['value becoming "todo"', 'const mode = "concurrent";', 'const mode = "todo";'],
+    ['value becoming "fails"', 'const mode = "concurrent";', 'const mode = "fails";'],
+    ['value becoming "skipIf"', 'const mode = "concurrent";', 'const mode = "skipIf";'],
+    ['value becoming "runIf"', 'const mode = "concurrent";', 'const mode = "runIf";'],
   ])("returns false for %s", (_label, oldText, newText) => {
     expect(isRename(oldText, newText)).toBe(false);
   });
@@ -103,6 +118,16 @@ describe("isRename", () => {
       "a string renamed on a line with an unchanged index",
       'expect(calls[0]).toBe("MARKER_OLD");',
       'expect(calls[0]).toBe("MARKER_NEW");',
+    ],
+    [
+      "the value of an unchanged quoted property",
+      'run({ "name": "MARKER_OLD" });',
+      'run({ "name": "MARKER_NEW" });',
+    ],
+    [
+      "a text that only contains one of those words",
+      'it("MARKER_OLD skips blanks", fn);',
+      'it("MARKER_NEW skips blanks", fn);',
     ],
   ])("returns true for %s", (_label, oldText, newText) => {
     expect(isRename(oldText, newText)).toBe(true);
