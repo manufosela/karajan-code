@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { isAbsolute, join, normalize } from "node:path";
+import { isAbsolute, join, normalize, relative } from "node:path";
 
 export const contractFile = (projectDir, cardId) => join(projectDir, ".karajan", "harness", "test-contract", `${cardId}.json`);
 /** A contract path kj can trust: a non-empty relative path that stays inside the project. */
@@ -81,6 +81,30 @@ const sha256Of = (file) => createHash("sha256").update(fs.readFileSync(file)).di
 // A rename target is a regular file: a tracked link or a submodule under a test directory never is one, so it is never read.
 const isRegularFile = (file) => fs.lstatSync(file).isFile();
 
+// HU-6134: whether a contract path holds a regular file at `sha256` whose real path lies inside the real project, so no link
+// on the way (the path's own or a directory's above it) takes the read outside. A path kj cannot resolve or read is no match.
+const holdsInsideProject = (projectDir, path, sha256) => {
+  try {
+    const file = join(projectDir, path);
+    const real = fs.realpathSync(file);
+    return insideProject(relative(fs.realpathSync(projectDir), real)) && isRegularFile(file) && sha256Of(real) === sha256;
+  } catch {
+    return false;
+  }
+};
+
+/** HU-6134: the contract's skeleton paths (kj code --skeleton) still holding a regular file at its recorded hash: no code yet.
+ * A directory or a symbolic link there, or a file whose real path leaves the project, is a changed entry, never read. */
+export function intactSkeleton(projectDir, contract) {
+  const skeleton = Array.isArray(contract.skeleton) ? contract.skeleton : [];
+  return skeleton.filter(({ path, sha256 }) => insideProject(path) && holdsInsideProject(projectDir, path, sha256)).map((f) => String(f.path));
+}
+
+/** The card's contract written over the one kj test recorded. */
+export function writeContract(projectDir, cardId, contract) {
+  fs.writeFileSync(contractFile(projectDir, cardId), `${JSON.stringify(contract, null, 2)}\n`);
+}
+
 // The one target of every drifted entry, none shared; null when any has none or several, or two share one.
 const uniqueTargets = (drifted, candidates) => {
   const targets = drifted.map(({ sha256 }) => candidates.filter((c) => c.sha256 === sha256));
@@ -107,7 +131,7 @@ export function followContractRenames(projectDir, cardId, { leaving = [], logger
   if (!targets) return [];
   const moved = new Map(drifted.map((f, i) => [f, targets[i]]));
   const files = contract.files.map((f) => (moved.has(f) ? { ...f, path: moved.get(f) } : f));
-  fs.writeFileSync(contractFile(projectDir, cardId), `${JSON.stringify({ ...contract, files }, null, 2)}\n`);
+  writeContract(projectDir, cardId, { ...contract, files });
   const followed = drifted.map((f, i) => ({ from: String(f.path), to: targets[i] }));
   for (const { from, to } of followed) logger.info(`The tester's contract follows a renamed test: ${from} -> ${to}`);
   return followed;

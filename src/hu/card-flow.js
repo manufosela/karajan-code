@@ -2,7 +2,7 @@
 // already records (the tester's contract, the verdict store, the review events and git), never stored apart.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { contractDrift, readContract, testFiles } from "../test/contract.js";
+import { contractDrift, intactSkeleton, readContract, testFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { diffHash, isSolomonApproval, loadVerdict } from "../review/verdict-store.js";
 import { SOLOMON_AFTER_REJECTIONS, branchOf, currentLoop } from "../review/correction-rounds.js";
@@ -14,7 +14,7 @@ export const CARD_STATES = Object.freeze([
   "settled_by_solomon", "approved", "committed", "pr_open", "merged",
 ]);
 
-export const CARD_STEPS = Object.freeze(["test", "test_retry", "code", "code_retry", "review", "solomon", "commit", "pr", "merge"]);
+export const CARD_STEPS = Object.freeze(["test", "test_retry", "skeleton", "code", "code_retry", "review", "solomon", "commit", "pr", "merge"]);
 
 const row = (next, legal = next ? [next] : []) => Object.freeze({ next, legal: Object.freeze(legal) });
 const OPEN_REJECTION = row("code_retry", ["code_retry", "test_retry", "solomon"]);
@@ -23,7 +23,8 @@ const OPEN_REJECTION = row("code_retry", ["code_retry", "test_retry", "solomon"]
 export const TRANSITIONS = Object.freeze({
   new: row("test"),
   // HU-5830: kj next proposes test_retry for a card with a tester contract (its red unverified or its tests drifted).
-  tests_written: row("test", ["test", "test_retry"]),
+  // HU-6134: the skeleton (declarations the tests use) makes an unverified red verifiable; step-gate.js keeps it to that red.
+  tests_written: row("test", ["test", "test_retry", "skeleton"]),
   red_checked: row("code"),
   // HU-5830: retries over the coder's tree (HU-5466) and a pair design review (HU-5521) keep their own preconditions.
   code_written: row("review", ["review", "code_retry", "test_retry"]),
@@ -81,12 +82,12 @@ function addTestsState({ contract, driftedFiles, codeChanged }) {
   return contract.red === "green" && !driftedFiles.length ? "code_written" : contractState(contract, driftedFiles);
 }
 
-function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], unreviewedFiles, verdict, rejections, commitsAhead, taskType }) {
+function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], skeletonPaths = [], unreviewedFiles, verdict, rejections, commitsAhead, taskType }) {
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
   if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
   if (rejections >= SOLOMON_AFTER_REJECTIONS) return "rejected_3";
   const tests = new Set([...(contract?.files ?? []).map((f) => f.path), ...(contract?.retired ?? [])]); // HU-6029: a retired test deleted is the tester's work
-  const renamed = new Set(renamedPaths);
+  const renamed = new Set([...renamedPaths, ...skeletonPaths]); // HU-6134: a recorded skeleton file at its hash is no code
   const isCode = (file) => !tests.has(file) && !renamed.has(file);
   // HU-6014: code the card's commits already made counts too, so a later test-only commit cannot skip the red it needs.
   const addTests = taskType === "add-tests" ? addTestsState({ contract, driftedFiles, codeChanged: (branchFiles ?? changedFiles).some(isCode) }) : null;
@@ -101,11 +102,11 @@ function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamed
  */
 export function deriveCardState({
   contract = null, driftedFiles = [], changedFiles = [], branchFiles = null, unreviewedFiles = [], verdict = null, rejections = 0,
-  commitsAhead = 0, pr = null, taskType = null, renamedPaths = [],
+  commitsAhead = 0, pr = null, taskType = null, renamedPaths = [], skeletonPaths = [],
 } = {}) {
   if (pr?.state === "merged") return "merged";
   if (changedFiles.length) {
-    return dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths, unreviewedFiles, verdict, rejections, commitsAhead, taskType });
+    return dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths, skeletonPaths, unreviewedFiles, verdict, rejections, commitsAhead, taskType });
   }
   if (pr?.state === "open") return "pr_open";
   if (commitsAhead > 0) return "committed";
@@ -200,6 +201,7 @@ export async function cardState({ projectDir, cardId, base = "main", pr = null }
     changedFiles,
     branchFiles: taskType === "add-tests" && commitsAhead > 0 ? branchPaths(projectDir, base) : changedFiles,
     renamedPaths,
+    skeletonPaths: contract ? intactSkeleton(projectDir, contract) : [],
     unreviewedFiles: unreviewedPaths(projectDir, contract, driftedFiles),
     verdict: await stagedVerdict(projectDir),
     rejections: loop.length,

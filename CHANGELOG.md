@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`kj code --card <id> --skeleton` makes a red verifiable when the tests use code not written yet**: when the tester's files do not build, `kj test` marks the red unverified as such and `kj next` names the step. The coder writes only the declarations those tests use, with zero-value bodies, and kj runs them again: when every one builds and fails on its assertions, the red is verified and the skeleton files are recorded; otherwise nothing is recorded and the tree goes back. A recorded skeleton file is not code until it changes (#6134).
 - **`kj pr --card <id>` opens the card's pull request, or brings the open one up to date**: it takes the fresh base, pushes with the project's identity once each commit passes the privacy scan on its own, has the pr-writer role write the title and body, publishes the verdicts, and answers and resolves the review threads fixed in an approved commit. It never merges (#5937).
 - **`kj code --retry --range <A..B>`** works from the rejection of a range already committed, and the fix goes in a commit on top. `kj pr` then reviews the rejected commit together with its fixes, and that approval counts for it (#5937).
 

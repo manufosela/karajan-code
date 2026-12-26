@@ -88,6 +88,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--range <range>", "With --retry: the committed range, A..B or A...B with both ends commits, whose recorded rejection the retry works from (kj pr names it when a commit it reviews again is rejected)")
     .option("--base <branch>", BASE_HELP)
     .option("--cycle", CYCLE_HELP)
+    .option("--skeleton", "With --card, on an unverified red: the coder writes only the declarations the tester's tests use, then kj checks their red again")
     .action(async (task, flags) => {
       if (flags.agent && flags.coder && flags.agent !== flags.coder) {
         console.error(`kj code: --agent ${flags.agent} and --coder ${flags.coder} name different agents — pick one`);

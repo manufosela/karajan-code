@@ -39,6 +39,7 @@ const EXPECTED_STATES = [
 const EXPECTED_STEPS = [
   "test",
   "test_retry",
+  "skeleton",
   "code",
   "code_retry",
   "review",
@@ -52,6 +53,7 @@ const LEGAL_TRANSITIONS = [
   ["new", "test", "test"],
   ["tests_written", "test", "test"],
   ["tests_written", "test_retry", "test"],
+  ["tests_written", "skeleton", "test"],
   ["red_checked", "code", "code"],
   ["code_written", "review", "review"],
   ["code_written", "code_retry", "review"],
