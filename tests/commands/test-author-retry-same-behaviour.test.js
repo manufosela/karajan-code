@@ -54,8 +54,12 @@ const run = (writes, note = "Rename MARKER_OLD to MARKER_NEW\n", flags = {}) => 
       const files = args.filter((arg) => arg.endsWith(".test.js"));
       observations.push({ cwd, source: read(SOURCE, cwd), files });
       const results = files.map((path) => {
-        const failed = read(path, cwd).includes("MARKER_FAIL");
-        return { name: join(cwd, path), status: failed ? "failed" : "passed", assertionResults: [{ status: failed ? "failed" : "passed", failureMessages: failed ? ["AssertionError: red"] : [] }] };
+        const text = read(path, cwd);
+        const failed = text.includes("MARKER_FAIL");
+        const off = [["MARKER_SKIP", "skipped"], ["MARKER_TODO", "todo"], ["MARKER_PENDING", "pending"]].find(([marker]) => text.includes(marker))?.[1];
+        const assertions = [{ status: failed ? "failed" : "passed", failureMessages: failed ? ["AssertionError: red"] : [] }];
+        if (off) assertions.push({ status: off, failureMessages: [] });
+        return { name: join(cwd, path), status: failed ? "failed" : "passed", assertionResults: assertions };
       });
       writeFileSync(args.find((arg) => arg.startsWith("--outputFile=")).slice(13), JSON.stringify({ testResults: results }));
       return { exitCode: results.some((result) => result.status === "failed") ? 1 : 0, output: "" };
@@ -144,5 +148,28 @@ it("refuses with already pass when a retry with --retire deletes a committed tes
   const before = read(CONTRACT);
   const { result } = await run([[SECOND, null], [FIRST, FIRST_BASE.replaceAll("MARKER_OLD", "MARKER_NEW")]], "Retire second and rename MARKER_OLD to MARKER_NEW\n", { retire: [SECOND] });
   expect(result).toMatchObject({ ok: false, error: expect.stringContaining("already pass") });
+  expect(read(CONTRACT)).toBe(before);
+});
+
+it("refuses a value rename when every test passes except one reported as skipped, keeping the contract", async () => {
+  const before = read(CONTRACT);
+  const skipped = FIRST_BASE.replaceAll("MARKER_OLD", "MARKER_SKIP");
+  const { result } = await run([[FIRST, skipped]], "Rename MARKER_OLD to MARKER_SKIP\n");
+  expect(result.ok).toBe(false);
+  expect(result.error).toMatch(/\bnot\b[\s\w]*\brun\b|\bno test ran\b/i);
+  expect(result.error).toContain(FIRST);
+  expect(read(CONTRACT)).toBe(before);
+});
+
+it.each([
+  ["todo", "MARKER_TODO"],
+  ["pending", "MARKER_PENDING"],
+])("refuses a value rename when every test passes except one reported as %s, keeping the contract", async (_status, marker) => {
+  const before = read(CONTRACT);
+  const switchedOff = FIRST_BASE.replaceAll("MARKER_OLD", marker);
+  const { result } = await run([[FIRST, switchedOff]], `Rename MARKER_OLD to ${marker}\n`);
+  expect(result.ok).toBe(false);
+  expect(result.error).toMatch(/\bnot\b[\s\w]*\brun\b|\bno test ran\b/i);
+  expect(result.error).toContain(FIRST);
   expect(read(CONTRACT)).toBe(before);
 });

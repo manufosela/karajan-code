@@ -233,6 +233,14 @@ describe("isRename", () => {
     ["Python subscript across newline after floor division", 'x = 10 // obj[\n"real"]', 'x = 10 // obj[\n"stub"]', "tests/test_a.py"],
     ["JS require opened after division and closed below", 'const x = 10 / require(\n"real");', 'const x = 10 / require(\n"stub");', "tests/a.test.js"],
     ["JS vi.mock with grouped division closed below", 'vi.mock(a / (b\n), "real");', 'vi.mock(a / (b\n), "stub");', "tests/a.test.js"],
+    ["Python pytest.mark.skipif", '@pytest.mark.skipif("False", reason="x")', '@pytest.mark.skipif("True", reason="x")', "tests/test_a.py"],
+    ["Python pytest.mark.xfail", '@pytest.mark.xfail("False")', '@pytest.mark.xfail("True")', "tests/test_a.py"],
+    ["Python exec", 'exec("real")', 'exec("stub")', "tests/test_a.py"],
+    ["Python eval", 'eval("real")', 'eval("stub")', "tests/test_a.py"],
+    ["JS eval", 'eval("real")', 'eval("stub")', "tests/a.test.js"],
+    ["JS new Function", 'new Function("real")', 'new Function("stub")', "tests/a.test.js"],
+    ["JS it.skipIf", 'it.skipIf("real")', 'it.skipIf("stub")', "tests/a.test.js"],
+    ["JS it.runIf", 'it.runIf("real")', 'it.runIf("stub")', "tests/a.test.js"],
   ])("returns false for %s", (_label, oldText, newText, path) => {
     expect(isRename(oldText, newText, path)).toBe(false);
   });

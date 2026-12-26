@@ -23,6 +23,7 @@ const CALLS_NAMING_CODE = new Set([
   "patch", "__import__", "importorskip", "getattr", "setattr", "hasattr", "delattr", "object", "multiple", "dict", "setenv", "delenv", "setitem", "delitem",
   "spyOn", "stubGlobal", "stubEnv", "resolve", "createMockFromModule", "genMockFromModule", "setMock", "createRequire", "replaceProperty",
   "defineProperty", "defineProperties", "get", "set", "has", "deleteProperty", "method",
+  "eval", "exec", "compile", "Function", "skipif", "skipIf", "runIf", "xfail", // HU-6127: they run a string as code, or take it as the condition that skips a test or expects it to fail
 ]);
 const BLANK = /\s/;
 const RELATIVE_PATH = /^\.\.?\//; // `./` or `../`: the value reads another file
