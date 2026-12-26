@@ -1,9 +1,12 @@
 /**
  * KJC-TSK-1552 (ADR 0054, slice 4a; decided by the maintainer on 2026-11-12): while an agent works
- * on a HU in progress, the board posts a status on the HU's issue through kj link (its privacy
+ * on a HU in progress, the board tells its status on the HU's issue through kj link (its privacy
  * scan and rules apply), at most once an hour, and a stopped status once when the lane stops.
- * Only HUs of the shared board (HU-<issue>) are posted. What went out is kept in the main
- * checkout's .karajan/link-status.json. Set KJ_LINK_STATUS=off to post nothing.
+ * HU-6148: the board keeps ONE comment per card and edits it (`kj link send --edit <id>`), it does
+ * not post a new one every hour; a comment that is gone is replaced by one new comment, kept from then on.
+ * Only HUs of the shared board (HU-<issue>) are posted. What went out, with the id of each card's comment
+ * (kept 90 days after it stops), is in the main checkout's .karajan/link-status.json.
+ * Set KJ_LINK_STATUS=off to post nothing.
  */
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -27,6 +30,7 @@ const readTeam = (dir) => {
 export const STATUS_EVERY_MS = 60 * 60 * 1000;
 const BEAT_EVERY_MS = 5 * 60 * 1000;
 const FORGET_STOPPED_MS = 24 * 60 * 60 * 1000;
+const KEEP_ID_MS = 90 * 24 * 60 * 60 * 1000;
 const SEND_TIMEOUT_MS = 60 * 1000;
 const RECORD = ['.karajan', 'link-status.json'];
 const SHARED_HU = /^HU-(\d+)$/;
@@ -54,12 +58,35 @@ export function statusPosts(lanes, cards, last, now) {
 
 const readRecord = (dir) => { try { return JSON.parse(readFileSync(join(dir, ...RECORD), 'utf8')) ?? {}; } catch { return {}; } };
 
-/** The one-line conclusion each status carries: the HU and whether an agent works on it. */
-const textOf = ({ id, state }) => (state === 'working' ? `${id}: ${WORKING_TEXT}` : `${id}: no agent is working on it now`);
+/** UTC to the minute: `2026-11-12 10:00 UTC`. */
+const minuteOf = (at) => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+/**
+ * The one-line conclusion each status carries: the HU, whether an agent works on it, and the time.
+ * HU-6148: the time is there because GitHub does not move `updated_at` when an edit leaves the body
+ * the same, and the teammates' boards read the status by that date: a new text every hour moves it.
+ */
+const textOf = ({ id, state, at }) => (state === 'working' ? `${id}: ${WORKING_TEXT} (${minuteOf(at)})` : `${id}: no agent is working on it now (${minuteOf(at)})`);
 
 const sendStatus = (cwd, p) => promisify(execFile)(process.execPath,
-  [KJ_CLI, 'link', 'send', `issue:${p.issue}`, '--type', 'status', '--to', 'all', '--context', p.id, '--text', textOf(p)],
+  [KJ_CLI, 'link', 'send', `issue:${p.issue}`, '--type', 'status', '--to', 'all', '--context', p.id, '--text', textOf(p), ...(p.commentId ? ['--edit', p.commentId] : [])],
   { cwd, timeout: SEND_TIMEOUT_MS });
+
+/** HU-6148: the id of the comment, read from the `posted message <id>` or `edited message <id>` line kj link send prints. */
+const commentIdOf = (sent) => /^(?:posted|edited) message (\d+)$/m.exec(String(sent?.stdout ?? ''))?.[1];
+
+/** A stopped card keeps its comment id for 90 days, a card with no id is forgotten after 24 hours. */
+const keepsEntry = (s, now) => s.state === 'working' || now - s.at < FORGET_STOPPED_MS || (Boolean(s.commentId) && now - s.at < KEEP_ID_MS);
+
+/** Sends one post; its id is the one read now, or the one it had when the line cannot be read (logged). */
+async function sendOne(dir, p, last, at, { send, log }) {
+  const commentId = last[p.id]?.commentId;
+  const sent = await send(dir, { ...p, at, ...(commentId ? { commentId } : {}) });
+  const read = commentIdOf(sent);
+  if (!read && sent !== undefined) log.warn(`[link-status] ${dir}: ${p.id}: could not read the comment id from what kj link send printed`);
+  const id = read ?? commentId;
+  return { state: p.state, at, ...(id ? { commentId: id } : {}) };
+}
 
 /** Posts what is due for the project at `dir`; a post that fails is logged and tried again later. */
 export async function beatStatus(dir, { lanesOf = laneStates, send = sendStatus, now = Date.now, log = console } = {}) {
@@ -70,11 +97,10 @@ export async function beatStatus(dir, { lanesOf = laneStates, send = sendStatus,
   const last = readRecord(dir);
   const at = now();
   const { posts } = statusPosts(lanes, cards, last, at);
-  const record = Object.fromEntries(Object.entries(last).filter(([, s]) => s.state === 'working' || at - s.at < FORGET_STOPPED_MS));
+  const record = Object.fromEntries(Object.entries(last).filter(([, s]) => keepsEntry(s, at)));
   for (const p of posts) {
     try {
-      await send(dir, p);
-      record[p.id] = { state: p.state, at };
+      record[p.id] = await sendOne(dir, p, last, at, { send, log });
     } catch (err) {
       log.warn(`[link-status] ${dir}: ${p.id}: ${err.message}`);
     }

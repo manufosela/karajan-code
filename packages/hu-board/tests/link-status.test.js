@@ -4,9 +4,29 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { promisify } from 'node:util';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+let execHandler = null;
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal();
+  const wrapped = (...args) => {
+    if (!execHandler) return actual.execFile(...args);
+    const cb = typeof args.at(-1) === 'function' ? args.at(-1) : null;
+    const [file, argv, opts] = args;
+    Promise.resolve().then(() => execHandler(file, argv, opts)).then(
+      (res) => cb?.(null, res.stdout ?? '', res.stderr ?? ''),
+      (err) => cb?.(err),
+    );
+  };
+  wrapped[promisify.custom] = (file, argv, opts) => (
+    execHandler ? execHandler(file, argv, opts) : promisify(actual.execFile)(file, argv, opts)
+  );
+  return { ...actual, execFile: wrapped };
+});
 
 import { STATUS_EVERY_MS, beatStatus, statusPosts } from '../src/link-status.js';
+import { newestStatus } from '../src/team-status.js';
 
 const HOUR = STATUS_EVERY_MS;
 const lanes = [
@@ -43,7 +63,10 @@ describe('statusPosts', () => {
 describe('beatStatus', () => {
   let dir;
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'link-status-')); });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => {
+    execHandler = null;
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   it('sends each post through kj link and records only the ones that went out', async () => {
     const sent = [];
@@ -116,5 +139,151 @@ describe('beatStatus', () => {
     const sent = [];
     await beatStatus(dir, { send: async (cwd, p) => { sent.push([cwd, p.issue, p.state]); }, now: () => tNow });
     expect(sent).toEqual([]);
+  });
+
+  const flagOf = (argv, name) => {
+    const i = argv.indexOf(name);
+    if (i >= 0) return argv[i + 1];
+    const eq = argv.find((a) => a.startsWith(`${name}=`));
+    return eq ? eq.slice(name.length + 1) : undefined;
+  };
+  const workingLane = (id = 'HU-10') => () => [{ lane: 'a', working: [{ role: 'host' }], cards: [{ id, status: 'running', lane: 'a' }] }];
+  const quietLane = (id = 'HU-10') => () => [{ lane: 'a', working: [], cards: [{ id, status: 'running', lane: 'a' }] }];
+  const twoLanes = () => [
+    { lane: 'a', working: [{ role: 'host' }], cards: [{ id: 'HU-10', status: 'running', lane: 'a' }] },
+    { lane: 'b', working: [{ role: 'host' }], cards: [{ id: 'HU-20', status: 'running', lane: 'b' }] },
+  ];
+
+  it('posts on the first status, then edits the same comment an hour later, on stop, and on a new start (HU-6148)', async () => {
+    const calls = [];
+    execHandler = async (_file, argv) => {
+      calls.push(argv);
+      const edit = flagOf(argv, '--edit');
+      return { stdout: edit ? `edited message ${edit}\n` : 'posted message 101\n', stderr: '' };
+    };
+    const t0 = Date.parse('2026-11-12T10:00:00Z');
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 });
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 + HOUR });
+    await beatStatus(dir, { lanesOf: quietLane(), now: () => t0 + HOUR + 5 * 60_000 });
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 + 2 * HOUR });
+
+    expect(calls).toHaveLength(4);
+    expect(flagOf(calls[0], '--edit')).toBeUndefined();
+    expect(flagOf(calls[1], '--edit')).toBe('101');
+    expect(flagOf(calls[2], '--edit')).toBe('101');
+    expect(flagOf(calls[3], '--edit')).toBe('101');
+    expect(newestStatus([{ kind: 'message', type: 'status', context: 'HU-10', author: 'jorge', conclusion: flagOf(calls[2], '--text'), updatedAt: '2026-11-12T11:05:00Z' }], 'HU-10', 'jorge')).toEqual({ state: 'stopped', at: '2026-11-12T11:05:00Z' });
+    expect(newestStatus([{ kind: 'message', type: 'status', context: 'HU-10', author: 'jorge', conclusion: flagOf(calls[3], '--text'), updatedAt: '2026-11-12T12:00:00Z' }], 'HU-10', 'jorge')).toEqual({ state: 'working', at: '2026-11-12T12:00:00Z' });
+  });
+
+  it('keeps the comment id across a stopped status past 24 hours even when another card rewrites the record (HU-6148)', async () => {
+    const calls = [];
+    let nextId = 101;
+    execHandler = async (_file, argv) => {
+      calls.push(argv);
+      const edit = flagOf(argv, '--edit');
+      return { stdout: edit ? `edited message ${edit}\n` : `posted message ${nextId++}\n`, stderr: '' };
+    };
+    const t0 = Date.parse('2026-11-12T10:00:00Z');
+    await beatStatus(dir, { lanesOf: workingLane('HU-10'), now: () => t0 });
+    await beatStatus(dir, { lanesOf: quietLane('HU-10'), now: () => t0 + 60_000 });
+    await beatStatus(dir, { lanesOf: () => twoLanes().filter((l) => l.lane === 'b'), now: () => t0 + 25 * HOUR });
+    await beatStatus(dir, { lanesOf: twoLanes, now: () => t0 + 26 * HOUR });
+
+    const hu10Calls = calls.filter((c) => flagOf(c, '--context') === 'HU-10');
+    expect(hu10Calls).toHaveLength(3);
+    expect(flagOf(hu10Calls[0], '--edit')).toBeUndefined();
+    expect(flagOf(hu10Calls[1], '--edit')).toBe('101');
+    expect(flagOf(hu10Calls[2], '--edit')).toBe('101');
+  });
+
+  it('posts and saves the id when an older record entry has no comment id (HU-6148)', async () => {
+    const t0 = Date.parse('2026-11-12T10:00:00Z');
+    mkdirSync(join(dir, '.karajan'), { recursive: true });
+    writeFileSync(join(dir, '.karajan', 'link-status.json'), JSON.stringify({ 'HU-10': { state: 'working', at: t0 } }));
+    const calls = [];
+    execHandler = async (_file, argv) => {
+      calls.push(argv);
+      const edit = flagOf(argv, '--edit');
+      return { stdout: edit ? `edited message ${edit}\n` : 'posted message 303\n', stderr: '' };
+    };
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 + HOUR });
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 + 2 * HOUR });
+
+    expect(calls).toHaveLength(2);
+    expect(flagOf(calls[0], '--edit')).toBeUndefined();
+    expect(flagOf(calls[1], '--edit')).toBe('303');
+  });
+
+  it('gives two different texts for two hours in a row, and newestStatus reads both as working (HU-6148)', async () => {
+    const calls = [];
+    execHandler = async (_file, argv) => {
+      calls.push(argv);
+      const edit = flagOf(argv, '--edit');
+      return { stdout: edit ? `edited message ${edit}\n` : 'posted message 101\n', stderr: '' };
+    };
+    const t1 = Date.parse('2026-11-12T10:00:00Z');
+    const t2 = Date.parse('2026-11-12T11:00:00Z');
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t1 });
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t2 });
+
+    const text1 = flagOf(calls[0], '--text');
+    const text2 = flagOf(calls[1], '--text');
+    expect(text1).not.toBe(text2);
+    expect(newestStatus([{ kind: 'message', type: 'status', context: 'HU-10', author: 'jorge', conclusion: text1, updatedAt: '2026-11-12T10:00:00Z' }], 'HU-10', 'jorge')).toEqual({ state: 'working', at: '2026-11-12T10:00:00Z' });
+    expect(newestStatus([{ kind: 'message', type: 'status', context: 'HU-10', author: 'jorge', conclusion: text2, updatedAt: '2026-11-12T11:00:00Z' }], 'HU-10', 'jorge')).toEqual({ state: 'working', at: '2026-11-12T11:00:00Z' });
+  });
+
+  it('keeps the new id after a deleted comment falls back to posting one new comment (HU-6148)', async () => {
+    const calls = [];
+    execHandler = async (_file, argv) => {
+      calls.push(argv);
+      const edit = flagOf(argv, '--edit');
+      if (!edit) return { stdout: 'posted message 101\n', stderr: '' };
+      if (edit === '101') return { stdout: 'posted message 202\n', stderr: '' };
+      return { stdout: `edited message ${edit}\n`, stderr: '' };
+    };
+    const t0 = Date.parse('2026-11-12T10:00:00Z');
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 });
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 + HOUR });
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 + 2 * HOUR });
+
+    expect(calls).toHaveLength(3);
+    expect(flagOf(calls[0], '--edit')).toBeUndefined();
+    expect(flagOf(calls[1], '--edit')).toBe('101');
+    expect(flagOf(calls[2], '--edit')).toBe('202');
+  });
+
+  it('logs a failed or refused edit, records nothing, posts no new comment, and retries on the next beat (HU-6148)', async () => {
+    const calls = [];
+    let shouldFail = false;
+    execHandler = async (_file, argv) => {
+      calls.push(argv);
+      if (shouldFail) throw new Error('refused (privacy_block): blocked');
+      const edit = flagOf(argv, '--edit');
+      return { stdout: edit ? `edited message ${edit}\n` : 'posted message 101\n', stderr: '' };
+    };
+    const warned = [];
+    const log = { warn: (m) => warned.push(m) };
+    const t0 = Date.parse('2026-11-12T10:00:00Z');
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0, log });
+    const before = JSON.parse(readFileSync(join(dir, '.karajan', 'link-status.json'), 'utf8'));
+
+    shouldFail = true;
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 + HOUR, log });
+    const afterFail = JSON.parse(readFileSync(join(dir, '.karajan', 'link-status.json'), 'utf8'));
+
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain('HU-10');
+    expect(afterFail).toEqual(before);
+
+    shouldFail = false;
+    await beatStatus(dir, { lanesOf: workingLane(), now: () => t0 + HOUR + 5 * 60_000, log });
+    const afterRetry = JSON.parse(readFileSync(join(dir, '.karajan', 'link-status.json'), 'utf8'));
+
+    expect(calls).toHaveLength(3);
+    expect(flagOf(calls[1], '--edit')).toBe('101');
+    expect(flagOf(calls[2], '--edit')).toBe('101');
+    expect(afterRetry['HU-10'].at).toBe(t0 + HOUR + 5 * 60_000);
   });
 });

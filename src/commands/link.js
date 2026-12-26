@@ -59,13 +59,25 @@ async function ceremonyAdapter({ makeAdapter, projectDir, flags, log }) {
   return adapter;
 }
 
+// HU-6148: an empty or non-digit --edit is refused before any call; it never turns into a new post.
+const parseEditId = (edit) => {
+  if (edit === undefined) return undefined;
+  if (!/^\d{1,19}$/.test(String(edit))) throw new Error(`--edit needs the digits of a message id, got ${JSON.stringify(edit)}`);
+  return String(edit);
+};
+
 async function send({ projectDir, flags, log, makeAdapter }) {
   const { key, thread } = parseThread(flags.thread);
-  const block = { v: 1, type: flags.type, id: PENDING_ID, reply_to: flags.replyTo ?? null, context: flags.context ?? `${key.kind}-${key.number}`, to: flags.to, speaker: "agent" };
-  const { text, warnings } = prepareToPost({ conclusion: flags.text, block });
+  const editId = parseEditId(flags.edit);
+  const blockOf = (id) => ({ v: 1, type: flags.type, id, reply_to: flags.replyTo ?? null, context: flags.context ?? `${key.kind}-${key.number}`, to: flags.to, speaker: "agent" });
+  // HU-6148: an edit already knows the id of its comment; a new post gets its real one from GitHub.
+  const { text, warnings } = prepareToPost({ conclusion: flags.text, block: blockOf(editId ?? PENDING_ID) });
   const adapter = await adapterOf(makeAdapter, projectDir);
   for (const w of warnings) log(`warning: ${w.type} on line ${w.line}`);
-  const { id } = await adapter.publish(thread, { body: text });
+  const edited = editId === undefined ? null : await adapter.update(thread, editId, { body: text });
+  if (edited) return log(`edited message ${edited.id}`);
+  const body = editId === undefined ? text : prepareToPost({ conclusion: flags.text, block: blockOf(PENDING_ID) }).text;
+  const { id } = await adapter.publish(thread, { body });
   log(`posted message ${id}`);
 }
 
