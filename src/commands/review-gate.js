@@ -56,6 +56,7 @@ import { isPersonalMode } from "../harden/personal-mode.js";
 import { baseBranchFrom } from "../config/base-branch.js";
 import { findBoardHu } from "../hu/board-lookup.js";
 import { tierOfHu } from "../hu/hu-tier.js";
+import { coderRuns } from "../hu/coder-runs.js";
 import { reviewerModelForTier } from "../utils/model-selector.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { contractMark, proposeOutsideFindings, reviewContractNote } from "../review/notebook-review.js";
@@ -1302,7 +1303,8 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const merge = scope ? mergeBinding(scope.parents) : null;
   const threads = flags.staged && !flags.range && card.huId ? await threadsShown(projectDir, card.huId) : []; // HU-5937: shown in every review while unsettled
   const shownThreads = threads.map((thread) => thread.id);
-  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads });
+  const coders = coderRuns(projectDir, card.huId); // HU-6104: what kj code ran the card's coder on; a record kj cannot read stops the review
+  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, coders });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

@@ -8,6 +8,7 @@
 import { createAgent } from "../agents/index.js";
 import { effectiveFamily } from "../config/role-resolver.js";
 import { applyVerification, buildVerifierPrompt } from "./finding-verifier.js";
+import { withoutLegacyPin } from "./reviewer-backups.js";
 
 /** HU-6104: the family of the model that runs, the rule kj review applies to cross review; null when unknown. */
 export const familyOf = effectiveFamily;
@@ -38,7 +39,9 @@ export function assertCrossFamily({ reviewer, reviewerModel = null, verifier, ve
 
 /** The findings after the verifier, and the verification block. */
 export async function verifyFindings({ findings, diff, verifier, model = null, config, logger, createAgentFn = createAgent }) {
-  const cfg = { ...config, roles: { ...config?.roles, reviewer: { provider: verifier, model } } };
+  // HU-6104: the verifier runs its own model or its default, as assertCrossFamily judged it; never the declared reviewer's
+  // legacy pin, which agy (models of several families) would take, running the reviewer's family behind the check.
+  const cfg = withoutLegacyPin({ ...config, roles: { ...config?.roles, reviewer: { provider: verifier, model } } });
   let res;
   try {
     res = await createAgentFn(verifier, cfg, logger).reviewTask({ prompt: buildVerifierPrompt(findings, diff), role: "reviewer" });

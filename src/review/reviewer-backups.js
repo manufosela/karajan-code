@@ -35,26 +35,31 @@ const backupConfig = (config, provider, model) => withoutLegacyPin(withRoleModel
 // HU-6104: two families, both known and different: agy on Gemini and agy on Claude are two AIs on one CLI.
 const twoFamilies = (family, other) => Boolean(family && other && family !== other);
 
-export const authorOf = (provider, { hostAgent, coder, model = null, coderModel = null }) => {
+// HU-6104: who wrote the work as the panel coder, each with its family: every agent and model kj code ran the card's
+// coder on (`coders`), else the declared coder and its model.
+const codersOf = ({ coder, coderModel, coders }) =>
+  (coders ?? [{ provider: coder, model: coderModel }]).map(({ provider, model }) => ({ provider, family: effectiveFamily(provider, model) }));
+
+export const authorOf = (provider, { hostAgent, coder, model = null, coderModel = null, coders = null }) => {
   if (provider === hostAgent) return "host";
   // HU-6104: the coder's CLI is its AI unless the models both run prove two families, and another CLI running a model
   // of an author's family is no other AI. The host is told by its CLI's family: kj never sees the model it runs.
   const family = effectiveFamily(provider, model);
-  const coderFamily = effectiveFamily(coder, coderModel);
-  if (provider === coder && !twoFamilies(family, coderFamily)) return "panel coder";
+  const authors = codersOf({ coder, coderModel, coders });
+  if (authors.some((c) => c.provider === provider && !twoFamilies(family, c.family))) return "panel coder";
   if (!family) return null;
   if (family === effectiveFamily(hostAgent)) return `${family} family of the host`;
-  return family === coderFamily ? `${family} family of the panel coder` : null;
+  return authors.some((c) => c.family === family) ? `${family} family of the panel coder` : null;
 };
 
 /**
  * HU-6104: the agent of the review whose family nobody knows (the reviewer, the host or the panel coder), or null.
  * Its review is no proof of another AI, so kj says the family is unknown instead of calling it cross-AI.
  */
-export const unknownFamilyOf = (provider, { hostAgent, coder, model = null, coderModel = null }) => {
+export const unknownFamilyOf = (provider, { hostAgent, coder, model = null, coderModel = null, coders = null }) => {
   if (!effectiveFamily(provider, model)) return provider;
   if (hostAgent && !effectiveFamily(hostAgent)) return hostAgent;
-  return coder && !effectiveFamily(coder, coderModel) ? coder : null;
+  return codersOf({ coder, coderModel, coders }).find((c) => c.provider && !c.family)?.provider ?? null;
 };
 
 /** HU-5945: the mark a verdict carries when the AI that gave it also wrote the work under review. */
@@ -64,13 +69,13 @@ export const sameAiMark = (provider, author) => (author ? `${provider} is also t
  * The configured backups in order, at most MAX_CHAIN_LINKS links; none with auto_fallback off. A backup that is the host
  * or the panel coder still reviews (ADR 0090): it is said, and carries `sameAi` so its verdict is marked as bias.
  */
-export function* reviewerBackups(config, { hostAgent, coder, coderModel = null, logger }) {
+export function* reviewerBackups(config, { hostAgent, coder, coderModel = null, coders = null, logger }) {
   if (!autoFallbackOn(config)) return;
   // HU-6104: a backup is judged by what it runs, as resolveRole reads its config: a model its provider cannot take is
   // dropped ("sonnet" on agy runs agy's default Gemini model), so the declared name never decides its family.
   const biasOf = (provider, model) => {
     const runs = resolveRole(backupConfig(config, provider, model), "reviewer");
-    return authorOf(runs.provider, { hostAgent, coder, coderModel, model: runs.model });
+    return authorOf(runs.provider, { hostAgent, coder, coderModel, coders, model: runs.model });
   };
   const { ordered, overflow } = orderedChain(config?.roles?.reviewer?.fallback, biasOf);
   for (const { link, bias: author } of ordered) { // the independent backups first; a repeated AI only once they are spent
@@ -104,9 +109,9 @@ async function walkBackups({ answer, from, backups, attempt, logger }) {
  * over to the backups after its place (a follow-up goes on down the chain from the one that answered); a
  * candidate, which has no place, to none, as every backup is spent by then.
  */
-export function reviewerChain(config, { reviewer, hostAgent, coder, coderModel = null, logger, declaredSameAi = null }) {
+export function reviewerChain(config, { reviewer, hostAgent, coder, coderModel = null, coders = null, logger, declaredSameAi = null }) {
   let links;
-  const linksOf = () => (links ??= [...reviewerBackups(config, { hostAgent, coder, coderModel, logger })]
+  const linksOf = () => (links ??= [...reviewerBackups(config, { hostAgent, coder, coderModel, coders, logger })]
     .map((link, i) => ({ ...link, at: i + 1, config: backupConfig(config, link.provider, link.model) })));
   function* after(link) {
     if (Number.isInteger(link.at)) yield* linksOf().slice(link.at);

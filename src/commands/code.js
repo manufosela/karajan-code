@@ -10,6 +10,7 @@ import { assertStep } from "../hu/step-gate.js";
 import { composeTask, ragQueryText, resolveMailContext, resolveRagContext } from "../prompts/session-context.js";
 import { resolveRole } from "../config.js";
 import { routedCoderConfig } from "../hu/coder-routing.js";
+import { recordedCoderChain } from "../hu/coder-runs.js";
 import { retryBrief } from "../review/retry-brief.js";
 import { pinnedRetryRange } from "../review/retry-findings.js";
 import { solomonDue } from "../review/correction-rounds.js";
@@ -117,15 +118,19 @@ async function runCode({ task, config, logger, flags }) {
     // HU-5768: what the tree had already lost before the coder ran is not the coder's.
     const baseline = weakenedBaseline(projectDir, contract);
     const filesBefore = contract ? new Set(workingTreeFiles(projectDir)) : null; // HU-5949
+    // HU-6104: kj review judges its reviewer against each agent and model the card's coder ran on: a backup, a failed run too.
+    const chain = recordedCoderChain({ projectDir, cardId: card && !card.external ? card.huId : null, logger,
+      agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: routed.route?.model ?? coderRole.model },
+      fallback: buildRoleFallbackChain({ config, role: "coder", logger }) });
     try {
       run = await guard.watch(() => withBrainRecovery({
-        agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: routed.route?.model ?? coderRole.model },
+        agent: chain.agent,
         taskArgs: { prompt, onOutput: progress.onOutput, role: "coder", measureLines: coderLinesMeasure(projectDir, logger), ...(card ? { env: { KJ_POLICY_ROLE: "coder", KJ_CARD: card.huId } } : {}) }, // HU-6091: the branch may carry the id of another tracker, so the stop gate is told the card
         role: "coder",
         provider: coderRole.provider,
         logger,
         policy: ONE_SHOT_POLICY,
-        fallback: buildRoleFallbackChain({ config, role: "coder", logger }),
+        fallback: chain.fallback,
       }));
       progress.finish(run.result?.ok && !run.violation ? "done" : "failed");
     } catch (err) { progress.finish("failed"); throw err; }

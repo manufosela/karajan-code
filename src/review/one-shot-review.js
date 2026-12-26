@@ -36,9 +36,11 @@ import { batchDiff, MAX_REVIEW_BATCHES } from "./diff-batches.js";
 const CROSS_ORDER = ["codex", "claude", "agy", "opencode", "aider"];
 
 // HU-4990: whose work is under review: the host's and the panel coder's (kj code), with the model the coder runs.
-const panelOf = (config, hostAgent) => {
+// HU-6104: `coders`, the agents and models kj code ran the card's coder on, each one read as its agent runs it.
+const panelOf = (config, hostAgent, coders = null) => {
   const { provider: coder, model: coderModel } = resolveRole(config, "coder");
-  return { hostAgent, coder, coderModel };
+  const ran = coders?.length ? coders.map((run) => resolveRole({ roles: { coder: run } }, "coder")) : null;
+  return { hostAgent, coder, coderModel, coders: ran };
 };
 
 /** HU-6104: the declared reviewer and the author it repeats (with its model pin), or null when it repeats none. */
@@ -51,8 +53,8 @@ const declaredAuthor = (config, panel) => {
  * Pick a reviewer that is NOT the host agent nor the panel coder, nor runs a model of their family.
  * @returns {Promise<string|null>} provider name, or null if none exists.
  */
-export async function pickCrossReviewer({ config, hostAgent, logger, detectAgents = detectAvailableAgents }) {
-  const panel = panelOf(config, hostAgent);
+export async function pickCrossReviewer({ config, hostAgent, logger, detectAgents = detectAvailableAgents, coders = null }) {
+  const panel = panelOf(config, hostAgent, coders);
   const { configured, author } = declaredAuthor(config, panel);
   if (configured && !author) return configured;
   // HU-5945 (ADR 0090): one agent for every role is allowed; the verdict is marked, not substituted.
@@ -103,10 +105,9 @@ const onlyUnanchored = (split) => split.blocking.length === 0 && split.unanchore
 // the panel coder: no agent reviews its own work. HU-4837: asked again from a
 // fallback, the declared reviewer is already known out of quota, so it is skipped too.
 // HU-5674: nor is a configured backup (`tried`): each one is out of quota by the time the candidates are asked.
-async function quotaFailover({ reviewer, declared = reviewer, tried = [], hostAgent, config, logger, candidateStatusFn, attempt }) {
+async function quotaFailover({ reviewer, declared = reviewer, tried = [], panel, config, logger, candidateStatusFn, attempt }) {
   const statuses = await candidateStatusFn();
   // A candidate runs on its own default model (withoutModelPin), so it is judged by that one's family.
-  const panel = panelOf(config, hostAgent);
   const authors = statuses.map((s) => s.name).filter((name) => authorOf(name, panel));
   const fallback = pickQuotaFallback(statuses, { exclude: [reviewer, declared, ...tried, ...authors].filter(Boolean) });
   if (!fallback) {
@@ -165,13 +166,15 @@ export async function runOneShotReview({
   range = null,
   // HU-5937: the ids of the PR's review threads the prompt showed; only those count in an approval's solvedThreads.
   shownThreads = [],
+  // HU-6104: the agents and models kj code ran the card's coder on ([{ provider, model }]); null: the declared coder wrote it.
+  coders = null,
 }) {
   if (!diff || !diff.trim()) {
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
   }
 
   // The override skips the author check on purpose: third-party reviews only (KJC-TSK-1075), never stored, so it unlocks no commit.
-  const reviewer = reviewerOverride || await pickCrossReviewer({ config, hostAgent, logger, detectAgents });
+  const reviewer = reviewerOverride || await pickCrossReviewer({ config, hostAgent, logger, detectAgents, coders });
   // detectHostAgent() answers null, which would not trigger the default parameter.
   if (!reviewer) throw new Error(noCrossReviewerMessage(config, hostAgent || undefined));
 
@@ -179,7 +182,7 @@ export async function runOneShotReview({
   // place in the chain): out of quota, it hands over to the links after its own, the declared reviewer to the first.
   // HU-6104: a substitute never runs the declared reviewer's model pin, which may be of an author's family; nor does
   // the declared reviewer kept for itself on its default model because its pin repeats an author's family.
-  const panel = panelOf(config, hostAgent);
+  const panel = panelOf(config, hostAgent, coders);
   const declared = declaredAuthor(config, panel);
   const substituted = reviewer !== declared.configured || (declared.author && config?.panel?.single_agent !== true);
   const reviewConfig = !reviewerOverride && declared.configured && substituted ? withoutModelPin(config) : config;
@@ -213,7 +216,7 @@ export async function runOneShotReview({
     const answer = await run(from).catch(quotaAnswerOf);
     const walked = await chain.walk({ from, answer, run });
     const { result, link } = needsQuotaFailover(walked.result, config)
-      ? await quotaFailover({ reviewer: walked.link.provider, declared: reviewer, tried: chain.backups(), hostAgent, config, logger, candidateStatusFn, attempt: run })
+      ? await quotaFailover({ reviewer: walked.link.provider, declared: reviewer, tried: chain.backups(), panel, config, logger, candidateStatusFn, attempt: run })
       : walked;
     const activeReviewer = link.provider;
     if (!result?.ok) {
