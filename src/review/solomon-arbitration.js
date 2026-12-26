@@ -32,10 +32,12 @@ import { resolveCardContext } from "../prompts/card-context.js";
 import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
 import { backupConfig, solomonBackups } from "./solomon-backups.js";
 import { loopContract, writeLoopReports } from "./loop-stop-reports.js";
-import { lstatSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readContract } from "../test/contract.js";
 import { projectFileReader } from "./unanchored-findings.js";
+import { dataBlock } from "../hu/role-answer.js";
+import { printable } from "../trust/sensitive.js";
 
 /** HU-5497: said in place of the diff when the review under dispute was recorded before kj kept rejected diffs. */
 const NOT_KEPT = "(not kept: this review was recorded before kj kept the diffs it rejects; rule on its findings)";
@@ -168,7 +170,7 @@ const SECURITY_PATTERN = /injection|xss|csrf|secret|credential|password|token le
 // no category (missing, null or blank: verdicts recorded before the schema
 // carried categories) falls back to the free-text pattern, fail-closed.
 // KJC-BUG-0476 (#3137): returns why the issue counts as security, or null.
-function securityReason(issue) {
+export function securityReason(issue) {
   const category = typeof issue.category === "string" ? issue.category.trim().toLowerCase() : "";
   if (category === "security") return "category security";
   if (category) return null;
@@ -305,8 +307,9 @@ function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, rea
   // KJC-BUG-0183: the arbiter judges the reviewer's objections, not the evidence bound to the diff (sonar, rag
   // blocks): computed for this exact hash, it travels with the overriding verdict, or `kj review --check` refuses it.
   const evidence = { ...(verdict.sonar ? { sonar: verdict.sonar } : {}), ...(verdict.rag ? { rag: verdict.rag } : {}) };
-  // HU-6057: so does the merge a review of a merge's resolution is bound to, or the ruling would open any commit of that diff.
-  const bound = verdict.merge === undefined ? {} : { merge: verdict.merge };
+  // HU-6057: so does the merge a review of a merge's resolution is bound to, or the ruling would open any commit of that diff;
+  // HU-5937: and the range a review of `A..B` is bound to, or the ruling would count for no commit judged with the ones on top of it.
+  const bound = { ...(verdict.merge === undefined ? {} : { merge: verdict.merge }), ...(verdict.range ? { range: verdict.range } : {}) };
   const summary = `Arbitration overrode ${verdict.reviewer}'s rejection: ${arbitration.reasoning}`.trim();
   // HU-5492: the branch travels with the ruling, so it resets the branch's rejection count.
   return {
@@ -390,6 +393,18 @@ export async function runSolomonArbitration({
   return recordRuling({ projectDir, dispute, parsed: answer.parsed, all, disputed, findingId, position, solomon: answer.solomon, hostAgent, sameAi: answer.sameAi ?? singleAgentMark({ config, solomon: answer.solomon, hostAgent, reviewers }) });
 }
 
+/** A project file's text for the model, probed name by name from the project's real root so nothing out of it is touched: `{ gone }` when a name on its way is missing or a file now (ENOTDIR), else `{ text }`, null for a folder or a path out by its names or across a link (wherever it points). */
+function projectFile(projectDir, path) {
+  if (path.split(/[/\\]/).includes("..")) return { text: null }; // refused as written: resolve() would collapse it past a link or a missing folder onto another file
+  const root = realpathSync(projectDir), rel = relative(root, resolve(root, path)), names = rel.split(sep);
+  if (!rel || names[0] === ".." || isAbsolute(rel)) return { text: null };
+  for (let i = 1; ; i++) {
+    let stat;
+    try { stat = lstatSync(join(root, ...names.slice(0, i))); } catch (err) { if (err.code === "ENOENT" || err.code === "ENOTDIR") { return { gone: true }; } throw err; }
+    if (stat.isSymbolicLink() || i === names.length) return { text: stat.isFile() ? projectFileReader(root)(rel) : null };
+  }
+}
+
 /**
  * HU-5923: the tester's files under the coder's dispute, from the contract kj recorded: never a path the coder named outside
  * it. They go to the model, so one that is now a link (even to a file of the project) or leads out of the project throws.
@@ -398,9 +413,8 @@ export async function runSolomonArbitration({
 function disputedTests(projectDir, card, target) {
   const files = (readContract(projectDir, card.huId)?.files ?? []).map((f) => f.path);
   if (files.length === 0) throw new Error(`no tester contract with a test file for ${card.huId}: Solomon was not asked; run kj test --card ${card.huId} first`);
-  const read = projectFileReader(projectDir);
   return (files.includes(target) ? [target] : files).map((path) => {
-    const text = lstatSync(join(projectDir, path), { throwIfNoEntry: false })?.isFile() ? read(path) : null;
+    const { text = null } = projectFile(projectDir, path);
     if (text === null) throw new Error(`${path} is not a regular file inside the project: Solomon was not asked; restore the tester's test`);
     return `### ${path}\n${text}`;
   }).join("\n\n");
@@ -428,10 +442,46 @@ export async function arbitrateTestDispute({ config, logger, projectDir, card, d
     "", "## The tester's tests under dispute", disputedTests(projectDir, card, dispute.target),
   ].join("\n");
   logger?.info?.(`kj solomon: coder=${coder} vs tester → arbiter=${solomon}`);
-  const answer = await askSolomon({ solomon, runConfig, sameAi: standInMark, backups, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers: [coder], detectAgents });
+  return disputeRuling("test", { solomon, runConfig, sameAi: standInMark, backups, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers: [coder], detectAgents });
+}
+
+/** A dispute between two sides settles as approve, reject or human; an arbiter that repeats the host or a side says so: the backup's own mark, else the single-agent one. */
+async function disputeRuling(kind, opts) {
+  const answer = await askSolomon(opts);
   const { parsed, solomon: arbiter } = answer;
-  if (parsed.ruling === "new_approach") throw new Error(`solomon ${arbiter} ruled new_approach on a test dispute: only approve, reject or human settle it`);
-  // An arbiter that repeats the host or the coder says so: the backup's own mark, else the single-agent one.
-  const sameAi = answer.sameAi ?? singleAgentMark({ config, solomon: arbiter, hostAgent, reviewers: [coder] });
+  if (parsed.ruling === "new_approach") throw new Error(`solomon ${arbiter} ruled new_approach on a ${kind} dispute: only approve, reject or human settle it`);
+  const sameAi = answer.sameAi ?? singleAgentMark({ config: opts.config, solomon: arbiter, hostAgent: opts.hostAgent, reviewers: opts.reviewers });
   return { ruling: parsed.ruling, reasoning: parsed.reasoning ?? "", recommendation: parsed.recommendation, solomon: arbiter, ...(sameAi ? { same_ai: sameAi } : {}) };
+}
+
+const THREAD_RULING_FORMAT = [
+  'Return only one JSON object: {"ruling":"approve"|"reject"|"human","reasoning":string,"recommendation":string}.',
+  '"approve" = the side is right: your reasoning answers the comment. "reject" = the comment stands: the side must deal with it.', HUMAN_RULING,
+].join(" ");
+
+/** The thread's file as it is now: Solomon never rules on code he is not shown; a gone file, a link or a path out of the project is said, never read. */
+function threadFile(projectDir, path) {
+  if (typeof path !== "string" || !path) return "(the thread names no file)";
+  const { gone, text } = projectFile(projectDir, path);
+  return text ?? `(the file ${gone ? "no longer exists in the project" : "was not read: it is not a regular file inside the project"})`;
+}
+
+const commentData = (thread) => [...["path", "line", "author"].map((key) => `${key}: ${printable(JSON.stringify(thread[key] ?? null))}`), "", thread.body ?? ""].join("\n");
+
+/**
+ * HU-5937 (ADR 0090): the side a review thread of the pull request was handed to disputes it. Solomon rules between the comment and the side's position, shown the file
+ * as it is now. What others wrote is data, between markers: the comment, after its file, line and author as JSON with every control character escaped (a file name may hold a newline).
+ */
+export async function arbitrateThreadDispute({ config, logger, projectDir, thread, position, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
+  const reviewers = [...new Set([config?.roles?.reviewer?.provider, config?.roles?.coder?.provider].filter(Boolean))];
+  const pick = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
+  const prompt = [
+    "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",
+    "A review comment on the pull request is DISPUTED by the side it was handed to: rule between them.",
+    THREAD_RULING_FORMAT,
+    "", dataBlock("The review comment", "thread", commentData(thread), "the comment's file, line and author as GitHub gives them, then the comment, all written by others"),
+    "", dataBlock("The side's position", "position", String(position ?? ""), "the disputing side's position"),
+    "", dataBlock("The commented file as it is now", "file", threadFile(projectDir, thread.path), "the file the comment is on"),
+  ].join("\n");
+  return disputeRuling("thread", { ...pick, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });
 }

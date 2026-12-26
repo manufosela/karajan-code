@@ -9,9 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **`kj code --card <id> --skeleton` makes a red verifiable when the tests use code not written yet**: when the tester's files do not build, `kj test` marks the red unverified as such and `kj next` names the step. The coder writes only the declarations those tests use, with zero-value bodies, and kj runs them again: when every one builds and fails on its assertions, the red is verified and the skeleton files are recorded; otherwise nothing is recorded and the tree goes back. A recorded skeleton file is not code until it changes (#6134).
+- **`kj pr --card <id>` opens the card's pull request, or brings the open one up to date**: it takes the fresh base, pushes with the project's identity once each commit passes the privacy scan on its own, has the pr-writer role write the title and body, publishes the verdicts, and answers and resolves the review threads fixed in an approved commit. It never merges (#5937).
+- **`kj code --retry --range <A..B>`** works from the rejection of a range already committed, and the fix goes in a commit on top. `kj pr` then reviews the rejected commit together with its fixes, and that approval counts for it (#5937).
+
+### Changed
+- **The card cycle now opens and tends the pull request**: after the commit it runs `kj pr --card <id> --cycle`, which hands each open review thread to the coder or the tester (only their own threads reach each one), takes a disputed thread to Solomon, and stops for you on one that goes round twice. The review says which handed-over threads the diff solves. `kj next` names `kj pr --card <id>`. A review that arrives later: run `kj pr --card <id> --cycle` again (#5937).
 
 ### Fixed
+- **An opencode run that ends on a cancelled request for input counts as finished**: opencode 2 cancels a form `opencode run` cannot answer (the first web search asks for its provider), the model goes on, and opencode exits 1 with that as its last error. kj now keeps that run's work and warns naming the request; any other last error, or another exit code, still fails, and the message of an opencode 2 JSON error event is read too (#6138, thanks to @aitormf).
 - **`kj test --retry` records a change that only renames the values of JavaScript, TypeScript and Python tests** without a red, instead of refusing it with nothing recorded, when every test of those files runs and passes. A value counts only when it is certain: a text or a number that names no code (a module, a member, a property) and holds none. A test in another language, and a retry that drops or retires a test, are asked their red as before, and a refusal for lost lines now names them (#6127).
+- **The board keeps one status comment per card and edits it** (`kj link send --edit <id>`, and an `update` in the GitHub message adapter) instead of posting a new one every hour. A comment that was deleted is replaced by one new comment, kept from then on; the status text carries the time in UTC (#6148).
+
+### Security
+- **The lockfile takes the patched versions of two dependencies**: semver 7.8.6 and hono 4.13.28. A fresh install of kj already got them; the standalone binaries take them from the next version (#6146).
 
 ## [5.61.0] - 2026-12-26
 

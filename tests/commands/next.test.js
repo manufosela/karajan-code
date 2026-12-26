@@ -19,7 +19,7 @@ describe("kj next on a real tree", () => {
   };
   const NO_PR = ghFails('no pull requests found for branch "feat/x"\n');
   const RULES = "kj rules approve";
-  const PR_NEXT = "next: gh pr create --fill --base trunk\nthen: kj review --publish-pr <n>";
+  const PR_NEXT = "next: kj pr --card HU-7";
   const snapshot = () => [git("status", "--porcelain", "--ignored"),
     fs.readdirSync(dir, { recursive: true }).filter((p) => !p.startsWith(".git")).sort()];
   const kjNext = async (runGh, json = false, base = "trunk") => {
@@ -48,10 +48,11 @@ describe("kj next on a real tree", () => {
 
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  it("a PR lookup that fails proposes no gh pr create and names the error, in the text and in the JSON", async () => {
+  it("a PR lookup that fails proposes no kj pr and names the error, in the text and in the JSON", async () => {
     const failing = ghFails("HTTP 401: Bad credentials\n");
     const warning = "could not read the PR state (HTTP 401: Bad credentials)";
     const text = await kjNext(failing);
+    expect(text).not.toContain("kj pr");
     expect(text).not.toContain("gh pr create");
     expect(text).toContain("next: unknown, it depends on the PR, whose state could not be read");
     expect(text).toContain(`warning: ${warning}`);
@@ -60,7 +61,7 @@ describe("kj next on a real tree", () => {
 
   it("no PR for the branch proposes the pr step, with no warning", async () => {
     expect(await kjNext(NO_PR)).toBe(`HU-7: committed\n${PR_NEXT}`);
-    expect(JSON.parse(await kjNext(NO_PR, true))).toMatchObject({ next: "pr", command: "gh pr create --fill --base trunk", warning: null });
+    expect(JSON.parse(await kjNext(NO_PR, true))).toMatchObject({ next: "pr", command: "kj pr --card HU-7", warning: null });
   });
 
   it("a handoff that does not block this worktree is listed apart and leaves the command", async () => {

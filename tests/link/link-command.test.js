@@ -4,14 +4,22 @@ import os from "node:os";
 import path from "node:path";
 import { githubAdapter, linkCommand } from "../../src/commands/link.js";
 
-let dir, out, posted;
+let dir, out, posted, edited;
 const log = (...parts) => out.push(parts.join(" "));
-// In memory: publish appends a comment by "ana"; listSince returns the comments past the cursor.
+// In memory: publish appends a comment by "ana"; update edits it (or returns null when missing); listSince returns the comments past the cursor.
 const fake = (comments = []) => ({
   async publish(thread, { body }) {
     posted.push({ thread, body });
     comments.push({ id: String(comments.length + 1), author: "ana", createdAt: `t${comments.length}`, modifiedAt: `t${comments.length}`, body });
     return { id: String(comments.length) };
+  },
+  async update(thread, id, { body }) {
+    edited.push({ thread, id, body });
+    const target = comments.find((c) => c.id === id);
+    if (!target) return null;
+    target.body = body;
+    target.modifiedAt = `t${comments.length + edited.length}`;
+    return { id: target.id };
   },
   listSince: async (thread, cursor) => ({ messages: comments.slice(Number(cursor ?? 0)), cursor: String(comments.length) }),
   authorPermission: async (user) => (user === "mallory" ? "read" : "write"),
@@ -25,6 +33,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-link-"));
   out = [];
   posted = [];
+  edited = [];
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -91,6 +100,46 @@ describe("kj link send and inbox", () => {
     fs.writeFileSync(record("issue-7.json"), "{nope");
     expect(await run("inbox", { thread: "issue:7" })).toBe(1);
     expect(printed()).toContain("corrupt_record");
+  });
+
+  it("edits an existing message with --edit and prints edited message <id> without posting a new one", async () => {
+    const adapter = fake();
+    expect(await run("send", msg(), adapter)).toBe(0);
+    expect(printed()).toBe("posted message 1");
+    out = [];
+    expect(await run("send", msg({ edit: "1", text: "Still working on it" }), adapter)).toBe(0);
+    expect(printed()).toBe("edited message 1");
+    expect(posted).toHaveLength(1);
+    expect(edited).toEqual([{ thread: { kind: "issue", number: 7 }, id: "1", body: expect.stringContaining("Still working on it") }]);
+    out = [];
+    await run("inbox", { thread: "issue:7", json: true }, adapter);
+    expect(JSON.parse(printed()).messages[0]).toMatchObject({ id: "1", conclusion: "Still working on it" });
+  });
+
+  it("posts a new message when --edit gets null from the adapter, and prints posted message <id>", async () => {
+    const adapter = fake();
+    expect(await run("send", msg({ edit: "999", text: "Recreated status" }), adapter)).toBe(0);
+    expect(edited).toHaveLength(1);
+    expect(posted).toHaveLength(1);
+    expect(posted[0].body).toContain("Recreated status");
+    expect(printed()).toBe("posted message 1");
+  });
+
+  it("refuses --edit with private data before calling the adapter and prints no secret", async () => {
+    const marker = "ghp_" + "a".repeat(36);
+    const adapter = fake([{ id: "1", author: "ana", createdAt: "t1", modifiedAt: "t1", body: "old" }]);
+    expect(await run("send", msg({ edit: "1", text: `see ${marker}` }), adapter)).toBe(1);
+    expect(edited).toEqual([]);
+    expect(posted).toEqual([]);
+    expect(printed()).toMatch(/refused \(privacy_block\)/);
+    expect(printed()).not.toContain(marker);
+  });
+
+  it("fails loudly and posts no new message when an edit fails", async () => {
+    const adapter = { ...fake(), update: async () => { throw new Error("gh api failed: HTTP 403"); } };
+    expect(await run("send", msg({ edit: "1" }), adapter)).toBe(1);
+    expect(posted).toEqual([]);
+    expect(printed()).toContain("HTTP 403");
   });
 });
 
@@ -209,13 +258,14 @@ describe("kj link gh account pin", () => {
 
   // A FAKE gh that records every call: no network, no token. `classic` adds the header only a classic token gets;
   // `categories` are the repository's Discussions categories; the empty createDiscussion answers UNPROCESSABLE.
-  const fakeGh = ({ classic = false, categories = ["Daily"] } = {}) => {
+  const fakeGh = ({ classic = false, categories = ["Daily"], commentIssue = 7 } = {}) => {
     const calls = [];
     const answer = (args) => {
       if (args[1] === "-i") return `HTTP/2.0 200 OK\r\n${classic ? "X-OAuth-Scopes: repo\r\n" : ""}\r\n{}`;
       if (args[1] === "graphql" && args.some((a) => a.includes("createDiscussion"))) return JSON.stringify({ errors: [{ type: "UNPROCESSABLE", message: "blank" }] });
       if (args[1] === "graphql") return JSON.stringify({ data: { repository: { id: "R", hasDiscussionsEnabled: true, discussionCategories: { nodes: categories.map((name) => ({ id: name, name })) } } } });
       if (args[1] === "-X") return JSON.stringify({ id: 5, user: { login: "ana" }, created_at: "t" });
+      if (args[1]?.includes("issues/comments/")) return JSON.stringify({ id: 5, issue_url: `https://api.github.com/repos/acme/app/issues/${commentIssue}` });
       return args[1] === "rate_limit" ? JSON.stringify({ resources: { core: { remaining: 42 } } }) : "[]";
     };
     const run = async (cmd, args) => (calls.push(args), { exitCode: 0, stdout: answer(args), stderr: "" });
@@ -268,5 +318,21 @@ describe("kj link gh account pin", () => {
     };
     expect(await linkCommand({ action: "limits", config: { projectDir: dir }, log, makeAdapter: (a) => githubAdapter({ ...a, pin }) })).toBe(1);
     expect(printed()).toBe("gh has no login for ana");
+  });
+
+  it.each(["../7", "12a", ""])("never calls gh when --edit receives non-digit id %j", async (badEdit) => {
+    github();
+    const gh = fakeGh();
+    expect(await viaGh("send", msg({ edit: badEdit }), gh)).toBe(1);
+    expect(gh.calls).toEqual([]);
+  });
+
+  it("exits 1 and posts nothing when --edit points to a comment of another thread", async () => {
+    github();
+    const gh = fakeGh({ commentIssue: 99 });
+    expect(await viaGh("send", msg({ edit: "5" }), gh)).toBe(1);
+    expect(printed()).toContain("99");
+    expect(printed()).toContain("7");
+    expect(gh.calls.some((a) => a.includes("-X"))).toBe(false);
   });
 });

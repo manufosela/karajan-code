@@ -1,12 +1,13 @@
 // HU-3533 (KJC-TSK-1445): a retry of kj code learns what the review rejected in the staged work,
 // as kj run's loop handed the reviewer's findings to the next coder iteration.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execSync } from "node:child_process";
-import { saveVerdict } from "../../src/review/verdict-store.js";
-import { rejectedReview } from "../../src/review/retry-findings.js";
+import { diffHash, latestVerdictWhere, saveVerdict } from "../../src/review/verdict-store.js";
+import { pinnedRetryRange, rangeVerdict, rejectedReview } from "../../src/review/retry-findings.js";
+import { runCommand } from "../../src/utils/process.js";
 
 let dir;
 const git = (cmd) => execSync(`git ${cmd}`, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
@@ -105,5 +106,93 @@ describe("rejectedReview", () => {
     expect(unverifiedLine).toContain("MARKER_FINDING_2");
     expect(unverifiedLine).toContain("ghost.js:3: MARKER_UNVERIFIED_DESC");
     expect(unverified.split("\n")).toContain("- [low] ghost.js:4: MARKER_GHOST_NO_ID. (reason: missing-file)");
+  });
+
+  const r0 = "HEAD~1..HEAD", d0 = () => git(`diff ${r0}`).trimEnd(), rr = (o) => rejectedReview({ projectDir: dir, range: r0, optional: o });
+  const sv = (d, v = "approved", i = []) => saveVerdict(dir, d, { verdict: v, reviewer: "codex", issues: i });
+  it("range", async () => { git("commit -qm M"); await sv(d0(), "rejected", [{ ...issue, id: "R-9", description: "MARKER_I", suggested_fix: "MARKER_F" }]); const r = await rr(); expect(r).toMatchObject({ reviewer: "codex", count: 1 }); expect(r.section).toContain(`${r0}, already committed (fix them in the code as it is now)`); expect(r.section).toContain("MARKER_I"); });
+  it("refuses", async () => { git("commit -qm M"); await expect(rr(true)).rejects.toThrow(/--retry --range HEAD~1\.\.HEAD.*kj review --range HEAD~1\.\.HEAD/); await sv(d0()); await expect(rr(true)).rejects.toThrow(/--retry --range HEAD~1\.\.HEAD/); });
+});
+describe("rangeVerdict", () => {
+  const r0 = "HEAD~1..HEAD", rej = { verdict: "rejected", reviewer: "codex", issues: [issue] };
+  const d0 = () => git(`diff ${r0}`).trimEnd(), rv = (r, fn) => rangeVerdict({ projectDir: dir, range: r, ...(fn && { run: fn }) });
+  beforeEach(() => git("commit -qm M"));
+  it("saved", async () => { const d = d0(); expect(await rv(r0)).toMatchObject({ verdict: null, diff: d }); await saveVerdict(dir, d, rej); expect(await rv(r0)).toMatchObject({ diff: d, verdict: rej }); });
+  it.each(["", null, undefined, "-p", "--cached", "HEAD", "a.js", "..HEAD", "HEAD..", "--output=retry..HEAD", "HEAD..--output=retry", "--output=retry...HEAD", "HEAD...--output=retry"])("%j", async (b) => { const f = vi.fn(); await expect(rv(b, f)).rejects.toThrow("--range must be a revision range"); expect(f).not.toHaveBeenCalled(); });
+  it("peel", async () => {
+    const from = git("rev-parse HEAD~1").trim(), to = git("rev-parse HEAD").trim();
+    const f = vi.fn(runCommand);
+    expect((await rv(r0, f)).diff).toBe(d0());
+    expect(f).toHaveBeenCalledWith("git", ["rev-parse", "--verify", "--end-of-options", "HEAD~1^{commit}"], { cwd: dir });
+    expect(f).toHaveBeenCalledWith("git", ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"], { cwd: dir });
+    expect(f).toHaveBeenCalledWith("git", ["diff", `${from}..${to}`, "--"], { cwd: dir });
+  });
+  it.each(["x..HEAD", "a.js..HEAD", "HEAD^{tree}..HEAD"])("bad %j", (b) => expect(rv(b)).rejects.toThrow());
+  it("err", () => {
+    const fake = async (_cmd, args) => (args[0] === "rev-parse"
+      ? { exitCode: 0, stderr: "", stdout: `${args.some((a) => String(a).startsWith("HEAD~1")) ? "a".repeat(40) : "b".repeat(40)}\n` }
+      : { exitCode: 1, stderr: "", stdout: "" });
+    return expect(rv(r0, fake)).rejects.toThrow(`git diff ${r0} failed`);
+  });
+
+  // HU-5937: range verdicts bind to their commit ends (via latestVerdictWhere), never another range or a merge with the same diff.
+  const sameDiffRanges = () => {
+    git("rm -q a.js"); git("commit -qm R");
+    fs.writeFileSync(path.join(dir, "a.js"), "export const a = 1;\n"); git("add a.js"); git("commit -qm M2");
+    const sha = (ref) => git(`rev-parse ${ref}`).trim();
+    return { r1: "HEAD~3..HEAD~2", b1: { from: sha("HEAD~3"), to: sha("HEAD~2") }, r2: r0, b2: { from: sha("HEAD~1"), to: sha("HEAD") } };
+  };
+
+  it("ignores a rejection bound to another range with the same diff, and counts one bound to the asked range", async () => {
+    const { b1, r2, b2 } = sameDiffRanges();
+    await saveVerdict(dir, d0(), { ...rej, range: b1 });
+    expect((await rv(r2)).verdict).toBeNull();
+    await expect(rejectedReview({ projectDir: dir, range: r2 })).rejects.toThrow(/needs the review that rejected that range/);
+    await saveVerdict(dir, d0(), { ...rej, range: b2 });
+    expect((await rv(r2)).verdict).toMatchObject({ verdict: "rejected", range: b2 });
+    expect(await rejectedReview({ projectDir: dir, range: r2 })).toMatchObject({ reviewer: "codex", count: 1 });
+  });
+
+  it("reads the first range's review from the log via latestVerdictWhere after a second range overwrites the verdict file", async () => {
+    const { r1, b1, r2, b2 } = sameDiffRanges();
+    const first = { verdict: "rejected", reviewer: "claude", issues: [{ ...issue, description: "MARKER_FIRST_RANGE" }], range: b1 };
+    await saveVerdict(dir, d0(), first);
+    await saveVerdict(dir, d0(), { ...rej, issues: [{ ...issue, description: "MARKER_SECOND_RANGE" }], range: b2 });
+    expect((await rv(r1)).verdict).toMatchObject({ reviewer: "claude", range: b1 });
+    expect((await rv(r2)).verdict).toMatchObject({ reviewer: "codex", range: b2 });
+    expect(await latestVerdictWhere(dir, diffHash(d0()), (v) => v.range?.to === b1.to)).toMatchObject({ reviewer: "claude" });
+    expect(await latestVerdictWhere(dir, diffHash(d0()), () => false)).toBeNull();
+  });
+
+  it("counts an unbound rejection for a range with that diff", async () => {
+    await saveVerdict(dir, d0(), rej);
+    expect((await rv(r0)).verdict).toMatchObject({ verdict: "rejected" });
+    expect(await rejectedReview({ projectDir: dir, range: r0 })).toMatchObject({ reviewer: "codex", count: 1 });
+  });
+
+  it("ignores a rejection bound to a merge even when its net diff matches the range", async () => {
+    await saveVerdict(dir, d0(), { ...rej, merge: [git("rev-parse HEAD~1").trim()] });
+    expect((await rv(r0)).verdict).toBeNull();
+    await expect(rejectedReview({ projectDir: dir, range: r0 })).rejects.toThrow(/needs the review that rejected that range/);
+  });
+});
+
+describe("pinnedRetryRange", () => {
+  it("gives both ends as full shas so moving the branch changes neither diff nor rangeVerdict", async () => {
+    git("commit -qm M");
+    const c1 = git("rev-parse HEAD").trim();
+    fs.writeFileSync(path.join(dir, "a.js"), "export const a = 2;\n"); git("add a.js"); git("commit -qm M2");
+    const c2 = git("rev-parse HEAD").trim();
+    const pinned = await pinnedRetryRange({ projectDir: dir, range: "main~1..main" });
+    expect(pinned).toBe(`${c1}..${c2}`);
+    expect(pinned).toMatch(/^[0-9a-f]{40,64}\.\.[0-9a-f]{40,64}$/);
+    const diff = git(`diff ${pinned}`).trimEnd();
+    await saveVerdict(dir, diff, { verdict: "rejected", reviewer: "codex", issues: [issue], range: { from: c1, to: c2 } });
+    fs.writeFileSync(path.join(dir, "a.js"), "export const a = 3;\n"); git("add a.js"); git("commit -qm M3");
+    expect(await rangeVerdict({ projectDir: dir, range: pinned })).toMatchObject({ diff, verdict: { verdict: "rejected", range: { from: c1, to: c2 } } });
+  });
+
+  it.each(["HEAD", "..HEAD", "HEAD..", "-p..HEAD", "", null, undefined])("returns %j as given", async (value) => {
+    expect(await pinnedRetryRange({ projectDir: dir, range: value })).toBe(value);
   });
 });

@@ -28,6 +28,7 @@ import { cleanCommand } from "../commands/clean.js";
 import { checkCommand } from "../commands/check.js";
 import { mutateCommand } from "../commands/mutate.js";
 import { commitCommand } from "../commands/commit.js";
+import { prCommand } from "../commands/pr.js";
 import { hardenCommand } from "../commands/harden.js";
 import { telemetryPreviewCommand, telemetryStatusCommand } from "../commands/telemetry.js";
 import { envInstallCommand, briefCommand } from "../commands/env.js";
@@ -215,6 +216,7 @@ export function registerMeta(program, { pkgVersion }) {
     .argument("<thread>", "issue:<n> or pr:<n>").requiredOption("--type <type>", "message type (status, blocker, decision_needed, ...)")
     .requiredOption("--to <user|all>", "who it is for").requiredOption("--text <conclusion>", "the one-line conclusion")
     .option("--reply-to <id>", "id of the message answered").option("--context <ref>", "card or PR the message is about")
+    .option("--edit <id>", "edit the message with this id instead of posting a new one")
     .action((thread, flags) => link("send", { ...flags, thread }));
   linkCmd.command("inbox").description("What arrived: each message inside an untrusted wrapper; the cursor moves only with --mark-read")
     .option("--thread <thread>", "issue:<n> or pr:<n>; without it, every thread that has a record").option("--json", "Output structured JSON")
@@ -1483,6 +1485,21 @@ export function registerMeta(program, { pkgVersion }) {
     .action(async (flags) => {
       await withConfig(pkgVersion, "commit", flags, async ({ config, logger }) => {
         await commitCommand({ config, flags, logger });
+      });
+    });
+
+  // HU-5937 (ADR 0090): the card's pull request opened, or brought up to date, by kj.
+  program
+    .command("pr")
+    .description("Open the card's pull request (or update the open one): fresh base, commits reviewed again, the pr-writer role writes the text, verdicts published; merges nothing")
+    .requiredOption("--card <ref>", "The card whose pull request is opened")
+    .option("--base <branch>", "Base branch of the pull request (an open one keeps its own base: another is refused)")
+    .option("--draft", "Open the pull request as a draft")
+    .option("--json", "Emit { number, url, moved, created, published, writtenBy } as JSON")
+    .option("--cycle", "Part of the card's cycle: hand each open review thread to the coder or the tester, or stop for a person")
+    .action(async (flags) => {
+      await withConfig(pkgVersion, "pr", flags, async ({ config }) => {
+        await prCommand({ config, flags });
       });
     });
 

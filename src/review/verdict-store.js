@@ -16,7 +16,7 @@ import { runCommand } from "../utils/process.js";
 import { kjStamp, stampDiffers, stampLabel } from "./kj-provenance.js";
 import { sourceFilesOf } from "./tests-with-code.js";
 import { summarizeGeneratedFiles } from "./prompt-diff.js";
-import { appendReviewEvent, logOverwrittenVerdict, nextSeq, pruneReviewEvents } from "./review-events.js";
+import { appendReviewEvent, byTime, logOverwrittenVerdict, nextSeq, pruneReviewEvents, reviewRecords } from "./review-events.js";
 
 const STORE_DIR = path.join(".karajan", "reviews");
 const HASH = /^[a-f0-9]{64}$/;
@@ -110,6 +110,17 @@ export async function loadVerdict(projectDir, hash) {
   } catch {
     return null;
   }
+}
+
+/**
+ * HU-5937: the latest review of diff `hash` that `holds` accepts (null for none): its verdict file or, when one `holds` refuses overwrote it
+ * (another range's of the same diff), the latest the review log keeps, as a verdict file is keyed by its diff alone.
+ */
+export async function latestVerdictWhere(projectDir, hash, holds) {
+  const file = await loadVerdict(projectDir, hash);
+  if (!file || holds(file)) return file;
+  const kept = (await reviewRecords(projectDir)).filter((record) => record.diffHash === hash && holds(record));
+  return kept.toSorted(byTime).at(-1) ?? null;
 }
 
 /** HU-5826: a stored verdict that is Solomon's approving ruling (it outlives any later review of the same diff). */

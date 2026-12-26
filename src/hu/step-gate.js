@@ -8,6 +8,7 @@ import { cardState, checkTransition, countingRef } from "./card-flow.js";
 import { describeNext, readPrState, testerContract } from "./next-command.js";
 import { CYCLE_COMMANDS } from "./card-cycle.js";
 import { readCardEvents } from "./card-events.js";
+import { rangeVerdict } from "../review/retry-findings.js";
 
 const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const tryGit = (projectDir, args) => { try { return git(projectDir, args); } catch { return null; } };
@@ -69,12 +70,19 @@ function skeletonRule(projectDir, cardId, check) {
   return { ...check, legal: false, reason: `skeleton is not legal from ${check.state}: it needs the tester's tests as kj recorded them, their red unverified` };
 }
 
+// HU-5937 (ADR 0090): on a committed card, whose table has no retry, the rejection kj pr's review of a committed range recorded allows one.
+async function rejectedCommittedRange(projectDir, { state, step, range }) {
+  if (state !== "committed" || step !== "code_retry" || range === null) return false;
+  return (await rangeVerdict({ projectDir, range })).verdict?.verdict === "rejected";
+}
+
 /**
  * Whether `step` is legal for the card now. The PR is read first, as kj next does: a merged one leaves no step. A read
  * that fails refuses with its error on a committed card, whose legal steps depend on the PR; on any other card the
  * step goes on and the result carries the warning, for the caller to print. Base: see gateBase; one not here refuses.
+ * `range` is the committed range a retry works from (kj code --retry --range), null for none.
  */
-export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState }) {
+export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState, range = null }) {
   const { ref: resolvedBase, name } = gateBase({ projectDir, base, config });
   if (!resolvedBase) return baseRefusal(cardId, step, name);
   const { pr, warning } = await prOf(projectDir, readPr);
@@ -85,6 +93,7 @@ export async function assertStep({ projectDir, cardId, step, base, config = null
   if (state === "red_checked" && step === "test_retry" && cycleLaunchedTestRetry(projectDir, cardId)) {
     return { legal: true, state, step, next: step, ...(warning ? { warning } : {}) };
   }
+  if (await rejectedCommittedRange(projectDir, { state, step, range })) return { legal: true, state, step, next: step }; // committed: an unread PR refused above
   const lines = await nextOf(projectDir, cardId, state, { pr, base: resolvedBase, warning });
   return { ...check, reason: [`${cardId}: ${check.reason}`, ...lines].join("\n") };
 }

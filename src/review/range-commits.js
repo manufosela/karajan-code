@@ -13,6 +13,53 @@ export function commitsRange(range) {
 }
 
 /**
+ * HU-5937: the ends of `A..B` or `A...B` ({from, to, dots}), both written, neither an option; null for anything else, such as one revision
+ * (diffed against the working tree) or a path. git splits a range at its first `..`, as here.
+ */
+export function rangeEnds(range) {
+  const at = typeof range === "string" ? range.indexOf("..") : -1;
+  if (at < 0) return null;
+  const dots = range[at + 2] === "." ? "..." : "..";
+  const [from, to] = [range.slice(0, at), range.slice(at + dots.length)];
+  const written = (end) => end !== "" && !end.startsWith("-") && !end.includes("..");
+  return written(from) && written(to) ? { from, to, dots } : null;
+}
+
+/**
+ * HU-5937: the two ends of `ends` (rangeEnds), each read once as the full id of the commit it names: `--end-of-options` reads an end as
+ * no option whatever it holds, and one that names no commit throws (`^{commit}`), named. `git` gives a git command's stdout; it throws.
+ */
+export async function commitEnds(git, { from, to }) {
+  const commit = async (end) => {
+    try { return (await git(["rev-parse", "--verify", "--end-of-options", `${end}^{commit}`])).trim(); }
+    catch (err) { throw new Error(`${end}: ${err.message}`, { cause: err }); }
+  };
+  return { from: await commit(from), to: await commit(to) };
+}
+
+/**
+ * HU-5937: what an approval of `A..B` is born bound to, the full shas of its two commits (commitEnds; null for any other range): a diff hash
+ * never says which range was judged, a revert gives the range from its parent a later commit's diff.
+ */
+export async function rangeBinding(git, range) {
+  const ends = rangeEnds(range);
+  return ends?.dots === ".." ? commitEnds(git, ends) : null;
+}
+
+/** HU-5937: `range` with each end read once, as the id git names now, and its rangeBinding: one reading, wherever the refs go; any other range as given. */
+export async function pinnedRange(git, range) {
+  const ends = rangeEnds(range);
+  if (!ends) return { range, binding: null };
+  const id = (end) => git(["rev-parse", "--verify", "--end-of-options", end]).then((out) => out.trim(), (err) => { throw new Error(`${end}: ${err.message}`); });
+  const pinned = `${await id(ends.from)}${ends.dots}${await id(ends.to)}`;
+  // Both ends exist, so a binding git refuses has an end that is no commit (a tree): git still diffs it, and nothing binds it.
+  return { range: pinned, binding: await rangeBinding(git, pinned).catch(() => null) };
+}
+
+/** HU-5937: whether a stored verdict was born bound to exactly the range from commit `from` to commit `to` (full shas). */
+export const rangeBindingHolds = (verdict, { from, to }) => Boolean(from && to) && verdict?.range?.from === from && verdict?.range?.to === to;
+
+/**
  * @param {(args: string[]) => Promise<string>} git the stdout of a git command; throws when it fails
  * @param {string} range
  * @returns {Promise<{sha: string, short: string, parent: string, merge: boolean, extraParents: string[]}[]>} oldest first; a root

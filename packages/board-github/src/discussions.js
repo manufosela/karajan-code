@@ -80,6 +80,11 @@ function discussionThreads({ repo, run, write, issues }) {
       const c = (await write(["POST", "graphql", ...fields({ query: COMMENT, discussionId: id, body: message.body })])).data.addDiscussionComment.comment;
       return { id: String(c.databaseId), author: c.author?.login ?? "ghost", serverTime: c.createdAt };
     },
+    // HU-6148: a Discussion comment is not edited here; an issue comment goes to the issues adapter, never a PATCH on the wrong kind.
+    async update(thread, id, message) {
+      if (discussionNumber(thread) === null) return issues.update(thread, id, message);
+      throw new BoardRejectedError("editing a comment of a Discussion is not supported: post a new one");
+    },
     // GraphQL has no `since` on comments: every page is read and the cursor filters, as on the issue path.
     async listSince(thread, cursor) {
       const number = discussionNumber(thread);

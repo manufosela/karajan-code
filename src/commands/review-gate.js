@@ -31,14 +31,16 @@ import { SIGNERS_FILE, verifyRosterChange } from "../harden/roster.js";
 import { checkTestsWithCode } from "../review/tests-with-code.js";
 import { generatedFiles, generatedForPrompt } from "../review/linguist-generated.js";
 import { baseDiffReader } from "../review/base-diff.js";
+import { summarizeGeneratedFiles } from "../review/prompt-diff.js";
 import { loadPrivacyList, scanText } from "../privacy/scan.js";
 import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
+import { rangeBlocks, withholdBlocked } from "./privacy.js";
 import { annotateBudgetViolations, budgetNote } from "../review/language-budget.js";
 import { weighedNet, movedLines, showSpec } from "../review/loc-budget.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
 import { commitSizeLimit } from "../review/commit-budget.js";
 import { mergeBinding, mergeBindingHolds, parentsInRemoteBase } from "../review/merge-scope.js";
-import { mergeBaselineTree, rangeCommits, remergedTree } from "../review/range-commits.js";
+import { mergeBaselineTree, pinnedRange, rangeCommits, remergedTree } from "../review/range-commits.js";
 import { stewardBlocking } from "../steward/gate.js";
 import { traceMethod } from "../review/method-trace.js";
 import { loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
@@ -57,6 +59,7 @@ import { tierOfHu } from "../hu/hu-tier.js";
 import { reviewerModelForTier } from "../utils/model-selector.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { contractMark, proposeOutsideFindings, reviewContractNote } from "../review/notebook-review.js";
+import { handedThreads, threadsToSolve } from "../review/retry-brief.js";
 
 /** The branch's card as card-first resolves it, read only (HU-5497: kj solomon reads its acceptance criteria). */
 async function branchCard({ config, projectDir }) {
@@ -432,6 +435,29 @@ async function diffReading({ projectDir, range, attrBase, changedFiles }) {
   return { read, generated };
 }
 
+const OWN_DIFF = "## The commit this range starts with, on its own\nThe diff above is what it brings with the commits on top of it, and this review stands for it. Its own diff follows: what it changes that a later commit undid is not in the diff above, yet it ships in the history, so judge it too.";
+
+/** HU-5937: a bound `A..B`'s approval stands for its commits whose parent is A (approvedVerdictOf); with more than one commit in it, those go to the reviewer each with its own diff. */
+async function ownCommits(binding) {
+  const commits = binding ? await rangeCommits(rawGit, `${binding.from}..${binding.to}`) : [];
+  return commits.length > 1 ? commits.filter((c) => c.parent === binding.from) : [];
+}
+
+/** HU-5937: the `own` commits' (ownCommits) own diffs for the reviewer; ownDiffPrivacyGate read what each adds, and every line withholdBlocked blocks (a context line no author can take out of the history) is withheld; a failed scan refuses. */
+async function ownDiffNote({ own, attrBase, generated, config }) {
+  const read = async (c) => summarizeGeneratedFiles(await (await baseDiffReader({ base: attrBase, range: `${c.parent}..${c.sha}`, git: rawGit }))(), generated);
+  const diffs = await Promise.all(own.map(async (c) => ({ c, patch: await read(c) })));
+  if (diffs.length === 0) return {};
+  try {
+    const list = loadPrivacyList();
+    const shown = diffs.map(({ c, patch }) => ({ c, ...withholdBlocked(patch, { list, config }) }));
+    for (const { c, withheld } of shown) for (const w of withheld) console.log(`⚠ privacy: [${w.type}] ${c.short}, line ${w.line} of its own diff, withheld from the reviewer → ${w.masked}`);
+    return { note: [OWN_DIFF, ...shown.map(({ c, text }) => `### ${c.short}\n${text}`)].join("\n") };
+  } catch (err) {
+    return { rejection: privacyGateError(err) }; // null in the build without the scanner: the note stays out, never sent unchecked
+  }
+}
+
 /**
  * HU-5749 (ADR 0083): what the line budget judges. Staged, the diff is the commit. A range, commit by commit
  * against each one's parent, a merge against git's automatic merge of its parents (range-commits.js), named
@@ -636,15 +662,37 @@ function privacyGate({ diff, config }) {
     console.log(`✗ privacy gate: ${reason}`);
     return rejected("privacy", [{ severity: "high", description: reason }]);
   } catch (err) {
-    // Known degradation: the SEA stub throws its install-from-npm message.
-    // Anything else fails CLOSED — a silent skip would defeat the guarantee.
-    if (/standalone binary/i.test(err?.message || "")) {
-      console.log("⚠ privacy gate unavailable in this build — skipping");
-      return null;
-    }
-    const reason = `privacy gate error: ${err.message} — refusing to pass the boundary unchecked`;
-    console.log(`✗ ${reason}`);
+    return privacyGateError(err);
+  }
+}
+
+/** A privacy gate that could not scan: the SEA stub's install-from-npm message is a known degradation; anything else fails CLOSED, as a silent skip would defeat the guarantee. */
+function privacyGateError(err) {
+  if (/standalone binary/i.test(err?.message || "")) {
+    console.log("⚠ privacy gate unavailable in this build — skipping");
+    return null;
+  }
+  const reason = `privacy gate error: ${err.message} — refusing to pass the boundary unchecked`;
+  console.log(`✗ ${reason}`);
+  return rejected("privacy", [{ severity: "high", description: reason }]);
+}
+
+/**
+ * HU-5937: the privacy boundary over a bound range whose `own` commits (ownCommits) the reviewer is shown each with its own diff.
+ * What one commit adds and a later one takes out is in no diff privacyGate reads, yet that own diff would carry it into the prompt.
+ * rangeBlocks reads each commit of the range on its own, as kj pr's push does; its blocking hits stop the review before any diff is sent.
+ */
+async function ownDiffPrivacyGate({ projectDir, binding, own, config }) {
+  if (own.length === 0) return null;
+  try {
+    const blocks = await rangeBlocks(`${binding.from}..${binding.to}`, { cwd: projectDir, loadKjConfig: async () => config });
+    if (blocks.length === 0) return null;
+    for (const f of blocks) console.log(`✗ privacy: [${f.type}] ${f.source}:${f.line} in ${f.commit} → ${f.masked}`);
+    const reason = `${blocks.length} personal-data or credential finding(s) in the range's commits, each read on its own: what a later commit takes out still ships in the history, so the review stops before any commit's own diff reaches the reviewer (a confirmed false positive goes in the allow list of ~/.karajan/privacy.yml; a credential shape's finding says how to declare it)`;
+    console.log(`✗ privacy gate: ${reason}`);
     return rejected("privacy", [{ severity: "high", description: reason }]);
+  } catch (err) {
+    return privacyGateError(err);
   }
 }
 
@@ -889,6 +937,11 @@ async function checkPath({ projectDir, config, diff, range, liveFiles, std, gate
 }
 
 const DEFAULT_REVIEW_TASK = "Review the following diff for correctness, security and maintainability.";
+/** HU-5937: the card's handed-over threads still open on its PR; a GitHub read that fails is said, and the review shows none (kj pr --cycle hands them over again). */
+const threadsShown = (projectDir, cardId) => handedThreads({ projectDir, cardId }).catch((err) => {
+  console.log(`⚠ could not read the PR's review threads, the review shows none: ${err.message}`);
+  return [];
+});
 /** Appends a gate's finding for the reviewer to the task (the default task when there is none). */
 const withNote = (task, note) => (note ? `${task || DEFAULT_REVIEW_TASK}\n\n${note}` : task);
 const listed = (items) => `${items.slice(0, 5).join(", ")}${items.length > 5 ? "…" : ""}`;
@@ -1135,10 +1188,13 @@ export async function reviewGateCommand(args) {
   }
 }
 
-async function runReviewGate({ config, logger = null, flags = {} }) {
+async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const projectDir = config?.projectDir || process.cwd();
-  if (flags.installGate) return installGateAction(projectDir);
-  if (flags.prune) return pruneAction(projectDir, flags);
+  if (given.installGate) return installGateAction(projectDir);
+  if (given.prune) return pruneAction(projectDir, given);
+  // HU-5937: the range read once (pinnedRange): the diff, every gate and the commits its verdict is bound to are that one reading.
+  const { range: pinned, binding } = await pinnedRange(rawGit, given.range);
+  const flags = { ...given, range: pinned };
 
   const diff = await rawDiff(flags.range);
 
@@ -1183,9 +1239,12 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   const { baseRef, attrBase, read, generated, liveFiles } = await diffContext({ config, projectDir, range: flags.range, changedFiles, scopeRange });
   const rendered = await read();
   const pol = loadPolicy({ projectDir });
+  // HU-5937: the commits of a bound range the reviewer is shown each with its own diff (ownDiffNote); --check shows a reviewer none.
+  const own = flags.check ? [] : await ownCommits(binding);
   // KJC-TSK-1257: the pre-gates in their order; the first rejection ends the review.
   const preRejection = await prSizeGate({ projectDir, config, range: flags.range, attrBase, generated, read })
     ?? privacyGate({ diff: rendered, config })
+    ?? await ownDiffPrivacyGate({ projectDir, binding, own, config })
     ?? await testsWithCodeGate({ config, projectDir, range: scopeRange, changedFiles, generated, read });
   if (preRejection) return preRejection;
 
@@ -1232,14 +1291,18 @@ async function runReviewGate({ config, logger = null, flags = {} }) {
   const cooldown = await cooldownStep({ diff: rendered, config, std });
   if (cooldown.rejection) return recorded(cooldown.rejection);
   if (ruling) return settledBySolomon({ projectDir, stored, ruling, evidence: gateEvidence({ sonar: sonar.record, rag: rag.record, ui: uiRecord }) });
-  const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note].reduce(withNote, flags.task);
-
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
+  const ownNote = await ownDiffNote({ own, attrBase, generated: summarized, config });
+  if (ownNote.rejection) return ownNote.rejection;
+  const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note, ownNote.note].reduce(withNote, flags.task);
+
   const reviewConfig = await reviewerModelFromCard({ config, projectDir, card });
   const contract = reviewContractNote({ projectDir, card, logger: logger ?? CONSOLE_SAY });
   // HU-6057: the verdict of a merge's resolution is born bound to that merge, so it counts for that merge alone.
   const merge = scope ? mergeBinding(scope.parents) : null;
-  const record = await runOneShotReview({ diff, rendered, task: withNote(task, contract), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge });
+  const threads = flags.staged && !flags.range && card.huId ? await threadsShown(projectDir, card.huId) : []; // HU-5937: shown in every review while unsettled
+  const shownThreads = threads.map((thread) => thread.id);
+  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

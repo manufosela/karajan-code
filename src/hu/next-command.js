@@ -14,12 +14,7 @@ const needPr = (pr) => {
   return pr.number;
 };
 
-const needBase = (base) => {
-  if (!base) throw new Error("the pr step needs the base branch kj next resolved");
-  return base;
-};
-
-/** Per step: the literal command for the card (the PR and the resolved base, when the step is about them). */
+/** Per step: the literal command for the card (the PR, when the step is about it). */
 export const STEP_COMMANDS = Object.freeze({
   test: (id) => `kj test --card ${id}`,
   test_retry: (id) => `kj test --card ${id} --retry`,
@@ -29,7 +24,7 @@ export const STEP_COMMANDS = Object.freeze({
   review: () => "kj review --staged",
   solomon: () => "kj solomon --position-file <file>",
   commit: (id) => `kj commit --card ${id}`,
-  pr: (id, pr, base) => `gh pr create --fill --base ${needBase(base)}`,
+  pr: (id) => `kj pr --card ${id}`,
   merge: (id, pr) => `gh pr merge ${needPr(pr)} --merge`,
 });
 
@@ -38,7 +33,6 @@ const PR_STEPS = new Set(["pr", "merge"]);
 
 /** What goes with a step's command: a command to run first, one to run after it, a condition to wait for. */
 export const STEP_NOTES = Object.freeze({
-  pr: { after: "kj review --publish-pr <n>" },
   merge: { when: "once CI is green" },
 });
 
@@ -112,7 +106,7 @@ export async function userTurn(projectDir, { listHandoffs = readHandoffs, listAd
   return { user, pendingHandoffs };
 }
 
-export const ghRun = (cwd) => async (args) => (await promisify(execFile)("gh", args, { cwd })).stdout;
+export const ghRun = (cwd, env = {}) => async (args) => (await promisify(execFile)("gh", args, { cwd, env: { ...process.env, ...env } })).stdout;
 
 // gh's own words (stderr) name the error; without them (gh missing, an answer that is not JSON), the error's message.
 const errorOf = (error) => String(error.stderr?.trim() ? error.stderr : error.message).trim().split("\n")[0];
