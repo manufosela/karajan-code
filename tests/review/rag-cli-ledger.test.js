@@ -282,6 +282,38 @@ describe("HU-6107 CLI RAG ledger", () => {
     expect(checkRagRequirement({ stagedFiles: ["detached/a.js"], ledger: readRagLedger(lane, { cardId: "HU-1" }) }).ok).toBe(true);
   });
 
+  it("names the branch and keeps since when retaking an active card recorded without a branch, then archives its branch query", () => {
+    const activeCardPath = path.join(lane, ".karajan", "harness", "rag-active-card.json");
+    fs.writeFileSync(activeCardPath, JSON.stringify({ card: "HU-1", since: 1000 }));
+    git(lane, "checkout", "-q", "-b", "feat/hu-1");
+    noteCliRagQuery({ projectDir: lane, text: "MARKER_LEGACY_BRANCH", hits: [{ source: "hu1/legacy.js" }], env: {}, now: 1500 });
+
+    const resumed = startCardQueries(lane, "HU-1", { now: 2000 });
+
+    expect(resumed).toEqual({ card: "HU-1", since: 1000, branch: "feat/hu-1" });
+    expect(JSON.parse(fs.readFileSync(activeCardPath, "utf8"))).toEqual({ card: "HU-1", since: 1000, branch: "feat/hu-1" });
+    expect(keepCardQueries(lane, "HU-1")).toEqual({
+      queries: [{ ts: 1500, text: "MARKER_LEGACY_BRANCH", hits: ["hu1/legacy.js"], branch: "feat/hu-1" }],
+      hits: ["hu1/legacy.js"],
+    });
+    expect(readCardQueries(lane, "HU-1")).toEqual({
+      queries: [{ ts: 1500, text: "MARKER_LEGACY_BRANCH", hits: ["hu1/legacy.js"], branch: "feat/hu-1" }],
+      hits: ["hu1/legacy.js"],
+    });
+  });
+
+  it("leaves an active card recorded without a branch unchanged when retaken on a detached HEAD", () => {
+    const activeCardPath = path.join(lane, ".karajan", "harness", "rag-active-card.json");
+    const raw = JSON.stringify({ card: "HU-1", since: 1000 });
+    fs.writeFileSync(activeCardPath, raw);
+
+    const retaken = startCardQueries(lane, "HU-1", { now: 2000 });
+
+    expect(retaken).toEqual({ card: "HU-1", since: 1000 });
+    expect(JSON.parse(fs.readFileSync(activeCardPath, "utf8"))).toEqual({ card: "HU-1", since: 1000 });
+    expect(fs.readFileSync(activeCardPath, "utf8")).toBe(raw);
+  });
+
   it("writes nothing under Claude Code, whose hook records the query", async () => {
     vi.stubEnv("CLAUDECODE", "1");
     await ask(lane);

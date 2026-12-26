@@ -83,21 +83,34 @@ function readActiveCard(root) {
 
 /**
  * The card is the lane's active one from `now` on, on the branch checked out: what isCardQuery says is its own is kept
- * for it. The active card taken again keeps its start, so its earlier rounds still count. With no card before it, the
- * CLI queries asked before on another branch go (HU-6107): of what the lane asked before it, the card takes only its
- * branch's. Null where laneRootFor finds no lane to write in.
+ * for it. The active card taken again keeps its start, so its earlier rounds still count, and one recorded with no
+ * branch takes the one checked out (namedBranch). With no card before it, the CLI queries asked before on another
+ * branch go (HU-6107): of what the lane asked before it, the card takes only its branch's. Null where laneRootFor
+ * finds no lane to write in.
  */
 export function startCardQueries(projectDir, cardId, { now = Date.now() } = {}) {
   const root = laneRootFor(projectDir, cardId);
   if (!root) return null;
   const active = readActiveCard(root);
-  if (active?.card === cardId) return active;
+  if (active?.card === cardId) return active.branch ? active : namedBranch(root, active);
   const branch = checkedOutBranch(root);
   if (active) handOver(root, active, { now, branch });
   else forgetCliQueriesOffBranch(root, now, branch);
   const started = { card: cardId, since: now, ...(branch ? { branch } : {}) };
   writeJson(activeFile(root), started);
   return started;
+}
+
+/**
+ * HU-6107: the active card recorded with no branch (by a kj from before HU-6107, or taken on a detached HEAD) and taken
+ * again names the branch checked out, its start kept: from then on the CLI queries asked on it are its own.
+ */
+function namedBranch(root, active) {
+  const branch = checkedOutBranch(root);
+  if (!branch) return active;
+  const named = { ...active, branch };
+  writeJson(activeFile(root), named);
+  return named;
 }
 
 /**
