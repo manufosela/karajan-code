@@ -28,7 +28,7 @@ function createKarajanVersionCheck() {
 
 function createGitRepoCheck() {
   return {
-    name: "git",
+    name: "git-repository",
     label: "Git repository",
     strategy: STRATEGY.MANUAL,
     async detect() {
