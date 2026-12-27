@@ -162,3 +162,62 @@ describe("site cache key updated to 5.62.0 (HU-6207)", () => {
     }
   });
 });
+
+const HOME_METHOD_STEPS = ["card", "test", "code", "review", "commit", "pr", "release"];
+
+describe("home method section and theme label (HU-6207 part 2)", () => {
+  it.each([
+    { home: "index.html", methodPage: "method.html", prefix: "", heading: /\bmethod\b/i },
+    { home: "es/index.html", methodPage: "es/method.html", prefix: "/es", heading: /\bm[eé]todo\b/i },
+  ])("$home has #method after hero with seven plain-text step links and a tail link to $prefix/method", ({ home, methodPage, prefix, heading }) => {
+    const html = read(home);
+    const methodHtml = read(methodPage);
+    expect(/\bid="path"/.test(html)).toBe(false);
+
+    const sections = [...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/g)].map(([s]) => s);
+    expect(sections[0]).toMatch(/\bid="hero"/);
+    const section = sections[1] ?? "";
+    expect(section).toMatch(/^<section\b[^>]*\bid="method"/);
+    expect(section).not.toContain('class="kicker"');
+    expect(section).not.toMatch(/[→←↑↓]|&rarr;|&larr;|&uarr;|&darr;|—|&mdash;/);
+
+    const h2 = section.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/)?.[1]?.replace(/<[^>]+>/g, "").trim() ?? "";
+    expect(h2).toMatch(heading);
+
+    const listMatch = section.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/);
+    expect(listMatch).toBeTruthy();
+    const items = [...listMatch[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(([, li]) => li);
+    expect(items).toHaveLength(HOME_METHOD_STEPS.length);
+
+    const hrefs = [];
+    for (const li of items) {
+      const links = linksIn(li);
+      expect(links).toHaveLength(1);
+      hrefs.push(links[0].href);
+      const body = links[0].inner.replace(/<span\b[^>]*class="[^"]*\bn\b[^"]*"[^>]*>[\s\S]*?<\/span>/gi, "");
+      const chunks = body.split(/<[^>]+>/).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+      expect(chunks.length).toBeGreaterThanOrEqual(2);
+      expect(chunks.slice(1).join(" ").length).toBeGreaterThanOrEqual(15);
+    }
+    expect(hrefs).toEqual(HOME_METHOD_STEPS.map((id) => `${prefix}/method#${id}`));
+    for (const id of HOME_METHOD_STEPS) expect(methodHtml).toContain(`id="${id}"`);
+
+    const tailLinks = linksIn(section.slice(listMatch.index + listMatch[0].length));
+    expect(tailLinks).toHaveLength(1);
+    expect(tailLinks[0].href).toBe(`${prefix}/method`);
+    expect(tailLinks[0].text.length).toBeGreaterThan(0);
+  });
+
+  it.each(PAGES)("$path shows Theme/Tema beside the symbol in the menu theme button", (p) => {
+    const details = headerOf(read(p.path)).match(/<details[\s\S]*?<\/details>/)?.[0] ?? "";
+    const [, attrs = "", inner = ""] = details.match(/<button\b([^>]*\bid="theme"[^>]*)>([\s\S]*?)<\/button>/) ?? [];
+    const label = p.lang === "es" ? "Tema oscuro" : "Dark theme";
+    const visible = p.lang === "es" ? "Tema" : "Theme";
+    expect(attrs).toContain(`aria-label="${label}"`);
+    expect(attrs).toMatch(/\baria-pressed="(?:true|false)"/);
+    expect(inner).not.toContain("visually-hidden");
+    const text = inner.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    expect(text).toContain("◐");
+    expect(text).toMatch(new RegExp(`\\b${visible}\\b`));
+  });
+});

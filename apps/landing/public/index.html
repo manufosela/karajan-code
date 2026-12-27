@@ -65,7 +65,7 @@
         <a href="/docs/">Docs</a>
         <a href="https://github.com/manufosela/karajan-code">GitHub</a>
         <a href="/es/" lang="es">ES</a>
-        <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐</button>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐<span class="theme-name">Theme</span></button>
       </div>
     </details>
   </nav>
@@ -95,7 +95,7 @@
           </ol>
         </div>
         <div class="hero-links">
-          <a class="method-btn" href="/method">See the method</a>
+          <a class="method-btn" href="#method">See the method step by step</a>
           <a href="#refusal">Watch it refuse a commit ↓</a>
           <a href="/docs/">Read the docs</a>
           <button class="ghost-btn" type="button" id="replay">Replay intro</button>
@@ -104,24 +104,20 @@
     </div>
   </section>
 
-  <section class="band" id="path" aria-labelledby="path-title">
+  <section class="band" id="method" aria-labelledby="method-title">
     <div class="wrap">
-      <h2 id="path-title">The path of a card</h2>
-      <p class="sub">Every card goes through the same steps, in this order. Each step opens its place in the method.</p>
-      <ol class="path-list">
-        <li><a href="/method#card"><span class="n">01</span>The card</a></li>
-        <li><a href="/method#notebook"><span class="n">02</span>The notebook</a></li>
-        <li><a href="/method#test"><span class="n">03</span>The test</a></li>
-        <li><a href="/method#code"><span class="n">04</span>The code</a></li>
-        <li><a href="/method#review"><span class="n">05</span>The review</a></li>
-        <li><a href="/method#solomon"><span class="n">06</span>Solomon</a></li>
-        <li><a href="/method#commit"><span class="n">07</span>The commit</a></li>
-        <li><a href="/method#pr"><span class="n">08</span>The pull request</a></li>
-        <li><a href="/method#sentinel"><span class="n">09</span>The Sentinel</a></li>
-        <li><a href="/method#record"><span class="n">10</span>The record</a></li>
-        <li><a href="/method#human"><span class="n">11</span>What only a person does</a></li>
-        <li><a href="/method#release"><span class="n">12</span>The release</a></li>
+      <h2 id="method-title">The method, <em>step by step</em></h2>
+      <p class="sub">From the tests to the open pull request, kj launches each step by the result of the one before.</p>
+      <ol class="method-steps">
+        <li><a href="/method#card"><span class="n">1</span> <b>The card</b> <span>What you ask for becomes a card with its criteria.</span></a></li>
+        <li><a href="/method#test"><span class="n">2</span> <b>The test</b> <span>Another agent writes a test that fails.</span></a></li>
+        <li><a href="/method#code"><span class="n">3</span> <b>The code</b> <span>The coder writes until the test passes.</span></a></li>
+        <li><a href="/method#review"><span class="n">4</span> <b>The review</b> <span>A different AI reviews the exact change.</span></a></li>
+        <li><a href="/method#commit"><span class="n">5</span> <b>The commit</b> <span>Only the approved change gets in.</span></a></li>
+        <li><a href="/method#pr"><span class="n">6</span> <b>The pull request</b> <span>kj opens it and tends the review comments.</span></a></li>
+        <li><a href="/method#release"><span class="n">7</span> <b>The release</b> <span>You approve it. No agent can.</span></a></li>
       </ol>
+      <p class="method-more"><a href="/method">Read the whole method</a></p>
     </div>
   </section>
 

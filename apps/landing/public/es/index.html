@@ -65,7 +65,7 @@
         <a href="/docs/es/">Docs</a>
         <a href="https://github.com/manufosela/karajan-code">GitHub</a>
         <a href="/" lang="en">EN</a>
-        <button class="ghost-btn" type="button" id="theme" aria-label="Tema oscuro" aria-pressed="true">◐</button>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Tema oscuro" aria-pressed="true">◐<span class="theme-name">Tema</span></button>
       </div>
     </details>
   </nav>
@@ -95,7 +95,7 @@
           </ol>
         </div>
         <div class="hero-links">
-          <a class="method-btn" href="/es/method">Ver el método</a>
+          <a class="method-btn" href="#method">Ver el método paso a paso</a>
           <a href="#refusal">Míralo rechazar un commit ↓</a>
           <a href="/docs/es/">Lee la documentación</a>
           <button class="ghost-btn" type="button" id="replay">Ver la intro</button>
@@ -104,24 +104,20 @@
     </div>
   </section>
 
-  <section class="band" id="path" aria-labelledby="path-title">
+  <section class="band" id="method" aria-labelledby="method-title">
     <div class="wrap">
-      <h2 id="path-title">El camino de una card</h2>
-      <p class="sub">Toda card pasa por los mismos pasos, en este orden. Cada paso abre su lugar en el método.</p>
-      <ol class="path-list">
-        <li><a href="/es/method#card"><span class="n">01</span>La card</a></li>
-        <li><a href="/es/method#notebook"><span class="n">02</span>El cuaderno</a></li>
-        <li><a href="/es/method#test"><span class="n">03</span>El test</a></li>
-        <li><a href="/es/method#code"><span class="n">04</span>El código</a></li>
-        <li><a href="/es/method#review"><span class="n">05</span>La revisión</a></li>
-        <li><a href="/es/method#solomon"><span class="n">06</span>Solomon</a></li>
-        <li><a href="/es/method#commit"><span class="n">07</span>El commit</a></li>
-        <li><a href="/es/method#pr"><span class="n">08</span>La pull request</a></li>
-        <li><a href="/es/method#sentinel"><span class="n">09</span>El Sentinel</a></li>
-        <li><a href="/es/method#record"><span class="n">10</span>El rastro</a></li>
-        <li><a href="/es/method#human"><span class="n">11</span>Lo que solo hace una persona</a></li>
-        <li><a href="/es/method#release"><span class="n">12</span>La release</a></li>
+      <h2 id="method-title">El método, <em>paso a paso</em></h2>
+      <p class="sub">Desde los tests hasta la pull request abierta, kj lanza cada paso según el resultado del anterior.</p>
+      <ol class="method-steps">
+        <li><a href="/es/method#card"><span class="n">1</span> <b>La card</b> <span>Lo que pides se convierte en una card con sus criterios.</span></a></li>
+        <li><a href="/es/method#test"><span class="n">2</span> <b>El test</b> <span>Otro agente escribe un test que falla.</span></a></li>
+        <li><a href="/es/method#code"><span class="n">3</span> <b>El código</b> <span>El coder escribe hasta que el test pasa.</span></a></li>
+        <li><a href="/es/method#review"><span class="n">4</span> <b>La revisión</b> <span>Una IA distinta revisa el cambio exacto.</span></a></li>
+        <li><a href="/es/method#commit"><span class="n">5</span> <b>El commit</b> <span>Solo entra el cambio aprobado.</span></a></li>
+        <li><a href="/es/method#pr"><span class="n">6</span> <b>La pull request</b> <span>kj la abre y atiende los comentarios de revisión.</span></a></li>
+        <li><a href="/es/method#release"><span class="n">7</span> <b>La release</b> <span>La apruebas tú. Ningún agente puede.</span></a></li>
       </ol>
+      <p class="method-more"><a href="/es/method">Leer el método completo</a></p>
     </div>
   </section>
 

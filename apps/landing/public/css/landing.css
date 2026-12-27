@@ -65,14 +65,14 @@ a { color: inherit; }
 .lede strong { color: var(--text); font-weight: 600; }
 .prompt { margin-top: 1.8rem; border: 1px solid var(--line); border-radius: 12px; background: rgb(17 25 37 / 0.85); backdrop-filter: blur(6px); padding: 0.9rem 1rem; max-width: 33rem; }
 .prompt-label { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.45rem; }
-.prompt-row { display: flex; gap: 0.8rem; align-items: flex-start; }
+/* The copy button drops under the prompt when both do not fit, so nothing overflows at 320 px. */
+.prompt-row { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: flex-start; }
 .prompt code { font-family: var(--mono); font-size: 0.86rem; line-height: 1.5; flex: 1; }
 .prompt code::before { content: '> '; color: var(--gold-ink); }
 .copy-btn { font: 600 0.82rem var(--font); color: #05080d; background: var(--text); border: 0; border-radius: 8px; padding: 0.45rem 0.85rem; cursor: pointer; white-space: nowrap; }
 .copy-btn[data-copied] { background: var(--verdict-ink); }
-/* The one action leads the hero, over the film (KJL-TSK-0186). */
-.hero .prompt { margin-top: 2rem; max-width: 36rem; border: 1px solid var(--gold-ink); background: rgb(11 16 24 / 0.94); padding: 1.15rem 1.3rem 1.05rem;
-  box-shadow: 0 0 0 4px rgb(232 176 75 / 0.12), 0 18px 44px rgb(0 0 0 / 0.5); }
+/* The one action leads the hero, over the film (KJL-TSK-0186). Flat: no shadow falls over the button below it. */
+.hero .prompt { margin-top: 2rem; max-width: 36rem; border: 1px solid var(--gold-ink); background: rgb(11 16 24 / 0.94); padding: 1.15rem 1.3rem 1.05rem; }
 .prompt-title { font: 500 0.78rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-ink); margin-bottom: 0.3rem; }
 .hero .prompt-label { font-size: 0.98rem; color: var(--text); margin-bottom: 0.6rem; }
 .hero .prompt-row code { font-size: 1rem; color: #f3f6fa; }
@@ -91,12 +91,18 @@ a { color: inherit; }
 .hero-links .method-btn { color: #05080d; background: var(--gold-ink); padding: 0.6rem 1.15rem; border-radius: 8px; font-weight: 600; text-decoration: none; }
 .hero-links .method-btn:hover { color: #05080d; text-decoration: underline; }
 
-/* The steps of a card, in order: each one links to its place in the method (HU-6207). */
-.path-list { list-style: none; margin-top: 2rem; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
-.path-list a { display: flex; align-items: center; gap: 0.75rem; min-height: 3.5rem; padding: 0.5rem 0.9rem; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--bg-raised); color: var(--text); font-weight: 500; text-decoration: none; }
-.path-list a:hover { border-color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
-.path-list .n { font: 500 1rem var(--mono); color: var(--gold-ink); }
+/* The method after the hero (HU-6207): seven steps in a row of four and one of three, each a whole link to its place in the method. */
+.method-steps { list-style: none; margin-top: 2rem; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
+.method-steps li { display: grid; }
+.method-steps a { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: baseline; gap: 0.35rem 0.75rem;
+  padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-raised); color: var(--text); text-decoration: none; }
+.method-steps a:hover { border-color: var(--text); }
+.method-steps a:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.method-steps .n { font: 500 1rem var(--mono); color: var(--gold-ink); }
+.method-steps b { font-weight: 600; }
+.method-steps a > span:last-child { grid-column: 2; color: var(--text-muted); line-height: 1.5; }
+.method-more { margin-top: 1.5rem; }
+.method-more a { color: var(--gold-ink); font-weight: 500; text-underline-offset: 4px; }
 
 /* ---------- Film state ---------- */
 .top, .hero-copy { transition: opacity 1.2s var(--ease-out), transform 1.2s var(--ease-out); }
@@ -212,7 +218,7 @@ footer nav { display: flex; gap: 1.4rem; }
   /* The prompt fills the first screen, so the hero grows to leave the film its room below. */
   .hero-inner { padding-bottom: max(18rem, 70vw); }
   .refusal, .agents-layout, .start-layout { grid-template-columns: 1fr; }
-  .path-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .method-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .family { grid-template-columns: 1fr; gap: 2.2rem; }
   .cast { grid-template-columns: 1fr; gap: 1.6rem; }
   .cast::before { display: none; }
@@ -226,7 +232,7 @@ footer nav { display: flex; gap: 1.4rem; }
   .term p { white-space: pre; }
 }
 @media (max-width: 520px) {
-  .path-list { grid-template-columns: 1fr; }
+  .method-steps { grid-template-columns: 1fr; }
 }
 /* Seven across needs room: four per row in between, without the staff. */
 @media (min-width: 881px) and (max-width: 1100px) {

@@ -16,12 +16,14 @@
 .top summary { cursor: pointer; list-style: none; border: 1px solid var(--line); }
 .top summary::-webkit-details-marker { display: none; }
 .menu-items { display: flex; align-items: center; gap: 0.25rem; }
-.top .ghost-btn { background: none; border: 1px solid var(--line); cursor: pointer; }
+.top .ghost-btn { gap: 0.5rem; background: none; border: 1px solid var(--line); cursor: pointer; }
 .top .ghost-btn:hover { border-color: var(--text); }
 .top :focus-visible { outline: 2px solid var(--gold-ink); outline-offset: 3px; }
 /* On a wide screen every link sits in the bar and Menu has nothing to fold. */
 @media (min-width: 881px) {
   .top summary { display: none; }
+  /* The bar shows the theme symbol alone; the folded menu adds its name. */
+  .top .theme-name { display: none; }
   /* Browsers that know this pseudo-element show the links before the script opens the details: no shift. */
   .top details::details-content { content-visibility: visible; display: block; }
 }
