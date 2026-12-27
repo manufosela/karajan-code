@@ -208,6 +208,21 @@ fi
     expect(existsSync(path.join(env.installDir, "codex"))).toBe(false);
   });
 
+  it("ignores stale claude and codex left in ~/.karajan/node/bin when the user's own Node is first on PATH", async () => {
+    const env = setupAgentCliEnv({ provisioned: false });
+    const staleNodeBin = path.join(env.home, ".karajan", "node", "bin");
+    mkdirSync(staleNodeBin, { recursive: true });
+    for (const cmd of ["node", "claude", "codex"]) {
+      writeFileSync(path.join(staleNodeBin, cmd), "#!/bin/sh\necho MARKER_STALE_HU6167\n", { mode: 0o755 });
+    }
+
+    const { results, exitCode } = await installToolsCommand({ only: "agent-cli", yes: true, logger });
+    expect(exitCode).toBe(0);
+    expect(results[0]).toMatchObject({ tool: "agent-cli", action: "installed" });
+    expect(existsSync(path.join(env.installDir, "claude"))).toBe(false);
+    expect(existsSync(path.join(env.installDir, "codex"))).toBe(false);
+  });
+
   it("leaves claude and codex reachable when they were already in ~/.karajan/node/bin", async () => {
     const env = setupAgentCliEnv({ provisioned: true, preinstalledInNode: true });
     const { exitCode } = await installToolsCommand({ only: "agent-cli", yes: true, logger });

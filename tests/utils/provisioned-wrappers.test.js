@@ -7,7 +7,14 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { linkProvisionedBins, provisionedNodeBin, shellPathDirs, wrapperInstallDir } from "../../src/utils/provisioned-wrappers.js";
+import {
+  isExecutableFile,
+  linkProvisionedBins,
+  provisionedNodeBin,
+  runsOnProvisionedNode,
+  shellPathDirs,
+  wrapperInstallDir,
+} from "../../src/utils/provisioned-wrappers.js";
 
 const ORIGINAL_PLATFORM = Object.getOwnPropertyDescriptor(process, "platform");
 
@@ -149,6 +156,104 @@ describe("provisioned-wrappers (HU-6167)", () => {
 
       process.env.PATH = "";
       expect(shellPathDirs()).toEqual([]);
+    });
+  });
+
+  describe("isExecutableFile", () => {
+    it("returns true for an executable regular file and false for directories or missing paths", () => {
+      const execFile = path.join(sandboxRoot, "runnable");
+      const dirPath = path.join(sandboxRoot, "sub-dir");
+
+      writeFileSync(execFile, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      mkdirSync(dirPath, { mode: 0o755 });
+
+      expect(isExecutableFile(execFile)).toBe(true);
+      expect(isExecutableFile(dirPath)).toBe(false);
+      expect(isExecutableFile(path.join(sandboxRoot, "does-not-exist"))).toBe(false);
+    });
+
+    it.skipIf(process.platform === "win32")("rejects non-executable files and dangling symlinks while following valid symlinks", () => {
+      const execFile = path.join(sandboxRoot, "runnable");
+      const plainFile = path.join(sandboxRoot, "plain");
+      const execLink = path.join(sandboxRoot, "runnable-link");
+      const danglingLink = path.join(sandboxRoot, "dangling-link");
+
+      writeFileSync(execFile, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      writeFileSync(plainFile, "MARKER_PLAIN_HU6167\n", { mode: 0o644 });
+      symlinkSync(execFile, execLink);
+      symlinkSync(path.join(sandboxRoot, "missing-target"), danglingLink);
+
+      expect(isExecutableFile(execLink)).toBe(true);
+      expect(isExecutableFile(plainFile)).toBe(false);
+      expect(isExecutableFile(danglingLink)).toBe(false);
+    });
+  });
+
+  describe("runsOnProvisionedNode", () => {
+    it("returns true when the first node on PATH is in the provisioned Node folder", () => {
+      setPlatform("linux");
+      const nodeBin = setupProvisionedBins(["node"]);
+      const userBin = path.join(sandboxRoot, "user-node", "bin");
+      mkdirSync(userBin, { recursive: true });
+      writeFileSync(path.join(userBin, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      process.env.PATH = [`${nodeBin}${path.sep}`, userBin].join(path.delimiter);
+
+      expect(runsOnProvisionedNode()).toBe(true);
+    });
+
+    it("returns false when the user's own node comes first on PATH even if provisioned Node exists", () => {
+      setPlatform("linux");
+      const nodeBin = setupProvisionedBins(["node"]);
+      const userBin = path.join(sandboxRoot, "user-node", "bin");
+      mkdirSync(userBin, { recursive: true });
+      writeFileSync(path.join(userBin, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      process.env.PATH = [userBin, nodeBin].join(path.delimiter);
+
+      expect(runsOnProvisionedNode()).toBe(false);
+    });
+
+    it.skipIf(process.platform === "win32")("ignores directories and non-executable node files earlier on PATH", () => {
+      setPlatform("linux");
+      const nodeBin = setupProvisionedBins(["node"]);
+      const decoysDir = path.join(sandboxRoot, "decoys");
+      const nonExecDir = path.join(sandboxRoot, "non-exec");
+      mkdirSync(path.join(decoysDir, "node"), { recursive: true });
+      mkdirSync(nonExecDir, { recursive: true });
+      writeFileSync(path.join(nonExecDir, "node"), "MARKER_NOT_EXEC_HU6167\n", { mode: 0o644 });
+      process.env.PATH = ["", decoysDir, nonExecDir, nodeBin].join(path.delimiter);
+
+      expect(runsOnProvisionedNode()).toBe(true);
+    });
+
+    it("returns false when PATH is unset, empty, or contains no node executable", () => {
+      setPlatform("linux");
+      setupProvisionedBins(["kj"]);
+      delete process.env.PATH;
+      expect(runsOnProvisionedNode()).toBe(false);
+
+      process.env.PATH = "";
+      expect(runsOnProvisionedNode()).toBe(false);
+
+      process.env.PATH = provisionedNodeBin();
+      expect(runsOnProvisionedNode()).toBe(false);
+    });
+
+    it("looks up node.exe in ~/.karajan/node on Windows (win32)", () => {
+      setPlatform("win32");
+      const nodeHome = provisionedNodeBin();
+      mkdirSync(nodeHome, { recursive: true });
+      writeFileSync(path.join(nodeHome, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      process.env.PATH = nodeHome;
+      expect(runsOnProvisionedNode()).toBe(false);
+
+      writeFileSync(path.join(nodeHome, "node.exe"), "MARKER_WIN_NODE_HU6167\n", { mode: 0o755 });
+      expect(runsOnProvisionedNode()).toBe(true);
+
+      const userNode = path.join(sandboxRoot, "win-user-node");
+      mkdirSync(userNode, { recursive: true });
+      writeFileSync(path.join(userNode, "node.exe"), "MARKER_WIN_USER_NODE_HU6167\n", { mode: 0o755 });
+      process.env.PATH = `${userNode}${path.delimiter}${nodeHome}`;
+      expect(runsOnProvisionedNode()).toBe(false);
     });
   });
 

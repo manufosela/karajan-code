@@ -3,9 +3,10 @@
 // user's PATH. A global npm install run by kj with that Node (claude, codex)
 // lands in ~/.karajan/node only, off every normal shell's PATH: this module
 // gives those commands the same wrapper. It never overwrites a file already
-// in the install folder, and writes nothing on a machine with the user's own Node.
+// in the install folder. runsOnProvisionedNode tells a caller whether kj runs
+// on that Node: with the user's own one, ~/.karajan/node is an earlier install's.
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -25,6 +26,30 @@ export function provisionedNodeBin() {
 export function shellPathDirs() {
   const nodeBin = path.resolve(provisionedNodeBin());
   return (process.env.PATH ?? "").split(path.delimiter).filter((dir) => dir && path.resolve(dir) !== nodeBin);
+}
+
+/** Whether `file` is an executable regular file, the only kind a PATH lookup runs. */
+export function isExecutableFile(file) {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether kj runs on the provisioned Node. The installer's kj wrapper puts that Node's folder
+ * first on kj's PATH, so the first node there, the one npm and so `npm install -g` run on, is
+ * the provisioned one. With the user's own Node first, npm installs into that Node's folder and
+ * whatever ~/.karajan/node holds was left by an earlier install.
+ */
+export function runsOnProvisionedNode() {
+  const node = isWindows() ? "node.exe" : "node";
+  const firstNodeDir = (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .find((dir) => dir && isExecutableFile(path.join(dir, node)));
+  return firstNodeDir !== undefined && path.resolve(firstNodeDir) === path.resolve(provisionedNodeBin());
 }
 
 // A wrapper is three lines: a bigger kj on the PATH (the standalone binary) is never read whole.
@@ -93,7 +118,9 @@ function linkOne(bin, nodeBin, installDir) {
 }
 
 /**
- * Put a wrapper in the install folder for each bin the provisioned Node holds.
+ * Put a wrapper in the install folder for each bin the provisioned Node holds. Call it only
+ * when runsOnProvisionedNode(): otherwise those bins were left by an earlier install, and the
+ * wrappers would run them instead of the ones the user's own Node installed.
  * @param {string[]} bins
  * @param {{ logger?: { info?: Function } }} [opts]
  * @returns {Array<{ bin: string, action: "linked"|"kept"|"not-provisioned", path?: string }>}

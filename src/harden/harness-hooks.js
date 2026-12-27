@@ -11,12 +11,12 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { isSea } from "node:sea";
 
 import { mainCheckout } from "../utils/main-checkout.js";
-import { shellPathDirs } from "../utils/provisioned-wrappers.js";
+import { isExecutableFile, shellPathDirs } from "../utils/provisioned-wrappers.js";
 
 // KJC-TSK-1204 (ADR 0030): the tool gate is a module of the package, like the
 // Sentinel's guards, so kj-hook can run it from there.
@@ -50,11 +50,7 @@ export function writeHarnessScript(projectDir, name, body) {
 // HU-6167: ~/.karajan/node/bin is on kj's PATH only because the wrapper kj runs from puts it
 // there; the shell that starts the agent does not have it, so a kj-hook found only there is not
 // reachable from the hook and wiring a bare kj-hook would block every tool call.
-export const kjHookOnPath = () => shellPathDirs().some((dir) => isExecutable(join(dir, "kj-hook")));
-
-const isExecutable = (file) => {
-  try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; }
-};
+export const kjHookOnPath = () => shellPathDirs().some((dir) => isExecutableFile(join(dir, "kj-hook")));
 
 export function guardCommand(guard, { blocking = false, viaKj = isSea() || !kjHookOnPath(), failOpen = false } = {}) {
   const [bin, run] = viaKj ? ["kj", `kj sentinel hook ${guard}`] : ["kj-hook", `kj-hook ${guard}`];

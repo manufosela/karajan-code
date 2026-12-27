@@ -24,7 +24,7 @@ import { resolveStandalone } from "../utils/binary-sources.js";
 import { downloadBinary, binDir, runInstallCommand } from "../utils/tool-installer.js";
 import { dockerInstallPlan } from "../utils/docker-install.js";
 import { collectPending, renderPendingBlock, PENDING_EXIT_CODE } from "../utils/pending-user-action.js";
-import { linkProvisionedBins } from "../utils/provisioned-wrappers.js";
+import { linkProvisionedBins, runsOnProvisionedNode } from "../utils/provisioned-wrappers.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -357,9 +357,12 @@ async function handlePackageManaged(ctx) {
 /**
  * HU-6167: with the Node install.sh provisioned, npm puts claude and codex in
  * ~/.karajan/node only; a wrapper in the install folder puts them on the PATH.
+ * Only while kj runs on that Node: on the user's own one, npm puts them on the
+ * user's PATH, and a wrapper to a ~/.karajan/node left by an earlier install
+ * would run its stale copies instead.
  */
 function linkAgentClis({ tool, dryRun, logger }) {
-  if (tool !== "agent-cli" || dryRun) return;
+  if (tool !== "agent-cli" || dryRun || !runsOnProvisionedNode()) return;
   linkProvisionedBins(AGENT_CLIS.map((c) => c.bin), { logger });
 }
 
