@@ -80,7 +80,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.61.0: kj writes the card and makes the commit, and lanes no longer stay blocked (current)
+### v5.62.0: kj opens the pull request of a card and tends its review (current)
+
+`kj pr --card <id>` opens the pull request, writes its text, publishes the verdicts and hands the open review threads to the coder or the tester. It never merges. The card cycle now goes from the failing test to the open pull request. A card split into several pull requests goes on after the first one merges, tests that changed after `kj test` recorded them have a way out, and the commands kj installs are found from a normal terminal. The pre-commit hook changes: run `kj harden` in each repo after updating.
+
+### v5.61.0: kj writes the card and makes the commit, and lanes no longer stay blocked
 
 `kj hu add --from <file>` turns your request into a card with its criteria and estimate, and `kj commit --card <id>` writes the message and commits the approved change. The card cycle now ends with the commit made. A commit, a review or a notebook run on claude no longer locks you out of your lane, and a `kj test` that is refused leaves the card a way to go on. `kj init` gives every role a backup. The git hooks change: run `kj harden` in each repo after updating.
 
