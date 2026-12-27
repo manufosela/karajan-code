@@ -66,7 +66,8 @@ export async function resolveRagContext({ task, config, logger, deps = {} }) {
   const quiet = { info: () => {}, warn: () => {}, error: () => {} };
   let hits;
   try {
-    hits = await run({ text: task, config, logger: quiet, flags: { topK: TOP_K } });
+    // HU-6215: kj asks this by itself, so no host hook records it: its CLI ledger keeps it for the card's review.
+    hits = await run({ text: task, config, logger: quiet, flags: { topK: TOP_K }, askedByKj: true });
   } catch (err) {
     logger?.warn?.(`rag context unavailable (${err.message}) — the coder writes without project context`);
     return null;

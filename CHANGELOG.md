@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **`kj doctor` no longer says git is missing outside a repository when git is installed**: two of its checks were named `git`, and the prerequisites line read the one that looks for a repository. That one is now named `git-repository`, also in `--json` (#5780).
+- **The RAG context kj gives a card's tester and coder counts for its review**: the card cycle no longer stops at the review in the main checkout or when Claude Code launches it, and a `kj rag query` typed in the main checkout counts for the card of its branch (#6215).
 
 ## [5.62.0] - 2026-12-27
 
