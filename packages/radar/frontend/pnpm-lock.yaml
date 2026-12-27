@@ -56,7 +56,7 @@ importers:
         specifier: ^4.3.0
         version: 4.7.0(vite@7.3.8(@types/node@20.19.43)(jiti@1.21.7))
       '@vitest/coverage-v8':
-        specifier: ^4.1.0
+        specifier: ^4.1.11
         version: 4.1.12(vitest@4.1.12)
       autoprefixer:
         specifier: ^10.4.0
@@ -89,7 +89,7 @@ importers:
         specifier: ^7.0.0
         version: 7.3.8(@types/node@20.19.43)(jiti@1.21.7)
       vitest:
-        specifier: ^4.1.0
+        specifier: ^4.1.11
         version: 4.1.12(@types/node@20.19.43)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1)(msw@2.15.0(@types/node@20.19.43)(typescript@5.9.3))(vite@7.3.8(@types/node@20.19.43)(jiti@1.21.7))
 
 packages:

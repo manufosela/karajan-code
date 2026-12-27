@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - **The lockfile takes the patched versions of two dependencies**: semver 7.8.6 and hono 4.13.28. A fresh install of kj already got them; the standalone binaries take them from the next version (#6146).
-- **The development and example dependencies take their patched versions**: vitest 4.1.0 or later (4.1.12 in the lockfiles), semver 7.8.6, glob 14.0.9, minimatch 11.0.27, pygments 2.21.1 and pytest 9.2.0, plus uuid 11.1.1 in the landing's functions. A fresh install of kj does not change. `@karajan-family/story-contract` now asks for vitest 4.1.0 or later as its optional peer (#6186).
+- **The development and example dependencies take their patched versions**: vitest 4.1.11 or later (4.1.12 in the lockfiles), semver 7.8.6, glob 14.0.9, minimatch 11.0.27, pygments 2.21.1 and pytest 9.2.0, plus uuid 11.1.1 in the landing's functions. A fresh install of kj does not change. `@karajan-family/story-contract` now asks for vitest 4.1.11 or later as its optional peer (#6186, #6195).
 
 ## [5.61.0] - 2026-12-26
 

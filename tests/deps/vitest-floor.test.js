@@ -1,4 +1,4 @@
-// HU-6186: ensure no versioned package.json declares a vitest range accepting < 4.1.0.
+// HU-6195: ensure no versioned package.json declares a vitest range accepting < 4.1.11.
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DEP_SECTIONS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
-const FLOOR = [4, 1, 0];
+const FLOOR = [4, 1, 11];
 
 function compareTuple(a, b) {
   for (let i = 0; i < 3; i += 1) {
@@ -56,8 +56,9 @@ function meetsLowerBound(op, p) {
   if (op === ">") {
     if (p.minor === null) return compareTuple([p.major + 1, 0, 0], FLOOR) >= 0;
     if (p.patch === null) return compareTuple([p.major, p.minor + 1, 0], FLOOR) >= 0;
+    if (!p.prerelease) return compareTuple([p.major, p.minor, p.patch + 1], FLOOR) >= 0;
     const cmp = compareTuple([p.major, p.minor, p.patch], FLOOR);
-    return p.prerelease ? cmp > 0 : cmp >= 0;
+    return cmp > 0;
   }
   const cmp = compareTuple([p.major, p.minor ?? 0, p.patch ?? 0], FLOOR);
   return p.prerelease ? cmp > 0 : cmp >= 0;
@@ -136,8 +137,8 @@ function findVitestFloorOffenders(rootDir, manifestPaths) {
   return offenders;
 }
 
-describe("deps/vitest-floor (HU-6186)", () => {
-  it("refuses vitest ranges below 4.1.0 across all versioned package.json files and keeps story-contract peer optional", () => {
+describe("deps/vitest-floor (HU-6195)", () => {
+  it("refuses vitest ranges below 4.1.11 across all versioned package.json files and keeps story-contract peer optional", () => {
     for (const badRange of [
       "^4.0.0",
       "4",
@@ -150,22 +151,33 @@ describe("deps/vitest-floor (HU-6186)", () => {
       "latest",
       "4.0 - 4.5",
       "<5",
+      "^4.1.0",
+      ">=4.1.0",
+      "~4.1.0",
+      "~4.1.10",
+      ">=4.1",
+      "^4.1",
+      "~4.1",
+      "4.1.x",
+      "4.1",
+      ">4.0",
+      "4.1 - 4.5",
+      "^4.1.10",
     ]) {
       expect(meetsVitestFloor(badRange), `expected ${badRange} to be refused`).toBe(false);
     }
     for (const goodRange of [
+      "^4.1.11",
+      ">=4.1.11",
+      "~4.1.11",
+      "~4.1.12",
       "^4.1.12",
-      ">=4.1.0",
-      "~4.1.0",
-      ">=4.1",
-      "^4.1",
-      "~4.1",
-      "4.1",
-      "4.1.x",
+      ">4.1.10",
+      "^4.2",
+      ">4.1",
       "5",
-      ">4.0",
       ">4",
-      "4.1 - 4.5",
+      "4.2 - 4.5",
     ]) {
       expect(meetsVitestFloor(goodRange), `expected ${goodRange} to be accepted`).toBe(true);
     }
@@ -176,7 +188,7 @@ describe("deps/vitest-floor (HU-6186)", () => {
     const offenders = findVitestFloorOffenders(REPO_ROOT, manifests);
     expect(
       offenders,
-      `Found vitest ranges accepting versions below 4.1.0:\n${offenders.join("\n")}`,
+      `Found vitest ranges accepting versions below 4.1.11:\n${offenders.join("\n")}`,
     ).toEqual([]);
 
     const storyContractPkg = JSON.parse(
