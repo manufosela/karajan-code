@@ -15,21 +15,27 @@
   const savedTheme = localStorage.getItem('theme') ?? localStorage.getItem('starlight-theme');
   if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.11">
-<link rel="stylesheet" href="/css/how.css?v=5.0.11">
+<link rel="stylesheet" href="/css/landing.css?v=5.62.0">
+<link rel="stylesheet" href="/css/menu.css?v=5.62.0">
+<link rel="stylesheet" href="/css/how.css?v=5.62.0">
 </head>
 <body class="page">
 <a class="skip-link" href="#main">Skip to content</a>
-<header class="wrap top">
-  <a class="brand" href="/"><img src="/img/logo-320.webp" alt="" width="30" height="30">Karajan Code</a>
+<header class="top">
+  <a class="brand" href="/"><img src="/img/logo-320.webp" alt="" width="30" height="30"><span class="brand-name">Karajan Code</span></a>
   <nav aria-label="Main">
-    <a href="/method" aria-current="page">How it works</a>
-    <a href="/#family">Family</a>
-    <a href="/factory/">Factory</a>
-    <a href="/docs/">Docs</a>
-    <a href="https://github.com/manufosela/karajan-code">GitHub</a>
-    <a class="keep" href="/es/method" lang="es">ES</a>
-    <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐</button>
+    <a class="method-link" href="/method" aria-current="page">The method</a>
+    <details>
+      <summary>Menu</summary>
+      <div class="menu-items">
+        <a href="/family.html">Family</a>
+        <a href="/factory/">Factory</a>
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+        <a href="/es/method" lang="es">ES</a>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐<span class="theme-name">Theme</span></button>
+      </div>
+    </details>
   </nav>
 </header>
 
@@ -38,16 +44,44 @@
     <p class="kicker">How it works</p>
     <h1>The life of one card, <em>from idea to merge.</em></h1>
     <p class="lede">Your agent keeps doing the work. Karajan stands at every door it has to go through, and each door says plainly what it does: some are gates that refuse, some are advice that only warns.</p>
+    <p class="lede">From the tests to the open pull request, kj launches each step by the outcome of the one before: <code>kj test --card HU-412 --cycle</code> starts the chain, and <code>kj hu events --card HU-412 --follow</code> shows it live.</p>
+    <p class="lede">The card, the notebook, the human acts and the release stay out of that chain: each one is started with its own command.</p>
     <p class="legend"><span><b class="tag gate">Gate</b> refuses until it holds</span><span><b class="tag hint">Advice</b> warns, you decide</span><span><b class="tag soon">Coming</b> being built</span></p>
   </header>
 
   <ol class="life">
+    <li class="step" id="next">
+      <h2>The path of a card</h2>
+      <div>
+        <p class="what">kj works out each card's state from what it already records: the tester's tests, the verdicts, git and the pull request. <code>kj next --card HU-412</code> prints that state and the next command; it refuses nothing and starts no agent.</p>
+        <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
+        <figure class="states">
+          <figcaption class="visually-hidden">The states of one card</figcaption>
+          <ol class="states-row">
+            <li><a href="#card">new</a></li><li><a href="#test">tests written</a></li><li><a href="#test">red checked</a></li><li><a href="#code">code written</a></li>
+            <li><a href="#review">approved</a></li><li><a href="#commit">committed</a></li><li><a href="#pr">pull request open</a></li><li>merged</li>
+          </ol>
+          <p class="states-from">From code written:</p>
+          <ol class="states-row states-detour">
+            <li><a href="#review">rejected 1</a></li><li><a href="#review">rejected 2</a></li><li><a href="#review">rejected 3</a></li><li><a href="#solomon">settled by Solomon</a></li><li><a href="#commit">committed</a></li>
+          </ol>
+        </figure>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>A step out of order is refused before any agent starts, naming the step that comes next: kj test, kj code, kj commit and kj pr check it first.</span></li>
+        <li><b class="tag gate">Gate</b><span>After the third rejection, the only step left is Solomon.</span></li>
+        <li><b class="tag gate">Gate</b><span>A diff that Solomon settled is not reviewed again: the ruling stands and the next step is the commit.</span></li>
+        <li><b class="tag soon">Coming</b><span>A step the path does not cover opens only with an exception the user signs in their own terminal, for that step once, with its reason in the log.</span></li>
+      </ul>
+    </li>
+
     <li class="step" id="card">
       <span class="n">01</span>
       <h2>The card comes first</h2>
       <div>
         <p class="what">Every piece of work is a card on the board, with its acceptance criteria and a tier: trivial, standard or deep. Starting it opens a lane of its own, a separate worktree, so two tasks never share a tree. The board is local, GitHub or Linear: with Linear each card is an issue of your team, and each person signs in once with <code>kj login linear</code>.</p>
-        <p class="cmd"><span class="ps">$</span> kj hu add "Refuse expired tokens" --tier standard
+        <p class="what">You do not write the card yourself: with <code>kj hu add --from request.md</code> a role writes the card from your request, with its title, story and criteria, the tier and an estimate up to 13. Above 13 it proposes a split.</p>
+        <p class="cmd"><span class="ps">$</span> kj hu add --from refuse-expired-tokens.md
 <span class="ps">$</span> kj hu start HU-412</p>
         <a class="more" href="/docs/pieces/board/">The board &rarr;</a>
       </div>
@@ -78,15 +112,15 @@
       <span class="n">03</span>
       <h2>A test that fails, written by someone else</h2>
       <div>
-        <p class="what">A tester, never the coder, turns the acceptance criteria into failing tests. Karajan seals those files with their hash: the contract the code will have to meet.</p>
+        <p class="what">A tester, never the coder, turns the acceptance criteria into failing tests. kj runs them with the project's own runner, which can be vitest, jest, mocha, node:test, pytest, PHPUnit, Maven, Gradle, Dart, Flutter, Swift, Go, rspec or .NET, and checks that they fail. It seals those files with their hash: the contract the code will have to meet.</p>
         <p class="cmd"><span class="ps">$</span> kj test --card HU-412</p>
         <a class="more" href="/docs/pieces/quality/">Quality &rarr;</a>
       </div>
       <ul class="rules">
+        <li><b class="tag gate">Gate</b><span><code>kj code --card</code> refuses a card until the tester has written its tests and kj has seen them fail.</span></li>
         <li><b class="tag gate">Gate</b><span>If the coder edits the sealed tests, the run fails.</span></li>
         <li><b class="tag gate">Gate</b><span>The review runs the tests the diff touches: a red one rejects it.</span></li>
         <li><b class="tag hint">Advice</b><span>Code that changes no test only warns, unless the project sets it to block.</span></li>
-        <li><b class="tag hint">Advice</b><span>Writing the tests first is advised: Karajan checks the red with vitest only.</span></li>
       </ul>
     </li>
 
@@ -139,22 +173,36 @@
 
     <li class="step" id="commit">
       <span class="n">07</span>
-      <h2>The commit and the pull request</h2>
+      <h2>The commit</h2>
       <div>
-        <p class="what">The git hooks check what the session cannot fake: the verdict, the message, who signs. The CI checks again that every commit of the pull request has its verdict, so a skipped hook is still caught.</p>
-        <p class="cmd"><span class="ps">$</span> git commit -m "fix(auth): refuse expired tokens (HU-412)"</p>
+        <p class="what"><code>kj commit --card HU-412</code> writes the message and commits only the reviewed files. The git hooks check what the session cannot fake: the verdict, the message, who signs. One task is one pull request with as many commits as it needs, each one small.</p>
+        <p class="cmd"><span class="ps">$</span> kj commit --card HU-412</p>
         <a class="more" href="/docs/v4/gates/">The gates &rarr;</a>
       </div>
       <ul class="rules">
         <li><b class="tag gate">Gate</b><span>No commit on the base branch. No AI attribution.</span></li>
         <li><b class="tag gate">Gate</b><span>Conventional header of 100 characters at most.</span></li>
         <li><b class="tag gate">Gate</b><span>Security findings are never overridable, by anyone.</span></li>
-        <li><b class="tag hint">Advice</b><span>About 150 lines of code per commit, 200 at most, and 400 of tests; a whole pull request has its own ceiling of 2000 and 4000. A project can make them hard.</span></li>
+        <li><b class="tag hint">Advice</b><span>About 150 lines of code per commit, 200 at most, and 400 of tests. A project can make them hard.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="pr">
+      <span class="n">08</span>
+      <h2>The pull request</h2>
+      <div>
+        <p class="what"><code>kj pr --card HU-412</code> opens the pull request, writes its text and publishes the verdicts. With <code>--cycle</code>, which is how the chain launches it after the commit, it also hands each open review thread to the coder or the tester, and one kj cannot settle is left to a person. It never merges. The CI checks again that every commit of the pull request has its verdict, so a skipped hook is still caught.</p>
+        <p class="cmd"><span class="ps">$</span> kj pr --card HU-412 --cycle</p>
+        <a class="more" href="/docs/v4/gates/">The gates &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>A commit without its verdict fails the CI of the pull request.</span></li>
+        <li><b class="tag gate">Gate</b><span>From 11 January 2027 a governed repo needs kj to commit and a kj review to merge.</span></li>
       </ul>
     </li>
 
     <li class="step" id="sentinel">
-      <span class="n">08</span>
+      <span class="n">09</span>
       <h2>The Sentinel watches the whole time</h2>
       <div>
         <p class="what">Inside the agent's session, the Sentinel reads every command before it runs and blocks the forbidden one on the spot, with a link to the rule. At the end of a turn it does not let the agent stop with the method red.</p>
@@ -167,7 +215,7 @@
     </li>
 
     <li class="step" id="record">
-      <span class="n">09</span>
+      <span class="n">10</span>
       <h2>Everything decided leaves a trace</h2>
       <div>
         <p class="what">Every policy decision is written to a log where each entry carries the hash of the one before, so a rewritten past shows. And trust expires: the Steward re-checks the project's guarantees, because evidence goes stale.</p>
@@ -180,7 +228,7 @@
     </li>
 
     <li class="step" id="human">
-      <span class="n">10</span>
+      <span class="n">11</span>
       <h2>What only a person can do</h2>
       <div>
         <p class="what">Some acts belong to a person: sealing the rules, approving a release, enrolling the phone that signs. Karajan refuses them when an agent launches them, however it tries.</p>
@@ -194,7 +242,7 @@
     </li>
 
     <li class="step" id="release">
-      <span class="n">11</span>
+      <span class="n">12</span>
       <h2>The release</h2>
       <div>
         <p class="what">An agent proposes the release in an issue, contributors answer, and after four hours silence counts as no objection. A person approves it, which creates the tag, and the CI verifies that tag before anything is published.</p>
@@ -207,29 +255,16 @@
       </ul>
     </li>
 
-    <li class="step next" id="next">
+    <li class="step next" id="coming">
       <span class="n">+</span>
-      <h2>Coming: <em>each card, one path.</em></h2>
+      <h2>Coming: <em>what is being built.</em></h2>
       <div>
-        <p class="what">Being built (ADR 0087): each card is a state machine. kj works out its state from what it already records, the tester's tests, the verdicts, git and the pull request: new, tests written, red checked, code written, rejected up to three times, settled by Solomon, approved, committed, pull request open, merged. Your agent still launches every step, and kj takes only the one that is legal from that state.</p>
-        <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
-        <figure class="states">
-          <figcaption class="visually-hidden">The states of one card</figcaption>
-          <ol class="states-row">
-            <li>new</li><li>tests written</li><li>red checked</li><li>code written</li>
-            <li>approved</li><li>committed</li><li>pull request open</li><li>merged</li>
-          </ol>
-          <p class="states-from">From code written:</p>
-          <ol class="states-row states-detour">
-            <li>rejected 1</li><li>rejected 2</li><li>rejected 3</li><li>settled by Solomon</li><li>committed</li>
-          </ol>
-        </figure>
+        <p class="what">kj does not do these three yet.</p>
       </div>
       <ul class="rules">
-        <li><b class="tag soon">Coming</b><span><code>kj next --card</code> prints the card's state and the one command that comes next, and starts no agent.</span></li>
-        <li><b class="tag soon">Coming</b><span>A step out of order is refused before any agent starts, naming the step that comes next.</span></li>
-        <li><b class="tag soon">Coming</b><span>Once Solomon settles a diff, a new review of it is refused: the ruling stands and the next step is the commit.</span></li>
-        <li><b class="tag soon">Coming</b><span>A step the table does not cover opens only with an exception the user signs in their own terminal, for that step once, with its reason in the log.</span></li>
+        <li><b class="tag soon">Coming</b><span>kj merges the pull request and closes the card.</span></li>
+        <li><b class="tag soon">Coming</b><span>The notebook becomes mandatory for standard and deep cards.</span></li>
+        <li><b class="tag soon">Coming</b><span>The signed exception: a step the card's path does not cover opens with an exception the user signs.</span></li>
       </ul>
     </li>
   </ol>
@@ -254,5 +289,6 @@
     });
     showTheme();
   </script>
+  <script src="/js/menu.js?v=5.62.0" type="module"></script>
 </body>
 </html>

@@ -10,6 +10,7 @@ import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
 import { diffHash } from "../review/verdict-store.js";
 import { readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
+import { withoutPendingSeal } from "../harden/pending-seal.js";
 import { handOvers } from "../review/pr-threads.js";
 import { readCardEvents } from "./card-events.js";
 import { assertStep, prOf } from "./step-gate.js";
@@ -61,7 +62,7 @@ const isNote = ({ status, path }, staged) => status === "A" && !staged.has(path)
 /** The implementation the tree changes or deletes (no note, and no test file by the rule kj code's checks use, HU-5953), and the part of it with changes that are not staged. */
 function codeIn(projectDir, cardId) {
   const staged = new Set(stagedPaths(projectDir));
-  const changed = treeChanges(projectDir, "HEAD").filter((c) => !isNote(c, staged)).map((c) => c.path);
+  const changed = withoutPendingSeal(projectDir, treeChanges(projectDir, "HEAD").filter((c) => !isNote(c, staged)).map((c) => c.path)); // HU-6213
   const tests = new Set(testFiles([...workingTreeFiles(projectDir), ...changed], readContract(projectDir, cardId)));
   const code = changed.filter((path) => !tests.has(path));
   const outside = new Set(unstagedPaths(projectDir));

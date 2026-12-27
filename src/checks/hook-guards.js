@@ -11,7 +11,11 @@ import { GUARD_PROBE, guardsFromRefusal } from "../harden/sentinel-guards.js";
 import { STRATEGY } from "./types.js";
 
 const FIX = "update kj so kj-hook knows them, or run `kj harden` to rewrite the wiring";
-const KJ_HOOK_CALL = /\bkj-hook ([\w-]+)/g;
+// HU-6169: a guard is read only where the command runs kj-hook (start, after ; & | a line break, then or
+// else), never inside quoted text such as the "kj-hook no está en el PATH" message guardCommand writes.
+const QUOTED_TEXT = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
+const KJ_HOOK_CALL = /(?:^|[;&|\n]|\bthen|\belse)\s*kj-hook ([\w-]+)/g;
+const kjHookCalls = (command) => String(command ?? "").replaceAll(QUOTED_TEXT, "''").matchAll(KJ_HOOK_CALL);
 const PROBE_TIMEOUT_MS = 10_000;
 
 const probeKjHook = () => spawnSync("kj-hook", [GUARD_PROBE], { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", timeout: PROBE_TIMEOUT_MS });
@@ -25,7 +29,7 @@ function wiredGuards(projectDir) {
     for (const [event, list] of Object.entries(hooks && typeof hooks === "object" ? hooks : {})) {
       for (const entry of Array.isArray(list) ? list : []) {
         for (const { command } of Array.isArray(entry?.hooks) ? entry.hooks : []) {
-          for (const [, name] of String(command ?? "").matchAll(KJ_HOOK_CALL)) wired.push({ file: file.split(sep).join("/"), event, name });
+          for (const [, name] of kjHookCalls(command)) wired.push({ file: file.split(sep).join("/"), event, name });
         }
       }
     }

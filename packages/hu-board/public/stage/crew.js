@@ -74,6 +74,7 @@ function rowAgentsAt(posts) {
     const wanted = rowAgents(panel);
     for (const [id, post] of Object.entries(posts)) {
       const want = wanted[id];
+      post.agent = want?.agent ?? null; // HU-6192: the debate's Solomon dresses for this agent
       if (shown.get(id)?.agent === want?.agent) continue;
       if (shown.has(id)) post.group.remove(shown.get(id).root);
       shown.delete(id);

@@ -43,7 +43,7 @@ export const PROFILE_HOOKS = {
  * writes the hook with the template that judge renders (hookBody's `predates`) and the current settings.
  * Changing a hook template means appending its release here (and the hashes tests/harden/template-since pins).
  */
-export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0", "5.61.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0", "5.61.0"], "commit-msg": ["5.61.0"], "post-merge": ["5.61.0"] };
+export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0", "5.61.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0", "5.61.0", "5.62.0"], "commit-msg": ["5.61.0"], "post-merge": ["5.61.0"] };
 
 /** The release since which each hook's CURRENT template exists: the last of its history. */
 export const TEMPLATE_SINCE = Object.fromEntries(Object.entries(TEMPLATE_HISTORY).map(([hook, releases]) => [hook, releases.at(-1)]));
@@ -272,6 +272,26 @@ const sharedConfigTest = (previousTemplate) => (previousTemplate
   ? "if git diff --cached --name-only --diff-filter=d | grep -qx '.karajan/kj.config.yml'; then"
   : "if git diff --cached --name-only --diff-filter=d -- .karajan/kj.config.yml | grep -q .; then");
 
+const SENTINEL_TAMPERED = "echo 'kj harden: the Sentinel is tampered with (kj sentinel verify says how) — restore it with kj harden'; exit 1";
+
+/**
+ * KJC-TSK-1205 (ADR 0030): the Sentinel check. HU-6168: from 5.62.0 the exit 3 of `kj sentinel verify`
+ * (never installed) lets the commit go on; any other failure refuses it. Its code is kept under `set -e`.
+ */
+const sentinelCheck = (tellsNeverInstalled) => [
+  "# KJC-TSK-1205 (ADR 0030): a tampered Sentinel is caught before each commit,",
+  "# not only when the turn ends. Only where it is installed; no kj, no check.",
+  "if [ -d .karajan/harness ] && command -v kj >/dev/null 2>&1; then",
+  ...(tellsNeverInstalled
+    ? ["  # HU-6168: exit 3 is a Sentinel never installed here, not tampering.",
+      "  kj_sentinel=0; kj sentinel verify >/dev/null 2>&1 || kj_sentinel=$?",
+      "  if [ \"$kj_sentinel\" -ne 0 ] && [ \"$kj_sentinel\" -ne 3 ]; then",
+      `    ${SENTINEL_TAMPERED}`,
+      "  fi"]
+    : [`  kj sentinel verify >/dev/null 2>&1 || { ${SENTINEL_TAMPERED}; }`]),
+  "fi",
+];
+
 /** HU-5961: the "kj is not installed" branch. Before KJ_REQUIRED_FROM a notice; from then on, or when `date` fails, a refusal. */
 function kjMissingLines(skipNotice, indent) {
   const cutover = KJ_REQUIRED_FROM.replaceAll("-", "");
@@ -356,11 +376,7 @@ function hookChecks(hook, cmds, { baseBranch = null, commitConvention = "convent
         ...(has("5.59.0") ? kjMissingLines(SECRET_CHECK_SKIPPED, "    ") : [`    echo '${SECRET_CHECK_SKIPPED}'`]),
         "  fi",
         "fi",
-        "# KJC-TSK-1205 (ADR 0030): a tampered Sentinel is caught before each commit,",
-        "# not only when the turn ends. Only where it is installed; no kj, no check.",
-        "if [ -d .karajan/harness ] && command -v kj >/dev/null 2>&1; then",
-        "  kj sentinel verify >/dev/null 2>&1 || { echo 'kj harden: the Sentinel is tampered with (kj sentinel verify says how) — restore it with kj harden'; exit 1; }",
-        "fi",
+        ...sentinelCheck(has("5.62.0")),
         // HU-3605: the repo's own hook runs first, so what it re-stages is in the diff the verdict covers.
         ...chainToRepo(hook),
         "# v4 review gate (ENV-C1, opt-in via `kj review --install-gate`):",

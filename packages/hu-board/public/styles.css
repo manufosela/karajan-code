@@ -480,6 +480,14 @@ a:hover {
   display: none;
 }
 
+/* #6184: driver.js puts driver-active on <body> while the guided tour runs, and
+   the conversation panel covers the header buttons the tour points at. visibility
+   keeps its box, so the terminal keeps its size, and a panel the person hid
+   (display:none) stays hidden. */
+body.driver-active #kj-conversation-panel {
+  visibility: hidden;
+}
+
 .modal {
   background: var(--bg-card);
   border: 1px solid var(--border);

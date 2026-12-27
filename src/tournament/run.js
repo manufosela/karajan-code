@@ -103,7 +103,7 @@ async function runLane({ coder, task, id, projectDir, resultsRoot, config, logge
   fs.mkdirSync(laneDir, { recursive: true });
 
   await gitFn(["worktree", "add", "-b", branch, lanePath], projectDir);
-  await bootstrapFn({ worktreePath: lanePath, setupCommand: config?.session?.worktree_setup || null });
+  await bootstrapFn({ worktreePath: lanePath, setupCommand: config?.session?.worktree_setup || null, dim: config?.rag?.embedder?.dim || 768 });
 
   // The PAR idiom: the lane IS the project for this agent. A tournament
   // coder MUST be able to write files — found live in the first real run:

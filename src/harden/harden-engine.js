@@ -66,8 +66,8 @@ function upsertHook({ target, hook, body, editedByHand, previousTemplate }) {
   const upsert = upsertManagedBlock({ source, blockId: `hook:${hook}`, version: BLOCK_VERSION, body, style: "hash" });
   const kept = exists && upsert.action !== "unchanged" && editedByHand(hook, source);
   if (kept) return { content: upsert.content, action: "kept-edited" };
-  const deferred = previousTemplate && upsert.action !== "unchanged";
-  return { content: upsert.content, action: deferred ? "deferred" : upsert.action };
+  // HU-6208: a hook kept on its older template says so every run, even when its bytes do not change.
+  return { content: upsert.content, action: previousTemplate ? "deferred" : upsert.action, rewrite: upsert.action !== "unchanged" };
 }
 
 /** HU-5032, HU-5296: the first release of `hook`'s template history newer than a judge on kj `judgeVersion` ([major, minor, patch] or null); null, none. */
@@ -108,9 +108,9 @@ export async function installHooks({
     const release = previousTemplate[hook] ?? null;
     const body = hookBody(hook, cmds, { baseBranch, commitConvention, predates: release });
     bodySha256[hook] = bodyDigest(body);
-    const { content, action } = upsertHook({ target, hook, body, editedByHand, previousTemplate: release !== null });
+    const { content, action, rewrite } = upsertHook({ target, hook, body, editedByHand, previousTemplate: release !== null });
     results.push({ hook, target, action, ...(action === "deferred" ? { judgeVersion: judgeVersion.join(".") } : {}) });
-    if (!dryRun && !LEFT_AS_IS.has(action)) {
+    if (!dryRun && rewrite !== false && !LEFT_AS_IS.has(action)) {
       mkdirSync(absHooksDir, { recursive: true });
       writeFileSync(target, content);
       chmodSync(target, 0o755);

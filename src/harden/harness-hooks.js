@@ -11,7 +11,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { isSea } from "node:sea";
 
@@ -163,15 +163,44 @@ function sharedSilentOnKj(file) {
   try { return !KJ_HOOK_COMMAND.test(JSON.stringify(JSON.parse(readFileSync(file, "utf8"))?.hooks ?? null)); } catch { return false; }
 }
 
+/** HU-6168: the record the Sentinel's installer leaves in `.karajan/harness` once it wired the hooks, before any guard runs. */
+export const SENTINEL_WIRED_RECORD = "sentinel-wired.json";
+
+/**
+ * HU-6168: what only the Sentinel or its installer writes in `.karajan/harness`, by who writes it. Any of
+ * them there proves the Sentinel was installed in this checkout. What kj review, kj test or kj rag write
+ * there proves nothing.
+ */
+export const SENTINEL_HARNESS_FILES = [
+  "sentinel-state.json", // the guards' session state (sentinel/sentinel-lib.mjs STATE)
+  "host-beats.json", // the host's beats (sentinel/sentinel-activity.mjs traceHost)
+  "denials.jsonl", // the log of denials, where the PreToolUse guard of an older kj wrote it
+  "installed.json", // the record of the guard copies kj wrote (sentinel-hooks.js INSTALLED_RECORD)
+  SENTINEL_WIRED_RECORD, // the installer's record of the wiring (sentinel-hooks.js installSentinelHooks), git-ignored
+];
+
+/**
+ * HU-6168: a guard's `.mjs` (writeHarnessScript) or a file of SENTINEL_HARNESS_FILES in the dir's harness,
+ * or a harness with nothing in it, which is what an older kj's installer leaves. Only a missing harness
+ * says the Sentinel was never installed there: one that cannot be read may hold its files, so it counts
+ * as installed and the check fails closed.
+ */
+function sentinelInstalledIn(dir) {
+  let names;
+  try { names = readdirSync(join(dir, ".karajan", "harness")); } catch (err) { return err?.code !== "ENOENT"; }
+  return names.length === 0 || names.some((name) => name.endsWith(".mjs") || SENTINEL_HARNESS_FILES.includes(name));
+}
+
 /**
  * HU-5920: the Sentinel was never installed here. Narrow on purpose: no local settings file in the
- * checkout nor in its main checkout, and no kj hook in their shared one. A settings file still
- * there with the wiring gone is tampering, never this.
+ * checkout nor in its main checkout, no kj hook in their shared one, and (HU-6168) no harness of theirs
+ * that holds what only the Sentinel or its installer writes, or that is empty. A settings file still
+ * there with the wiring gone, or a Sentinel installed that lost its wiring, is tampering, never this.
  */
 export function sentinelNeverInstalled(projectDir, mainOf = laneMainCheckout) {
   const main = mainOf(projectDir);
   const dirs = main && resolve(main) !== resolve(projectDir) ? [projectDir, main] : [projectDir];
-  return dirs.every((dir) => !existsSync(join(dir, LOCAL_SETTINGS)) && sharedSilentOnKj(join(dir, SHARED_SETTINGS)));
+  return dirs.every((dir) => !existsSync(join(dir, LOCAL_SETTINGS)) && sharedSilentOnKj(join(dir, SHARED_SETTINGS)) && !sentinelInstalledIn(dir));
 }
 
 /** The hook commands of an event's entries whose matcher passes the test. */
@@ -261,14 +290,17 @@ export function mergeClaudeHooks({ projectDir, logger = console, entries, viaKj 
  * settings.local.json is the developer's: git must ignore it. The clone's own exclude file, never
  * the versioned .gitignore, so wiring a clone leaves no change behind for anyone to commit.
  */
-export function ignoreLocalSettings(projectDir) {
-  if (isIgnored(projectDir, LOCAL_SETTINGS)) return;
+export const ignoreLocalSettings = (projectDir) => ignoreInClone(projectDir, ".claude/settings.local.json");
+
+/** HU-6168: what git does not ignore yet at `rel` (from the root, with `/`) goes into the clone's exclude file. */
+export function ignoreInClone(projectDir, rel) {
+  if (isIgnored(projectDir, rel)) return;
   const common = spawnSync("git", ["-C", projectDir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" });
   if (common.status !== 0) return;
   const file = join(common.stdout.trim(), "info", "exclude");
   const text = existsSync(file) ? readFileSync(file, "utf8") : "";
   mkdirSync(join(common.stdout.trim(), "info"), { recursive: true });
-  writeFileSync(file, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}/.claude/settings.local.json\n`);
+  writeFileSync(file, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}/${rel}\n`);
 }
 
 /** KJC-TSK-1444: a versioned settings.json loses kj's hook commands, and keeps everything else. */

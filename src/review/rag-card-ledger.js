@@ -12,6 +12,9 @@
  * file is removed when the next card is taken. The Sentinel hooks are untouched.
  * HU-6107: a CLI query names the branch it was asked on, and a card the branch it starts on: a CLI
  * query that names one is the card's only on that branch, even asked before the card started.
+ * HU-6215: the main checkout keeps a card's queries too, by branch: there the card's are the CLI queries asked on
+ * the branch that bounds them (mainCheckoutBranch: never the base nor a detached HEAD, which keep none), kept in its
+ * file past the CLI ledger's last queries and read for that branch alone. The main tree's hook sessions name no branch and stay out.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -22,7 +25,7 @@ import { readCache } from "../hu/team-board-cache.js";
 import { listPlans, loadPlan } from "../plan/plan-store.js";
 import { checkedOutBranch } from "../utils/checked-out-branch.js";
 import { isLane } from "../utils/is-lane.js";
-import { forgetCliQueriesBefore, forgetCliQueriesOffBranch, readRagState } from "./rag-cli-ledger.js";
+import { cliQueriesOn, forgetCliQueriesBefore, forgetCliQueriesOffBranch, mainCheckoutBranch, readRagState } from "./rag-cli-ledger.js";
 
 export { isLane };
 
@@ -35,6 +38,7 @@ const cardFile = (root, cardId) => path.join(cardsDir(root), `${cardId}.json`);
 const activeFile = (root) => path.join(harnessDir(root), "rag-active-card.json");
 const listOf = (value) => (Array.isArray(value) ? value : []);
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
+const asSession = (queries) => ({ rag_queries: queries, rag_hits: queries.flatMap((q) => listOf(q?.hits)) });
 
 /** Written whole and atomically, so a reader never sees half a file. */
 function writeJson(file, value) {
@@ -57,21 +61,43 @@ export function joinSessions(list) {
 }
 
 /**
- * The root of a lane where `cardId` may name a file, or null (the main tree, a path-like id, or a lane with no Sentinel
+ * The root of a checkout where `cardId` may name a file, or null (a path-like id, or a checkout with no Sentinel
  * harness: none is created here, so the review still tells a tree without one apart).
  */
-function laneRootFor(projectDir, cardId) {
+function harnessRootFor(projectDir, cardId) {
   if (!CARD_ID.test(String(cardId ?? ""))) return null;
   const root = resolveSentinelRoot(projectDir);
-  return isLane(root) && existsSync(harnessDir(root)) ? root : null;
+  return existsSync(harnessDir(root)) ? root : null;
 }
 
-/** What is kept for the card (`{queries, hits}`), or null when nothing is: no lane, no file, a broken one or no query. */
-export function readCardQueries(projectDir, cardId) {
-  const root = laneRootFor(projectDir, cardId);
+/** harnessRootFor, for a lane only: the main tree has no active card. */
+function laneRootFor(projectDir, cardId) {
+  const root = harnessRootFor(projectDir, cardId);
+  return root && isLane(root) ? root : null;
+}
+
+/** HU-6215: in the main checkout, the CLI queries asked on `branch`, the one mainCheckoutBranch names: none without it. */
+const mainBranchSession = (root, branch) => asSession(cliQueriesOn(root, branch));
+
+/** HU-6215: of the queries kept for a card, the ones asked on `branch`, with their own hits: none without a branch. */
+const keptOnBranch = (queries, branch) => asSession(listOf(queries).filter((q) => branch && q?.branch === branch));
+
+/**
+ * What is kept for the card (`{queries, hits}`), or null when nothing is: no harness, no query. HU-6215: in the main
+ * checkout, only what was asked on the branch that bounds them (mainCheckoutBranch, the base read from `config`), kept
+ * for it or still in the CLI ledger.
+ */
+export function readCardQueries(projectDir, cardId, { config = null } = {}) {
+  const root = harnessRootFor(projectDir, cardId);
   if (!root) return null;
   const kept = readJson(cardFile(root, cardId));
-  const joined = joinSessions([{ rag_queries: kept?.queries, rag_hits: kept?.hits }]);
+  if (isLane(root)) {
+    const joined = joinSessions([{ rag_queries: kept?.queries, rag_hits: kept?.hits }]);
+    return joined.queries.length ? joined : null;
+  }
+  // Read once, so the kept queries and the live ones are of the same branch.
+  const branch = mainCheckoutBranch(root, config);
+  const joined = joinSessions([keptOnBranch(kept?.queries, branch), mainBranchSession(root, branch)]);
   return joined.queries.length ? joined : null;
 }
 
@@ -141,21 +167,27 @@ function askedSinceStart(root, cardId, until) {
   return { rag_queries: asked, rag_hits: asked.flatMap((q) => listOf(q?.hits)) };
 }
 
-/** Keeps, for the lane's active card only, what was asked for it (isCardQuery, before `until`), joined with what was kept for it. */
-export function keepCardQueries(projectDir, cardId, { until = Infinity } = {}) {
-  const root = laneRootFor(projectDir, cardId);
+/**
+ * Keeps, for the lane's active card only, what was asked for it (isCardQuery, before `until`), joined with what was kept
+ * for it. HU-6215: in the main checkout, what was asked on the branch mainCheckoutBranch names, every branch's kept so far
+ * staying in its file; what it returns there is that branch's alone, with their hits, and nothing without one.
+ */
+export function keepCardQueries(projectDir, cardId, { until = Infinity, config = null } = {}) {
+  const root = harnessRootFor(projectDir, cardId);
   if (!root) return null;
-  const kept = readCardQueries(root, cardId);
-  const asked = askedSinceStart(root, cardId, until);
+  const lane = isLane(root);
+  // Read once, so what is kept and what is returned are of the same branch.
+  const branch = lane ? null : mainCheckoutBranch(root, config);
+  const kept = readJson(cardFile(root, cardId));
+  const asked = lane ? askedSinceStart(root, cardId, until) : mainBranchSession(root, branch);
   const joined = joinSessions([{ rag_queries: kept?.queries, rag_hits: kept?.hits }, asked]);
   if (asked.rag_queries.length) writeJson(cardFile(root, cardId), { card: cardId, ...joined });
-  return joined;
+  return lane ? joined : joinSessions([keptOnBranch(joined.queries, branch)]);
 }
 
 /** Removes what was kept for every card `statusOf` says is closed (done, failed, skipped); an unknown card stays. */
 export function forgetClosedCards(projectDir, { statusOf }) {
   const root = resolveSentinelRoot(projectDir);
-  if (!isLane(root)) return [];
   let names;
   try { names = readdirSync(cardsDir(root)); } catch { return []; }
   const ids = names.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)).filter((id) => CARD_ID.test(id));
@@ -165,8 +197,8 @@ export function forgetClosedCards(projectDir, { statusOf }) {
 }
 
 /** kj code and kj test, right after the agent's run: keeping never fails the command, a failure is a warning. */
-export function keepCardQueriesOrWarn(projectDir, cardId, logger) {
-  try { keepCardQueries(projectDir, cardId); }
+export function keepCardQueriesOrWarn(projectDir, cardId, logger, config = null) {
+  try { keepCardQueries(projectDir, cardId, { config }); }
   catch (err) { logger.warn(`rag: the queries of ${cardId} were not kept for its review (${err.message})`); }
 }
 

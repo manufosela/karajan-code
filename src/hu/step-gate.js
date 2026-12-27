@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { baseBranchSource } from "../config/base-branch.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
 import { contractDrift, readContract } from "../test/contract.js";
+import { withoutPendingSeal } from "../harden/pending-seal.js";
 import { cardState, checkTransition, countingRef } from "./card-flow.js";
 import { describeNext, readPrState, testerContract } from "./next-command.js";
 import { CYCLE_COMMANDS } from "./card-cycle.js";
@@ -45,7 +46,7 @@ export async function prOf(projectDir, readPr) {
 /** The command kj next prints for the state, with what goes first and the condition it waits for. */
 async function nextOf(projectDir, cardId, state, { pr, base, warning }) {
   const tester = state === "tests_written" ? await testerContract(projectDir, cardId) : null;
-  const outside = state === "code_written" ? unstagedPaths(projectDir) : [];
+  const outside = state === "code_written" ? withoutPendingSeal(projectDir, unstagedPaths(projectDir)) : []; // HU-6213
   const { command, before, when } = describeNext(state, cardId, { pr, base, tester, outside, prUnknown: Boolean(warning) });
   const run = command && (when ? `${command} (${when})` : command);
   return [before && `first: ${before}`, run && `next: ${run}`, warning && `warning: ${warning}`].filter(Boolean);

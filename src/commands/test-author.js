@@ -20,7 +20,8 @@ import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fall
 import { outOfQuota } from "../review/reviewer-backups.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
-import { headCommit, treeChanges, treeIsClean } from "../usage/tree-lines.js";
+import { headCommit, treeChanges as allTreeChanges, treeIsClean } from "../usage/tree-lines.js";
+import { unsealedNotice, withoutPendingSeal } from "../harden/pending-seal.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines, packageRunner, readsEachTest, testHome } from "../test/red-check.js";
 import { changedFrom, putBackRefused, stateOf } from "../test/refused-run.js";
@@ -47,6 +48,9 @@ const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a fil
   return { exitCode: r.status, errorCode: r.error?.code, output: `${r.stdout ?? ""}${r.stderr ?? ""}${spawnError}` };
 };
 const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, resolveRagContext, pinnedCommands, runTestFiles, takeCard, taskTypeOf };
+// HU-6213: the tree's changes that can be the tester's: the seal-only files kj harden wrote and nobody committed left out.
+// The fingerprint keeps them (allTreeChanges), so a run that touches one of them is still seen.
+const treeChanges = (dir, base) => withoutPendingSeal(dir, allTreeChanges(dir, base));
 const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
 const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "Tests", "__tests__", "spec"].includes(dir) || dir.startsWith("androidTest") || /\.Tests?$/.test(dir)) || isTestName(path.split("/").at(-1));
 
@@ -76,7 +80,9 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const gate = await assertStep({ projectDir, cardId: card.huId, step: flags.retry ? "test_retry" : "test", base: flags.base, config });
   if (!gate.legal) return refuse(logger, gate.reason);
   if (gate.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
-  if (!flags.retry && !treeIsClean(projectDir)) return refuse(logger, "kj test needs a clean tree: commit or set aside your changes first"); // HU-5466: a retry works on the coder's dirty tree
+  const unsealed = unsealedNotice(projectDir); // HU-6213: said once; the files kj wrote are not the card's
+  if (unsealed) logger.info(unsealed);
+  if (!flags.retry && !treeIsClean(projectDir) && treeChanges(projectDir, "HEAD").length) return refuse(logger, "kj test needs a clean tree: commit or set aside your changes first"); // HU-5466: a retry works on the coder's dirty tree
   if (!card.acceptanceTests?.length) return refuse(logger, "the card has no acceptance criteria: write them first");
   const threads = flags.cycle && flags.retry ? await testerThreads(projectDir, card.huId) : null; // HU-5937: the PR's threads handed to the tester
   if (threads?.refusal) return refuse(logger, threads.refusal);
@@ -101,7 +107,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
     found = { base, ...stateOf(projectDir, base) }; // HU-6122: the tree just before the tester runs, put back when the run records nothing
     const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, coders, logger, deps: d, findings: prior?.findings, orchestratorNote: retireNote(first.text, retire), notebook, packages: guard.section, projectDir, base })))
-      .finally(() => keepCardQueriesOrWarn(projectDir, card.huId, logger)); // HU-6054: whatever the run's result
+      .finally(() => keepCardQueriesOrWarn(projectDir, card.huId, logger, config)); // HU-6054: whatever the run's result
     const { result, violation } = run;
     const ranBy = result?.provider ?? tester.provider; // no result: the tester threw, and the violation tells its error
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who ran, a backup with its own model, also when kj refuses its work
@@ -340,7 +346,7 @@ async function runTester({ config, flags, card, tester, logger, deps, findings, 
 
 const changedSince = (before, dir, base) => { const after = fingerprint(dir, base); return [...new Set(before.keys()).union(after)].filter((path) => before.get(path) !== after.get(path)).toSorted(); };
 const watching = async (dir, base, run) => { const before = fingerprint(dir, base); return [await run(), changedSince(before, dir, base)]; }; // what run returns, and the paths of dir it changed
-const fingerprint = (dir, base) => new Map(treeChanges(dir, base).map((c) => [c.path, c.status !== "D" && fs.statSync(join(dir, c.path)).isFile() ? sha256Of(join(dir, c.path)) : c.status])); // no file, no hash: a path gone ("D") or a directory, like a link in a node_modules mirror of the copy that no ignore rule covers
+const fingerprint = (dir, base) => new Map(allTreeChanges(dir, base).map((c) => [c.path, c.status !== "D" && fs.statSync(join(dir, c.path)).isFile() ? sha256Of(join(dir, c.path)) : c.status])); // no file, no hash: a path gone ("D") or a directory, like a link in a node_modules mirror of the copy that no ignore rule covers
 const modulesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatMap((name) => (name.startsWith("@") ? modulesIn(join(dir, name)) : [join(dir, name)])).filter((entry) => fs.existsSync(entry)); // node_modules' entries, those in its @scope dirs too; a dangling link is none
 const isWorkspacePackage = (rel) => !rel.split(sep).some((s) => s === ".." || s === "node_modules"); // HU-5481: a workspace package's real path is in the project, outside node_modules
 const manifestOf = (dir) => readReport(join(dir, "package.json")) ?? {}; // like a report, a missing or unreadable package.json reads as none: it names and declares nothing

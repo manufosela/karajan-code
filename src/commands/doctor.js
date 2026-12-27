@@ -289,4 +289,4 @@ function printHuman(report, { verbose }) {
   }
 }
 
-export const __test = { printHuman, printPrerequisites };
+export const __test = { printHuman, printPrerequisites, buildChecks };

@@ -21,10 +21,13 @@ const TWO_ROOTS = {
 describe("HU-4036: a single root renders the hooks of today", () => {
   const py = { lint: "ruff check .", format: "ruff format --check .", test: "pytest" };
   it.each([
-    ["pre-commit", py, "09251cdd0865b6edba489165dfeb445f91bd5e555d2a88a84d59a1d7caa2fd9c"],
+    ["pre-commit", py, "5f3c9efdbf947f82c7f1268f37f85de9b42d715cef834276d81eb3e9ba93a494"],
     ["pre-push", py, "0c0812db29f3a76bdbfe0f4f727b4e9daa47f4bd027fa1f966625d7e67fa157e"],
     ["pre-push", { testSkippedByCi: true }, "537828f356c2032e1443ea42a20187240c65fd263e48a48c1d98b554c42d4c2c"],
   ])("%s %j is byte-identical", (hook, cmds, golden) => expect(sha(hookBody(hook, cmds, { baseBranch: "main" }))).toBe(golden));
+  it("pre-commit predating 5.62.0 retains 5.61.0's bytes", () => {
+    expect(sha(hookBody("pre-commit", py, { baseBranch: "main", predates: "5.62.0" }))).toBe("09251cdd0865b6edba489165dfeb445f91bd5e555d2a88a84d59a1d7caa2fd9c");
+  });
   it.each([
     ["pre-commit", py, "dd95c78fa789fde0912bafb43f2e9622bf26f853df7745185662f020824c6862"],
     ["pre-push", py, "68d6c91e015c7a0495deb3959bc9995afa38b281b9bf6a035ce52227183d95b0"],

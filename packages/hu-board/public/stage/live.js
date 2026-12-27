@@ -14,6 +14,8 @@ import { createSentinelBeam } from './sentinel-beam-mesh.js';
 import { lookoutBeamAt, withLookoutBeam } from './lookout-beams.js'; // KJC-TSK-1874
 import { createPlumbersFloor } from './plumbers-floor.js';
 import { createCoffeeFloor } from './coffee-floor.js';
+import { createDebateFloor } from './debate-floor.js';
+import { seatDebates, shownDebates } from './debate.js';
 import { createFloater } from './floating.js';
 import { createBenchNotes } from './bench-notes.js';
 import { noteSpotOf } from './bench-notes-layout.js';
@@ -75,6 +77,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   let lookoutBeams = {}; // KJC-TSK-1874: the Ledger's and the Steward's beams from the lookout, by piece
   let reviews = {}; // KJC-TSK-1595: the AI review pieces out, by lane
   let gatesLit = new Set();
+  let seats = [null, null]; // HU-6189: the debates shown, each in its seat
   let box = mailboxOf(initial.lanes ?? []); // KJC-TSK-1540: pending handoffs by lane
   let letters = lettersOf(initial.lanes ?? []); // KJC-TSK-1638: and what each one asks
   /** KJC-TSK-1540: dims each lane that is not working and says why on its nameplate. */
@@ -141,6 +144,8 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     // KJC-TSK-1639: and its open pull request's pipeline on its belt.
     const pipelines = new Map((state.lanes ?? []).map(({ lane, pipeline }) => [lane, pipeline ?? null]));
     for (const lane of hall.names()) hall.showPipeline(lane, pipelines.get(lane) ?? null);
+    seats = seatDebates(seats, shownDebates(state.lanes, state.cards)); // HU-6189
+    debates.update(seats, performance.now());
     // KJC-TSK-1642: and a plumber to each workshop whose pipeline failed.
     // KJC-TSK-1659: a plumber called teleports in: Karajan presses the booth's button.
     if (plumbers.update(new Map(hall.names().map((lane) => [lane, pipelines.get(lane) ?? null])), performance.now())) pressed = performance.now();
@@ -165,6 +170,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   const watchFloater = createFloater({ still });
   const plumbers = createPlumbersFloor(scene, { still }); // KJC-TSK-1642: the ones that fix a failed pipeline
   const coffee = createCoffeeFloor(scene, { still }); // KJC-TSK-1663: the cart that serves a waiting host
+  const debates = createDebateFloor(scene, { still, judgeOf: () => rowPosts?.solomon.agent ?? null }); // HU-6189; HU-6192: the judge in its agent's colour
   floor.cups(coffee.holds); // and the cup that host holds
   const benchNotes = createBenchNotes(scene); // KJC-TSK-1462: and the cards over the benches
   let flight = null; // KJC-TSK-1547: the release the drone is taking away, if one is
@@ -354,7 +360,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     /** KJC-TSK-1625: what the hall's things hold now, for their tooltips. */
     /** KJC-TSK-1836: the visible AI review copies, for the pointer's figure boxes. */
     reviewFigures: () => [...copies.values()],
-    things: () => ({ cards: state.cards ?? [], release: state.release ?? null, stacked, letters: allLetters(letters) }),
+    things: () => ({ cards: state.cards ?? [], release: state.release ?? null, stacked, letters: allLetters(letters), seats }), // HU-6192: and the debates' seats
     /** Takes one stream event at `now` (performance clock, ms). */
     push(raw, now) {
       // KJC-BUG-0620: a denial goes to the lane where the robot of the session it stopped is seen.
@@ -393,7 +399,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     },
     /** KJC-TSK-2035: how the factory moved on the last frame drawn, for the pacer. */
     motion() {
-      const bodies = [...floor.bodies(), ...plumbers.bodies(), ...coffee.bodies(), ...(raganBody ? [raganBody] : [])];
+      const bodies = [...floor.bodies(), ...plumbers.bodies(), ...coffee.bodies(), ...debates.bodies(), ...(raganBody ? [raganBody] : [])];
       return motionOf({ bodies, flying: droneOut || wallDroneOut });
     },
     /** Flashes the pieces that handled a real event just now. */
@@ -434,6 +440,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
       plumbers.frame(now, hall.xOf, hall.zOf, boothAt(hall.count())); // KJC-TSK-1642
       coffee.update(floor.hosts(now), now); // KJC-TSK-1663: a cup for a host that waits, taken back when it works
       coffee.frame(now, boothAt(hall.count()));
+      debates.frame(now);
       benchNotes.frame(benchOf.cards, hall.xOf, benchOf.carried, hall.zOf, benchOf.waiting);
       tags.push(...showSigns());
       const sentinel = sentinelAt(watch, now, hall.xOf, hall.zOf);

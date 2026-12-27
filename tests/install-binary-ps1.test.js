@@ -90,4 +90,49 @@ describe("install-binary.ps1 npm-first parity — KJC-TSK-0667", () => {
     expect(hasAllFour).toBe(true);
     expect(fullSection).toMatch(/Set-Content\s+-Path\s+\(Join-Path\s+\$installDir\s+"\$\w+\.cmd"\)/);
   });
+
+  // HU-6191: second install detects known npm tools in the previous $nodeHome,
+  // reinstalls them into $staging before the swap, warns without aborting on
+  // failure (naming the tool and `kj install-tools --only <tool>`), and
+  // creates missing .cmd wrappers without replacing existing files.
+  describe("second install preserves provisioned npm tools (HU-6191)", () => {
+    const fullSection = script
+      .slice(0, script.indexOf("# --- Standalone route"))
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+
+    it("detects and reinstalls claude, codex, qmd, squeezr and lighthouse into $staging before swapping", () => {
+      const swapIdx = fullSection.search(/Move-Item\s+-Path\s+\$staging\s+-Destination\s+\$nodeHome/);
+      const preSwap = fullSection.slice(0, swapIdx);
+
+      for (const pkg of ["@anthropic-ai/claude-code", "@openai/codex", "@tobilu/qmd", "squeezr-ai", "lighthouse"]) {
+        expect(preSwap).toContain(pkg);
+      }
+      for (const bin of ["claude", "codex", "qmd", "squeezr", "lighthouse"]) {
+        expect(preSwap).toMatch(new RegExp(`["']${bin}["']`));
+      }
+      expect(preSwap).toMatch(/\$nodeHome/);
+      expect(preSwap).toMatch(/--prefix.*\$staging|\$staging.*--prefix/);
+    });
+
+    it("warns with the tool name and kj install-tools --only command instead of aborting on reinstall failure", () => {
+      const swapIdx = fullSection.search(/Move-Item\s+-Path\s+\$staging\s+-Destination\s+\$nodeHome/);
+      const preSwap = fullSection.slice(0, swapIdx);
+
+      expect(preSwap).toMatch(/kj install-tools --only/);
+      expect(preSwap).toMatch(/agent-cli/);
+      expect(preSwap).toMatch(/Write-Warning/);
+    });
+
+    it("writes wrappers for provisioned tools in $installDir without overwriting existing files", () => {
+      const swapIdx = fullSection.search(/Move-Item\s+-Path\s+\$staging\s+-Destination\s+\$nodeHome/);
+      const postSwap = fullSection.slice(swapIdx);
+
+      for (const bin of ["claude", "codex", "qmd", "squeezr", "lighthouse"]) {
+        expect(postSwap).toMatch(new RegExp(`["']${bin}["']`));
+      }
+      expect(postSwap).toMatch(/Test-Path/);
+    });
+  });
 });

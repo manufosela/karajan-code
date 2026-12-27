@@ -47,7 +47,7 @@ import { policyAddCommand } from "../policy/add.js";
 import { withConfig } from "./_shared.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { installSentinelLocally, verifyReportLines, verifySentinelScripts, resolveSentinelRoot } from "../harden/sentinel-hooks.js";
+import { installSentinelLocally, verifyExitCode, verifyReportLines, verifySentinelScripts, resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { runGuard } from "../harden/sentinel-guards.js";
 import { boardGate } from "../review/board-pending.js";
 import { panelDeviation } from "../environment/panel.js";
@@ -911,17 +911,17 @@ export function registerMeta(program, { pkgVersion }) {
       await runGuard("stop");
     });
   sentinel.command("verify")
-    .description("Verify the harness scripts match this kj install — the root of trust is the installed package, not the project tree; exit 1 lists what was modified")
+    .description("Verify the harness scripts match this kj install — the root of trust is the installed package, not the project tree; exit 1 lists what was modified, exit 3 says the Sentinel was never installed")
     .option("--json", "Machine-readable result")
     .action((flags) => {
       const res = verifySentinelScripts();
       if (flags.json) process.stdout.write(`${JSON.stringify(res)}\n`);
       else console.log(verifyReportLines(res).join("\n"));
-      process.exitCode = res.ok ? 0 : 1;
+      process.exitCode = verifyExitCode(res);
     });
   // HU-5920: a checkout never wired is fixed here, without kj harden rewriting tracked files.
   sentinel.command("install")
-    .description("Wire the Sentinel in this checkout writing only git-ignored local files (.claude/settings.local.json); never edits a tracked file")
+    .description("Wire the Sentinel in this checkout writing only git-ignored local files (.claude/settings.local.json, .karajan/harness/sentinel-wired.json); never edits a tracked file")
     .action(() => {
       const res = installSentinelLocally();
       if (!res.wired) {

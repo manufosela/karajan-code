@@ -206,7 +206,8 @@ export async function ragInstallHooksCommand({ config, logger, flags = {} }) {
   return res;
 }
 
-export async function ragQueryCommand({ text, config, logger, flags = {} }) {
+/** `askedByKj` (HU-6215): kj asks by itself (the tester's and the coder's RAG context); no CLI option nor env var sets it. */
+export async function ragQueryCommand({ text, config, logger, flags = {}, askedByKj = false }) {
   if (!text) throw new Error("kj rag query: text argument required");
   // HU-4123: --lane answers from that lane's own index and files.
   if (flags.lane) config = { ...config, projectDir: resolveLaneDir(flags.lane, ragRoot(config)) };
@@ -247,7 +248,7 @@ export async function ragQueryCommand({ text, config, logger, flags = {} }) {
     const latencyMs = performance.now() - startedAt;
     printHits(hits, flags, logger);
     noteRagAnswer({ projectDir, text, hits });
-    if (!library) noteCliRagQuery({ projectDir, text, hits }); // HU-6107: what the review reads without a Sentinel hook
+    if (!library) noteCliRagQuery({ projectDir, text, hits, config, askedByKj }); // HU-6107: what the review reads without a Sentinel hook
     traceRagQuery(projectDir, { source: "cli", hits, latencyMs, stale: staleFromUpdate(update) }, { logger }); // HU-4867
     return hits;
   } finally {

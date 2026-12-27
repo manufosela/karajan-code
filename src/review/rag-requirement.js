@@ -23,6 +23,8 @@ const GRANT_HINT = `Only a human grant lifts this: kj policy grant --rule ${RAG_
 const dirOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 // HU-5920: no harness, or no settings file wiring it, is a Sentinel never installed here, not a tampered one.
 const NOT_INSTALLED_NOTE = "The Sentinel is not installed in this checkout, so no session ledger can exist: install it with `kj sentinel install` (only git-ignored local files) or `kj harden`";
+// HU-6215: where a typed query is not kept (readRagLedger's `typedKept`), the way out says where it is.
+const askWhere = (ledger) => (ledger?.typedKept === false ? " on the card's branch (a `kj rag query` typed on the base branch or a detached HEAD of the main checkout is not kept)" : "");
 
 /** HU-3981: a source the project keeps out of the index can never be returned; recomputed from the config, never from a stored claim. */
 function splitExcluded(config, allSources) {
@@ -86,7 +88,7 @@ export function checkRagRequirement({ config = {}, stagedFiles = [], newFiles = 
     return { ok: false, mode: "block", sources, reason: `${head} — the installed Sentinel harness does not match the templates of ${kjProvenance().label} (${(ledger.mismatched || []).join(", ") || "scripts missing"}): ${harnessRemedy(ledger.drift)} before code is reviewed. ${GRANT_HINT}` };
   }
   if (!ledger?.available) {
-    return { ok: false, mode: "block", sources, reason: `${head} — ${ledger?.reason || "no session ledger"}: consult the RAG about the change (kj_rag_query / kj rag query) and run \`kj review --staged\` again. ${GRANT_HINT}` };
+    return { ok: false, mode: "block", sources, reason: `${head} — ${ledger?.reason || "no session ledger"}: consult the RAG about the change (kj_rag_query / kj rag query)${askWhere(ledger)} and run \`kj review --staged\` again. ${GRANT_HINT}` };
   }
   const hits = ledger.hits || [];
   const queries = (ledger.queries || []).length;
@@ -101,7 +103,7 @@ export function checkRagRequirement({ config = {}, stagedFiles = [], newFiles = 
     const list = `${uncovered.slice(0, 5).join(", ")}${uncovered.length > 5 ? "…" : ""}`;
     // HU-6043: a session that came from another lane keeps its record there: say where.
     const kept = ledger?.records?.length ? ` (the session of this lane keeps its record in ${ledger.records.join(", ")})` : "";
-    return { ok: false, mode: "block", sources, ...evidence, reason: `${head} — no query of this session returned ${uncovered.length} of them (${list})${kept}: ask what they do and where else that concept lives, then run \`kj review --staged\` again. ${GRANT_HINT}` };
+    return { ok: false, mode: "block", sources, ...evidence, reason: `${head} — no query of this session returned ${uncovered.length} of them (${list})${kept}: ask what they do and where else that concept lives${askWhere(ledger)}, then run \`kj review --staged\` again. ${GRANT_HINT}` };
   }
   return { ok: true, mode: "pass", sources, ...evidence };
 }
