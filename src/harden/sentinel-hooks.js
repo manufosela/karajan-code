@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { HARNESS_BODIES, HARNESS_WIRING, LOCAL_SETTINGS, harnessCalls, ignoreLocalSettings, installHarnessHooks, isIgnored, isTracked, mergeClaudeHooks, sentinelNeverInstalled, wiringState, writeHarnessScript } from "./harness-hooks.js";
+import { HARNESS_BODIES, HARNESS_WIRING, LOCAL_SETTINGS, SENTINEL_WIRED_RECORD, harnessCalls, ignoreInClone, ignoreLocalSettings, installHarnessHooks, isIgnored, isTracked, mergeClaudeHooks, sentinelNeverInstalled, wiringState, writeHarnessScript } from "./harness-hooks.js";
 
 /** The harness lives at the PROJECT root — resolve it even from a subdir. */
 export function resolveSentinelRoot(dir = process.cwd()) {
@@ -228,12 +228,24 @@ export function verifyReportLines(res) {
 }
 
 /**
+ * What `kj sentinel verify` exits with: 0 intact, 1 tampered. HU-6168: never installed still
+ * fails, with a code of its own (3) that a script can tell from tampering.
+ */
+export function verifyExitCode(res) {
+  if (res.notInstalled) return 3;
+  return res.ok ? 0 : 1;
+}
+
+/**
  * Wire the Sentinel's hooks to the guards of the installed kj (ADR 0030).
  *
  * KJC-TSK-1208: no guard is copied into the project any more; what runs is the
  * package's. Once the hooks call it, the copies an older kj wrote are dead code
  * and are retired; the session state and the denial log stay. The next seal
  * records them as deleted. Not wired (unreadable settings), nothing is removed.
+ * HU-6168: wired, it writes its record (WIRED_RECORD) before retiring them, and a failure to write
+ * it is thrown. Where git would not ignore that record, it wires nothing and says why.
+ * @returns {{wired: boolean, retired: string[], reason?: string}}
  */
 export function installSentinelHooks({ projectDir = process.cwd(), logger = console, moveShared = true, keepTracked = false } = {}) {
   // KJC-BUG-0223: instalado desde un subdirectorio, esto sembraba un segundo
@@ -243,11 +255,43 @@ export function installSentinelHooks({ projectDir = process.cwd(), logger = cons
   const root = resolveSentinelRoot(projectDir);
   if (root !== projectDir) logger?.info?.(`kj harden: el harness es del proyecto, se instala en su raíz (${root})`);
   projectDir = root;
+  const refused = wiredRecordRefusal(projectDir);
+  if (refused) return { wired: false, retired: [], reason: refused };
   mkdirSync(join(projectDir, ".karajan", "harness"), { recursive: true });
   const { wired } = mergeClaudeHooks({ projectDir, logger, entries: SENTINEL_WIRING, moveShared });
+  if (wired) writeFileSync(join(projectDir, WIRED_RECORD), `${JSON.stringify({ wiredAt: new Date().toISOString() }, null, 2)}\n`);
   const retired = wired ? retireGuardCopies(projectDir, [...Object.keys(SCRIPT_BODIES), INSTALLED_RECORD], logger, { keepTracked }) : [];
   if (retired.length > 0) logger?.info?.(`kj harden: los guardias corren desde el kj instalado; retiradas las copias del proyecto (${retired.join(", ")})`);
   return { wired, retired };
+}
+
+/**
+ * HU-6168: the record of the wiring, the proof that the Sentinel was installed here which no guard has
+ * to run to leave: with the settings file deleted afterwards, verify reads tampering, never "never installed".
+ */
+const WIRED_RECORD = `.karajan/harness/${SENTINEL_WIRED_RECORD}`;
+
+const RECORD_NOT_IGNORED = `git does not ignore ${WIRED_RECORD} here, so kj wires no Sentinel, as that record must never reach a commit: drop the .gitignore line that re-includes it (!), then install again`;
+
+/** HU-6168: git answers in dir. Outside a repository, or with no git, there is no commit to stop. */
+function inGitRepo(dir) {
+  try {
+    execFileSync("git", ["rev-parse", "--git-dir"], { cwd: dir, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * HU-6168: git is asked before anything is wired, so the record never reaches a commit, also in a
+ * repository that versions the harness. The clone's exclude file gets it first; a .gitignore line that
+ * re-includes it (it outranks that file) refuses the install. @returns {string|null} why it is refused
+ */
+function wiredRecordRefusal(projectDir) {
+  if (!inGitRepo(projectDir)) return null;
+  ignoreInClone(projectDir, WIRED_RECORD);
+  return isIgnored(projectDir, WIRED_RECORD) ? null : RECORD_NOT_IGNORED;
 }
 
 /** HU-5920: what verify says of a checkout where the Sentinel was never wired. */
@@ -269,8 +313,11 @@ export function installSentinelLocally({ projectDir = process.cwd(), logger = co
   ignoreLocalSettings(root);
   if (!isIgnored(root, LOCAL_SETTINGS)) return { wired: false, reason: NOT_IGNORED };
   const opts = { projectDir: root, logger: { info: () => {}, warn: (m) => logger.warn?.(m) }, moveShared: false, keepTracked: true };
-  const results = [installSentinelHooks(opts), installHarnessHooks(opts)];
-  if (results.some((r) => !r?.wired)) return { wired: false, reason: `the hooks were not wired (unreadable ${LOCAL_SETTINGS}?)` };
+  const unwired = `the hooks were not wired (unreadable ${LOCAL_SETTINGS}?)`;
+  // HU-6168: in turn, so a Sentinel refused (its record not git-ignored) leaves the tool gate unwired too.
+  const sentinel = installSentinelHooks(opts);
+  if (!sentinel.wired) return { wired: false, reason: sentinel.reason ?? unwired };
+  if (!installHarnessHooks(opts).wired) return { wired: false, reason: unwired };
   return { wired: true, guards: [...new Set([...SENTINEL_WIRING, ...HARNESS_WIRING].map((e) => e.script.replace(/\.mjs$/, "")))] };
 }
 

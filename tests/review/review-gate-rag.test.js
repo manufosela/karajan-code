@@ -84,8 +84,9 @@ describe("review gate × rag requirement", () => {
     expect(noHarness).toMatchObject({ verdict: "rejected", reviewer: "rag-first" });
     expect(noHarness.issues[0].description).toMatch(/kj harden/);
     expect(reviewMock).not.toHaveBeenCalled();
-    // An empty or hand-made harness dir is not the Sentinel: nothing it says counts.
+    // A harness dir with only non-Sentinel files (e.g. rag-active-card.json) is not the Sentinel: nothing it says counts.
     fs.mkdirSync(path.join(dir, ".karajan", "harness"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".karajan", "harness", "rag-active-card.json"), "{}\n");
     const r = await reviewGateCommand({ config: cfg(), flags: { staged: true } });
     expect(r).toMatchObject({ verdict: "rejected", reviewer: "rag-first" });
     // HU-5920: no settings file wires it, so it is a Sentinel never installed, not a tampered one
