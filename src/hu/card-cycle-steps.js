@@ -39,10 +39,14 @@ export function disputeIn(output) {
   return d.against === "reviewer" && finding ? { against: "reviewer", finding, position } : null;
 }
 
-/** HU-5937: a dispute of a review thread handed over to a side goes to kj pr --cycle, whose settleThreads asks Solomon; any other, to kj solomon on the staged diff. */
-function disputeRoute(projectDir, cardId, dispute, by) {
+/**
+ * HU-5937: a dispute of a review thread handed over to a side goes to kj pr --cycle, whose settleThreads asks Solomon; any other, to kj solomon on the staged diff.
+ * HU-6163 (codex on #6178): it carries who raised it, its CLI and, when kj recorded it, the model it ran (a backup on the coder's CLI is not the coder's model).
+ */
+function disputeRoute(projectDir, cardId, dispute, by, model) {
   const thread = dispute.against === "reviewer" && handOvers(readCardEvents(projectDir, cardId)).has(dispute.finding);
-  return { outcome: `dispute against the ${dispute.against}`, next: thread ? "pr" : "solomon", extra: { dispute: { ...dispute, by } } };
+  const ran = model === undefined ? {} : { model };
+  return { outcome: `dispute against the ${dispute.against}`, next: thread ? "pr" : "solomon", extra: { dispute: { ...dispute, by, ...ran } } };
 }
 
 /** Solomon's ruling on a test dispute, for the side that applies it (the tester on a retry, the coder after), or null; a chain's start does not hide it. */
@@ -120,7 +124,7 @@ export async function cycleTest({ config, flags, deps = {}, run }) {
   const hop = { command: CYCLE_COMMANDS[flags.retry ? "test_retry" : "test"](cardId), agent, model, base: flags.base ?? null };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const res = await run();
-    const disputed = res.ok && res.dispute ? disputeRoute(projectDir, cardId, res.dispute, res.ranBy ?? agent) : null; // HU-5937: the tester disputes a thread as the coder does
+    const disputed = res.ok && res.dispute ? disputeRoute(projectDir, cardId, res.dispute, res.ranBy ?? agent, res.ranModel) : null; // HU-5937: the tester disputes a thread as the coder does
     const { outcome: said, ...route } = disputed ?? (res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res }) : { stop: anomaly(res.error) });
     const outcome = said ?? (res.ok ? `tests written, red ${res.red}` : "failed");
     return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
@@ -133,7 +137,7 @@ function afterCoder({ projectDir, cardId, agent, base, res, before }) {
   const dispute = disputeIn(res.output);
   const changed = changedSince(projectDir, before);
   if (dispute && changed.length) return { outcome: "failed", stop: anomaly(`the coder's dispute against the ${dispute.against} came with file changes, and a dispute changes no file: ${changed.join(", ")}`) };
-  if (dispute) return disputeRoute(projectDir, cardId, dispute, res.ranBy ?? agent);
+  if (dispute) return disputeRoute(projectDir, cardId, dispute, res.ranBy ?? agent, res.ranModel);
   const asked = takeTestRequests({ projectDir, cardId, changed, output: res.output, dirty: new Set(before.keys()) }); // HU-6026: a test it had to change goes to the tester, never to the review
   if (asked?.failed) return { outcome: "failed", stop: anomaly(asked.failed) };
   if (asked?.dirty) return { outcome: "failed", stop: anomaly(`the coder edited tests that already had changes, and kj undid nothing: ${asked.dirty.join(", ")}. Commit or set aside their changes, then run the step again`) };

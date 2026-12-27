@@ -30,7 +30,8 @@ import { reviewId } from "./review-events.js";
 import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
-import { backupConfig, solomonBackups } from "./solomon-backups.js";
+import { backupConfig, pickedLast, solomonBackups } from "./solomon-backups.js";
+import { arbiterCandidates, arbiterConfig, arbiterRepeat, coderSide, repeatMark, reviewSides, sideName } from "./solomon-family.js";
 import { loopContract, writeLoopReports } from "./loop-stop-reports.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -164,7 +165,8 @@ function parseRuling(result, solomon) {
 // KJC-BUG-0526 (#3632): rce only as a whole word (not source/force), plus the phrase spelled out.
 // HU-6171: auth, but not the words for an author (author, authors, authored,
 // authoring, coauthor, authorOf); authority, authorize and the rest still match.
-const SECURITY_PATTERN = /injection|xss|csrf|secret|credential|password|token leak|auth(?!or(?:s|ed|ing|of)?\b)(entication|orization)?|crypt|session|sanitiz|traversal|\brce\b|remote code execution/i;
+// HU-6182: nor authoritative / authoritatively (non-authoritative too).
+const SECURITY_PATTERN = /injection|xss|csrf|secret|credential|password|token leak|auth(?!or(?:s|ed|ing|of)?\b|oritative(?:ly)?\b)(entication|orization)?|crypt|session|sanitiz|traversal|\brce\b|remote code execution/i;
 
 // The category decides when the finding carries one (part of the reviewer's
 // JSON schema since AB-E): "security" is security, any other non-empty
@@ -184,12 +186,36 @@ const describeSecurityIssue = (issue) =>
   `${issue.id || "?"} (${securityReason(issue)}): ${String(issue.description || "").slice(0, 160)}`;
 
 export async function pickThirdParty({ config, hostAgent, reviewerAgent, reviewers = [reviewerAgent], detectAgents = detectAvailableAgents }) {
-  const excluded = new Set([hostAgent, ...reviewers]);
-  const configured = config?.roles?.solomon?.provider;
   const agents = await detectAgents();
-  const candidates = agents.filter((a) => a.available && !excluded.has(a.name)).map((a) => a.name);
-  if (configured && candidates.includes(configured)) return configured;
-  return candidates[0] || soleAgent(config, agents);
+  // HU-6163: judged by the model family each agent runs: another family first, one repeating a family of the loop last.
+  const installed = agents.filter((a) => a.available).map((a) => a.name);
+  return arbiterCandidates(config, { hostAgent, reviewers, installed })[0] || soleAgent(config, agents);
+}
+
+/**
+ * HU-6163: how the picked arbiter runs: on its own default unless it is the declared Solomon. One repeating a family of the
+ * loop arbitrates last (pickedLast), said and marked. A sole agent is one of the loop's CLIs: singleAgentMark says so, as before.
+ */
+async function pickedRun(config, solomon, { hostAgent, reviewers, logger, backups, detectAgents }) {
+  const runConfig = arbiterConfig(config, solomon);
+  const repeat = arbiterRepeat(config, solomon, { hostAgent, reviewers });
+  if (!repeat.family) return { solomon, runConfig, sameAi: null, backups };
+  const picked = { provider: solomon, config: runConfig, sameAi: repeatMark(solomon, repeat) };
+  const chain = pickedLast(picked, backups, { config, declared: solomon === config?.roles?.solomon?.provider });
+  const installed = new Set((await detectAgents()).filter((a) => a.available).map((a) => a.name));
+  return firstInstalled(picked, chain, { config, logger, installed });
+}
+
+/** The chain's first installed link arbitrates, the rest stays for quota retries: an independent backup before `picked`, said. */
+function firstInstalled(picked, chain, { config, logger, installed }) {
+  for (let link = chain.next().value; link !== picked; link = chain.next().value) {
+    if (!installed.has(link.provider)) continue;
+    const pin = link.model ? ` (${link.model})` : "";
+    logger?.warn?.(`⚠ ${picked.sameAi}: the solomon backup ${link.provider}${pin}, independent of the loop, arbitrates first`);
+    return { solomon: link.provider, runConfig: backupConfig(config, link), sameAi: null, backups: chain };
+  }
+  logger?.warn?.(`⚠ no agent of another model family can arbitrate: ${picked.sameAi}; it arbitrates, and its ruling is marked as the same AI`);
+  return { solomon: picked.provider, runConfig: picked.config, sameAi: picked.sameAi, backups: chain };
 }
 
 /** HU-5945 (ADR 0090): in single-agent mode the only installed agent arbitrates too. */
@@ -204,9 +230,12 @@ function singleAgentMark({ config, solomon, hostAgent, reviewers }) {
   return sameAiMark({ solomon, hostAgent, reviewers, note: " (single agent)" });
 }
 
+/** The CLIs of the dispute's sides, each once: a side may be given as `{provider, role}`. */
+const sideNames = (reviewers) => [...new Set(reviewers.map(sideName))];
+
 /** Names which AI of the loop the arbiter repeats, or null when it is independent. */
 function sameAiMark({ solomon, hostAgent, reviewers, note = "" }) {
-  const same = [solomon === hostAgent && "the host", reviewers.includes(solomon) && "a reviewer of the loop"].filter(Boolean);
+  const same = [solomon === hostAgent && "the host", sideNames(reviewers).includes(solomon) && "a reviewer of the loop"].filter(Boolean);
   return same.length ? `${solomon} is also ${same.join(" and ")}${note}` : null;
 }
 
@@ -225,7 +254,7 @@ async function pickArbiter({ config, hostAgent, reviewers, detectAgents, logger 
   // One iterator per arbitration: askSolomon goes on from where this one stops, so no backup is asked twice.
   const backups = solomonBackups(config, { hostAgent, reviewers, logger });
   const solomon = await pickThirdParty({ config, hostAgent, reviewers, detectAgents });
-  if (solomon) return { solomon, runConfig: config, sameAi: null, backups };
+  if (solomon) return pickedRun(config, solomon, { hostAgent, reviewers, logger, backups, detectAgents });
   const first = backups.next().value;
   const declared = config?.roles?.solomon?.provider;
   const agents = await detectAgents();
@@ -240,7 +269,7 @@ async function pickArbiter({ config, hostAgent, reviewers, detectAgents, logger 
     if (isInstalled(backup.provider)) return { solomon: backup.provider, runConfig: backupConfig(config, backup), sameAi: backup.sameAi ?? null, backups };
   }
   throw new Error(
-    `arbitration requires a third AI distinct from the brain (${hostAgent || "unknown"}) and the reviewers (${reviewers.join(", ")}) — install a third agent CLI`
+    `arbitration requires a third AI distinct from the brain (${hostAgent || "unknown"}) and the reviewers (${sideNames(reviewers).join(", ")}) — install a third agent CLI`
   );
 }
 
@@ -265,12 +294,13 @@ function disputedFindings(verdict, findingId) {
  * Fail with the way out, not just the wreckage: name the other agents that could arbitrate instead.
  */
 async function arbiterFailure({ solomon, result, hostAgent, reviewers, detectAgents }) {
+  const names = sideNames(reviewers);
   const others = (await detectAgents())
-    .filter((a) => a.available && a.name !== solomon && a.name !== hostAgent && !reviewers.includes(a.name))
+    .filter((a) => a.available && a.name !== solomon && a.name !== hostAgent && !names.includes(a.name))
     .map((a) => a.name);
   const hint = others.length > 0
     ? `If ${solomon} is not operational on this machine (account tier, auth, workspace trust), set roles.solomon.provider in your kj config to another agent: ${others.join(", ")}.`
-    : `No other agent CLI on this machine can arbitrate (needs one distinct from brain "${hostAgent}" and reviewers "${reviewers.join(", ")}") — install a third agent CLI or fix ${solomon}.`;
+    : `No other agent CLI on this machine can arbitrate (needs one distinct from brain "${hostAgent}" and reviewers "${names.join(", ")}") — install a third agent CLI or fix ${solomon}.`;
   return new Error(`solomon ${solomon} failed: ${String(result?.error || "no output").slice(0, 400)}\n${hint}`);
 }
 
@@ -289,7 +319,8 @@ async function askSolomon({ solomon, runConfig: startConfig, sameAi: startMark =
     const backup = result?.ok || !outOfQuota(result) ? null : backups.next().value;
     if (!backup) break;
     logger?.warn?.(`⚠ solomon ${arbiter} hit its quota or rate limit → its configured backup ${backup.provider}${backup.model ? ` (${backup.model})` : ""} arbitrates in this command`);
-    [arbiter, runConfig, switched, sameAi] = [backup.provider, backupConfig(config, backup), true, backup.sameAi ?? null];
+    // HU-6163: the picked arbiter, back in the chain after the independent backups, keeps the config it was picked with.
+    [arbiter, runConfig, switched, sameAi] = [backup.provider, backup.config ?? backupConfig(config, backup), true, backup.sameAi ?? null];
   }
   if (!result?.ok) {
     if (result?.thrown && !switched) throw result.thrown;
@@ -378,7 +409,8 @@ export async function runSolomonArbitration({
   }
   // HU-5497: the earlier rounds are context only, and none of the loop's reviewers arbitrates. HU-5501: the disputed review aside, not every review of its diff.
   const earlier = loop.filter((r) => reviewId(r) !== reviewId(verdict));
-  const reviewers = [...new Set([verdict.reviewer, ...loop.map((r) => r.reviewer)])];
+  // HU-6163 (codex on #6178): each on the model its verdict says it reviewed with, never the coder's on its CLI.
+  const reviewers = reviewSides(config, [verdict, ...loop]);
   const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
   const contract = loop.length >= SOLOMON_AFTER_REJECTIONS ? loopContract({ projectDir, card, logger }) : null;
   if (contract) {
@@ -433,7 +465,8 @@ const TEST_RULING_FORMAT = [
  */
 export async function arbitrateTestDispute({ config, logger, projectDir, card, dispute, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
   const coder = dispute.by ?? config?.roles?.coder?.provider ?? "unknown";
-  const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers: [coder], detectAgents, logger });
+  const sides = [coderSide(config, coder, dispute.model)]; // HU-6163 (codex on #6178): on the model the coder ran, never the reviewer's on its CLI
+  const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers: sides, detectAgents, logger });
   const criteria = await cardCriteria(projectDir, card);
   const prompt = [
     "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",
@@ -444,7 +477,7 @@ export async function arbitrateTestDispute({ config, logger, projectDir, card, d
     "", "## The tester's tests under dispute", disputedTests(projectDir, card, dispute.target),
   ].join("\n");
   logger?.info?.(`kj solomon: coder=${coder} vs tester → arbiter=${solomon}`);
-  return disputeRuling("test", { solomon, runConfig, sameAi: standInMark, backups, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers: [coder], detectAgents });
+  return disputeRuling("test", { solomon, runConfig, sameAi: standInMark, backups, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers: sides, detectAgents });
 }
 
 /** A dispute between two sides settles as approve, reject or human; an arbiter that repeats the host or a side says so: the backup's own mark, else the single-agent one. */
@@ -475,7 +508,8 @@ const commentData = (thread) => [...["path", "line", "author"].map((key) => `${k
  * as it is now. What others wrote is data, between markers: the comment, after its file, line and author as JSON with every control character escaped (a file name may hold a newline).
  */
 export async function arbitrateThreadDispute({ config, logger, projectDir, thread, position, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
-  const reviewers = [...new Set([config?.roles?.reviewer?.provider, config?.roles?.coder?.provider].filter(Boolean))];
+  // HU-6163 (codex on #6178): each side on its own role's model: an agy reviewer on Gemini and an agy coder on Claude are two sides.
+  const reviewers = ["reviewer", "coder"].filter((role) => config?.roles?.[role]?.provider).map((role) => ({ provider: config.roles[role].provider, role }));
   const pick = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
   const prompt = [
     "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",

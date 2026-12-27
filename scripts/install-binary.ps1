@@ -10,7 +10,7 @@
     1. Node >= 22.12 present  -> npm install -g karajan-code
     2. No usable Node         -> auto-provision the official Node LTS zip into
        ~\.karajan\node (checksum-verified, nothing system-wide touched),
-       install karajan-code with it, drop kj/karajan-mcp wrappers into the
+       install karajan-code with it, drop kj/karajan-mcp/kj-hook/kj-rag-mcp wrappers into the
        install dir and add it to the user PATH.
   Standalone route (CLI only, no native-module features — RAG/board/MCP
   unavailable): opt-in with $env:KJ_STANDALONE = "1".
@@ -141,9 +141,11 @@ try {
     # Wrappers, not copies: npm's own .cmd shims live inside nodeHome and
     # resolve node via their folder; these put nodeHome on PATH for children
     # (kj spawns node tooling) and forward every argument.
+    # HU-6167: every command of the package an agent or a host calls by name.
     New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-    foreach ($bin in @("kj", "karajan-mcp")) {
+    foreach ($bin in @("kj", "karajan-mcp", "kj-hook", "kj-rag-mcp")) {
       $shim = Join-Path $nodeHome "$bin.cmd"
+      if (-not (Test-Path $shim)) { continue }
       $wrapper = @(
         "@echo off",
         "set `"PATH=$nodeHome;%PATH%`"",
