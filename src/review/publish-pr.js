@@ -10,7 +10,7 @@ import { isCleanMerge } from "./clean-merge.js";
 import { commitBaseline, mergeBindingHolds } from "./merge-scope.js";
 import { rangeBindingHolds } from "./range-commits.js";
 import { labelKarajanPr } from "../git/karajan-label.js";
-import { isSealCommit } from "./seal-commit.js";
+import { isSealCommit, sealJudgeBase, sealLine } from "./seal-commit.js";
 import { verifiedSupervisorFiles } from "../policy/supervisor-verify.js";
 import { LIVE_FILTER, verdictSonarProof } from "./sonar-requirement.js";
 import { readBaseSonarLayout } from "./sonar-layout.js";
@@ -165,7 +165,8 @@ export async function publishPrReview({ projectDir, pr, run = runCommand, sealed
     }
     // KJC-BUG-0470: the owner's kj harden --commit is a signed act, as verify-pr already accepts.
     // HU-5500: judged at the PR's head, whatever the local checkout has out.
-    seal ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true, ref: info.headRefOid });
+    // HU-6210: an unsigned critical seal is judged against the PR's base.
+    seal ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true, ref: info.headRefOid, base: await sealJudgeBase(projectDir, run, prBaseRef(info), info.headRefOid) });
     if (await isSealCommit(projectDir, c.oid, run, seal, info.headRefOid)) seals.push(c);
     else uncovered.push(`${c.oid.slice(0, 7)} (${c.messageHeadline})`);
   }
@@ -198,7 +199,7 @@ export async function publishPrReview({ projectDir, pr, run = runCommand, sealed
       const upTo = r.to ? ` together with the commits up to \`${r.to.slice(0, 7)}\`` : ""; // HU-5937: verify-pr hashes that range
       return `- \`${r.oid.slice(0, 7)}\` ${r.messageHeadline}: approved by ${r.v.reviewer}${upTo} (diff ${r.v.diffHash.slice(0, 12)})${summary}${sameAi}${unknown}${r.mark}`;
     }),
-    ...seals.map((s) => `- \`${s.oid.slice(0, 7)}\` ${s.messageHeadline}: the owner's sealed act (kj harden --commit, signed), not an AI review`),
+    ...seals.map((s) => sealLine(s, seal)),
     "",
     MARKER(info.headRefOid),
   ].join("\n");
