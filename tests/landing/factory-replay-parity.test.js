@@ -12,12 +12,13 @@ const signature = /export function createLive\(\{([^}]*)\}, \{([^}]*)\}\)/.exec(
 const keys = (text) => text.split(",").map((k) => k.split(":")[0].trim()).filter(Boolean);
 
 describe("factory replay starter parity", () => {
-  it("returns from buildScene every key createLive destructures, except origin", () => {
+  it("returns from buildScene every key createLive destructures, plus showRowAgents for the row posts", () => {
     expect(signature).not.toBeNull();
     const returned = /return \{([^}]*)\};/.exec(replay.slice(replay.indexOf("function buildScene")));
-    const wanted = keys(signature[1]).filter((k) => k !== "origin");
+    const wanted = [...keys(signature[1]).filter((k) => k !== "origin"), "showRowAgents"];
     expect(wanted).toContain("scene");
     for (const key of wanted) expect(keys(returned[1])).toContain(key);
+    expect(replay).toContain("showRowAgents");
   });
 
   it("takes exactly state, tell and counts as the second parameter, besides optional ones", () => {
@@ -32,19 +33,17 @@ describe("factory replay starter parity", () => {
   });
 
   it("imports from the scene only names the board's modules export", () => {
-    const expected = {
-      "factory.js": ["buildFactory", "createFactory", "framing"],
-      "layout.js": ["hallDepth", "hallWidth"],
-      "live.js": ["createLive"],
-      "rest.js": ["acrossLanes"],
-      "zoom.js": ["listenZoom"],
-      "marks.js": ["MARK_MS"],
-    };
-    for (const [file, names] of Object.entries(expected)) {
-      const source = read(`../../packages/hu-board/public/stage/${file}`);
-      expect(replay).toContain(`'${file.replace(".js", "")}'`);
-      for (const name of names) expect(replay).toContain(name);
-      for (const name of names) expect(source).toMatch(new RegExp(`export (async )?(function|const|class) ${name}\\b`));
+    const list = replay.match(/\[([^\]]+)\]\.map\(\(name\)\s*=>\s*import\(`\.\//)?.[1] ?? "";
+    const mods = [...list.matchAll(/'([^']+)'/g)].map(([, m]) => m);
+    expect(mods.length).toBeGreaterThan(0);
+    for (const mod of mods) {
+      const source = read(`../../packages/hu-board/public/stage/${mod}.js`);
+      const pattern = mod === "live"
+        ? /modules\.live\.([A-Za-z0-9_]+)/g
+        : new RegExp(`(?:modules\\.)?\\b${mod}\\.([A-Za-z0-9_]+)`, "g");
+      const used = [...new Set([...replay.matchAll(pattern)].map(([, n]) => n))];
+      expect(used.length).toBeGreaterThan(0);
+      for (const name of used) expect(source).toMatch(new RegExp(`export (async )?(function|const|class) ${name}\\b`));
     }
   });
 });

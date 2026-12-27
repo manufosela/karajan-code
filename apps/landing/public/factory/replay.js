@@ -42,7 +42,7 @@ function buildScene(lanes, { factory, layout, zoom }) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const { scene, camera, target } = factory.createFactory(renderer);
   const centreZ = target.z;
-  const { crew, pieces, stand, rowPosts, hall, wall, releaseTable, versionBoard } = factory.buildFactory(scene, lanes);
+  const { crew, pieces, stand, showRowAgents, rowPosts, hall, wall, releaseTable, versionBoard } = factory.buildFactory(scene, lanes);
   const render = () => renderer.render(scene, camera);
   let level = 1;
   const refit = () => {
@@ -59,8 +59,13 @@ function buildScene(lanes, { factory, layout, zoom }) {
   addEventListener('resize', refit);
   zoom.listenZoom(canvas, (k) => { level = k; refit(); });
   refit();
-  return { scene, pieces, crew, stand, rowPosts, hall, wall, releaseTable, versionBoard, camera, render, refit };
+  return { scene, pieces, crew, stand, showRowAgents, rowPosts, hall, wall, releaseTable, versionBoard, camera, render, refit };
 }
+
+/** HU-6218: the panel the trace shows, the first agent it records in each role, for the row's posts. */
+const panelOf = (events) => Object.fromEntries(['coder', 'reviewer', 'solomon']
+  .map((role) => [role, events.find((e) => e.type === 'agent-activity' && e.role === role)?.agent])
+  .filter(([, agent]) => agent));
 
 function player(demo, live, scene, marks) {
   const steps = timeline(demo.events);
@@ -93,12 +98,13 @@ function player(demo, live, scene, marks) {
 }
 
 async function start() {
-  const demo = await (await fetch(new URL('./demo-hu-3870.json', import.meta.url))).json();
+  const demo = await (await fetch(new URL('./demo-hu-6215.json', import.meta.url))).json();
   const modules = await loadScene();
   const state = modules.rest.acrossLanes(shifted(demo.state, Date.now() - Date.parse(demo.from)).lanes);
   const scene = buildScene(demo.lanes, modules);
   const tellState = (lines) => tell(lines.length ? lines : ['Nothing has happened in this task yet: the stage is at rest.']);
   const live = modules.live.createLive(scene, { state, tell: tellState, counts: document.getElementById('stage-counts') });
+  scene.showRowAgents(panelOf(demo.events));
   tellState(live.settle().lines);
   scene.render();
   showTime(demo.from);

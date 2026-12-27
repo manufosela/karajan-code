@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>The Factory, full screen · Karajan Code</title>
-  <meta name="description" content="Watch one real Karajan task, HU-3870, replayed on the 3D factory scene: the method's pieces react to every recorded event.">
+  <meta name="description" content="Watch one real Karajan task, HU-6215, replayed on the 3D factory scene: the method's pieces react to every recorded event.">
   <link rel="icon" href="/img/logo-120.png">
   <style>
     html, body { margin: 0; height: 100%; background: #05080d; color: #e2e8f0; font: 14px/1.5 Inter, system-ui, sans-serif; }
@@ -19,13 +19,13 @@
     #stage-loading[hidden] { display: none; }
   </style>
   <!-- The hosting caches .js as immutable: each module's URL carries a hash of its content (KJL-BUG-0016). -->
-  <script type="importmap">{ "imports": { "three": "/factory/three-stage.min.js?v=4182351d38", "/factory/replay-timeline.js": "/factory/replay-timeline.js?v=e8207f1615" } }</script>
+  <script type="importmap">{ "imports": { "three": "/factory/three-stage.min.js?v=4182351d38", "/factory/replay-timeline.js": "/factory/replay-timeline.js?v=e93d837599" } }</script>
 </head>
 <body>
   <main><canvas id="stage" aria-label="3D factory: the method's pieces react to the recorded events of one real Karajan task"></canvas></main>
   <header>
     <a href="/factory/">← What you are seeing</a>
-    <strong id="stage-project">The Factory: one real task, HU-3870</strong>
+    <strong id="stage-project">The Factory: one real task, HU-6215</strong>
     <time id="factory-clock"></time>
     <button type="button" id="factory-play">Play</button>
     <button type="button" id="factory-restart">Restart</button>
@@ -33,6 +33,6 @@
   <output id="stage-loading" aria-live="polite">Loading the factory…</output>
   <ul id="stage-status" aria-live="polite"></ul>
   <div id="stage-counts" aria-hidden="true"></div>
-  <script type="module" src="../replay.js?v=c75ca07bc3"></script>
+  <script type="module" src="../replay.js?v=afd0569f04"></script>
 </body>
 </html>
