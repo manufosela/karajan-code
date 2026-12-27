@@ -274,3 +274,18 @@ it("followMergedContract takes a merged test even when a leaving path drifted fo
   ]);
   expect(loggedLines().some((line) => line.includes(TEST) && /merge/i.test(line) && /(?:base|main)/i.test(line))).toBe(true);
 });
+
+it("followMergedContract reads the subfolder's test when the project is in app/, ignoring a root file at the same path", async () => {
+  const appDir = join(repo, "app");
+  commitOn("main", { [`app/${TEST}`]: BASE_TEST }, "init app test");
+  git("checkout", "-q", "feature");
+  git("merge", "--no-ff", "-qm", "sync app", "main");
+  put(`app/${CONTRACT}`, JSON.stringify({ card: "HU-7", ranBy: "codex", red: "verified", files: [{ path: TEST, sha256: sha(BASE_TEST) }] }));
+  setOriginMain(commitOn("main", { [`app/${TEST}`]: MAIN_TEST, [TEST]: "// MARKER_ROOT_OTHER\n" }, "main app test"));
+  git("checkout", "-q", "feature");
+  git("merge", "--no-ff", "-qm", "merge main", "main");
+
+  const taken = await followMergedContract(appDir, "HU-7", { base: "main", config: { ...config(), projectDir: appDir }, logger });
+  expect(taken).toEqual([TEST]);
+  expect(JSON.parse(read(`app/${CONTRACT}`)).files).toEqual([{ path: TEST, sha256: sha(MAIN_TEST) }]);
+});

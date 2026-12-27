@@ -10,11 +10,12 @@ export const insideProject = (path) => typeof path === "string" && path !== "" &
 
 /**
  * The bytes of `path` at `rev` as git would check them out (`cat-file --filters`: eol and smudge filters applied, as the
- * contract hashes the file on disk), null when git cannot give them (never decoded as text).
+ * contract hashes the file on disk), null when git cannot give them (never decoded as text). `./`: the path is read from
+ * projectDir, which may sit inside the repository, not from its root.
  */
 export const bytesAt = (projectDir, rev, path) => {
   try {
-    return execFileSync("git", ["-C", projectDir, "cat-file", "--filters", `${rev}:${path}`], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+    return execFileSync("git", ["-C", projectDir, "cat-file", "--filters", `${rev}:./${path}`], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
   } catch {
     return null;
   }

@@ -13,7 +13,7 @@ import { bytesAt, contractDrift, contractFile, insideProject, readContract } fro
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const blobOf = async (git, rev, path) => {
-  const res = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}:${path}`]);
+  const res = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}:./${path}`]); // ./: from projectDir, not the repo root
   return res.exitCode === 0 ? res.stdout.trim() : null;
 };
 

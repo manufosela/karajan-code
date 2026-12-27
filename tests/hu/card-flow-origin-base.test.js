@@ -107,4 +107,28 @@ describe("the card counts against origin/<base>", () => {
     expect(await state()).toBe("new");
     expect(await assertStep({ projectDir: clone, cardId: "HU-9", step: "test", base: "main" })).toMatchObject({ legal: true, state: "new" });
   });
+
+  it("ignores a merged tester contract when the project is in app/, even if the root holds the same path with other content", async () => {
+    const other = path.join(root, "other");
+    const appTest = "it('MARKER_APP', () => {});\n";
+    const shaApp = createHash("sha256").update(appTest).digest("hex");
+    fs.mkdirSync(path.join(other, "app/tests"), { recursive: true });
+    fs.mkdirSync(path.join(other, "tests"), { recursive: true });
+    fs.writeFileSync(path.join(other, "app/tests/a.test.js"), appTest);
+    fs.writeFileSync(path.join(other, "tests/a.test.js"), "it('MARKER_ROOT', () => {});\n");
+    gitIn(other, "add", "app/tests/a.test.js", "tests/a.test.js");
+    gitIn(other, "commit", "-qm", "feat: app and root tests");
+    gitIn(other, "push", "-q", "origin", "main");
+    git("fetch", "-q");
+    git("checkout", "-qb", "feat/HU-9-app", "origin/main");
+
+    const appDir = path.join(clone, "app");
+    fs.mkdirSync(path.join(appDir, ".karajan/harness/test-contract"), { recursive: true });
+    fs.writeFileSync(path.join(appDir, ".karajan/harness/test-contract/HU-9.json"), JSON.stringify({
+      card: "HU-9", files: [{ path: "tests/a.test.js", sha256: shaApp }], retired: [], red: "verified",
+    }));
+
+    expect(await cardState({ projectDir: appDir, cardId: "HU-9", base: "main" })).toBe("new");
+    expect(await assertStep({ projectDir: appDir, cardId: "HU-9", step: "test", base: "main" })).toMatchObject({ legal: true, state: "new" });
+  });
 });
