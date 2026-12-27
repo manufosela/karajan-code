@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const CARD_ID = /^[\w-]+$/;
+export const CARD_ID = /^[\w-]+$/;
 
 /** The card's events file in the lane; a card id kj cannot name a file after throws. */
 export function cardEventsFile(projectDir, cardId) {

@@ -27,6 +27,7 @@ import { MAX_SKILLS } from "../skills/role-skills.js";
 import { readTaskFile } from "../utils/task-file.js";
 import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 import { assertCrossFamily, verifyFindings } from "./run-verifier.js";
+import { withoutLegacyPin } from "./reviewer-backups.js";
 import { reconcileReviews } from "./dual-review.js";
 import { dropFalseAbsences } from "./absence-claims.js";
 import { batchNotes, summaryOf } from "./review-summary.js";
@@ -155,7 +156,9 @@ async function gatherStackSkills({ projectDir, range, config, logger, hasStore, 
  * with its model; each one's findings are verified by the other family; one reconciled result.
  */
 async function dualReview({ reviewers, reviewWith, verify, diff, coverage, config, logger }) {
-  const withModel = ({ provider, model }) => ({ ...config, roles: { ...config?.roles, reviewer: { ...config?.roles?.reviewer, provider, model } } });
+  // HU-6104: each reviewer runs its --reviewer-models model or its default, as assertPanel judged it: roles.reviewer.model
+  // is replaced and the legacy pin dropped, which agy (models of several families) would take from the declared reviewer.
+  const withModel = ({ provider, model }) => withoutLegacyPin({ ...config, roles: { ...config?.roles, reviewer: { ...config?.roles?.reviewer, provider, model } } });
   const records = await Promise.all(reviewers.map((r) => reviewWith(r.provider, withModel(r))));
   const sides = await Promise.all(reviewers.map(async (me, i) => {
     const other = reviewers[1 - i];

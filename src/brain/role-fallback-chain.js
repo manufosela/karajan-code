@@ -25,7 +25,7 @@ export const MAX_CHAIN_LINKS = 5;
 export function orderedChain(first, biasOf) {
   const links = [];
   let link = first;
-  for (; link?.provider && links.length < MAX_CHAIN_LINKS; link = link.fallback) links.push({ link, bias: biasOf(link.provider) ?? null });
+  for (; link?.provider && links.length < MAX_CHAIN_LINKS; link = link.fallback) links.push({ link, bias: biasOf(link.provider, link.model) ?? null });
   return { ordered: [...links.filter((l) => !l.bias), ...links.filter((l) => l.bias)], overflow: Boolean(link?.provider) };
 }
 
