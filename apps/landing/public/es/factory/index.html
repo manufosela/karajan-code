@@ -33,8 +33,14 @@
     figcaption { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem; }
     .play { display: inline-block; margin: 0.4rem 0 1rem; padding: 0.8rem 1.4rem; border-radius: 10px; background: var(--accent); color: var(--bg); font-weight: 700; text-decoration: none; }
     .play:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    h4 { font-size: 1rem; color: var(--text); margin: 0 0 0.3rem; }
+    .group { margin-top: 1.8rem; }
+    .group > h3 { font-size: 1.15rem; }
+    .group > p { margin-bottom: 0.9rem; }
     .pieces { list-style: none; display: grid; gap: 1rem; }
-    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; scroll-margin-top: 5.5rem; }
+    @media (min-width: 640px) { .pieces { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; }
+    .pieces [id] { scroll-margin-top: 5.5rem; }
     .story { padding-left: 1.2rem; display: grid; gap: 0.3rem; }
     pre { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1.1rem; overflow-x: auto; margin: 0.8rem 0; }
   </style>
@@ -81,28 +87,55 @@
     </ol>
 
     <h2>Qué es cada pieza</h2>
-    <ul class="pieces">
-      <li id="workshops"><h3>Talleres</h3><p>Uno por carril, en fila delante de la nave: la copia principal y cada worktree en el que trabaja un agente. Cada uno tiene un suelo con el nombre del carril y mesas para sus agentes; los worktrees nuevos aparecen al crearse. El anfitrión se sienta en su mesa, abre un portátil y teclea; sus subagentes brotan de él y forman en filas a su lado hasta acabar su encargo.</p></li>
-      <li id="agents"><h3>Los agentes</h3><p>Cada agente es una figura propia, cabeza cuadrada y dos piernas, nunca el robot de Karajan, con todo el cuerpo del color de su IA: Claude naranja, Codex lila, agy menta, Gemini azul, cualquier otra gris. El anfitrión, tu propia sesión, es el más grande; el coder y el revisor entran por la cabina hasta sus puestos. Lleva una mochila del color de la persona para la que trabaja, y lo que viste dice su modelo: birrete para Fable, gafas redondas para Opus, auriculares para Sonnet, gorra para Haiku. Un anfitrión que te espera levanta la mano bajo un «!» ámbar; uno que espera a un proceso enseña un reloj de arena azul.</p></li>
-      <li id="solomon"><h3>Solomon</h3><p>La tercera IA, con túnica y corona. Entra por la cabina solo cuando las iteraciones de revisión acaban sin acuerdo entre el coder y el revisor, dictamina y sale por el mismo sitio. Lo llama Karajan con <code>kj solomon</code>, nunca el coder ni el revisor.</p></li>
-      <li id="sentinel"><h3>El mirador: el Sentinel, el ledger y el Steward</h3><p>Tres piezas del método vigilan desde un mirador elevado detrás de los talleres y nunca se bajan de él. El Sentinel, Karajan de detective, lanza desde los ojos un rayo dorado al anfitrión cuya llamada a herramienta revisa, y su luz parpadea con cada llamada que deja pasar; mientras responde a un bloqueo, su rayo se vuelve rojo. El ledger, un contable con su libro, sella cada comando, veredicto y excepción en una cadena de hashes y lanza un rayo ámbar al taller del carril con cada sello, que acaba en verde o en rojo. El Steward, un mayordomo con bandeja, vuelve a verificar las garantías según su calendario con un rayo morado al carril que comprueba.</p></li>
-      <li id="gates"><h3>Puertas de git</h3><p>Karajan de portero con una barrera, en su puesto de la fila de detrás de los talleres. Un commit solo entra con el veredicto de otra IA, y main solo avanza por pull request. Con cada commit se enciende el borde trasero del taller del carril, y la puerta se enciende en dorado en su puesto, o destella en rojo cuando rechaza.</p></li>
-      <li id="review"><h3>Revisión cruzada</h3><p>Cada diff lo revisa una IA distinta antes del commit. El revisor se sienta en su puesto del carril mientras revisa. La pieza de revisión, Karajan de juez con su mazo, sella el veredicto al lado del revisor mientras un fantasma transparente guarda su puesto. Karajan, el director, mueve la batuta cuando el trabajo pasa y levanta la mano cuando no.</p></li>
-      <li id="checks"><h3>Luces de TDD y SonarQube</h3><p>Son luces, no robots, y cada taller tiene las suyas. El semáforo de TDD enseña los tests de ese carril: ámbar mientras corren, después verde si pasan o rojo si fallan. A su lado, la luz de SonarQube late en azul mientras se analiza el código y luego se pone verde o roja según la barrera de calidad. En reposo, las dos están apagadas.</p></li>
-      <li id="wall"><h3>El tablero de tareas</h3><p>Las cards del HU Board del proyecto en tres columnas, To do, In progress y Done, en la fila de Karajan, después de los puestos. Un clic lo abre en grande, con todas las cards, primero las más nuevas.</p></li>
-      <li id="courier"><h3>El dron del tablero</h3><p>Un solo dron al estilo de Karajan, con su cabeza, ribetes verdes y una pinza, descansa en su plataforma encima del tablero y lleva cada card a la vista, un recado detrás de otro: una card empezada del tablero a su carril, donde espera en la mesa como una nota, y una nueva o terminada de vuelta al tablero.</p></li>
-      <li id="release"><h3>La mesa de la release</h3><p>Una mesa con las cards hechas desde la última release, en una pila con la más nueva encima, bajo un cartel que dice cuántas son y desde qué release. Cuando se publica una release, el dron de la release levanta la pila y se la lleva volando, y kaWATCHan pone la versión nueva en el contador.</p></li>
-      <li id="warehouse"><h3>El almacén</h3><p>Un taller que lleva un rato sin nadie sale de la nave al almacén de al lado: una estantería de palés donde espera como una caja de madera con su nombre corto. El dron de bloques, en su plataforma encima de la estantería, lo lleva volando por encima, y lo trae de vuelta en cuanto un agente vuelve a trabajar en ese carril o corre su pipeline. Main nunca sale de la nave.</p></li>
-      <li id="booth"><h3>La cabina de teletransporte</h3><p>Al principio de la fila de Karajan. El coder, el revisor, Solomon, los fontaneros y el carrito de café entran y salen por ella: finos y estirados dentro de un haz de luz vertical, hasta que están enteros o se han ido.</p></li>
-      <li id="plumbers"><h3>Los fontaneros y la cinta del pipeline</h3><p>Un carril con una pull request abierta tiene una cinta transportadora junto a sus mesas, con sus cajas camino de las puertas: azul mientras corre el pipeline, roja cuando se para, verde cuando pasa. Si falla, un fontanero gris con peto azul y casco amarillo sale de la cabina, trabaja en la cinta con su llave de tubo y se vuelve en cuanto el pipeline corre o pasa de nuevo.</p></li>
-      <li id="mailbox"><h3>El buzón</h3><p>Al final de la fila de Karajan, guarda lo que los agentes te han dejado por hacer (<code>kj handoff add</code>). Brilla y parpadea en ámbar mientras algo te espera; un clic lo lista todo: en qué carril, qué hacer, el comando que hay que teclear y desde cuándo.</p></li>
-      <li id="coffee"><h3>El carrito de café</h3><p>Un camarero con pajarita y paño. Cuando un anfitrión lleva dos minutos esperando, a ti o a un proceso, el carrito le lleva una taza; sirve a un anfitrión cada vez, primero la espera más larga. Un anfitrión que vuelve a trabajar deja la taza en su mesa hasta que el carrito viene a recogerla.</p></li>
-      <li id="atril"><h3>atril y kaRAGan</h3><p>atril, el atril de partituras, guarda las skills, los comandos y los subagentes que necesita una tarea: un anfitrión lee en él antes de empezar una card. kaRAGan, la memoria del proyecto, lleva la respuesta de su índice RAG al carril que preguntó, y teclea allí mientras se reconstruye el índice.</p></li>
-      <li id="debate"><h3>El debate del cuaderno</h3><p>Cuando los agentes planifican juntos una card en el cuaderno de pareja, el debate sale como una mesa redonda en el suelo libre junto al almacén, con los robots de su panel sentados alrededor y el que habla moviendo los brazos; dos como mucho a la vez. Si acaban sin acuerdo, Solomon juzga desde fuera. Un clic en la mesa abre el debate entero para leerlo: su contrato cuando está firmado y después cada ronda con cada turno.</p></li>
-      <li id="projects"><h3>El panel de proyectos</h3><p>Un panel lateral lista tus proyectos con una sesión abierta, un agente trabajando o esperando, o avisos que te esperan, con una insignia que los cuenta; el que está en pantalla siempre aparece. Un clic abre solo la fábrica de ese proyecto, que se acerca con la rueda o pellizcando. La lista también puede ocupar el centro de la página en lugar de la nave, para que nada se anime mientras vigilas los avisos.</p></li>
-      <li id="legend"><h3>La leyenda del reparto</h3><p>El botón Cast abre la leyenda: una carta coleccionable por personaje, en inglés o en español, con qué hace, cuándo sale, quién lo llama y qué significan sus marcas.</p></li>
-      <li id="map"><h3>El mapa de fábricas</h3><p>El mapa que enseñaba a la vez la fábrica de cada proyecto ya no existe; su sitio lo ocupa el panel de proyectos. Una dirección antigua con <code>?map=1</code> abre ahora la lista de todos los proyectos.</p></li>
-    </ul>
+    <section class="group">
+      <h3>Quién trabaja</h3>
+      <p>Los carriles, las IA que trabajan en ellos y la puerta por la que llegan.</p>
+      <ul class="pieces">
+        <li id="workshops"><h4>Talleres</h4><p>Uno por carril, en fila al frente de la nave: la copia principal y cada worktree donde trabaja un agente. El anfitrión teclea en su mesa y sus subagentes forman a su lado hasta que terminan su encargo.</p></li>
+        <li id="agents"><h4>Los agentes</h4><p>Cada agente es una figura pintada entera del color de su IA, y la más grande es el anfitrión, tu propia sesión. Si levanta la mano bajo un «!» ámbar, te espera a ti; si enseña un reloj de arena azul, espera a un proceso.</p></li>
+        <li id="solomon"><h4>Solomon</h4><p>La tercera IA, con túnica y corona; solo la llama Karajan, con <code>kj solomon</code>. Entra por la cabina cuando el coder y el revisor agotan las iteraciones sin ponerse de acuerdo, dictamina y sale por el mismo sitio.</p></li>
+        <li id="booth"><h4>La cabina de teletransporte</h4><p>Está al principio de la fila de Karajan, y por ella entran y salen el coder, el revisor, Solomon, los fontaneros y el carrito de café. Quien llega o se va se estira, muy fino, dentro de un haz de luz vertical.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>El método vigila</h3>
+      <p>Las piezas del método que comprueban cada paso y las luces que enseñan lo que han visto.</p>
+      <ul class="pieces">
+        <li id="sentinel"><h4>El mirador: el Sentinel, el ledger y el Steward</h4><p>Tres piezas vigilan desde un mirador elevado, detrás de los talleres, y nunca se bajan de él. El rayo del Sentinel apunta al anfitrión cuya llamada revisa y se pone rojo si la bloquea; los del ledger y el Steward, al carril que sellan o verifican.</p></li>
+        <li id="checks"><h4>Luces de TDD y SonarQube</h4><p>Son luces, no robots, y cada taller tiene las suyas. El semáforo de TDD enseña los tests del carril y la luz de SonarQube su barrera de calidad: en verde si pasan, en rojo si fallan y apagadas en reposo.</p></li>
+        <li id="review"><h4>Revisión cruzada</h4><p>Cada diff lo revisa una IA distinta antes del commit. Karajan de juez sella el veredicto junto al revisor, y Karajan director mueve la batuta si el trabajo pasa o levanta la mano si no.</p></li>
+        <li id="gates"><h4>Puertas de git</h4><p>Karajan de portero con barrera: sin el veredicto de otra IA no entra ningún commit, y <code>main</code> solo avanza por pull request. La puerta se enciende en dorado al dejar pasar un commit y destella en rojo cuando lo rechaza.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>El trabajo se mueve</h3>
+      <p>Cómo viaja una card desde el tablero hasta un carril y cómo se va con una release.</p>
+      <ul class="pieces">
+        <li id="wall"><h4>El tablero de tareas</h4><p>Las cards del HU Board del proyecto en tres columnas, To do, In progress y Done, en la fila de Karajan. Un clic lo abre en grande, con todas las cards y las más nuevas primero.</p></li>
+        <li id="courier"><h4>El dron del tablero</h4><p>Un dron que descansa encima del tablero se encarga de todas las cards, un recado detrás de otro. La card que empieza vuela a su carril y espera en la mesa como una nota; la nueva o la terminada vuelve al tablero.</p></li>
+        <li id="release"><h4>La mesa de la release</h4><p>Aquí se apilan las cards hechas desde la última release, bajo un cartel que las cuenta. Al publicarse una release, un dron se lleva la pila volando y kaWATCHan pone la versión nueva en el contador.</p></li>
+        <li id="warehouse"><h4>El almacén</h4><p>El taller que lleva un rato vacío se va volando a la estantería de al lado y espera allí como una caja de madera con su nombre. Vuelve en cuanto un agente trabaja de nuevo en él o corre su pipeline; <code>main</code> nunca sale de la nave.</p></li>
+        <li id="debate"><h4>El debate del cuaderno</h4><p>Cuando los agentes planifican juntos una card en el cuaderno de pareja, se sientan en una mesa redonda junto al almacén y el que habla mueve los brazos. Un clic en la mesa abre el debate entero, ronda a ronda.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>Lo que pide atención</h3>
+      <p>Las señales de que algo espera: a ti o a un arreglo.</p>
+      <ul class="pieces">
+        <li id="mailbox"><h4>El buzón</h4><p>Al final de la fila de Karajan guarda lo que los agentes te han dejado por hacer (<code>kj handoff add</code>). Parpadea en ámbar mientras algo te espera; un clic lo lista con su carril y el comando que hay que teclear.</p></li>
+        <li id="plumbers"><h4>Los fontaneros y la cinta del pipeline</h4><p>Un carril con una pull request abierta tiene una cinta junto a sus mesas: azul mientras corre el pipeline, roja si falla, verde si pasa. Cuando falla, sale de la cabina un fontanero que trabaja en la cinta hasta que vuelve a correr.</p></li>
+        <li id="coffee"><h4>El carrito de café</h4><p>Cuando un anfitrión lleva dos minutos esperando, a ti o a un proceso, el carrito le lleva una taza, empezando por la espera más larga. Si ves una taza en una mesa, ese anfitrión ya ha vuelto al trabajo.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>Para orientarte</h3>
+      <p>Lo que te ayuda a moverte por la escena y a leerla.</p>
+      <ul class="pieces">
+        <li id="projects"><h4>El panel de proyectos</h4><p id="map">Un panel lateral lista tus proyectos con una sesión abierta, un agente en marcha o avisos para ti; un clic abre la fábrica de ese proyecto. Con <code>?map=1</code> en la dirección, la lista ocupa la página en lugar de la nave y hace de mapa de todos tus proyectos.</p></li>
+        <li id="legend"><h4>La leyenda del reparto</h4><p>El botón Cast abre una carta coleccionable por personaje, en inglés o en español. Cada carta cuenta qué hace el personaje, cuándo sale, quién lo llama y qué significan sus marcas.</p></li>
+        <li id="atril"><h4>atril y kaRAGan</h4><p>atril, el atril de partituras, guarda las skills, los comandos y los subagentes que pide una tarea, y el anfitrión lo lee antes de empezar una card. kaRAGan, la memoria del proyecto, lleva la respuesta de su índice RAG al carril que la pidió.</p></li>
+      </ul>
+    </section>
 
     <h2>Mira tu propia fábrica</h2>
     <pre><code>kj stage</code></pre>

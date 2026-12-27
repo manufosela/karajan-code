@@ -33,8 +33,14 @@
     figcaption { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem; }
     .play { display: inline-block; margin: 0.4rem 0 1rem; padding: 0.8rem 1.4rem; border-radius: 10px; background: var(--accent); color: var(--bg); font-weight: 700; text-decoration: none; }
     .play:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    h4 { font-size: 1rem; color: var(--text); margin: 0 0 0.3rem; }
+    .group { margin-top: 1.8rem; }
+    .group > h3 { font-size: 1.15rem; }
+    .group > p { margin-bottom: 0.9rem; }
     .pieces { list-style: none; display: grid; gap: 1rem; }
-    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; scroll-margin-top: 5.5rem; }
+    @media (min-width: 640px) { .pieces { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; }
+    .pieces [id] { scroll-margin-top: 5.5rem; }
     .story { padding-left: 1.2rem; display: grid; gap: 0.3rem; }
     pre { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1.1rem; overflow-x: auto; margin: 0.8rem 0; }
   </style>
@@ -81,28 +87,55 @@
     </ol>
 
     <h2>What each piece is</h2>
-    <ul class="pieces">
-      <li id="workshops"><h3>Workshops</h3><p>One per lane, in a row at the front of the hall: the main checkout and each worktree an agent works in. Each has a floor with the lane's name and desks for its agents; new worktrees appear as they are created. The host sits at its desk, opens a laptop and types; its subagents bud out of it and stand in rows beside it until their job ends.</p></li>
-      <li id="agents"><h3>The agents</h3><p>Every agent is a figure of its own, square head and two legs, never Karajan's robot, painted whole in its AI's colour: Claude orange, Codex lilac, agy mint, Gemini blue, any other grey. The host, your own session, is the biggest one; the coder and the reviewer come in through the booth to their seats. A backpack in the colour of the person it works for, and what it wears tells its model: a mortarboard for Fable, round glasses for Opus, headphones for Sonnet, a cap for Haiku. A host that waits for you raises its hand under an amber "!"; one that waits for a process shows a blue hourglass.</p></li>
-      <li id="solomon"><h3>Solomon</h3><p>The third AI, in robe and crown. It comes in through the booth only when the review iterations end without agreement between the coder and the reviewer, rules, and leaves the same way. Karajan calls it with <code>kj solomon</code>, never the coder or the reviewer.</p></li>
-      <li id="sentinel"><h3>The lookout: the Sentinel, the ledger and the Steward</h3><p>Three pieces of the method watch from a raised lookout behind the workshops and never leave it. The Sentinel, Karajan as a detective, shines a gold beam from its eyes to the host whose tool call it checks, and its light blinks on each call it lets through; while it answers a denial, its beam turns red. The ledger, an accountant with a book, seals every command, verdict and exception in a hash chain and shines an amber beam to the lane's workshop with each seal, ending green or red. The Steward, a butler with a tray, re-verifies the guarantees on its schedule with a purple beam to the lane it checks.</p></li>
-      <li id="gates"><h3>Git gates</h3><p>Karajan as a doorman with a barrier, at its post in the row behind the workshops. A commit gets in only with a verdict from another AI, and main moves only by pull request. With each commit the back edge of the lane's workshop lights up, and the gate lights gold at its post, or flashes red when it refuses.</p></li>
-      <li id="review"><h3>Cross-AI review</h3><p>Every diff is reviewed by a different AI before it is committed. The reviewer sits at its seat in the lane while it reviews. The review piece, Karajan as a judge with a gavel, stamps the verdict at the reviewer's side while a see-through ghost keeps its post. Karajan, the conductor, waves its baton when the work passes and raises a hand when it does not.</p></li>
-      <li id="checks"><h3>TDD and SonarQube lights</h3><p>They are lights, not robots, and each workshop has its own. TDD's traffic light shows that lane's tests: amber while they run, then green when they pass or red when they fail. Beside it, SonarQube's light pulses blue while the code is analysed, then turns green or red with the quality gate. At rest both are off.</p></li>
-      <li id="wall"><h3>The task wall</h3><p>The cards of the project's HU Board in three columns, To do, In progress and Done, in Karajan's row after the posts. A click on it opens the wall large, with every card, the newest first.</p></li>
-      <li id="courier"><h3>The wall drone</h3><p>One drone in Karajan's style, his head with green trim and a gripper, rests on its pad on top of the wall and carries every card in sight, one errand after another: a started card from the wall to its lane, where it waits on the bench as a note, and a new or finished one back to the wall.</p></li>
-      <li id="release"><h3>The release table</h3><p>A table with the cards done since the last release, in one pile with the newest on top, under a sign that says how many there are and since which release. When a release is published, the release drone lifts the pile and flies away with it, and kaWATCHan sets the new version on the counter.</p></li>
-      <li id="warehouse"><h3>The warehouse</h3><p>A workshop with nobody in it for a while leaves the hall for the warehouse beside it: a pallet rack where it waits as a wooden crate with its short name on it. The block drone, on its pad on top of the rack, flies it there over the top, and back as soon as an agent works in that lane again or its pipeline runs. Main never leaves the hall.</p></li>
-      <li id="booth"><h3>The teleport booth</h3><p>At the start of Karajan's row. The coder, the reviewer, Solomon, the plumbers and the coffee cart come in and leave through it: thin and stretched inside a vertical beam of light, until they are whole or gone.</p></li>
-      <li id="plumbers"><h3>The plumbers and the pipeline belt</h3><p>A lane with an open pull request has a conveyor belt beside its desks, its boxes riding toward the gates: blue while the pipeline runs, red when it stops, green when it passes. When it fails, a gray plumber in blue overalls and a yellow hard hat comes out of the booth, works on the belt with its pipe wrench and goes back once the pipeline runs or passes again.</p></li>
-      <li id="mailbox"><h3>The mailbox</h3><p>At the end of Karajan's row, it holds what the agents left for you to do (<code>kj handoff add</code>). It glows and blinks amber while something waits for you; a click lists each one: in which lane, what to do, the command to type and since when.</p></li>
-      <li id="coffee"><h3>The coffee cart</h3><p>A waiter with a bow tie and a towel. When a host has waited two minutes, for you or for a process, the cart brings it a cup; it serves one host at a time, the longest wait first. A host back at work leaves its cup on its desk until the cart comes to take it.</p></li>
-      <li id="atril"><h3>atril and kaRAGan</h3><p>atril, the music stand, holds the skills, commands and subagents a task needs: a host reads at it before it starts a card. kaRAGan, the project's memory, carries the answer of its RAG index to the lane that asked, and types there while the index is rebuilt.</p></li>
-      <li id="debate"><h3>The notebook debate</h3><p>When the agents plan a card together in the pair notebook, the debate shows as a round table on the free floor next to the warehouse, its panel's robots seated round it and the one who speaks moving its arms; two at most at once. When they end without agreement, Solomon judges from outside. A click on the table opens the whole debate to read: its contract when signed, then every round with every turn.</p></li>
-      <li id="projects"><h3>The projects panel</h3><p>A side panel lists your projects with a session on, an agent working or waiting, or notices waiting for you, with a badge that counts them; the one on screen is always there. A click opens only that project's factory, which zooms with the wheel or a pinch. The list can also take the centre of the page instead of the hall, so nothing animates while you watch for notices.</p></li>
-      <li id="legend"><h3>The cast legend</h3><p>The Cast button opens the legend: one collectable card per character, in English or Spanish, with what it does, when it comes out, who calls it and what its marks mean.</p></li>
-      <li id="map"><h3>The map of factories</h3><p>The map that showed every project's factory at once is gone; the projects panel took its place. An old address with <code>?map=1</code> now opens the list of every project.</p></li>
-    </ul>
+    <section class="group">
+      <h3>Who works</h3>
+      <p>The lanes, the AIs that work in them and the door they come in by.</p>
+      <ul class="pieces">
+        <li id="workshops"><h4>Workshops</h4><p>One per lane at the front of the hall: the main checkout and each worktree an agent works in. The host types at its desk, and its subagents stand in rows beside it until their job ends.</p></li>
+        <li id="agents"><h4>The agents</h4><p>Each agent is a figure painted whole in its AI's colour, and the biggest one is the host, your own session. A raised hand under an amber "!" means it waits for you; a blue hourglass, for a process.</p></li>
+        <li id="solomon"><h4>Solomon</h4><p>The third AI, in robe and crown, called only by Karajan with <code>kj solomon</code>. It comes in through the booth when the coder and the reviewer run out of iterations without agreeing, rules, and leaves the same way.</p></li>
+        <li id="booth"><h4>The teleport booth</h4><p>At the start of Karajan's row, the door for the coder, the reviewer, Solomon, the plumbers and the coffee cart. Whoever comes or goes stretches thin inside a vertical beam of light.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>The method watching</h3>
+      <p>The pieces of the method that check every step, and the lights that show what they found.</p>
+      <ul class="pieces">
+        <li id="sentinel"><h4>The lookout: the Sentinel, the ledger and the Steward</h4><p>Three pieces watch from a raised lookout behind the workshops and never leave it. The Sentinel's beam goes to the host whose tool call it checks and turns red on a denial; the ledger and the Steward beam to the lane they seal or re-verify.</p></li>
+        <li id="checks"><h4>TDD and SonarQube lights</h4><p>Lights, not robots, one pair in each workshop. TDD's traffic light shows the lane's tests and SonarQube's light its quality gate: green when they pass, red when they fail, off at rest.</p></li>
+        <li id="review"><h4>Cross-AI review</h4><p>Every diff is reviewed by a different AI before it is committed. Karajan as a judge stamps the verdict beside the reviewer, and Karajan the conductor waves its baton on a pass or raises a hand on a rejection.</p></li>
+        <li id="gates"><h4>Git gates</h4><p>Karajan as a doorman with a barrier: a commit gets in only with another AI's verdict, and <code>main</code> moves only by pull request. The gate lights gold when it lets a commit through and flashes red when it refuses.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>The work moving</h3>
+      <p>How a card travels from the wall to a lane and leaves with a release.</p>
+      <ul class="pieces">
+        <li id="wall"><h4>The task wall</h4><p>The project's HU Board cards in three columns, To do, In progress and Done, in Karajan's row. A click opens it large, with every card, the newest first.</p></li>
+        <li id="courier"><h4>The wall drone</h4><p>A drone resting on top of the wall carries every card, one errand at a time. A started card flies to its lane and waits on the bench as a note; a new or finished one flies back to the wall.</p></li>
+        <li id="release"><h4>The release table</h4><p>The cards done since the last release pile up here, under a sign that counts them. When a release is published, a drone flies the pile away and kaWATCHan sets the new version on the counter.</p></li>
+        <li id="warehouse"><h4>The warehouse</h4><p>A workshop idle for a while is flown to the rack beside the hall and waits there as a wooden crate with its name. It comes back as soon as an agent works in it again or its pipeline runs; <code>main</code> never leaves.</p></li>
+        <li id="debate"><h4>The notebook debate</h4><p>When the agents plan a card together in the pair notebook, they sit at a round table next to the warehouse, and the one speaking moves its arms. A click on the table opens the whole debate, round by round.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>What needs attention</h3>
+      <p>The signs that something waits: for you, or for a fix.</p>
+      <ul class="pieces">
+        <li id="mailbox"><h4>The mailbox</h4><p>At the end of Karajan's row, it holds what the agents left for you to do (<code>kj handoff add</code>). It blinks amber while something waits; a click lists each one with its lane and the command to type.</p></li>
+        <li id="plumbers"><h4>The plumbers and the pipeline belt</h4><p>A lane with an open pull request has a belt beside its desks: blue while its pipeline runs, red when it fails, green when it passes. On a failure a plumber comes out of the booth and works on the belt until it runs again.</p></li>
+        <li id="coffee"><h4>The coffee cart</h4><p>When a host has waited two minutes, for you or for a process, the cart brings it a cup, the longest wait first. A cup left on a desk means that host is back at work.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>Finding your way</h3>
+      <p>What helps you move around the scene and read it.</p>
+      <ul class="pieces">
+        <li id="projects"><h4>The projects panel</h4><p id="map">A side panel lists your projects with a session on, an agent at work or notices for you; a click opens that project's factory. With <code>?map=1</code> in the address, the list fills the page instead of the hall, a map of all your projects.</p></li>
+        <li id="legend"><h4>The cast legend</h4><p>The Cast button opens one collectable card per character, in English or Spanish. Each says what it does, when it comes out, who calls it and what its marks mean.</p></li>
+        <li id="atril"><h4>atril and kaRAGan</h4><p>atril, the music stand, holds the skills, commands and subagents a task needs, and a host reads at it before it starts a card. kaRAGan, the project's memory, carries its RAG answer to the lane that asked.</p></li>
+      </ul>
+    </section>
 
     <h2>See your own factory</h2>
     <pre><code>kj stage</code></pre>
