@@ -24,6 +24,7 @@ import { resolveStandalone } from "../utils/binary-sources.js";
 import { downloadBinary, binDir, runInstallCommand } from "../utils/tool-installer.js";
 import { dockerInstallPlan } from "../utils/docker-install.js";
 import { collectPending, renderPendingBlock, PENDING_EXIT_CODE } from "../utils/pending-user-action.js";
+import { linkProvisionedBins } from "../utils/provisioned-wrappers.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -353,6 +354,15 @@ async function handlePackageManaged(ctx) {
   return { tool, action: "failed", command: hint.command, error: r.error };
 }
 
+/**
+ * HU-6167: with the Node install.sh provisioned, npm puts claude and codex in
+ * ~/.karajan/node only; a wrapper in the install folder puts them on the PATH.
+ */
+function linkAgentClis({ tool, dryRun, logger }) {
+  if (tool !== "agent-cli" || dryRun) return;
+  linkProvisionedBins(AGENT_CLIS.map((c) => c.bin), { logger });
+}
+
 // Tools with their own route; any other one goes through the package manager.
 const TOOL_HANDLERS = {
   sonar: startSonar,
@@ -395,11 +405,11 @@ export async function installToolsCommand(opts = {}) {
     if (await isInstalled(tool)) {
       results.push({ tool, action: "already-installed" });
       logger.info?.(`✓ ${tool}: already installed`);
-      continue;
+    } else {
+      const install = Object.hasOwn(TOOL_HANDLERS, tool) ? TOOL_HANDLERS[tool] : handlePackageManaged;
+      results.push(await install({ tool, available, dryRun, yes, logger }));
     }
-
-    const install = Object.hasOwn(TOOL_HANDLERS, tool) ? TOOL_HANDLERS[tool] : handlePackageManaged;
-    results.push(await install({ tool, available, dryRun, yes, logger }));
+    linkAgentClis({ tool, dryRun, logger });
   }
 
   // KJC-TSK-0659 stop-on-sudo: anything that still needs the user's hands

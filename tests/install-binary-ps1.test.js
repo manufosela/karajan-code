@@ -74,4 +74,20 @@ describe("install-binary.ps1 npm-first parity — KJC-TSK-0667", () => {
     expect(postSwapCode).toMatch(/\$nodeHome.*postinstall\.js/);
     expect(postSwapCode).not.toMatch(/\$staging.*postinstall\.js/);
   });
+
+  // HU-6167: Windows wrappers in $installDir must include kj-hook and kj-rag-mcp
+  // alongside kj and karajan-mcp, matching install-binary.sh.
+  it("writes wrappers in $installDir for kj, karajan-mcp, kj-hook and kj-rag-mcp", () => {
+    const fullSection = script
+      .slice(0, script.indexOf("# --- Standalone route"))
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+    const arrays = [...fullSection.matchAll(/@\(([^)]+)\)/g)].map((m) => m[1]);
+    const hasAllFour = arrays.some((body) =>
+      ["kj", "karajan-mcp", "kj-hook", "kj-rag-mcp"].every((cmd) => new RegExp(`["']${cmd}["']`).test(body)),
+    );
+    expect(hasAllFour).toBe(true);
+    expect(fullSection).toMatch(/Set-Content\s+-Path\s+\(Join-Path\s+\$installDir\s+"\$\w+\.cmd"\)/);
+  });
 });
