@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`kj code --retry --range <A..B>`** works from the rejection of a range already committed, and the fix goes in a commit on top. `kj pr` then reviews the rejected commit together with its fixes, and that approval counts for it (#5937).
 
 ### Changed
+- **`kj go` checks that the folder is a project before it prepares it**: in a subfolder of a repo it prepares the root. In an empty folder it exits 3 and `kj go --new` starts a project there. In the home folder, Desktop, Documents, Downloads or a folder with several repos it exits 3 and writes nothing. Before, it prepared whatever folder it ran in, and the home page prompt did not say "in this project".
 - **The card cycle now opens and tends the pull request**: after the commit it runs `kj pr --card <id> --cycle`, which hands each open review thread to the coder or the tester (only their own threads reach each one), takes a disputed thread to Solomon, and stops for you on one that goes round twice. The review says which handed-over threads the diff solves. `kj next` names `kj pr --card <id>`. A review that arrives later: run `kj pr --card <id> --cycle` again (#5937).
 
 ### Fixed
