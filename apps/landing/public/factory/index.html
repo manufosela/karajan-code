@@ -10,9 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/css/menu.css?v=5.62.0">
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-    :root { --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; --mono: 'JetBrains Mono', 'SF Mono', monospace; }
+    :root { --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; --mono: 'JetBrains Mono', 'SF Mono', monospace; --gold-ink: var(--accent); --line: var(--border); }
     :root, [data-theme="dark"] { --bg: #0f1520; --bg-card: #1a2332; --border: #2a3a4e; --text: #e2e8f0; --text-muted: #a4aeb6; --accent: #e8b04b; color-scheme: dark; }
     @media (prefers-color-scheme: light) {
       :root:not([data-theme="dark"]) { --bg: #f4f7f9; --bg-card: #ffffff; --border: #d0dbe3; --text: #1a2a35; --text-muted: #424c52; --accent: #8a5f14; color-scheme: light; }
@@ -21,8 +22,6 @@
     body { font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.6; -webkit-font-smoothing: antialiased; }
     a { color: var(--accent); }
     .wrap { max-width: 820px; margin: 0 auto; padding: 0 1.5rem 4rem; }
-    .top { padding: 1.4rem 0; }
-    .top a { font-family: var(--mono); font-size: 0.82rem; color: var(--text-muted); text-decoration: none; }
     h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); letter-spacing: -0.02em; margin: 1rem 0 0.6rem; }
     h2 { font-size: 1.3rem; margin: 2.4rem 0 0.6rem; }
     h3 { font-size: 1.05rem; margin: 0 0 0.3rem; }
@@ -35,7 +34,7 @@
     .play { display: inline-block; margin: 0.4rem 0 1rem; padding: 0.8rem 1.4rem; border-radius: 10px; background: var(--accent); color: var(--bg); font-weight: 700; text-decoration: none; }
     .play:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
     .pieces { list-style: none; display: grid; gap: 1rem; }
-    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; scroll-margin-top: 1rem; }
+    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; scroll-margin-top: 5.5rem; }
     .story { padding-left: 1.2rem; display: grid; gap: 0.3rem; }
     pre { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1.1rem; overflow-x: auto; margin: 0.8rem 0; }
   </style>
@@ -45,8 +44,24 @@
   </script>
 </head>
 <body>
+<header class="top">
+  <a class="brand" href="/"><img src="/img/logo-320.webp" alt="" width="30" height="30"><span class="brand-name">Karajan Code</span></a>
+  <nav aria-label="Main">
+    <a class="method-link" href="/method">The method</a>
+    <details>
+      <summary>Menu</summary>
+      <div class="menu-items">
+        <a href="/family.html">Family</a>
+        <a href="/factory/" aria-current="page">Factory</a>
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+        <a href="/es/factory/" lang="es" hreflang="es">ES</a>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐</button>
+      </div>
+    </details>
+  </nav>
+</header>
 <div class="wrap">
-  <nav class="top" aria-label="Breadcrumb"><a href="/">← Karajan Code</a> · <a href="/es/factory/" lang="es" hreflang="es">Español</a></nav>
   <main>
     <h1>The Factory</h1>
     <p><code>kj stage</code> draws your project as a factory seen from above. Each workshop is a line of work, each robot is an agent or a piece of the Karajan method, and nothing moves without a real event: a commit, a review verdict, a command the Sentinel stopped. When it opens, every piece shows its last real state; from then on it plays what happens.</p>
@@ -83,5 +98,20 @@
     <p>It opens the HU Board's stage page in your browser. Everything runs on your machine: the board listens on localhost, the scene reads the files kj writes in <code>.karajan/</code>, and nothing is sent anywhere. If you asked your system for reduced motion, the factory shows the lights and the status list without animating.</p>
   </main>
 </div>
+<script>
+  // The theme button is a toggle named "Dark theme": pressed while the dark theme is on.
+  const theme = document.getElementById('theme');
+  const isDark = () => getComputedStyle(document.documentElement).colorScheme === 'dark';
+  const showTheme = () => theme.setAttribute('aria-pressed', String(isDark()));
+  theme.addEventListener('click', () => {
+    const next = isDark() ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('theme', next);
+    localStorage.setItem('starlight-theme', next);
+    showTheme();
+  });
+  showTheme();
+</script>
+<script src="/js/menu.js?v=5.62.0" type="module"></script>
 </body>
 </html>

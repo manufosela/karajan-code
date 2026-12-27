@@ -257,9 +257,9 @@ const docsPage = (href) => {
   return [".md", ".mdx", "/index.md", "/index.mdx"].some((ext) => existsSync(new URL(path + ext, docsDir)));
 };
 
-it("is where How it works in the home menu leads, in both languages", () => {
-  expect(read("index.html")).toMatch(/<nav aria-label="Main">\s*<a href="\/method">How it works<\/a>/);
-  expect(read("es/index.html")).toMatch(/<nav aria-label="Principal">\s*<a href="\/es\/method">Cómo funciona<\/a>/);
+it("is where The method in the home menu leads, in both languages", () => {
+  expect(read("index.html")).toMatch(/<nav\b[^>]*aria-label="Main"[^>]*>\s*<a\b[^>]*href="\/method"[^>]*>The method<\/a>/);
+  expect(read("es/index.html")).toMatch(/<nav\b[^>]*aria-label="Principal"[^>]*>\s*<a\b[^>]*href="\/es\/method"[^>]*>El método<\/a>/);
 });
 
 describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS, states, claims }) => {

@@ -26,7 +26,11 @@ describe.each(["family.html", "es/family.html"])("%s", (page) => {
 // KJL-TSK-0154: every rendered portrait can be made again from the bench.
 describe("portrait bench", () => {
   it("renders every portrait the family pages show", () => {
-    const shown = new Set([...read("family.html").matchAll(/src="\/img\/([a-z]+)-320\.webp"/g)].map(([, name]) => name));
+    const shown = new Set(
+      [...read("family.html").matchAll(/src="\/img\/([a-z]+)-320\.webp"/g)]
+        .map(([, name]) => name)
+        .filter((name) => name !== "logo"),
+    );
     const cast = [...bench.matchAll(/^ {2}([a-z]+): \(\) =>/gm)].map(([, name]) => name);
     expect(shown.size).toBeGreaterThan(0);
     for (const name of shown) expect(cast, name).toContain(name);
