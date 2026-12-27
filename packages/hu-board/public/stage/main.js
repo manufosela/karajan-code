@@ -27,6 +27,7 @@ import { storyPath } from './workshop-info.js';
 import { mountHuPanel } from './hu-panel.js';
 import { mountWallPanel } from './wall-panel.js';
 import { mountMailPanel } from './mail-panel.js';
+import { mountDebatePanel } from './debate-panel.js';
 import { panelCells } from './governance-card.js';
 import { factoryHref, noticeTitle, panelEvery, rememberView, viewHref, viewOf, viewSwitch } from './view-mode.js';
 import { benchFrames, createProbe } from './bench.js';
@@ -51,6 +52,7 @@ viewButton.addEventListener('click', () => {
 /** KJC-TSK-1627: the task wall, large, on a click. */
 const openWall = mountWallPanel({ dialog: document.getElementById('stage-wall-panel') });
 const openMail = mountMailPanel({ dialog: document.getElementById('stage-mail-panel') }); // KJC-TSK-1638
+const openDebate = mountDebatePanel({ dialog: document.getElementById('stage-debate-panel') }); // HU-6192
 
 /** KJC-BUG-0557: how often the scene checks itself against the board's state. */
 const RESYNC_MS = 60 * 1000;
@@ -312,7 +314,7 @@ async function start(signal) {
   // KJC-TSK-1620: the workshop under the pointer says its whole name and its HU; KJC-TSK-1621: a
   // tap or a click that does not drag opens that HU.
   let cards = state.cards ?? [];
-  const tapAt = watchWorkshops({ canvas, scene, tip: document.getElementById('stage-tip'), cardsOf: () => cards, openHu, thingsOf: () => live.things(), figuresOf: () => live.reviewFigures(), openWall, openMail });
+  const tapAt = watchWorkshops({ openDebate, canvas, scene, tip: document.getElementById('stage-tip'), cardsOf: () => cards, openHu, thingsOf: () => live.things(), figuresOf: () => live.reviewFigures(), openWall, openMail });
   canvas.addEventListener('pointerup', (e) => {
     const tap = pressed && Math.hypot(e.clientX - pressed.left, e.clientY - pressed.top) < 8;
     if (tap && e.pointerType !== 'mouse') pointAt({ left: e.clientX, top: e.clientY });

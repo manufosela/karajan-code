@@ -2,7 +2,8 @@
 // a native <dialog> (Escape closes it) with its three columns and every task, the newest first.
 import { wallLists } from './wall-layout.js';
 
-const el = (tag, props = {}, ...children) => {
+/** HU-6192: debate-panel.js builds with it too. */
+export const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
