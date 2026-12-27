@@ -1,14 +1,15 @@
 /**
  * HU-6163: Solomon is judged by the model family it runs, not only by its CLI's name (the reviewer is since HU-6104).
  * One CLI is one AI unless the models both run are of two known, different families (agy on Gemini and agy on Claude are
- * two AIs); the host is always told by its CLI, as kj never sees the model it runs. Another CLI is the same AI when the
+ * two AIs); the host is always told by its CLI, as kj never sees the model it runs, and so is a side whose model kj cannot
+ * tell. A reviewer is judged by the model its verdict says it ran (codex on #6178). Another CLI is the same AI when the
  * model it is declared to run proves the family of an agent of the loop (agy on claude-* for a claude host): it may still
  * arbitrate, last, said and marked. A multi-model CLI's default proves no family here, so a panel that declares no
  * model is judged as before, by CLI name.
  */
 import { withRoleModel } from "../brain/role-fallback-chain.js";
 import { resolveRole } from "../config/role-resolver.js";
-import { provenFamily, runningFamily, sameCli } from "../config/same-ai.js";
+import { agentProvenFamily, provenFamily, runningFamily, sameCli } from "../config/same-ai.js";
 
 const HOST = "the brain (host)";
 const REVIEWER = "a reviewer of the loop";
@@ -28,17 +29,48 @@ function loopModel(config, provider, roles) {
  */
 const sideModel = (config, side) => (typeof side === "string" ? loopModel(config, side, ["reviewer", "coder"]) : loopModel(config, side.provider, [side.role]));
 
-/** A side's CLI, given by name or as `{provider, role}`. */
+/** A side's CLI, given by name or as an object (`{provider, role}`, `{provider, model, ran}` or `{provider, byCli}`). */
 export const sideName = (side) => (typeof side === "string" ? side : side.provider);
+
+/** A side as an agent of the loop: on the model its record says it ran (ran), by its CLI alone (byCli), else as sideModel reads it. */
+function sideAgent(config, side) {
+  if (side.ran) return { provider: side.provider, model: side.model ?? null, ran: true };
+  return side.byCli ? { provider: side.provider, model: null, byCli: true } : { provider: sideName(side), model: sideModel(config, side) };
+}
 
 /** The agents of the loop Solomon must not repeat: the brain and each side of the dispute, with the model each runs. */
 export const loopAgents = (config, { hostAgent, reviewers }) => [
   { provider: hostAgent, model: null, as: HOST },
-  ...reviewers.map((side) => ({ provider: sideName(side), model: sideModel(config, side), as: REVIEWER })),
+  ...reviewers.map((side) => ({ ...sideAgent(config, side), as: REVIEWER })),
 ];
 
-/** True when `provider` on `model` is the loop agent's CLI (sameCli); the host's, by its CLI alone. */
-const loopCli = (provider, model, agent) => (agent.as === HOST ? provider === agent.provider : sameCli(provider, model, agent));
+/** A side of `role`: on the model its record says it ran; else on its role's, when it is the role's CLI; else by its CLI alone. */
+function roleSide(config, role, provider, model) {
+  if (model !== undefined) return { provider, model, ran: true };
+  return provider === resolveRole(config, role).provider ? { provider, role } : { provider, byCli: true };
+}
+
+/** The model a verdict says its reviewer ran (null: its default); undefined for one kept before kj kept it, or not a model. */
+const recordedModel = ({ model }) => (model === null || typeof model === "string" ? model : undefined);
+
+/** Who reviewed a verdict ({reviewer, model}): its own reviewer, the last batch's, then each batch's of a batched one. */
+const reviewersOf = (record) => [record, ...(Array.isArray(record.batchReviewers) ? record.batchReviewers : [])];
+
+/**
+ * HU-6163 (codex on #6178): the reviewers of the loop's verdicts, each once, on the model each verdict says it reviewed with,
+ * as a backup or a candidate never runs the reviewer role's; a batched one's, every batch's. A verdict kept before kj kept
+ * it: as roleSide reads it.
+ */
+export const reviewSides = (config, records) => [...new Map(records
+  .flatMap(reviewersOf)
+  .map((record) => roleSide(config, "reviewer", record.reviewer, recordedModel(record)))
+  .map((side) => [JSON.stringify(side), side])).values()];
+
+/** HU-6163 (codex on #6178): the coder that disputes a test, as roleSide reads it: a backup on a model kj cannot tell, by its CLI. */
+export const coderSide = (config, provider) => roleSide(config, "coder", provider, undefined);
+
+/** True when `provider` on `model` is the loop agent's CLI (sameCli); the host's, or one kj cannot tell the model of, by its CLI alone. */
+const loopCli = (provider, model, agent) => (agent.as === HOST || agent.byCli ? provider === agent.provider : sameCli(provider, model, agent));
 
 const joined = (agents) => [...new Set(agents.map((a) => a.as))].join(" and ");
 
@@ -50,7 +82,7 @@ export function repeatOf(provider, model, loop) {
   const barred = loop.find((agent) => loopCli(provider, model, agent));
   if (barred) return { barred: barred.as };
   const family = provenFamily(provider, model);
-  const same = family ? loop.filter((agent) => provenFamily(agent.provider, agent.model) === family) : [];
+  const same = family ? loop.filter((agent) => agentProvenFamily(agent) === family) : [];
   return same.length ? { family: `the ${family} family of ${joined(same)}` } : {};
 }
 

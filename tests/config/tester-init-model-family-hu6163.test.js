@@ -189,6 +189,18 @@ describe("kj test --retry judges against recorded coder runs (HU-6163)", () => {
       expect(warn).toBe("");
     }
   });
+
+  it("still marks claude tester when a recorded agy+claude-* coder run was retired since", async () => {
+    recordDeadModel({ provider: "agy", model: CLAUDE_PIN, reason: "is not supported" });
+    const { res, saved, warn } = await runKjTest(
+      { coder: role("codex"), tester: role("claude") },
+      { retry: true, coderRuns: [{ provider: "agy", model: CLAUDE_PIN }] },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.same_ai).toMatch(/claude/i);
+    expect(saved.same_ai).toMatch(/claude/i);
+    expect(warn).toMatch(/claude/i);
+  });
 });
 
 describe("kj test tester backups by running model family (HU-6163)", () => {

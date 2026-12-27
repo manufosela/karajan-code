@@ -14,26 +14,34 @@ export const twoFamilies = (family, other) => Boolean(family && other && family 
 /** HU-6104: the family of the model the agent runs: a pin of another family or retired is dropped, and its default runs. */
 export const runningFamily = (provider, model = null) => effectiveFamily(provider, modelUsed(provider, model));
 
+/**
+ * The model an agent compared against runs: a recorded run ({ran: true}) on the one it ran, retired since or not (codex on
+ * #6178: kj still saw it do the work); any other as modelUsed passes it on today.
+ */
+const modelOf = (agent) => (agent.ran ? agent.model ?? null : modelUsed(agent.provider, agent.model));
+
+const provenBy = (provider, runs) => agentFamily(provider) ?? (runs ? modelFamily(runs) : null);
+
 /** The family a single-family CLI or a declared model it can run proves; a multi-model CLI's default proves none. */
-export function provenFamily(provider, model) {
-  const runs = modelUsed(provider, model);
-  return agentFamily(provider) ?? (runs ? modelFamily(runs) : null);
-}
+export const provenFamily = (provider, model) => provenBy(provider, modelUsed(provider, model));
+
+/** provenFamily of an agent compared against ({provider, model, ran}), a recorded run on the model it ran. */
+export const agentProvenFamily = (agent) => provenBy(agent.provider, modelOf(agent));
 
 /** True when `provider` on `model` is `agent`'s CLI and not proven another AI by two known, different families. */
 export const sameCli = (provider, model, agent) => provider === agent.provider
-  && !twoFamilies(runningFamily(provider, model), runningFamily(agent.provider, agent.model));
+  && !twoFamilies(runningFamily(provider, model), effectiveFamily(agent.provider, modelOf(agent)));
 
 /**
- * What `provider` on `model` repeats of `agents` ({provider, model, as}), the first agent it repeats: "<family> family of
- * the <as>" when both are proven to run that family (a single-family CLI's own name already says it), "<as>" when it is
+ * What `provider` on `model` repeats of `agents` ({provider, model, as, ran}), the first agent it repeats: "<family> family
+ * of the <as>" when both are proven to run that family (a single-family CLI's own name already says it), "<as>" when it is
  * that agent's CLI (sameCli), null when it repeats none.
  */
 export function repeatedAi(provider, model, agents) {
   const family = provenFamily(provider, model);
   for (const agent of agents) {
     const byName = provider === agent.provider && agentFamily(provider);
-    if (family && !byName && provenFamily(agent.provider, agent.model) === family) return `${family} family of the ${agent.as}`;
+    if (family && !byName && agentProvenFamily(agent) === family) return `${family} family of the ${agent.as}`;
     if (sameCli(provider, model, agent)) return agent.as;
   }
   return null;

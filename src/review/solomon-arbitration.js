@@ -31,7 +31,7 @@ import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
 import { backupConfig, pickedLast, solomonBackups } from "./solomon-backups.js";
-import { arbiterCandidates, arbiterConfig, arbiterRepeat, repeatMark, sideName } from "./solomon-family.js";
+import { arbiterCandidates, arbiterConfig, arbiterRepeat, coderSide, repeatMark, reviewSides, sideName } from "./solomon-family.js";
 import { loopContract, writeLoopReports } from "./loop-stop-reports.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -408,8 +408,8 @@ export async function runSolomonArbitration({
   }
   // HU-5497: the earlier rounds are context only, and none of the loop's reviewers arbitrates. HU-5501: the disputed review aside, not every review of its diff.
   const earlier = loop.filter((r) => reviewId(r) !== reviewId(verdict));
-  // HU-6163 (codex on #6178): each on the reviewer's model, never the coder's on its CLI.
-  const reviewers = [...new Set([verdict.reviewer, ...loop.map((r) => r.reviewer)])].map((provider) => ({ provider, role: "reviewer" }));
+  // HU-6163 (codex on #6178): each on the model its verdict says it reviewed with, never the coder's on its CLI.
+  const reviewers = reviewSides(config, [verdict, ...loop]);
   const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
   const contract = loop.length >= SOLOMON_AFTER_REJECTIONS ? loopContract({ projectDir, card, logger }) : null;
   if (contract) {
@@ -464,7 +464,7 @@ const TEST_RULING_FORMAT = [
  */
 export async function arbitrateTestDispute({ config, logger, projectDir, card, dispute, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
   const coder = dispute.by ?? config?.roles?.coder?.provider ?? "unknown";
-  const sides = [{ provider: coder, role: "coder" }]; // HU-6163 (codex on #6178): on the coder's model, never the reviewer's on its CLI
+  const sides = [coderSide(config, coder)]; // HU-6163 (codex on #6178): on the coder's model, never the reviewer's on its CLI; a backup's, by its CLI
   const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers: sides, detectAgents, logger });
   const criteria = await cardCriteria(projectDir, card);
   const prompt = [

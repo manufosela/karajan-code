@@ -8,9 +8,11 @@ import {
   arbiterCandidates,
   arbiterConfig,
   arbiterRepeat,
+  coderSide,
   loopAgents,
   repeatMark,
   repeatOf,
+  reviewSides,
   sideName,
 } from "../../src/review/solomon-family.js";
 
@@ -198,5 +200,52 @@ describe("arbiterCandidates", () => {
       installed: ["claude", "codex", "opencode"],
     });
     expect(candidates).toEqual(["opencode"]);
+  });
+});
+
+describe("reviewSides and coderSide (HU-6163)", () => {
+  it("builds unique review sides from verdict models and falls back by role or CLI when unrecorded", () => {
+    const config = { roles: { reviewer: { provider: "agy", model: GEMINI_PIN } } };
+    const sides = reviewSides(config, [
+      { reviewer: "agy", model: CLAUDE_PIN },
+      { reviewer: "agy", model: CLAUDE_PIN },
+      { reviewer: "agy", model: GEMINI_PIN },
+      { reviewer: "agy", model: null },
+      { reviewer: "agy" },
+      { reviewer: "codex" },
+    ]);
+    expect(sides).toEqual([
+      { provider: "agy", model: CLAUDE_PIN, ran: true },
+      { provider: "agy", model: GEMINI_PIN, ran: true },
+      { provider: "agy", model: null, ran: true },
+      { provider: "agy", role: "reviewer" },
+      { provider: "codex", byCli: true },
+    ]);
+  });
+
+  it("reads the declared coder by its role and a backup coder by its CLI alone", () => {
+    const config = { roles: { coder: { provider: "codex" }, reviewer: { provider: "agy", model: GEMINI_PIN } } };
+    expect(coderSide(config, "codex")).toEqual({ provider: "codex", role: "coder" });
+    expect(coderSide(config, "agy")).toEqual({ provider: "agy", byCli: true });
+  });
+
+  it("evaluates ran and byCli sides in loopAgents and repeatOf", () => {
+    const config = { roles: { reviewer: { provider: "agy", model: GEMINI_PIN } } };
+    recordDeadModel({ provider: "agy", model: CLAUDE_PIN, reason: "is not supported" });
+    const loop = loopAgents(config, {
+      hostAgent: "codex",
+      reviewers: [
+        { provider: "agy", model: CLAUDE_PIN, ran: true },
+        { provider: "opencode", byCli: true },
+      ],
+    });
+    expect(loop).toEqual([
+      { provider: "codex", model: null, as: "the brain (host)" },
+      { provider: "agy", model: CLAUDE_PIN, ran: true, as: "a reviewer of the loop" },
+      { provider: "opencode", model: null, byCli: true, as: "a reviewer of the loop" },
+    ]);
+    expect(repeatOf("claude", null, loop)).toEqual({ family: "the claude family of a reviewer of the loop" });
+    expect(repeatOf("agy", GEMINI_PIN, loop)).toEqual({});
+    expect(repeatOf("opencode", CLAUDE_PIN, loop)).toEqual({ barred: "a reviewer of the loop" });
   });
 });

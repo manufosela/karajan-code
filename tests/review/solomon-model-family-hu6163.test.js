@@ -81,6 +81,46 @@ describe("Solomon model family comparison (HU-6163)", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
+  it("judges a loop reviewer by the model its verdict recorded rather than roles.reviewer.model", async () => {
+    const config = {
+      roles: {
+        coder: { provider: "codex" },
+        reviewer: { provider: "agy", model: "gemini-3-pro" },
+        solomon: { provider: "claude" },
+      },
+    };
+    await saveVerdict(dir, DIFF, { verdict: "rejected", reviewer: "agy", model: CLAUDE_PIN, issues: [ISSUE] });
+    const loggerAgy = createNoopLogger();
+    const preferred = await runSolomonArbitration({
+      diff: DIFF,
+      position: "MARKER_POS_HU6163",
+      config,
+      logger: loggerAgy,
+      projectDir: dir,
+      hostAgent: "codex",
+      createAgentFn: () => ({ reviewTask: vi.fn(async () => ({ ok: true, output: RULING })) }),
+      detectAgents: agentsUp("codex", "agy", "claude"),
+    });
+    expect(preferred.solomon).toBe("agy");
+    expect(preferred).not.toHaveProperty("same_ai");
+
+    await saveVerdict(dir, DIFF, { verdict: "rejected", reviewer: "agy", model: CLAUDE_PIN, issues: [ISSUE] });
+    const loggerClaude = createNoopLogger();
+    const marked = await runSolomonArbitration({
+      diff: DIFF,
+      position: "MARKER_POS_HU6163",
+      config,
+      logger: loggerClaude,
+      projectDir: dir,
+      hostAgent: "codex",
+      createAgentFn: () => ({ reviewTask: vi.fn(async () => ({ ok: true, output: RULING })) }),
+      detectAgents: agentsUp("codex", "claude"),
+    });
+    expect(marked.solomon).toBe("claude");
+    expect(marked.same_ai).toMatch(/claude.*reviewer/i);
+    expect(loggerClaude.warn).toHaveBeenCalled();
+  });
+
   it.each([
     ["host", "claude", "codex", /claude.*(?:host|brain)/i],
     ["a reviewer of the loop", "codex", "claude", /claude.*reviewer/i],
@@ -226,6 +266,20 @@ describe("Solomon model family comparison (HU-6163)", () => {
     expect(marked.res.solomon).toBe("claude");
     expect(marked.res.same_ai).toMatch(/claude/i);
     expect(marked.logger.warn).toHaveBeenCalled();
+
+    await expect(runCase({
+      hostAgent: "codex",
+      config: {
+        roles: {
+          coder: { provider: "codex" },
+          reviewer: { provider: "agy", model: "gemini-3-pro" },
+          solomon: { provider: "agy", model: CLAUDE_PIN },
+        },
+      },
+      installed: ["codex", "agy"],
+      testDispute: true,
+      disputeBy: "agy",
+    })).rejects.toThrow(/third AI/i);
   });
 
   it.each([

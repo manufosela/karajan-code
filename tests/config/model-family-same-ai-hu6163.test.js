@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordDeadModel } from "../../src/agents/dead-models.js";
 import { agentFamily, effectiveFamily, isModelCompatible, isMultiProviderHost, modelFamily } from "../../src/config/model-family.js";
-import { provenFamily, repeatedAi, runningFamily, sameCli, twoFamilies } from "../../src/config/same-ai.js";
+import { agentProvenFamily, provenFamily, repeatedAi, runningFamily, sameCli, twoFamilies } from "../../src/config/same-ai.js";
 
 const CLAUDE_PIN = "claude-sonnet-5-5";
 const GEMINI_PIN = "gemini-3-pro";
@@ -124,5 +124,18 @@ describe("src/config/same-ai.js exports (HU-6163)", () => {
 
     recordDeadModel({ provider: "agy", model: CLAUDE_PIN, reason: "is not supported" });
     expect(repeatedAi("agy", CLAUDE_PIN, coderClaude)).toBeNull();
+  });
+
+  it("agentProvenFamily judges recorded runs by the model they ran, even if retired since", () => {
+    expect(agentProvenFamily({ provider: "claude", model: null })).toBe("claude");
+    expect(agentProvenFamily({ provider: "agy", model: CLAUDE_PIN })).toBe("claude");
+    expect(agentProvenFamily({ provider: "agy", model: null, ran: true })).toBeNull();
+    expect(agentProvenFamily({ provider: "agy", model: "nebula-9", ran: true })).toBeNull();
+
+    recordDeadModel({ provider: "agy", model: CLAUDE_PIN, reason: "is not supported" });
+    expect(agentProvenFamily({ provider: "agy", model: CLAUDE_PIN })).toBeNull();
+    expect(agentProvenFamily({ provider: "agy", model: CLAUDE_PIN, ran: true })).toBe("claude");
+    expect(sameCli("agy", GEMINI_PIN, { provider: "agy", model: CLAUDE_PIN, ran: true })).toBe(false);
+    expect(repeatedAi("claude", null, [{ provider: "agy", model: CLAUDE_PIN, as: "coder", ran: true }])).toBe("claude family of the coder");
   });
 });

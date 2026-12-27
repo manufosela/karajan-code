@@ -291,11 +291,13 @@ async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, d
   } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
 }
 
-// HU-6163: who wrote the card's code, each "the coder": every agent and model kj code ran it on, else the declared coder; a record kj cannot read is the refusal
+// HU-6163: who wrote the card's code, each "the coder": every agent and model kj code ran it on (on the model it ran, retired since or not: codex on #6178), else the declared coder; a record kj cannot read is the refusal
 function codersOf(config, projectDir, cardId) {
   try {
-    const ran = coderRuns(projectDir, cardId);
-    return { coders: (ran.length ? ran : [resolveRole(config, "coder")]).map(({ provider, model }) => ({ provider, model, as: "coder" })) };
+    const ran = coderRuns(projectDir, cardId).map(({ provider, model }) => ({ provider, model, as: "coder", ran: true }));
+    if (ran.length) return { coders: ran };
+    const { provider, model } = resolveRole(config, "coder");
+    return { coders: [{ provider, model, as: "coder" }] };
   } catch (err) { return { error: err.message }; }
 }
 function* usableBackups(link, coders, logger) { // HU-5672: roles.tester.fallback's links in order; HU-5945 (ADR 0090): the coder's agent too, said and marked as the same AI (HU-6163: its CLI, or its model family through another); at most MAX_CHAIN_LINKS in the whole command
