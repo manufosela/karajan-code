@@ -135,3 +135,13 @@ export function linkProvisionedBins(bins, { logger } = {}) {
     return result;
   });
 }
+
+/**
+ * HU-6191: linkProvisionedBins, only while kj runs on the provisioned Node. On the user's own
+ * Node, npm already put the bins on the user's PATH: no wrapper is written.
+ * @param {string[]} bins
+ * @param {{ logger?: { info?: Function } }} [opts]
+ */
+export function linkWhenProvisioned(bins, opts) {
+  return runsOnProvisionedNode() ? linkProvisionedBins(bins, opts) : [];
+}
