@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`kj doctor` no longer says git is missing outside a repository when git is installed**: two of its checks were named `git`, and the prerequisites line read the one that looks for a repository. That one is now named `git-repository`, also in `--json` (#5780).
+
 ## [5.62.0] - 2026-12-27
 
 `kj pr` opens the pull request of a card and tends its review threads, so the card cycle goes from the failing test to the open pull request. Most of the version is fixes: a card split into several pull requests goes on after the first one merges, tests that changed after `kj test` recorded them have a way out, the commands kj installs are found from a normal terminal, and agy runs on `claude-*` models. The pre-commit hook changes, so run `kj harden` in each repo after updating.
