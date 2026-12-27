@@ -100,7 +100,11 @@ if [ "$MODE" = "full" ]; then
   tar -xzf "${tmp}/${node_asset}" -C "$staging" --strip-components=1 || die "could not extract Node"
 
   echo "kj-install: installing karajan-code with the provisioned Node..."
-  PATH="${staging}/bin:$PATH" "${staging}/bin/npm" install -g "$(npm_pkg)" || die "npm install failed with the provisioned Node"
+  # HU-6166: KJ_REGISTER_MCP=0 keeps karajan-code's own postinstall from
+  # registering karajan-mcp at the staging path, which stops existing once
+  # renamed; dependency install scripts still run (node-pty's native binary).
+  # It is registered below, from the final ~/.karajan/node.
+  KJ_REGISTER_MCP=0 PATH="${staging}/bin:$PATH" "${staging}/bin/npm" install -g "$(npm_pkg)" || die "npm install failed with the provisioned Node"
 
   # Swap keeping the previous install recoverable at EVERY instant: park it
   # as a backup, arm a trap that restores it on any exit (signal included),
@@ -114,6 +118,9 @@ if [ "$MODE" = "full" ]; then
   mv "$staging" "$node_home" || die "could not move the staged install into place (previous install restored)"
   trap 'rm -rf "$tmp"' EXIT INT TERM
   rm -rf "$backup"
+  postinstall="${node_home}/lib/node_modules/karajan-code/scripts/postinstall.js"
+  KJ_REGISTER_MCP=1 PATH="${node_home}/bin:$PATH" "${node_home}/bin/node" "$postinstall" \
+    || echo "kj-install: karajan-mcp not registered; run 'kj doctor' to check it" >&2
   mkdir -p "$INSTALL_DIR"
   # Wrappers, not symlinks: the shebang (#!/usr/bin/env node) must find the
   # provisioned Node even though it is not on the user's PATH.

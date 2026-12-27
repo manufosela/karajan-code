@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEAD_MODEL_TTL_MS, deadModelRecord, listDeadModels, recordDeadModel } from "../../src/agents/dead-models.js";
+import { DEAD_MODEL_TTL_MS, deadModelRecord, listDeadModels, modelUsed, recordDeadModel } from "../../src/agents/dead-models.js";
 import * as paths from "../../src/utils/paths.js";
 
 let home;
@@ -99,5 +99,27 @@ describe("los dos extremos del cable", () => {
     const { BaseAgent } = await import("../../src/agents/base-agent.js");
     const agent = new BaseAgent("claude", { roles: { coder: { model: "opus" } } }, { warn: vi.fn() });
     expect(agent.getRoleModel("coder")).toBe("opus");
+  });
+});
+
+describe("modelUsed", () => {
+  it("returns live compatible models and drops missing or incompatible pins", () => {
+    expect(modelUsed("agy", "claude-sonnet-5-5-high")).toBe("claude-sonnet-5-5-high");
+    expect(modelUsed("agy", "gemini-helium-high")).toBe("gemini-helium-high");
+    expect(modelUsed("claude", "opus")).toBe("opus");
+    expect(modelUsed("agy", null)).toBeNull();
+    expect(modelUsed("agy", "")).toBeNull();
+    expect(modelUsed("agy", "sonnet")).toBeNull();
+    expect(modelUsed("claude", "gpt-5.4")).toBeNull();
+    expect(modelUsed("codex", "gemini-2.5-pro")).toBeNull();
+  });
+
+  it("drops a model recorded as dead for that provider until the record expires", () => {
+    recordDeadModel({ provider: "agy", model: "claude-sonnet-5-5-high", reason: "is not supported" });
+    expect(modelUsed("agy", "claude-sonnet-5-5-high")).toBeNull();
+    expect(modelUsed("claude", "claude-sonnet-5-5-high")).toBe("claude-sonnet-5-5-high");
+
+    recordDeadModel({ provider: "agy", model: "gemini-2.5-pro", now: Date.now() - DEAD_MODEL_TTL_MS - 1000 });
+    expect(modelUsed("agy", "gemini-2.5-pro")).toBe("gemini-2.5-pro");
   });
 });
