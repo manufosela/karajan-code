@@ -15,21 +15,27 @@
   const savedTheme = localStorage.getItem('theme') ?? localStorage.getItem('starlight-theme');
   if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.11">
-<link rel="stylesheet" href="/css/how.css?v=5.0.11">
+<link rel="stylesheet" href="/css/landing.css?v=5.62.0">
+<link rel="stylesheet" href="/css/menu.css?v=5.62.0">
+<link rel="stylesheet" href="/css/how.css?v=5.62.0">
 </head>
 <body class="page">
 <a class="skip-link" href="#main">Skip to content</a>
-<header class="wrap top">
-  <a class="brand" href="/"><img src="/img/logo-320.webp" alt="" width="30" height="30">Karajan Code</a>
+<header class="top">
+  <a class="brand" href="/"><img src="/img/logo-320.webp" alt="" width="30" height="30"><span class="brand-name">Karajan Code</span></a>
   <nav aria-label="Main">
-    <a href="/method" aria-current="page">How it works</a>
-    <a href="/#family">Family</a>
-    <a href="/factory/">Factory</a>
-    <a href="/docs/">Docs</a>
-    <a href="https://github.com/manufosela/karajan-code">GitHub</a>
-    <a class="keep" href="/es/method" lang="es">ES</a>
-    <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐</button>
+    <a class="method-link" href="/method" aria-current="page">The method</a>
+    <details>
+      <summary>Menu</summary>
+      <div class="menu-items">
+        <a href="/family.html">Family</a>
+        <a href="/factory/">Factory</a>
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+        <a href="/es/method" lang="es">ES</a>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐<span class="theme-name">Theme</span></button>
+      </div>
+    </details>
   </nav>
 </header>
 
@@ -283,5 +289,6 @@
     });
     showTheme();
   </script>
+  <script src="/js/menu.js?v=5.62.0" type="module"></script>
 </body>
 </html>
