@@ -107,7 +107,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
     found = { base, ...stateOf(projectDir, base) }; // HU-6122: the tree just before the tester runs, put back when the run records nothing
     const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, coders, logger, deps: d, findings: prior?.findings, orchestratorNote: retireNote(first.text, retire), notebook, packages: guard.section, projectDir, base })))
-      .finally(() => keepCardQueriesOrWarn(projectDir, card.huId, logger)); // HU-6054: whatever the run's result
+      .finally(() => keepCardQueriesOrWarn(projectDir, card.huId, logger, config)); // HU-6054: whatever the run's result
     const { result, violation } = run;
     const ranBy = result?.provider ?? tester.provider; // no result: the tester threw, and the violation tells its error
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who ran, a backup with its own model, also when kj refuses its work

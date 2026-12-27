@@ -1,9 +1,9 @@
 /* How it works (method.html): the life of one card. Builds on the tokens of landing.css. */
-.page .top { position: static; color-scheme: inherit; --text: inherit; --text-muted: inherit; --line: inherit; }
 .how-head { padding-block: clamp(3rem, 8vw, 6.5rem) clamp(2rem, 5vw, 3.5rem); max-width: 52rem; }
 .how-head h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(2.6rem, 5vw, 4.4rem); line-height: 1; letter-spacing: -0.015em; margin-block: 0.9rem 1.2rem; }
 .how-head h1 em { color: var(--gold-ink); }
 .how-head .lede { max-width: 40rem; }
+.how-head .lede + .lede { margin-top: 0.8rem; }
 .legend { display: flex; flex-wrap: wrap; gap: 1.2rem; margin-top: 1.6rem; font-size: 0.88rem; color: var(--text-muted); }
 .legend span { display: inline-flex; align-items: center; gap: 0.45rem; }
 
@@ -15,13 +15,15 @@
 .life { list-style: none; position: relative; padding-bottom: 4rem; }
 .life::before { content: ''; position: absolute; left: 1.35rem; top: 0.6rem; bottom: 4rem; width: 1px; background: var(--line); }
 .step { position: relative; display: grid; grid-template-columns: 2.7rem minmax(0, 1fr) minmax(0, 23rem); gap: 0 clamp(1.5rem, 4vw, 3.5rem);
-  padding-block: clamp(2rem, 4vw, 3rem); border-top: 1px solid var(--line); scroll-margin-top: 1rem; }
+  padding-block: clamp(2rem, 4vw, 3rem); border-top: 1px solid var(--line); scroll-margin-top: 5.5rem; }
 .step:first-child { border-top: 0; }
 .step .n { grid-row: 1 / span 3; position: relative; z-index: 1; width: 2.7rem; height: 2.7rem; border-radius: 50%; display: grid; place-items: center;
   background: var(--bg); border: 1px solid var(--line); font: 500 0.8rem var(--mono); color: var(--gold-ink); }
+/* The path of a card has no number: its title and text stay in the text column. */
+#next > :is(h2, div) { grid-column: 2; }
 .step h2 { font-family: var(--serif); font-weight: 400; font-size: clamp(1.7rem, 2.6vw, 2.3rem); line-height: 1.1; }
 .step .what { color: var(--text-muted); max-width: 38rem; margin-top: 0.7rem; }
-.step .what code, .rules code { font: 0.88em var(--mono); color: var(--text); }
+.how-head .lede code, .step .what code, .rules code { font: 0.88em var(--mono); color: var(--text); }
 .step .more { display: inline-block; margin-top: 0.9rem; font: 0.82rem var(--mono); color: var(--steel-ink); text-underline-offset: 3px; }
 .rules { grid-column: 3; grid-row: 1 / span 3; list-style: none; display: flex; flex-direction: column; gap: 0.85rem; align-self: start;
   border-left: 1px solid var(--line); padding-left: 1.4rem; font-size: 0.92rem; }
@@ -35,12 +37,17 @@
 .states-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.4rem; list-style: none; padding: 0; margin: 0.4rem 0 0; }
 .states-row li { position: relative; padding: 0.3rem 0.6rem; border-radius: 4px; border: 1px solid var(--line); background: var(--bg);
   color: var(--text); font: 0.78rem/1.2 var(--mono); white-space: nowrap; }
-.states-row li:not(:last-child)::after { content: "→" / ""; position: absolute; left: 100%; margin-left: 0.4rem; color: var(--text-muted); }
-.states-detour li { border-color: color-mix(in oklab, var(--verdict-ink) 55%, transparent); }
+/* Centred on its chip: a chip's link is a block, so the arrow's own place would be under it. */
+.states-row li:not(:last-child)::after { content: "→" / ""; position: absolute; left: 100%; top: 50%; translate: 0 -50%; margin-left: 0.4rem; color: var(--text-muted); }
+/* A state with a step on the page links to it: the whole chip is the link, underlined as one. */
+.states-row li:has(> a) { padding: 0; }
+.states-row a { display: block; padding: 0.3rem 0.6rem; text-underline-offset: 3px; }
+/* Green marks an approval: in the detour only its end, committed, carries it; the rest keep the neutral line. */
+.states-detour li:last-child { border-color: color-mix(in oklab, var(--verdict-ink) 55%, transparent); }
 .states-from { margin-top: 0.8rem; font-size: 0.85rem; color: var(--text-muted); }
 @media (max-width: 640px) {
   .states-row { flex-direction: column; align-items: flex-start; gap: 1.4rem; }
-  .states-row li:not(:last-child)::after { content: "↓" / ""; left: 0.6rem; top: 100%; margin-left: 0; }
+  .states-row li:not(:last-child)::after { content: "↓" / ""; left: 0.6rem; top: 100%; translate: none; margin-left: 0; }
 }
 .page > footer { display: flex; justify-content: space-between; gap: 1rem; padding-block: 2rem 3rem; border-top: 1px solid var(--line); color: var(--text-muted); font-size: 0.88rem; }
 .page > footer a { text-decoration: underline; text-underline-offset: 3px; }
@@ -53,7 +60,7 @@
   .life::before { display: none; }
   .step { grid-template-columns: minmax(0, 1fr); }
   .step .n { grid-row: auto; margin-bottom: 0.8rem; }
+  #next > :is(h2, div) { grid-column: auto; }
   .rules { grid-column: 1; }
   .rules li { grid-template-columns: 1fr; gap: 0.3rem; }
-  .page .top nav a:not(.keep) { display: none; }
 }

@@ -34,7 +34,8 @@
     if (!reduced && !seen && !frozen) root.classList.add('film-pending');
   })();
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.11">
+<link rel="stylesheet" href="/css/landing.css?v=5.62.0">
+<link rel="stylesheet" href="/css/menu.css?v=5.62.0">
 <noscript><style>.reveal { opacity: 1; transform: none; }</style></noscript>
 </head>
 <body>
@@ -52,17 +53,21 @@
 </ol>
 <button class="skip" type="button" id="skip">Skip intro<kbd>Esc</kbd></button>
 
-<header class="wrap top">
-  <a class="brand" href="#"><img src="/img/logo-320.webp" alt="" width="30" height="30">Karajan Code</a>
+<header class="top">
+  <a class="brand" href="/" aria-current="page"><img src="/img/logo-320.webp" alt="" width="30" height="30"><span class="brand-name">Karajan Code</span></a>
   <nav aria-label="Main">
-    <a href="/method">How it works</a>
-    <a href="#family">Family</a>
-    <a href="/factory/">Factory</a>
-    <a href="/docs/">Docs</a>
-    <a href="https://github.com/manufosela/karajan-code">GitHub</a>
-    <a class="keep" href="/es/" lang="es">ES</a>
-    <button class="ghost-btn" type="button" id="replay">Replay intro</button>
-    <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐</button>
+    <a class="method-link" href="/method">The method</a>
+    <details>
+      <summary>Menu</summary>
+      <div class="menu-items">
+        <a href="/family.html">Family</a>
+        <a href="/factory/">Factory</a>
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+        <a href="/es/" lang="es">ES</a>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐<span class="theme-name">Theme</span></button>
+      </div>
+    </details>
   </nav>
 </header>
 
@@ -90,10 +95,29 @@
           </ol>
         </div>
         <div class="hero-links">
+          <a class="method-btn" href="#method">See the method step by step</a>
           <a href="#refusal">Watch it refuse a commit ↓</a>
           <a href="/docs/">Read the docs</a>
+          <button class="ghost-btn" type="button" id="replay">Replay intro</button>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="band" id="method" aria-labelledby="method-title">
+    <div class="wrap">
+      <h2 id="method-title">The method, <em>step by step</em></h2>
+      <p class="sub">From the tests to the open pull request, kj launches each step by the result of the one before.</p>
+      <ol class="method-steps">
+        <li><a href="/method#card"><span class="n">1</span> <b>The card</b> <span>What you ask for becomes a card with its criteria.</span></a></li>
+        <li><a href="/method#test"><span class="n">2</span> <b>The test</b> <span>Another agent writes a test that fails.</span></a></li>
+        <li><a href="/method#code"><span class="n">3</span> <b>The code</b> <span>The coder writes until the test passes.</span></a></li>
+        <li><a href="/method#review"><span class="n">4</span> <b>The review</b> <span>A different AI reviews the exact change.</span></a></li>
+        <li><a href="/method#commit"><span class="n">5</span> <b>The commit</b> <span>Only the approved change gets in.</span></a></li>
+        <li><a href="/method#pr"><span class="n">6</span> <b>The pull request</b> <span>kj opens it and tends the review comments.</span></a></li>
+        <li><a href="/method#release"><span class="n">7</span> <b>The release</b> <span>You approve it. No agent can.</span></a></li>
+      </ol>
+      <p class="method-more"><a href="/method">Read the whole method</a></p>
     </div>
   </section>
 
@@ -194,23 +218,24 @@
 <script type="importmap">
 { "imports": {
   "three": "/lib/three.min.js?v=0.187.0",
-  "/film/timeline.js": "/film/timeline.js?v=5.0.11",
-  "/film/stage.js": "/film/stage.js?v=5.0.11",
-  "/film/stage-characters.js": "/film/stage-characters.js?v=5.0.11",
-  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.11",
-  "/film/robot.js": "/film/robot.js?v=5.0.11",
-  "/film/robot-head.js": "/film/robot-head.js?v=5.0.11",
-  "/film/props.js": "/film/props.js?v=5.0.11",
-  "/film/stand.js": "/film/stand.js?v=5.0.11",
-  "/film/parts.js": "/film/parts.js?v=5.0.11",
-  "/film/cast.js": "/film/cast.js?v=5.0.11",
-  "/film/score.js": "/film/score.js?v=5.0.11",
-  "/film/camera.js": "/film/camera.js?v=5.0.11",
-  "/film/framing.js": "/film/framing.js?v=5.0.11",
-  "/film/piece.js": "/film/piece.js?v=5.0.11"
+  "/film/timeline.js": "/film/timeline.js?v=5.62.0",
+  "/film/stage.js": "/film/stage.js?v=5.62.0",
+  "/film/stage-characters.js": "/film/stage-characters.js?v=5.62.0",
+  "/film/stage-fx.js": "/film/stage-fx.js?v=5.62.0",
+  "/film/robot.js": "/film/robot.js?v=5.62.0",
+  "/film/robot-head.js": "/film/robot-head.js?v=5.62.0",
+  "/film/props.js": "/film/props.js?v=5.62.0",
+  "/film/stand.js": "/film/stand.js?v=5.62.0",
+  "/film/parts.js": "/film/parts.js?v=5.62.0",
+  "/film/cast.js": "/film/cast.js?v=5.62.0",
+  "/film/score.js": "/film/score.js?v=5.62.0",
+  "/film/camera.js": "/film/camera.js?v=5.62.0",
+  "/film/framing.js": "/film/framing.js?v=5.62.0",
+  "/film/piece.js": "/film/piece.js?v=5.62.0"
 } }
 </script>
-<script type="module" src="/film/main.js?v=5.0.11"></script>
-<script type="module" src="/js/page.js?v=5.0.11"></script>
+<script type="module" src="/film/main.js?v=5.62.0"></script>
+<script type="module" src="/js/page.js?v=5.62.0"></script>
+<script type="module" src="/js/menu.js?v=5.62.0"></script>
 </body>
 </html>

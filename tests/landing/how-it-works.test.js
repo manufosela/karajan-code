@@ -7,7 +7,9 @@ const publicDir = new URL("../../apps/landing/public/", import.meta.url);
 const docsDir = new URL("../../apps/landing/docs/src/content/docs/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, publicDir), "utf8");
 // KJL-BUG-0019: the pair notebook came out in 5.54.0, so it is a step after the card, no longer coming.
-const STEPS = ["card", "notebook", "test", "code", "review", "solomon", "commit", "sentinel", "record", "human", "release", "next"];
+// HU-6206: pr is its own step after commit; next is released and coming holds only what ADR 0090 still has open.
+const STEPS = ["next", "card", "notebook", "test", "code", "review", "solomon", "commit", "pr", "sentinel", "record", "human", "release", "coming"];
+const NEXT_LINKS = ["test", "code", "review", "solomon", "commit", "pr"];
 const TAGS = ["gate", "hint", "soon"];
 // KJL-TSK-0180: the Spanish page tells the same steps and links the Spanish docs.
 const EN_STATES = {
@@ -18,9 +20,52 @@ const ES_STATES = {
   main: [/\bnueva\b/i, /\btests escritos\b/i, /\brojo comprobado\b/i, /\bcódigo escrito\b/i, /\baprobada\b/i, /\bcommit(?:eada|eado)?\b/i, /\b(?:pr|pull request) abierta\b/i, /\bmergeada\b/i],
   codeWritten: /\bcódigo escrito\b/i, rejected: /\brechaz(?:ada|ado|o)\b/i, solomon: /\bsolomon\b/i, commit: /\bcommit(?:eada|eado|ear)?\b/i, approved: /\baprobada\b/i,
 };
+const RED_RUNNERS = [/\bvitest\b/i, /\bjest\b/i, /\bmocha\b/i, /\bnode(?::|\s+--)test\b/i, /\bpytest\b/i, /\bphpunit\b/i, /\bgradle\b/i, /\bmaven\b/i, /\bdart\b/i, /\bflutter\b/i, /\bswift\b/i, /\bGo\b/, /\brspec\b/i, /\.NET\b|\bdotnet\b/i];
+const EN_CLAIMS = {
+  cycleOutcome: /\b(?:launches?|starts?|runs?)\b[\s\S]*\b(?:outcome|result)\b|\boutcome\b[\s\S]*\b(?:before|previous)\b/i,
+  cycleSpan: /\bfrom\s+(?:the\s+)?tests?\b[\s\S]*\bto\s+(?:the\s+|an\s+)?(?:open\s+pull\s+request|pull\s+request\s+open)\b/i,
+  stepsRunThemselves: /\bsteps\b[\s\S]*\brun\s+(?:themselves|by\s+themselves)\b/i,
+  live: /\blive\b/i,
+  agentLaunchesEvery: /\bagent\s+(?:still\s+)?launches\s+every\s+step\b/i,
+  nextPrints: /\bstate\b[\s\S]*\bnext command\b/i,
+  outOfOrder: /\bout of order\b[\s\S]*\brefused\b[\s\S]*\bbefore\b[\s\S]*\bagent\b/i,
+  solomonSettled: /Solomon[\s\S]*\b(?:settles?|settled|ruling)\b[\s\S]*(?:not reviewed again|new review[\s\S]*refused)/i,
+  signedException: /\bexception\b[\s\S]*\bsign/i,
+  cardChecks: [/\brole\b/i, /\btitle\b/i, /\bstory\b/i, /\bcriteria\b/i, /\btier\b/i, /\b13\b/, /\bsplit/i],
+  commitWrites: /\bmessage\b[\s\S]*\breviewed\s+files\b|\breviewed\s+files\b[\s\S]*\bmessage\b/i,
+  oneTaskOnePr: /\bone task\b[\s\S]*\bone pull request\b[\s\S]*\bas many commits\b/i,
+  prChecks: [/\bopens?\b[\s\S]*\bpull request\b/i, /\bwrites?\b[\s\S]*\b(?:text|title\s+and\s+body)\b/i, /\bpublishes?\b[\s\S]*\bverdicts?\b/i, /\bthreads?\b[\s\S]*\bcoder\b[\s\S]*\btester\b/i, /\b(?:never|does not)\s+merge/i],
+  enforceDate: /\b(?:11 January 2027|January 11, 2027|2027-01-11)\b/i,
+  enforceCommit: /\bgoverned\b[\s\S]*\bkj\b[\s\S]*\bcommit\b/i,
+  enforceMerge: /\bkj\s+review\b[\s\S]*\bmerge\b|\breview\b[\s\S]*\bkj\b[\s\S]*\bmerge\b/i,
+  testsFirstGate: /\b(?:refus|reject|block)\w*[\s\S]*\btests?\b|\btests?\b[\s\S]*\b(?:refus|reject|block)\w*/i,
+  testsFirstHint: /\btests?\b[\s\S]*\b(?:advis|recommend)|(?:advis|recommend)[\s\S]*\btests?\b/i,
+  comingChecks: [/\bmerges?\b[\s\S]*\bcloses?\b[\s\S]*\bcard\b/i, /\bnotebook\b[\s\S]*\bmandatory\b[\s\S]*\bstandard\b[\s\S]*\bdeep\b/i, /\bsigned\b[\s\S]*\bexception\b|\bexception\b[\s\S]*\bsign/i],
+};
+const ES_CLAIMS = {
+  cycleOutcome: /\b(?:lanza|arranca|ejecuta)\b[\s\S]*\bresultado\b|\bresultado\b[\s\S]*\banterior\b/i,
+  cycleSpan: /\b(?:de|desde)\s+(?:los\s+)?tests?\b[\s\S]*\b(?:a|hasta)\s+(?:la|una)\s+pull\s+request\s+abierta\b/i,
+  stepsRunThemselves: /\bpasos\b[\s\S]*\b(?:corren|correr|ejecutan)\s+solos\b/i,
+  live: /\ben vivo\b|\ben directo\b/i,
+  agentLaunchesEvery: /\bagente\s+(?:sigue\s+)?lanz(?:a|ando)\s+cada\s+paso\b/i,
+  nextPrints: /\bestado\b[\s\S]*\b(?:siguiente comando|comando que toca)\b/i,
+  outOfOrder: /\bfuera de orden\b[\s\S]*\brechaza\b[\s\S]*\bantes\b[\s\S]*\bagente\b/i,
+  solomonSettled: /Solomon[\s\S]*(?:resuelve|resolvi[oó]|zanja)[\s\S]*(?:no se vuelve a revisar|nueva revisi[oó]n[\s\S]*rechaza)/i,
+  signedException: /\bexcepci[oó]n\b[\s\S]*\bfirm/i,
+  cardChecks: [/\brol\b/i, /\bt[ií]tulo\b/i, /\bhistoria\b/i, /\bcriterios\b/i, /\b(?:nivel|tier)\b/i, /\b13\b/, /\b(?:divid|part|separ)/i],
+  commitWrites: /\bmensaje\b[\s\S]*\b(?:ficheros?|archivos?|lo)\s+revisad[oa]s?\b|\b(?:ficheros?|archivos?|lo)\s+revisad[oa]s?\b[\s\S]*\bmensaje\b/i,
+  oneTaskOnePr: /\buna tarea\b[\s\S]*\buna pull request\b[\s\S]*\btantos commits\b/i,
+  prChecks: [/\babre\b[\s\S]*\bpull request\b/i, /\bescribe\b[\s\S]*\b(?:texto|t[ií]tulo\s+y\s+(?:cuerpo|descripci[oó]n))\b/i, /\bpublica\b[\s\S]*\bveredictos?\b/i, /\bhilos?\b[\s\S]*\bcoder\b[\s\S]*\btester\b/i, /\b(?:nunca|no)\s+(?:mergea|fusiona)/i],
+  enforceDate: /\b(?:11 de enero de 2027|2027-01-11)\b/i,
+  enforceCommit: /\bgobernad[oa]\b[\s\S]*\bkj\b[\s\S]*\b(?:commit|commitear)\b/i,
+  enforceMerge: /\brevisi[oó]n\s+(?:de|con)\s+kj\b[\s\S]*\b(?:merge|mergear|fusionar)\b/i,
+  testsFirstGate: /\b(?:rechaza|niega|impide|bloquea)\b[\s\S]*\btests?\b|\btests?\b[\s\S]*\b(?:rechaza|niega|impide|bloquea)\b/i,
+  testsFirstHint: /\btests?\b[\s\S]*\b(?:recomend|aconsej)|(?:recomend|aconsej)[\s\S]*\btests?\b/i,
+  comingChecks: [/\b(?:mergea|fusiona)\b[\s\S]*\bcierra\b[\s\S]*\bcard\b/i, /\bcuaderno\b[\s\S]*\bobligatorio\b[\s\S]*\b(?:standard|est[aá]ndar)\b[\s\S]*\b(?:deep|profund)/i, /\bexcepci[oó]n\b[\s\S]*\bfirm|\bfirm[\s\S]*\bexcepci[oó]n\b/i],
+};
 const PAGES = [
-  { page: "method.html", docs: "/docs/", steps: STEPS, states: EN_STATES },
-  { page: "es/method.html", docs: "/docs/es/", steps: STEPS, states: ES_STATES },
+  { page: "method.html", docs: "/docs/", steps: STEPS, states: EN_STATES, claims: EN_CLAIMS },
+  { page: "es/method.html", docs: "/docs/es/", steps: STEPS, states: ES_STATES, claims: ES_CLAIMS },
 ];
 
 const lifeOf = (html) => html.match(/<ol class="life">([\s\S]*)<\/ol>\s*<\/main>/)?.[1] ?? "";
@@ -212,12 +257,12 @@ const docsPage = (href) => {
   return [".md", ".mdx", "/index.md", "/index.mdx"].some((ext) => existsSync(new URL(path + ext, docsDir)));
 };
 
-it("is where How it works in the home menu leads, in both languages", () => {
-  expect(read("index.html")).toMatch(/<nav aria-label="Main">\s*<a href="\/method">How it works<\/a>/);
-  expect(read("es/index.html")).toMatch(/<nav aria-label="Principal">\s*<a href="\/es\/method">Cómo funciona<\/a>/);
+it("is where The method in the home menu leads, in both languages", () => {
+  expect(read("index.html")).toMatch(/<nav\b[^>]*aria-label="Main"[^>]*>\s*<a\b[^>]*href="\/method"[^>]*>The method<\/a>/);
+  expect(read("es/index.html")).toMatch(/<nav\b[^>]*aria-label="Principal"[^>]*>\s*<a\b[^>]*href="\/es\/method"[^>]*>El método<\/a>/);
 });
 
-describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS, states }) => {
+describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS, states, claims }) => {
   const html = read(page);
   const steps = stepsOf(html);
 
@@ -226,12 +271,24 @@ describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS, sta
   });
 
   it.each(STEP_IDS)("%s: a title, what happens, and its rules tagged gate, advice or coming", (id) => {
-    const { body } = steps.find((s) => s.id === id);
+    const body = steps.find((s) => s.id === id)?.body ?? "";
     expect(body).toMatch(/<h2>[^<]+/);
     expect(body).toMatch(/<p class="what">/);
     const tags = [...body.matchAll(/<b class="tag (\w+)">/g)].map(([, tag]) => tag);
     expect(tags.length).toBeGreaterThan(0);
     expect(tags.filter((tag) => !TAGS.includes(tag))).toEqual([]);
+  });
+
+  // HU-6206: the cycle drives itself from the top of the steps.
+  it("explains at the top that --cycle launches each step by outcome and events --follow shows it live", () => {
+    const top = plainText(html.match(/<main\b[^>]*>([\s\S]*?)<ol class="life">/)?.[1] ?? "");
+    expect(top).toMatch(/kj test --card\s+(?:<id>|[\w-]+)\s+--cycle/);
+    expect(top).toMatch(claims.cycleOutcome);
+    expect(top).toMatch(claims.cycleSpan);
+    expect(top).not.toMatch(claims.stepsRunThemselves);
+    expect(top).toMatch(/kj hu events --card\s+(?:<id>|[\w-]+)\s+--follow/);
+    expect(top).toMatch(claims.live);
+    expect(plainText(html)).not.toMatch(claims.agentLaunchesEvery);
   });
 
   it("links only to docs pages that exist, in its own language", () => {
@@ -254,37 +311,110 @@ describe.each(PAGES)("How it works ($page)", ({ page, docs, steps: STEP_IDS, sta
     expect(new Set(tags)).toEqual(new Set(["gate", "hint"]));
   });
 
-  it("numbers the steps in order, from 01, and the coming block with a plus", () => {
-    const numbers = steps.map((s) => s.body.match(/<span class="n">([^<]+)<\/span>/)[1]);
-    expect(numbers).toEqual(steps.map((s, i) => (s.id === "next" ? "+" : String(i + 1).padStart(2, "0"))));
+  it("numbers card through release from 01 to 12, leaves next unnumbered, and marks coming with a plus", () => {
+    const numbered = steps.filter((s) => s.id !== "next" && s.id !== "coming");
+    expect(numbered.map((s) => s.body.match(/<span class="n">([^<]+)<\/span>/)?.[1])).toEqual(
+      numbered.map((_, i) => String(i + 1).padStart(2, "0")),
+    );
+    expect(steps.find((s) => s.id === "coming")?.body.match(/<span class="n">([^<]+)<\/span>/)?.[1]).toBe("+");
+    const nextN = steps.find((s) => s.id === "next")?.body.match(/<span class="n">([^<]*)<\/span>/)?.[1] ?? "";
+    expect(nextN).not.toMatch(/\d/);
   });
 
-  // KJL-TSK-0185 (ADR 0087): the card state machine is on main but not released, so it is the coming block.
-  it("tells the card state machine as coming: kj next, the refused step, Solomon's ruling, the signed exception", () => {
-    const { body } = steps.find((s) => s.id === "next");
-    expect(body).toContain("ADR 0087");
-    expect(body).toContain("kj next --card");
+  // HU-6206: the state machine shipped; only the signed exception in next remains coming.
+  it("tells the card state machine in next as shipped, with only the signed exception coming", () => {
+    const body = steps.find((s) => s.id === "next")?.body ?? "";
+    const text = plainText(body);
+    const rules = [...body.matchAll(/<li><b class="tag (\w+)">[^<]*<\/b><span>([\s\S]*?)<\/span><\/li>/g)];
+    const soonRules = rules.filter(([, tag]) => tag === "soon").map(([, , rule]) => plainText(rule));
+    const heading = plainText(body.match(/<h2>([\s\S]*?)<\/h2>/)?.[1] ?? "");
+    expect(heading).not.toMatch(/^(?:Coming|En camino|Next|Lo siguiente)\b/i);
+    expect(text).not.toMatch(/\b(?:Being built|En construcci[oó]n)\b/i);
+    expect(text).toContain("kj next --card");
+    expect(text).toMatch(claims.nextPrints);
+    expect(text).toMatch(claims.outOfOrder);
+    expect(text).toMatch(claims.solomonSettled);
+    expect(soonRules).toHaveLength(1);
+    expect(soonRules[0]).toMatch(claims.signedException);
+    expect(rules.filter(([, tag]) => tag !== "soon").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("links the states in next to their steps on the page", () => {
+    const area = stateAreaOf(steps.find((s) => s.id === "next")?.body ?? "");
+    const listsHtml = extractLists(area).map((l) => l.raw).join("\n");
+    const pageIds = new Set(steps.map((s) => s.id));
+    expect(NEXT_LINKS.filter((id) => !new RegExp(`<a\\b[^>]*href=["']#${id}["']`, "i").test(listsHtml))).toEqual([]);
+    expect(NEXT_LINKS.filter((id) => !pageIds.has(id))).toEqual([]);
+  });
+
+  // HU-6206: only what ADR 0090 still has open stays in the coming block.
+  it("lists in the coming block only what ADR 0090 still has open", () => {
+    const body = steps.find((s) => s.id === "coming")?.body ?? "";
+    const text = plainText(body);
     const tags = [...body.matchAll(/<b class="tag (\w+)">/g)].map(([, tag]) => tag);
-    expect(tags.length).toBeGreaterThanOrEqual(4);
+    expect(tags).toHaveLength(3);
     expect(new Set(tags)).toEqual(new Set(["soon"]));
+    expect(claims.comingChecks.filter((re) => !re.test(text))).toEqual([]);
+    expect(text).not.toMatch(/kj next --card|kj pr --card|kj commit --card|kj hu add --from|--cycle|ADR 0087|state machine|m[aá]quina de estados/i);
   });
 
-  it("keeps the coming tag for the coming block: what is released is never coming", () => {
-    const tagged = steps.filter((s) => s.id !== "next" && s.body.includes('class="tag soon"'));
+  it("keeps the coming tag for the coming block and the one signed exception in next", () => {
+    const tagged = steps.filter((s) => s.id !== "coming" && s.id !== "next" && s.body.includes('class="tag soon"'));
     expect(tagged.map((s) => s.id)).toEqual([]);
   });
 
-  // KJL-TSK-0187: what 5.52 and 5.53 changed in the life of a card.
-  it("tells that the board can be Linear, signed in once per person", () => {
-    const { body } = steps.find((s) => s.id === "card");
-    expect(body).toMatch(/Linear/);
-    expect(body).toContain("kj login linear");
+  // KJL-TSK-0187 & HU-6206: Linear board and card-writer role via kj hu add --from.
+  it("tells that the board can be Linear and kj hu add --from writes the card", () => {
+    const text = plainText(steps.find((s) => s.id === "card")?.body ?? "");
+    expect(text).toMatch(/Linear/);
+    expect(text).toContain("kj login linear");
+    expect(text).toContain("kj hu add --from");
+    expect(text).not.toMatch(/kj hu add "[^"]+" --tier\b/);
+    expect(claims.cardChecks.filter((re) => !re.test(text))).toEqual([]);
   });
 
-  // KJL-BUG-0018: since 5.56.0 the 200 and 400 budget binds each commit; the whole PR has its own ceiling.
-  it("counts code and tests apart: a budget per commit and a ceiling per pull request", () => {
-    const { body } = steps.find((s) => s.id === "commit");
-    expect(body).toMatch(/150[\s\S]*200[\s\S]*400[\s\S]*2000[\s\S]*4000/);
+  // HU-6206: test names all runners in src/test/red-check.js and never says vitest only.
+  it("names all red-check runners in test and does not say vitest only", () => {
+    const text = plainText(steps.find((s) => s.id === "test")?.body ?? "");
+    expect(text).not.toMatch(/\bvitest only\b|\bsolo con vitest\b/i);
+    expect(RED_RUNNERS.filter((re) => !re.test(text))).toEqual([]);
+  });
+
+  it("marks writing the tests first as a gate in test, not advice", () => {
+    const body = steps.find((s) => s.id === "test")?.body ?? "";
+    const testRules = [...body.matchAll(/<li><b class="tag (\w+)">[^<]*<\/b><span>([\s\S]*?)<\/span><\/li>/g)];
+    const gates = testRules.filter(([, tag]) => tag === "gate").map(([, , rule]) => plainText(rule));
+    const allHints = [...lifeOf(html).matchAll(/<li><b class="tag hint">[^<]*<\/b><span>([\s\S]*?)<\/span><\/li>/g)].map(([, r]) => plainText(r));
+    expect(gates.some((r) => /kj code --card/.test(r) && claims.testsFirstGate.test(r))).toBe(true);
+    expect(allHints.filter((r) => claims.testsFirstHint.test(r))).toEqual([]);
+  });
+
+  // HU-6206: kj commit --card writes the message and commits only reviewed files; size is per commit with no PR ceiling.
+  it("tells kj commit --card and per-commit size with no pull request ceiling", () => {
+    const body = steps.find((s) => s.id === "commit")?.body ?? "";
+    const text = plainText(body);
+    expect(body).not.toMatch(/<h2>[^<]*pull request/i);
+    expect(body).not.toContain("git commit -m");
+    expect(text).toContain("kj commit --card");
+    expect(text).toMatch(claims.commitWrites);
+    expect(text).toMatch(claims.oneTaskOnePr);
+    expect(text).toMatch(/\b200\b[\s\S]*\b400\b/);
+    expect(plainText(html)).not.toMatch(/\b2000\b|\b4000\b/);
+  });
+
+  // HU-6206: pr step describes kj pr --card and never merges.
+  it("tells kj pr --card in its own step and that it never merges", () => {
+    const text = plainText(steps.find((s) => s.id === "pr")?.body ?? "");
+    expect(text).toContain("kj pr --card");
+    expect(claims.prChecks.filter((re) => !re.test(text))).toEqual([]);
+  });
+
+  // HU-6206: enforcement from 11 January 2027, mentioned once per page.
+  it("states once per page that from 11 January 2027 governed repos need kj to commit and a kj review to merge", () => {
+    const text = plainText(html);
+    expect(text.match(new RegExp(claims.enforceDate.source, "gi")) ?? []).toHaveLength(1);
+    expect(text).toMatch(claims.enforceCommit);
+    expect(text).toMatch(claims.enforceMerge);
   });
 
   // KJL-TSK-0191: since 5.58.0 kj audit --security always adds an AI pass with a fixed checklist.
