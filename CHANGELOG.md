@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **`kj doctor` no longer says git is missing outside a repository when git is installed**: two of its checks were named `git`, and the prerequisites line read the one that looks for a repository. That one is now named `git-repository`, also in `--json` (#5780).
+- **A card starts in a project just installed and not sealed yet**: the hooks and workflows `kj harden` wrote, which only a person commits, no longer make a new card look like written code. `kj next`, `kj test` and `kj code` say once that the installation is not sealed yet and that the person types `kj harden --commit` in their own terminal. Those files do not count in the card's size (`kj pr-size`, the Sentinel), and neither do the files kj keeps under `.karajan/` (its rules, its lock) until someone stages them. A hook or workflow edited by hand (its bytes, or its executable bit where git tracks it) counts as before, also when the edit is only staged or a branch commit changed it and a later one put it back, and the governance gate does not change (#6213).
 
 ## [5.62.0] - 2026-12-27
 
