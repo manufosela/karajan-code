@@ -16,7 +16,7 @@ vi.mock("../../src/commands/rag.js", () => ({ ragQueryCommand: vi.fn(async () =>
 vi.mock("../../src/prompts/card-context.js", () => ({ resolveCardContext: vi.fn() }));
 vi.mock("../../src/hu/take-card.js", () => ({ takeCard: vi.fn() }));
 
-const [{ createAgent }, { resolveCardContext }, { codeCommand }, { testAuthorCommand }, { nextCommand }, { hardenCommand }, { branchSize, perCommitSize }, { PENDING_SEAL_FILE, UNSEALED_NOTICE, pendingSeal, recordPendingSeal, unsealedNotice }] = await Promise.all([
+const [{ createAgent }, { resolveCardContext }, { codeCommand }, { testAuthorCommand }, { nextCommand }, { hardenCommand }, { branchSize, perCommitSize }, { PENDING_SEAL_FILE, UNSEALED_NOTICE, pendingSeal, recordPendingSeal, repoPrefix, unsealedNotice }] = await Promise.all([
   import("../../src/agents/index.js"), import("../../src/prompts/card-context.js"),
   import("../../src/commands/code.js"), import("../../src/commands/test-author.js"),
   import("../../src/commands/next.js"), import("../../src/commands/harden.js"),
@@ -34,36 +34,24 @@ const logLines = (logger) => [...logger.info.mock.calls, ...logger.warn.mock.cal
 
 let root, dir, home, bin, logger, exitBefore;
 
-const git = (...args) =>
-  execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], {
-    env: isolatedGitEnv(), encoding: "utf8",
-  });
+const gitIn = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { env: isolatedGitEnv(), encoding: "utf8" });
+const git = (...args) => gitIn(dir, ...args);
 
 const makeConfig = () => ({
   projectDir: dir, coder: "claude",
   roles: { coder: { provider: "claude" }, solomon: { provider: "agy", model: "gemini-3-pro" } },
   development: { methodology: "tdd" }, link: { session_count: false },
 });
-
-const writeCard = (n = 10) => {
-  fs.mkdirSync(path.join(dir, "src"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "src/card.js"), makeLines(n));
-};
-
+const writeCard = (n = 10) => { fs.mkdirSync(path.join(dir, "src"), { recursive: true }); fs.writeFileSync(path.join(dir, "src/card.js"), makeLines(n)); };
 const plumbingCommit = (parent, msg) => git("commit-tree", git("write-tree").trim(), "-p", parent, "-m", msg).trim();
-
-const runPostToolUse = () => {
-  const env = { ...isolatedGitEnv(), PATH: `${bin}${path.delimiter}${process.env.PATH}`, KARAJAN_HOME: home, CLAUDE_PROJECT_DIR: dir, KJ_NO_UPDATE_CHECK: "1" };
-  return spawnSync(process.execPath, [POSTTOOLUSE], {
-    input: JSON.stringify({ session_id: "s-hu6213", tool_name: "Edit", tool_input: { file_path: path.join(dir, "src", "card.js") } }),
-    encoding: "utf8", cwd: dir, env, timeout: 15_000,
-  });
-};
+const runPostToolUse = () => spawnSync(process.execPath, [POSTTOOLUSE], {
+  input: JSON.stringify({ session_id: "s-hu6213", tool_name: "Edit", tool_input: { file_path: path.join(dir, "src", "card.js") } }),
+  encoding: "utf8", cwd: dir, timeout: 15_000,
+  env: { ...isolatedGitEnv(), PATH: `${bin}${path.delimiter}${process.env.PATH}`, KARAJAN_HOME: home, CLAUDE_PROJECT_DIR: dir, KJ_NO_UPDATE_CHECK: "1" },
+});
 
 beforeEach(async () => {
-  exitBefore = process.exitCode;
-  process.exitCode = undefined;
-  vi.clearAllMocks();
+  exitBefore = process.exitCode; process.exitCode = undefined; vi.clearAllMocks();
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kj-hu6213-cmd-")));
   dir = path.join(root, "repo"); home = path.join(root, "home"); bin = path.join(root, "bin");
   for (const d of [dir, home, bin]) fs.mkdirSync(d, { recursive: true });
@@ -74,6 +62,7 @@ beforeEach(async () => {
   resolveCardContext.mockResolvedValue(CARD);
   createAgent.mockReturnValue({ runTask: vi.fn(async () => ({ ok: true, output: "done", exitCode: 0, provider: "claude" })) });
   git("init", "-q", "-b", "main");
+  git("config", "user.name", "tester"); git("config", "user.email", "tester@example.com");
   fs.writeFileSync(path.join(dir, "package.json"), '{"name":"hu6213-cmd","private":true,"devDependencies":{"vitest":"^4"},"scripts":{"test":"vitest run"}}\n');
   git("add", "package.json"); git("commit", "-qm", "chore: seed"); git("checkout", "-qb", "chore/kj-contract");
   await hardenCommand({ projectDir: dir, profile: "standard", guidelines: false, fetchFn: FETCH_OK, contractReview: async () => ({ status: "unavailable" }), logger });
@@ -108,12 +97,8 @@ describe("HU-6213: unsealed notice in kj next, kj test and kj code", () => {
       }),
     };
     const deps = {
-      resolveCardContext: vi.fn(async () => CARD),
-      assertAgentsAvailable: vi.fn(),
-      createAgent: vi.fn(() => testerAgent),
-      resolveRagContext: vi.fn(async () => null),
-      pinnedCommands: vi.fn(async () => ({})),
-      takeCard: vi.fn(),
+      resolveCardContext: vi.fn(async () => CARD), assertAgentsAvailable: vi.fn(), createAgent: vi.fn(() => testerAgent),
+      resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), takeCard: vi.fn(),
       runTestFiles: vi.fn(({ args, cwd }) => {
         const out = args.find((a) => a.startsWith("--outputFile=")).slice("--outputFile=".length);
         fs.writeFileSync(out, JSON.stringify({ testResults: [{ name: path.join(cwd, "tests/feature.test.js"), status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["fail"] }] }] }));
@@ -187,5 +172,43 @@ describe("HU-6213: pr-size and Sentinel leave out pending kj-written files and c
 
     expect(pendingSeal(dir)).toContain(wfRel);
     expect(await branchSize({ projectDir: dir, base: "main" })).toMatchObject({ net: expectedLines, codeNet: expectedLines, testNet: 0 });
+  });
+
+  const setupSubfolder = (seedLines = 0) => {
+    const mono = path.join(root, "mono"), app = path.join(mono, "app"), wfRel = ".github/workflows/kj-quality.yml", wfPath = path.join(app, wfRel);
+    fs.mkdirSync(path.join(app, ".github/workflows"), { recursive: true });
+    gitIn(mono, "init", "-q", "-b", "main");
+    gitIn(mono, "config", "user.name", "tester"); gitIn(mono, "config", "user.email", "tester@example.com");
+    gitIn(mono, "commit", "--allow-empty", "-qm", "chore: seed");
+    if (seedLines) { fs.writeFileSync(wfPath, makeLines(seedLines, "# MARKER_SEED_")); gitIn(mono, "add", "."); gitIn(mono, "commit", "-qm", "chore: track seal"); }
+    return { mono, app, wfRel, wfPath };
+  };
+
+  it("excludes an untracked recorded seal-only file from branchSize when projectDir is a subfolder", async () => {
+    const { mono, app, wfRel, wfPath } = setupSubfolder();
+    fs.writeFileSync(wfPath, makeLines(5, "# MARKER_MONO_"));
+    recordPendingSeal(app, [wfRel]);
+    expect(repoPrefix(mono)).toBe("");
+    expect(repoPrefix(app)).toBe("app/");
+    expect(await branchSize({ projectDir: app })).toMatchObject({ net: 0, codeNet: 0, testNet: 0 });
+  });
+
+  it.each([false, true])("excludes a tracked rewritten seal-only file from branchSize in a subfolder (diff.relative=%s)", async (diffRelative) => {
+    const { mono, app, wfRel, wfPath } = setupSubfolder(2);
+    if (diffRelative) gitIn(mono, "config", "diff.relative", "true");
+    fs.writeFileSync(wfPath, makeLines(6, "# MARKER_SEAL_"));
+    recordPendingSeal(app, [wfRel]);
+    expect(await branchSize({ projectDir: app })).toMatchObject({ net: 0, codeNet: 0, testNet: 0 });
+  });
+
+  it.each([false, true])("counts a tracked seal-only file when a branch commit changed it before rewrite (diff.relative=%s)", async (diffRelative) => {
+    const { mono, app, wfRel, wfPath } = setupSubfolder(2);
+    gitIn(mono, "checkout", "-qb", "feat/HU-7-sub");
+    fs.writeFileSync(wfPath, makeLines(5, "# MARKER_BRANCH_"));
+    gitIn(mono, "add", "."); gitIn(mono, "commit", "-qm", "feat: edit seal");
+    if (diffRelative) gitIn(mono, "config", "diff.relative", "true");
+    fs.writeFileSync(wfPath, makeLines(8, "# MARKER_SEAL_"));
+    recordPendingSeal(app, [wfRel]);
+    expect((await branchSize({ projectDir: app })).net).toBeGreaterThan(0);
   });
 });

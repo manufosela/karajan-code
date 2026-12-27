@@ -13,17 +13,15 @@ import { nextCommand } from "../../src/commands/next.js";
 import { policyCommand } from "../../src/commands/policy.js";
 import { cardState } from "../../src/hu/card-flow.js";
 import { assertStep } from "../../src/hu/step-gate.js";
-import { isKjOwnFile, pendingSeal, withoutPendingSeal } from "../../src/harden/pending-seal.js";
+import { isKjOwnFile, pendingSeal, recordPendingSeal, withoutPendingSeal } from "../../src/harden/pending-seal.js";
 
 const PKG_VERSION = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 const FETCH_OK = async () => ({ ok: true, json: async () => ({ versions: { [PKG_VERSION]: {} } }) });
 
 let root, dir, home, logger;
 
-const git = (...args) =>
-  execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], {
-    env: isolatedGitEnv(), encoding: "utf8",
-  });
+const gitIn = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { env: isolatedGitEnv(), encoding: "utf8" });
+const git = (...args) => gitIn(dir, ...args);
 
 const runNext = async (card = "HU-7") => {
   const out = [];
@@ -33,15 +31,14 @@ const runNext = async (card = "HU-7") => {
 
 beforeEach(async () => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kj-hu6213-flow-")));
-  dir = path.join(root, "repo");
-  home = path.join(root, "home");
+  dir = path.join(root, "repo"); home = path.join(root, "home");
   for (const d of [dir, home]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(home, "kj.config.yml"), "coder: claude\nreviewer: codex\n");
-  vi.stubEnv("KARAJAN_HOME", home);
-  vi.stubEnv("ATRIL_USER_ROOT", path.join(root, "no-atril"));
+  vi.stubEnv("KARAJAN_HOME", home); vi.stubEnv("ATRIL_USER_ROOT", path.join(root, "no-atril"));
   vi.stubGlobal("fetch", vi.fn(FETCH_OK));
   logger = createNoopLoggerWithContext();
   git("init", "-q", "-b", "main");
+  git("config", "user.name", "tester"); git("config", "user.email", "tester@example.com");
   fs.writeFileSync(path.join(dir, "package.json"), '{"name":"hu6213-demo","private":true,"scripts":{"test":"vitest run"}}\n');
   git("add", "package.json"); git("commit", "-qm", "chore: seed"); git("checkout", "-qb", "chore/kj-contract");
   await hardenCommand({ projectDir: dir, profile: "standard", guidelines: false, fetchFn: FETCH_OK, contractReview: async () => ({ status: "unavailable" }), logger });
@@ -102,18 +99,15 @@ describe("HU-6213: unsealed kj-written seal-only files in card flow and governan
     const wfRel = ".github/workflows/kj-quality.yml";
     const wfBytes = fs.readFileSync(path.join(dir, wfRel));
     fs.writeFileSync(path.join(dir, wfRel), `${wfBytes}# MARKER_STAGED_EDIT\n`);
-    git("add", wfRel);
-    fs.writeFileSync(path.join(dir, wfRel), wfBytes);
+    git("add", wfRel); fs.writeFileSync(path.join(dir, wfRel), wfBytes);
     expect(withoutPendingSeal(dir, [wfRel])).toEqual([wfRel]);
     expect(await cardState({ projectDir: dir, cardId: "HU-7", base: "main" })).not.toBe("new");
 
     const noAiRel = ".github/workflows/kj-no-ai-attribution.yml";
     const noAiBytes = fs.readFileSync(path.join(dir, noAiRel));
-    git("reset", "-q");
-    git("add", noAiRel);
+    git("reset", "-q"); git("add", noAiRel);
     git("branch", "-f", "main", git("commit-tree", git("write-tree").trim(), "-p", "main", "-m", "chore: seed seal").trim());
-    git("reset", "--soft", "main");
-    git("rm", "-qf", noAiRel);
+    git("reset", "--soft", "main"); git("rm", "-qf", noAiRel);
     fs.writeFileSync(path.join(dir, noAiRel), noAiBytes);
     expect(pendingSeal(dir)).not.toContain(noAiRel);
     expect(withoutPendingSeal(dir, [noAiRel])).toEqual([noAiRel]);
@@ -140,5 +134,16 @@ describe("HU-6213: unsealed kj-written seal-only files in card flow and governan
     expect(isKjOwnFile(".karajan/policy.yml")).toBe(false);
     expect(isKjOwnFile(".github/workflows/kj-quality.yml")).toBe(false);
     expect(isKjOwnFile("src/feature.js")).toBe(false);
+  });
+
+  it("lists an untracked recorded seal-only file by its project-relative path when projectDir is a subfolder", () => {
+    const mono = path.join(root, "mono"), app = path.join(mono, "app"), wfRel = ".github/workflows/kj-quality.yml";
+    fs.mkdirSync(path.join(app, ".github/workflows"), { recursive: true });
+    gitIn(mono, "init", "-q", "-b", "main");
+    gitIn(mono, "config", "user.name", "tester"); gitIn(mono, "config", "user.email", "tester@example.com");
+    gitIn(mono, "commit", "--allow-empty", "-qm", "chore: seed");
+    fs.writeFileSync(path.join(app, wfRel), "name: MARKER_MONO\n");
+    recordPendingSeal(app, [wfRel]);
+    expect(pendingSeal(app)).toEqual([wfRel]);
   });
 });

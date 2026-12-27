@@ -30,6 +30,9 @@ const sha256Of = (bytes) => createHash("sha256").update(bytes).digest("hex");
 /** Whether git tracks the executable bit here: core.fileMode, true unless set false (git init sets it so on Windows). */
 const tracksMode = (projectDir) => git(projectDir, ["config", "--type=bool", "--default=true", "core.fileMode"]).trim() === "true";
 
+/** projectDir's path from the repository's root, "app/" ("" at the root): git status and git diff name paths from there. */
+export const repoPrefix = (projectDir) => git(projectDir, ["rev-parse", "--show-prefix"]).replace(/\r?\n$/, "");
+
 /** The file on disk as kj records it, {sha256, executable} (git's bit: the owner's), or null when it is not a regular file kj can read. */
 function diskState(projectDir, file) {
   const full = path.join(projectDir, file);
@@ -73,12 +76,14 @@ export function recordPendingSeal(projectDir, written) {
 /**
  * The paths git shows uncommitted (untracked but not ignored, or changed against HEAD) among `files`, each mapped to
  * whether the index stages a change to it. A staged deletion with the file back on disk is two entries: both are read.
+ * Porcelain names each path from the repository's root; the map, like the record, from projectDir.
  */
 function uncommitted(projectDir, files) {
+  const prefix = repoPrefix(projectDir);
   const status = git(projectDir, ["status", "--porcelain", "--untracked-files=all", "--no-renames", "-z", "--", ...files]);
   const open = new Map();
   for (const entry of status.split("\0").filter(Boolean)) {
-    const file = entry.slice(3);
+    const file = entry.slice(3 + prefix.length); // every pathspec is under projectDir
     open.set(file, open.get(file) === true || !NOTHING_STAGED.has(entry[0]));
   }
   return open;
