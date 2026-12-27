@@ -31,6 +31,25 @@ function Get-NpmPkg {
   if ($version -eq "latest") { "karajan-code" } else { "karajan-code@" + $version.TrimStart("v") }
 }
 
+# HU-6191: the npm tools kj installs on the provisioned Node (kj install-tools,
+# kj init), with the kj install-tools id that brings each one back.
+$npmTools = @(
+  @{ Bin = "claude"; Pkg = "@anthropic-ai/claude-code"; Id = "agent-cli" },
+  @{ Bin = "codex"; Pkg = "@openai/codex"; Id = "agent-cli" },
+  @{ Bin = "qmd"; Pkg = "@tobilu/qmd"; Id = "qmd" },
+  @{ Bin = "squeezr"; Pkg = "squeezr-ai"; Id = "squeezr" },
+  @{ Bin = "lighthouse"; Pkg = "lighthouse"; Id = "lighthouse" }
+)
+$toolFailures = @()
+
+function Get-WrapperLines([string]$shim) {
+  @(
+    "@echo off",
+    "set `"PATH=$nodeHome;%PATH%`"",
+    "`"$shim`" %*"
+  )
+}
+
 function Test-NodeOk {
   $node = Get-Command node -ErrorAction SilentlyContinue
   if (-not $node) { return $false }
@@ -119,6 +138,18 @@ try {
         throw "npm reported success but the $bin shim is missing from the staged prefix — the full product needs both kj and karajan-mcp. Aborting, nothing swapped."
       }
     }
+    # HU-6191: a second install replaces ~\.karajan\node whole, so every tool the
+    # previous one held gets its copy on the new Node before the swap. A tool
+    # that fails is named with the command that brings it back; kj still installs.
+    foreach ($tool in $npmTools) {
+      if (-not (Test-Path (Join-Path $nodeHome "node_modules\$($tool.Pkg)\package.json"))) { continue }
+      Write-Host "kj-install: reinstalling $($tool.Bin) on the new Node..."
+      & (Join-Path $staging "npm.cmd") install -g --prefix "$staging" $tool.Pkg | Out-Host
+      if ($LASTEXITCODE -ne 0) {
+        Write-Warning "kj-install: $($tool.Bin) could not be reinstalled on the new Node"
+        $toolFailures += "  $($tool.Bin): kj install-tools --only $($tool.Id)"
+      }
+    }
 
     # Swap keeping the previous install recoverable: park it as a backup,
     # move the staged one in, restore the backup if that move fails.
@@ -146,16 +177,22 @@ try {
     foreach ($bin in @("kj", "karajan-mcp", "kj-hook", "kj-rag-mcp")) {
       $shim = Join-Path $nodeHome "$bin.cmd"
       if (-not (Test-Path $shim)) { continue }
-      $wrapper = @(
-        "@echo off",
-        "set `"PATH=$nodeHome;%PATH%`"",
-        "`"$shim`" %*"
-      )
-      Set-Content -Path (Join-Path $installDir "$bin.cmd") -Value $wrapper -Encoding ASCII
+      Set-Content -Path (Join-Path $installDir "$bin.cmd") -Value (Get-WrapperLines $shim) -Encoding ASCII
+    }
+    # HU-6191: a tool's wrapper never replaces a file already in the install dir.
+    foreach ($bin in @("claude", "codex", "qmd", "squeezr", "lighthouse")) {
+      $shim = Join-Path $nodeHome "$bin.cmd"
+      $toolWrapper = Join-Path $installDir "$bin.cmd"
+      if (-not (Test-Path $shim) -or (Test-Path $toolWrapper)) { continue }
+      Set-Content -Path $toolWrapper -Value (Get-WrapperLines $shim) -Encoding ASCII
     }
     Add-UserPath $installDir
     $installed = (& (Join-Path $installDir "kj.cmd") --version) 2>$null
     Write-Host "kj-install: installed kj $installed (full product) — kj at $(Join-Path $installDir 'kj.cmd')"
+    if ($toolFailures.Count -gt 0) {
+      Write-Warning "kj-install: these tools are not on the new Node; bring each one back with its command:"
+      $toolFailures | ForEach-Object { Write-Host $_ }
+    }
     Write-Host ""
     Write-Host "  Listo. Ahora escribe:  kj go"
     Write-Host ""

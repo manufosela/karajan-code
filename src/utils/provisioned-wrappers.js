@@ -107,11 +107,13 @@ function createWrapper(file, body) {
   }
 }
 
-/** Write one wrapper; returns what happened to it. */
+const wrapperPath = (installDir, bin) => path.join(installDir, commandFile(bin));
+
+/** Write one wrapper; returns what happened to it. Throws when the install folder cannot take it. */
 function linkOne(bin, nodeBin, installDir) {
   const target = path.join(nodeBin, commandFile(bin));
   if (!existsSync(target)) return { bin, action: "not-provisioned" };
-  const wrapper = path.join(installDir, commandFile(bin));
+  const wrapper = wrapperPath(installDir, bin);
   mkdirSync(installDir, { recursive: true });
   const body = isWindows() ? cmdWrapper(nodeBin, target) : posixWrapper(nodeBin, target);
   return { bin, action: createWrapper(wrapper, body) ? "linked" : "kept", path: wrapper };
@@ -120,18 +122,40 @@ function linkOne(bin, nodeBin, installDir) {
 /**
  * Put a wrapper in the install folder for each bin the provisioned Node holds. Call it only
  * when runsOnProvisionedNode(): otherwise those bins were left by an earlier install, and the
- * wrappers would run them instead of the ones the user's own Node installed.
+ * wrappers would run them instead of the ones the user's own Node installed. A wrapper the
+ * install folder cannot take (not writable, or a file in its place) is warned about, never
+ * thrown: the bin stays installed and the other bins go on.
+ * - linked: the wrapper was written at `path`.
+ * - kept: a file already at `path` was left as it was.
+ * - failed: the wrapper at `path` could not be written; the warning says why.
+ * - not-provisioned: the provisioned Node does not hold the bin.
  * @param {string[]} bins
- * @param {{ logger?: { info?: Function } }} [opts]
- * @returns {Array<{ bin: string, action: "linked"|"kept"|"not-provisioned", path?: string }>}
+ * @param {{ logger?: { info?: Function, warn?: Function } }} [opts]
+ * @returns {Array<{ bin: string, action: "linked"|"kept"|"failed"|"not-provisioned", path?: string }>}
  */
 export function linkProvisionedBins(bins, { logger } = {}) {
   const nodeBin = provisionedNodeBin();
   if (!existsSync(nodeBin)) return [];
   const installDir = wrapperInstallDir();
   return bins.map((bin) => {
-    const result = linkOne(bin, nodeBin, installDir);
-    if (result.action === "linked") logger?.info?.(`✓ ${bin}: on the PATH at ${result.path}`);
-    return result;
+    try {
+      const result = linkOne(bin, nodeBin, installDir);
+      if (result.action === "linked") logger?.info?.(`✓ ${bin}: on the PATH at ${result.path}`);
+      return result;
+    } catch (err) {
+      const wrapper = wrapperPath(installDir, bin);
+      logger?.warn?.(`✗ ${bin}: not on the PATH, its wrapper ${wrapper} could not be written (${err.message})`);
+      return { bin, action: "failed", path: wrapper };
+    }
   });
+}
+
+/**
+ * HU-6191: linkProvisionedBins, only while kj runs on the provisioned Node. On the user's own
+ * Node, npm already put the bins on the user's PATH: no wrapper is written.
+ * @param {string[]} bins
+ * @param {{ logger?: { info?: Function, warn?: Function } }} [opts]
+ */
+export function linkWhenProvisioned(bins, opts) {
+  return runsOnProvisionedNode() ? linkProvisionedBins(bins, opts) : [];
 }

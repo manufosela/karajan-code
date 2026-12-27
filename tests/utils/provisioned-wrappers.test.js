@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isExecutableFile,
   linkProvisionedBins,
+  linkWhenProvisioned,
   provisionedNodeBin,
   runsOnProvisionedNode,
   shellPathDirs,
@@ -462,6 +463,137 @@ describe("provisioned-wrappers (HU-6167)", () => {
       expect(results).toEqual([{ bin: "claude", action: "linked", path: path.join(customDir, "claude") }]);
       expect(existsSync(path.join(userBin, "claude"))).toBe(false);
       expect(existsSync(path.join(customDir, "claude"))).toBe(true);
+    });
+
+    it("warns and returns failed when installDir is a file, continuing with other bins", () => {
+      setPlatform("linux");
+      setupProvisionedBins(["claude", "codex"]);
+      const blocker = path.join(sandboxRoot, "MARKER_BLOCKER_HU6191");
+      writeFileSync(blocker, "MARKER_BLOCKER_HU6191\n");
+      process.env.KJ_INSTALL_DIR = blocker;
+      const warn = vi.fn();
+      const results = linkProvisionedBins(["claude", "missing-bin", "codex"], { logger: { warn } });
+      expect(results).toEqual([
+        expect.objectContaining({ bin: "claude", action: "failed" }),
+        { bin: "missing-bin", action: "not-provisioned" },
+        expect.objectContaining({ bin: "codex", action: "failed" }),
+      ]);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls[0][0]).toContain(path.join(blocker, "claude"));
+      expect(warn.mock.calls[1][0]).toContain(path.join(blocker, "codex"));
+    });
+
+    it("keeps an existing wrapper without warning", () => {
+      setPlatform("linux");
+      setupProvisionedBins(["claude"]);
+      const installDir = wrapperInstallDir();
+      mkdirSync(installDir, { recursive: true });
+      const userClaude = path.join(installDir, "claude");
+      writeFileSync(userClaude, "MARKER_KEPT_HU6191\n", { mode: 0o755 });
+      const warn = vi.fn();
+      expect(linkProvisionedBins(["claude"], { logger: { info: vi.fn(), warn } })).toEqual([
+        { bin: "claude", action: "kept", path: userClaude },
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("linkWhenProvisioned (HU-6191)", () => {
+    it("links provisioned bins and forwards logger when running on the provisioned Node", () => {
+      setPlatform("linux");
+      const nodeBin = setupProvisionedBins(["node", "qmd", "squeezr", "lighthouse"]);
+      const installDir = path.join(sandboxRoot, "install-bin");
+      process.env.KJ_INSTALL_DIR = installDir;
+      process.env.PATH = nodeBin;
+      const info = vi.fn();
+
+      const results = linkWhenProvisioned(["qmd", "squeezr", "lighthouse", "missing-bin"], { logger: { info } });
+
+      expect(results).toEqual([
+        { bin: "qmd", action: "linked", path: path.join(installDir, "qmd") },
+        { bin: "squeezr", action: "linked", path: path.join(installDir, "squeezr") },
+        { bin: "lighthouse", action: "linked", path: path.join(installDir, "lighthouse") },
+        { bin: "missing-bin", action: "not-provisioned" },
+      ]);
+      expect(info).toHaveBeenCalledTimes(3);
+      expect(existsSync(path.join(installDir, "qmd"))).toBe(true);
+      expect(existsSync(path.join(installDir, "squeezr"))).toBe(true);
+      expect(existsSync(path.join(installDir, "lighthouse"))).toBe(true);
+      expect(existsSync(path.join(installDir, "missing-bin"))).toBe(false);
+    });
+
+    it("never replaces an existing file in installDir when running on the provisioned Node", () => {
+      setPlatform("linux");
+      const nodeBin = setupProvisionedBins(["node", "qmd", "squeezr"]);
+      const installDir = path.join(sandboxRoot, "install-bin");
+      mkdirSync(installDir, { recursive: true });
+      const existingQmd = path.join(installDir, "qmd");
+      writeFileSync(existingQmd, "#!/bin/sh\necho MARKER_USER_QMD_HU6191\n", { mode: 0o755 });
+      process.env.KJ_INSTALL_DIR = installDir;
+      process.env.PATH = nodeBin;
+
+      const results = linkWhenProvisioned(["qmd", "squeezr"]);
+
+      expect(results).toEqual([
+        { bin: "qmd", action: "kept", path: existingQmd },
+        { bin: "squeezr", action: "linked", path: path.join(installDir, "squeezr") },
+      ]);
+      expect(readFileSync(existingQmd, "utf8")).toContain("MARKER_USER_QMD_HU6191");
+    });
+
+    it("writes no wrappers and returns an empty list when running on the user's own Node", () => {
+      setPlatform("linux");
+      const nodeBin = setupProvisionedBins(["node", "claude", "codex", "qmd", "squeezr", "lighthouse"]);
+      const userBin = path.join(sandboxRoot, "user-node", "bin");
+      mkdirSync(userBin, { recursive: true });
+      writeFileSync(path.join(userBin, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      const installDir = path.join(sandboxRoot, "install-bin");
+      process.env.KJ_INSTALL_DIR = installDir;
+      process.env.PATH = [userBin, nodeBin].join(path.delimiter);
+      const info = vi.fn();
+
+      const results = linkWhenProvisioned(["claude", "codex", "qmd", "squeezr", "lighthouse"], { logger: { info } });
+
+      expect(results).toEqual([]);
+      expect(info).not.toHaveBeenCalled();
+      expect(existsSync(installDir)).toBe(false);
+    });
+
+    it("writes no wrappers when PATH has no node executable", () => {
+      setPlatform("linux");
+      setupProvisionedBins(["qmd"]);
+      const installDir = path.join(sandboxRoot, "install-bin");
+      process.env.KJ_INSTALL_DIR = installDir;
+      process.env.PATH = "";
+
+      const results = linkWhenProvisioned(["qmd"]);
+
+      expect(results).toEqual([]);
+      expect(existsSync(installDir)).toBe(false);
+    });
+
+    it("respects win32 provisioned vs user Node detection for .cmd wrappers", () => {
+      setPlatform("win32");
+      const nodeHome = provisionedNodeBin();
+      mkdirSync(nodeHome, { recursive: true });
+      writeFileSync(path.join(nodeHome, "node.exe"), "MARKER_WIN_NODE_HU6191\n", { mode: 0o755 });
+      writeFileSync(path.join(nodeHome, "qmd.cmd"), "@echo off\r\n");
+
+      const installDir = path.join(sandboxRoot, "win-install");
+      process.env.KJ_INSTALL_DIR = installDir;
+
+      const userNode = path.join(sandboxRoot, "win-user-node");
+      mkdirSync(userNode, { recursive: true });
+      writeFileSync(path.join(userNode, "node.exe"), "MARKER_WIN_USER_NODE_HU6191\n", { mode: 0o755 });
+      process.env.PATH = `${userNode}${path.delimiter}${nodeHome}`;
+      expect(linkWhenProvisioned(["qmd"])).toEqual([]);
+      expect(existsSync(path.join(installDir, "qmd.cmd"))).toBe(false);
+
+      process.env.PATH = nodeHome;
+      expect(linkWhenProvisioned(["qmd"])).toEqual([
+        { bin: "qmd", action: "linked", path: path.join(installDir, "qmd.cmd") },
+      ]);
+      expect(existsSync(path.join(installDir, "qmd.cmd"))).toBe(true);
     });
   });
 });

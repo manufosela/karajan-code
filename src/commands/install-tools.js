@@ -24,7 +24,7 @@ import { resolveStandalone } from "../utils/binary-sources.js";
 import { downloadBinary, binDir, runInstallCommand } from "../utils/tool-installer.js";
 import { dockerInstallPlan } from "../utils/docker-install.js";
 import { collectPending, renderPendingBlock, PENDING_EXIT_CODE } from "../utils/pending-user-action.js";
-import { linkProvisionedBins, runsOnProvisionedNode } from "../utils/provisioned-wrappers.js";
+import { linkWhenProvisioned } from "../utils/provisioned-wrappers.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -354,16 +354,24 @@ async function handlePackageManaged(ctx) {
   return { tool, action: "failed", command: hint.command, error: r.error };
 }
 
+// The commands each tool's npm install puts in the Node's folder.
+const NPM_TOOL_BINS = {
+  "agent-cli": AGENT_CLIS.map((c) => c.bin),
+  lighthouse: ["lighthouse"],
+  squeezr: ["squeezr"],
+  qmd: ["qmd"],
+};
+
 /**
- * HU-6167: with the Node install.sh provisioned, npm puts claude and codex in
- * ~/.karajan/node only; a wrapper in the install folder puts them on the PATH.
- * Only while kj runs on that Node: on the user's own one, npm puts them on the
- * user's PATH, and a wrapper to a ~/.karajan/node left by an earlier install
- * would run its stale copies instead.
+ * HU-6167 / HU-6191: with the Node install.sh provisioned, npm puts claude,
+ * codex, qmd, squeezr and lighthouse in ~/.karajan/node only; a wrapper in the
+ * install folder puts them on the PATH. Only while kj runs on that Node: on the
+ * user's own one, npm puts them on the user's PATH, and a wrapper to a
+ * ~/.karajan/node left by an earlier install would run its stale copies instead.
  */
-function linkAgentClis({ tool, dryRun, logger }) {
-  if (tool !== "agent-cli" || dryRun || !runsOnProvisionedNode()) return;
-  linkProvisionedBins(AGENT_CLIS.map((c) => c.bin), { logger });
+function linkNpmToolBins({ tool, dryRun, logger }) {
+  if (dryRun || !Object.hasOwn(NPM_TOOL_BINS, tool)) return;
+  linkWhenProvisioned(NPM_TOOL_BINS[tool], { logger });
 }
 
 // Tools with their own route; any other one goes through the package manager.
@@ -412,7 +420,7 @@ export async function installToolsCommand(opts = {}) {
       const install = Object.hasOwn(TOOL_HANDLERS, tool) ? TOOL_HANDLERS[tool] : handlePackageManaged;
       results.push(await install({ tool, available, dryRun, yes, logger }));
     }
-    linkAgentClis({ tool, dryRun, logger });
+    linkNpmToolBins({ tool, dryRun, logger });
   }
 
   // KJC-TSK-0659 stop-on-sudo: anything that still needs the user's hands
