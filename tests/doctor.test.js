@@ -176,6 +176,7 @@ describe("doctor", () => {
 
       expect(names).toContain("config");
       expect(names).toContain("git");
+      expect(names).toContain("git-repository");
       expect(names).toContain("docker");
       expect(names).toContain("sonarqube");
       expect(names).toContain("agent:claude");
@@ -203,12 +204,12 @@ describe("doctor", () => {
       expect(configCheck.fix).toContain("kj init");
     });
 
-    it("marks git as MISS when not in a repo", async () => {
+    it("marks git-repository as MISS when not in a repo", async () => {
       const { ensureGitRepo } = await import("../src/utils/git.js");
       ensureGitRepo.mockResolvedValue(false);
 
       const checks = await runChecks({ config: baseConfig });
-      const gitCheck = checks.find((c) => c.name === "git");
+      const gitCheck = checks.find((c) => c.name === "git-repository");
       expect(gitCheck.ok).toBe(false);
       expect(gitCheck.fix).toContain("git init");
     });
