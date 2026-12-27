@@ -30,7 +30,8 @@ import { reviewId } from "./review-events.js";
 import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
-import { backupConfig, solomonBackups } from "./solomon-backups.js";
+import { backupConfig, pickedLast, solomonBackups } from "./solomon-backups.js";
+import { arbiterCandidates, arbiterConfig, arbiterRepeat, repeatMark } from "./solomon-family.js";
 import { loopContract, writeLoopReports } from "./loop-stop-reports.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -184,12 +185,36 @@ const describeSecurityIssue = (issue) =>
   `${issue.id || "?"} (${securityReason(issue)}): ${String(issue.description || "").slice(0, 160)}`;
 
 export async function pickThirdParty({ config, hostAgent, reviewerAgent, reviewers = [reviewerAgent], detectAgents = detectAvailableAgents }) {
-  const excluded = new Set([hostAgent, ...reviewers]);
-  const configured = config?.roles?.solomon?.provider;
   const agents = await detectAgents();
-  const candidates = agents.filter((a) => a.available && !excluded.has(a.name)).map((a) => a.name);
-  if (configured && candidates.includes(configured)) return configured;
-  return candidates[0] || soleAgent(config, agents);
+  // HU-6163: judged by the model family each agent runs: another family first, one repeating a family of the loop last.
+  const installed = agents.filter((a) => a.available).map((a) => a.name);
+  return arbiterCandidates(config, { hostAgent, reviewers, installed })[0] || soleAgent(config, agents);
+}
+
+/**
+ * HU-6163: how the picked arbiter runs: on its own default unless it is the declared Solomon. One repeating a family of the
+ * loop arbitrates last (pickedLast), said and marked. A sole agent is one of the loop's CLIs: singleAgentMark says so, as before.
+ */
+async function pickedRun(config, solomon, { hostAgent, reviewers, logger, backups, detectAgents }) {
+  const runConfig = arbiterConfig(config, solomon);
+  const repeat = arbiterRepeat(config, solomon, { hostAgent, reviewers });
+  if (!repeat.family) return { solomon, runConfig, sameAi: null, backups };
+  const picked = { provider: solomon, config: runConfig, sameAi: repeatMark(solomon, repeat) };
+  const chain = pickedLast(picked, backups, { config, declared: solomon === config?.roles?.solomon?.provider });
+  const installed = new Set((await detectAgents()).filter((a) => a.available).map((a) => a.name));
+  return firstInstalled(picked, chain, { config, logger, installed });
+}
+
+/** The chain's first installed link arbitrates, the rest stays for quota retries: an independent backup before `picked`, said. */
+function firstInstalled(picked, chain, { config, logger, installed }) {
+  for (let link = chain.next().value; link !== picked; link = chain.next().value) {
+    if (!installed.has(link.provider)) continue;
+    const pin = link.model ? ` (${link.model})` : "";
+    logger?.warn?.(`⚠ ${picked.sameAi}: the solomon backup ${link.provider}${pin}, independent of the loop, arbitrates first`);
+    return { solomon: link.provider, runConfig: backupConfig(config, link), sameAi: null, backups: chain };
+  }
+  logger?.warn?.(`⚠ no agent of another model family can arbitrate: ${picked.sameAi}; it arbitrates, and its ruling is marked as the same AI`);
+  return { solomon: picked.provider, runConfig: picked.config, sameAi: picked.sameAi, backups: chain };
 }
 
 /** HU-5945 (ADR 0090): in single-agent mode the only installed agent arbitrates too. */
@@ -225,7 +250,7 @@ async function pickArbiter({ config, hostAgent, reviewers, detectAgents, logger 
   // One iterator per arbitration: askSolomon goes on from where this one stops, so no backup is asked twice.
   const backups = solomonBackups(config, { hostAgent, reviewers, logger });
   const solomon = await pickThirdParty({ config, hostAgent, reviewers, detectAgents });
-  if (solomon) return { solomon, runConfig: config, sameAi: null, backups };
+  if (solomon) return pickedRun(config, solomon, { hostAgent, reviewers, logger, backups, detectAgents });
   const first = backups.next().value;
   const declared = config?.roles?.solomon?.provider;
   const agents = await detectAgents();
@@ -289,7 +314,8 @@ async function askSolomon({ solomon, runConfig: startConfig, sameAi: startMark =
     const backup = result?.ok || !outOfQuota(result) ? null : backups.next().value;
     if (!backup) break;
     logger?.warn?.(`⚠ solomon ${arbiter} hit its quota or rate limit → its configured backup ${backup.provider}${backup.model ? ` (${backup.model})` : ""} arbitrates in this command`);
-    [arbiter, runConfig, switched, sameAi] = [backup.provider, backupConfig(config, backup), true, backup.sameAi ?? null];
+    // HU-6163: the picked arbiter, back in the chain after the independent backups, keeps the config it was picked with.
+    [arbiter, runConfig, switched, sameAi] = [backup.provider, backup.config ?? backupConfig(config, backup), true, backup.sameAi ?? null];
   }
   if (!result?.ok) {
     if (result?.thrown && !switched) throw result.thrown;
