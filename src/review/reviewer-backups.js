@@ -7,10 +7,12 @@
  * before (candidates, menu).
  */
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
-import { modelUsed } from "../agents/dead-models.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { effectiveFamily, resolveRole } from "../config/role-resolver.js";
+import { runningFamily, twoFamilies } from "../config/same-ai.js";
 import { hasQuotaStatus, isQuotaExhausted } from "./reviewer-fallback.js";
+
+export { runningFamily }; // HU-6163: shared with the tester and kj init in same-ai.js; the review's readers keep this path
 
 /** A throw because every registered account is out of its limit reads as an out-of-quota answer; any other throw propagates. */
 export function quotaAnswerOf(err) {
@@ -32,12 +34,6 @@ export const withoutLegacyPin = (config) => ({ ...config, reviewer_options: { ..
 
 /** The config a backup reviews with: its own provider and model, never the declared reviewer's legacy pin. */
 const backupConfig = (config, provider, model) => withoutLegacyPin(withRoleModel(config, "reviewer", provider, model));
-
-// HU-6104: two families, both known and different: agy on Gemini and agy on Claude are two AIs on one CLI.
-const twoFamilies = (family, other) => Boolean(family && other && family !== other);
-
-/** HU-6104: the family of the model the agent runs: a pin of another family or retired is dropped, and its default runs. */
-export const runningFamily = (provider, model = null) => effectiveFamily(provider, modelUsed(provider, model));
 
 // HU-6104: who wrote the work as the panel coder, each with its family: every agent and model kj code ran the card's
 // coder on (`coders`, recorded as they ran), else the declared coder and the model it runs.
