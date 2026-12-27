@@ -186,8 +186,8 @@
       <span class="n">08</span>
       <h2>La pull request</h2>
       <div>
-        <p class="what"><code>kj pr --card HU-412</code> abre la pull request, escribe su texto, publica los veredictos y pasa los hilos de revisión abiertos al coder o al tester. Nunca mergea. El CI vuelve a comprobar que cada commit de la pull request tiene su veredicto, así que un hook saltado se detecta igual.</p>
-        <p class="cmd"><span class="ps">$</span> kj pr --card HU-412</p>
+        <p class="what"><code>kj pr --card HU-412</code> abre la pull request, escribe su texto y publica los veredictos. Con <code>--cycle</code>, que es como lo lanza la cadena tras el commit, además pasa cada hilo de revisión abierto al coder o al tester, y el que kj no puede resolver queda para una persona. Nunca mergea. El CI vuelve a comprobar que cada commit de la pull request tiene su veredicto, así que un hook saltado se detecta igual.</p>
+        <p class="cmd"><span class="ps">$</span> kj pr --card HU-412 --cycle</p>
         <a class="more" href="/docs/es/v4/gates/">Las guardas &rarr;</a>
       </div>
       <ul class="rules">

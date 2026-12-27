@@ -186,8 +186,8 @@
       <span class="n">08</span>
       <h2>The pull request</h2>
       <div>
-        <p class="what"><code>kj pr --card HU-412</code> opens the pull request, writes its text, publishes the verdicts and hands the open review threads to the coder or the tester. It never merges. The CI checks again that every commit of the pull request has its verdict, so a skipped hook is still caught.</p>
-        <p class="cmd"><span class="ps">$</span> kj pr --card HU-412</p>
+        <p class="what"><code>kj pr --card HU-412</code> opens the pull request, writes its text and publishes the verdicts. With <code>--cycle</code>, which is how the chain launches it after the commit, it also hands each open review thread to the coder or the tester, and one kj cannot settle is left to a person. It never merges. The CI checks again that every commit of the pull request has its verdict, so a skipped hook is still caught.</p>
+        <p class="cmd"><span class="ps">$</span> kj pr --card HU-412 --cycle</p>
         <a class="more" href="/docs/v4/gates/">The gates &rarr;</a>
       </div>
       <ul class="rules">
