@@ -190,7 +190,8 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     pruneLaneRecord(mainCheckout(projectDir), laneTops); // HU-4003: a removed lane holds nothing pending
     // -D after our own check: -d measures against HEAD/upstream, not origin/<base>. Never the base itself.
     const branchDeleted = Boolean(branch) && branch !== baseName && (ahead === 0 || Boolean(flags.force));
-    if (branchDeleted) await git(["branch", "-D", branch]);
+    // HU-6157: from the main checkout, since the lane removed may be the folder the command runs in.
+    if (branchDeleted) await git(["branch", "-D", branch], mainCheckout(projectDir));
     const note = !branch ? "detached HEAD, no branch"
       : branchDeleted ? (ahead === 0 ? `branch ${branch} deleted (merged into ${base})` : `branch ${branch} deleted with --force (${ahead ?? "unknown"} commit(s) not in ${base} were discarded)`)
         : ahead === null ? `branch ${branch} kept: base "${base}" not found, cannot tell if it is merged (git branch -D ${branch} to delete it)`
