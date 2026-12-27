@@ -33,10 +33,12 @@ import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cycleCode, DISPUTE_RULE, rulingNote } from "../hu/card-cycle-steps.js";
+import { assertLaneHooks } from "../hu/lane-hooks.js";
 import { forgetCardsClosedOnBoard, keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
 
 /** HU-5923 (ADR 0090): with --cycle (and --card) the step writes its hop and launches the next one by its outcome. */
 export async function codeCommand({ task, config, logger, flags = {}, deps = {} }) {
+  assertLaneHooks(config?.projectDir || process.cwd()); // HU-6214: no code is written in a lane its hooks do not guard
   if (!flags.cycle) return runCode({ task, config, logger, flags });
   if (!flags.card) throw new Error("kj code --cycle needs --card <id>: the cycle is the card's");
   return cycleCode({ config, flags, deps, run: () => runCode({ task, config, logger, flags }) });
