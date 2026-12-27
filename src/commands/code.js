@@ -136,7 +136,7 @@ async function runCode({ task, config, logger, flags }) {
       }));
       progress.finish(run.result?.ok && !run.violation ? "done" : "failed");
     } catch (err) { progress.finish("failed"); throw err; }
-    finally { if (card) keepCardQueriesOrWarn(projectDir, card.huId, logger); } // HU-6054: whatever the run's result
+    finally { if (card) keepCardQueriesOrWarn(projectDir, card.huId, logger, config); } // HU-6054: whatever the run's result
     const { result, violation } = run;
     const ranBy = result?.provider || coderRole.provider; // no result: the coder threw, and the violation tells its error
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who wrote, a backup with its own model

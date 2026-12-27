@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedRagLedger } from "./_seed-rag-ledger.js";
 import { ragQueryCommand } from "../../src/commands/rag.js";
-import { forgetCliQueriesBefore, forgetCliQueriesOffBranch, noteCliRagQuery, readRagState } from "../../src/review/rag-cli-ledger.js";
+import { cliQueriesOn, cliQueryPlace, forgetCliQueriesBefore, forgetCliQueriesOffBranch, mainCheckoutBranch, noteCliRagQuery, readRagState } from "../../src/review/rag-cli-ledger.js";
 import { readRagLedger } from "../../src/review/rag-ledger.js";
 import { checkRagRequirement } from "../../src/review/rag-requirement.js";
 import { keepCardQueries, readCardQueries, startCardQueries } from "../../src/review/rag-card-ledger.js";
@@ -386,7 +386,7 @@ describe("noteCliRagQuery and readRagState", () => {
     });
   });
 
-  it("does nothing under CLAUDECODE, in the main tree, or without a harness folder", () => {
+  it("does nothing under CLAUDECODE, on the base branch of the main tree or without a harness folder", () => {
     noteCliRagQuery({ projectDir: lane, text: "MARKER_CLAUDE", hits: [{ source: "src/a.js" }], env: { CLAUDECODE: "1" }, now: 100 });
     expect(readRagState(lane).sessions["kj-cli"]).toBeUndefined();
 
@@ -492,5 +492,27 @@ describe("noteCliRagQuery and readRagState", () => {
 
     fs.rmSync(path.join(lane, ".karajan"), { recursive: true });
     expect(() => forgetCliQueriesOffBranch(lane, 2000, "feat/a")).not.toThrow();
+  });
+
+  it("locates queries with mainCheckoutBranch and cliQueryPlace and filters branch queries with cliQueriesOn", () => {
+    seedRagLedger(main);
+    git(main, "branch", "-M", "main");
+    expect(mainCheckoutBranch(main)).toBeNull();
+    expect(cliQueryPlace(main)).toBeNull();
+    expect(cliQueryPlace(lane)).toEqual({ branch: null });
+
+    git(main, "checkout", "-q", "--detach");
+    expect(mainCheckoutBranch(main)).toBeNull();
+    expect(cliQueryPlace(main)).toBeNull();
+
+    git(main, "checkout", "-q", "-b", "feat/hu-6215");
+    expect(mainCheckoutBranch(main)).toBe("feat/hu-6215");
+    expect(mainCheckoutBranch(main, { base_branch: "feat/hu-6215" })).toBeNull();
+    expect(cliQueryPlace(main)).toEqual({ branch: "feat/hu-6215" });
+    expect(cliQueryPlace(main, { base_branch: "feat/hu-6215" })).toBeNull();
+    noteCliRagQuery({ projectDir: main, text: "MARKER_BRANCH_Q", hits: [{ source: "src/a.js" }], now: 3000 });
+    expect(cliQueriesOn(main, "feat/hu-6215")).toEqual([{ ts: 3000, text: "MARKER_BRANCH_Q", hits: ["src/a.js"], branch: "feat/hu-6215" }]);
+    expect(cliQueriesOn(main, "feat/other")).toEqual([]);
+    expect(cliQueriesOn(main, null)).toEqual([]);
   });
 });

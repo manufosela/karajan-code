@@ -1061,8 +1061,8 @@ function sonarRequirementGate({ config, liveFiles, std, record, generated, layou
  */
 async function ragGate({ config, projectDir, range, liveFiles, std, generated, cardId }) {
   // HU-6054: the branch's card is the lane's active one and keeps what was asked since: its earlier rounds count, never another card's.
-  if (cardId) { startCardQueriesOrWarn(projectDir, cardId, CONSOLE_SAY); keepCardQueriesOrWarn(projectDir, cardId, CONSOLE_SAY); }
-  const ledger = readRagLedger(projectDir, { cardId });
+  if (cardId) { startCardQueriesOrWarn(projectDir, cardId, CONSOLE_SAY); keepCardQueriesOrWarn(projectDir, cardId, CONSOLE_SAY, config); }
+  const ledger = readRagLedger(projectDir, { cardId, config });
   const newFiles = (await rawDiff(range, ["--name-only", "--diff-filter=A"])).split("\n").map((f) => f.trim()).filter(Boolean);
   const req = checkRagRequirement({ config, stagedFiles: liveFiles, newFiles, ledger, standingExceptions: std.standing, generated });
   if (!req.ok) {
