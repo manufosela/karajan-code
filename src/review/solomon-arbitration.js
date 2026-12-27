@@ -165,7 +165,8 @@ function parseRuling(result, solomon) {
 // KJC-BUG-0526 (#3632): rce only as a whole word (not source/force), plus the phrase spelled out.
 // HU-6171: auth, but not the words for an author (author, authors, authored,
 // authoring, coauthor, authorOf); authority, authorize and the rest still match.
-const SECURITY_PATTERN = /injection|xss|csrf|secret|credential|password|token leak|auth(?!or(?:s|ed|ing|of)?\b)(entication|orization)?|crypt|session|sanitiz|traversal|\brce\b|remote code execution/i;
+// HU-6182: nor authoritative / authoritatively (non-authoritative too).
+const SECURITY_PATTERN = /injection|xss|csrf|secret|credential|password|token leak|auth(?!or(?:s|ed|ing|of)?\b|oritative(?:ly)?\b)(entication|orization)?|crypt|session|sanitiz|traversal|\brce\b|remote code execution/i;
 
 // The category decides when the finding carries one (part of the reviewer's
 // JSON schema since AB-E): "security" is security, any other non-empty
