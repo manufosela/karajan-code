@@ -3,3 +3,6 @@
 # once next no longer pins a vulnerable postcss.
 overrides:
   "next>postcss": "^8.5.23"
+  # Only the 10 line: eslint 9 also needs minimatch 3, whose default export
+  # minimatch 11 does not have.
+  "minimatch@10": "^11.0.8"
