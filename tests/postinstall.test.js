@@ -400,4 +400,12 @@ describe("postinstall", () => {
     await runScript({ HOME: fakeHome, npm_config_global: null, KJ_REGISTER_MCP: "1" });
     expect(JSON.parse(await fs.readFile(claudeJson, "utf8")).mcpServers["karajan-mcp"]).toBeDefined();
   });
+
+  it("KJ_REGISTER_MCP=0 suppresses registration even during a global install", async () => {
+    await fs.writeFile(claudeJson, "{}", "utf8");
+    const result = await runScript({ HOME: fakeHome, npm_config_global: "true", KJ_REGISTER_MCP: "0" });
+    expect(result.code).toBe(0);
+    expect(JSON.parse(await fs.readFile(claudeJson, "utf8"))).toEqual({});
+    await expect(fs.access(codexConfig)).rejects.toThrow();
+  });
 });

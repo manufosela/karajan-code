@@ -42,4 +42,36 @@ describe("install-binary.ps1 npm-first parity — KJC-TSK-0667", () => {
     expect(script).toMatch(/kj doctor/);
     expect(script).toMatch(/kj install-tools/);
   });
+
+  // HU-6166: staged npm install must suppress only MCP registration (via
+  // KJ_REGISTER_MCP=0), preserving dependency lifecycle scripts (e.g. node-pty),
+  // and register from $nodeHome after swapping $staging -> $nodeHome.
+  it("suppresses only MCP registration during staged npm install and registers postinstall after swapping to nodeHome", () => {
+    const stagingIdx = script.search(/\$staging\s*=/);
+    const npmIdx = script.indexOf("npm.cmd");
+    const swapIdx = script.search(/Move-Item\s+-Path\s+\$staging\s+-Destination\s+\$nodeHome/);
+    const registerIdx = script.indexOf("postinstall.js");
+
+    expect(stagingIdx).toBeGreaterThan(-1);
+    expect(npmIdx).toBeGreaterThan(stagingIdx);
+    expect(swapIdx).toBeGreaterThan(npmIdx);
+    expect(registerIdx).toBeGreaterThan(swapIdx);
+
+    const stagedCode = script
+      .slice(stagingIdx, swapIdx)
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+    const postSwapCode = script
+      .slice(swapIdx)
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+
+    expect(stagedCode).not.toMatch(/--ignore-scripts|npm_config_ignore_scripts|npm_config_global\s*=\s*["']false["']/i);
+    expect(stagedCode).toMatch(/KJ_REGISTER_MCP\s*=\s*["']?0["']?|SetEnvironmentVariable\(\s*["']KJ_REGISTER_MCP["']\s*,\s*["']0["']/);
+    expect(postSwapCode).toMatch(/KJ_REGISTER_MCP\s*=\s*["']?1["']?|SetEnvironmentVariable\(\s*["']KJ_REGISTER_MCP["']\s*,\s*["']1["']/);
+    expect(postSwapCode).toMatch(/\$nodeHome.*postinstall\.js/);
+    expect(postSwapCode).not.toMatch(/\$staging.*postinstall\.js/);
+  });
 });
