@@ -6,10 +6,9 @@
  * arbitrate, last, said and marked. A multi-model CLI's default proves no family here, so a panel that declares no
  * model is judged as before, by CLI name.
  */
-import { modelUsed } from "../agents/dead-models.js";
 import { withRoleModel } from "../brain/role-fallback-chain.js";
-import { agentFamily, modelFamily, resolveRole } from "../config/role-resolver.js";
-import { runningFamily } from "./reviewer-backups.js";
+import { resolveRole } from "../config/role-resolver.js";
+import { provenFamily, runningFamily, sameCli } from "../config/same-ai.js";
 
 const HOST = "the brain (host)";
 const REVIEWER = "a reviewer of the loop";
@@ -29,17 +28,8 @@ export const loopAgents = (config, { hostAgent, reviewers }) => [
   ...reviewers.map((provider) => ({ provider, model: loopModel(config, provider), as: REVIEWER })),
 ];
 
-/** The family a single-family CLI or a declared model it can run proves; a multi-model CLI's default proves none. */
-function provenFamily(provider, model) {
-  const runs = modelUsed(provider, model);
-  return agentFamily(provider) ?? (runs ? modelFamily(runs) : null);
-}
-
-const twoFamilies = (family, other) => Boolean(family && other && family !== other);
-
-/** True when `provider` on `model` is the loop agent's CLI and not proven another AI by two known, different families. */
-const sameCli = (provider, model, agent) => provider === agent.provider
-  && (agent.as === HOST || !twoFamilies(runningFamily(provider, model), runningFamily(agent.provider, agent.model)));
+/** True when `provider` on `model` is the loop agent's CLI (sameCli); the host's, by its CLI alone. */
+const loopCli = (provider, model, agent) => (agent.as === HOST ? provider === agent.provider : sameCli(provider, model, agent));
 
 const joined = (agents) => [...new Set(agents.map((a) => a.as))].join(" and ");
 
@@ -48,7 +38,7 @@ const joined = (agents) => [...new Set(agents.map((a) => a.as))].join(" and ");
  * before HU-6163), `{family}` (another CLI of its family), or `{}`.
  */
 export function repeatOf(provider, model, loop) {
-  const barred = loop.find((agent) => sameCli(provider, model, agent));
+  const barred = loop.find((agent) => loopCli(provider, model, agent));
   if (barred) return { barred: barred.as };
   const family = provenFamily(provider, model);
   const same = family ? loop.filter((agent) => provenFamily(agent.provider, agent.model) === family) : [];
