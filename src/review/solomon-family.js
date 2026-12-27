@@ -66,8 +66,11 @@ export const reviewSides = (config, records) => [...new Map(records
   .map((record) => roleSide(config, "reviewer", record.reviewer, recordedModel(record)))
   .map((side) => [JSON.stringify(side), side])).values()];
 
-/** HU-6163 (codex on #6178): the coder that disputes a test, as roleSide reads it: a backup on a model kj cannot tell, by its CLI. */
-export const coderSide = (config, provider) => roleSide(config, "coder", provider, undefined);
+/**
+ * HU-6163 (codex on #6178): the coder that disputes a test, on the model its dispute says it ran (a fallback on the coder's
+ * CLI is not the coder's model); a dispute kept before kj kept it, as roleSide reads it: a backup on a model kj cannot tell, by its CLI.
+ */
+export const coderSide = (config, provider, model) => roleSide(config, "coder", provider, recordedModel({ model }));
 
 /** True when `provider` on `model` is the loop agent's CLI (sameCli); the host's, or one kj cannot tell the model of, by its CLI alone. */
 const loopCli = (provider, model, agent) => (agent.as === HOST || agent.byCli ? provider === agent.provider : sameCli(provider, model, agent));

@@ -464,7 +464,7 @@ const TEST_RULING_FORMAT = [
  */
 export async function arbitrateTestDispute({ config, logger, projectDir, card, dispute, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
   const coder = dispute.by ?? config?.roles?.coder?.provider ?? "unknown";
-  const sides = [coderSide(config, coder)]; // HU-6163 (codex on #6178): on the coder's model, never the reviewer's on its CLI; a backup's, by its CLI
+  const sides = [coderSide(config, coder, dispute.model)]; // HU-6163 (codex on #6178): on the model the coder ran, never the reviewer's on its CLI
   const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers: sides, detectAgents, logger });
   const criteria = await cardCriteria(projectDir, card);
   const prompt = [
