@@ -109,7 +109,7 @@ export const ghRun = (cwd, env = {}) => async (args) => (await promisify(execFil
 const errorOf = (error) => String(error.stderr?.trim() ? error.stderr : error.message).trim().split("\n")[0];
 
 /**
- * The PR of the current branch from `gh pr view`, the one whose head is that branch (HU-6159, branch-pr.js). Only gh's "no pull requests found" is no PR: any other failure
+ * The PR of the current branch from `gh pr view`, the one opened from that branch (HU-6159, branch-pr.js). Only gh's "no pull requests found" is no PR: any other failure
  * (network, auth, an answer that does not parse) leaves the PR UNKNOWN, pr null with a warning that names the error.
  */
 export async function readPrState(projectDir, run = ghRun(projectDir)) {

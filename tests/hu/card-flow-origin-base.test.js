@@ -85,4 +85,26 @@ describe("the card counts against origin/<base>", () => {
     writeContract([{ path: "tests/a.test.js", sha256: shaA }], ["a.txt"]);
     expect(await state()).toBe("red_checked");
   });
+
+  it("ignores a merged tester contract whose on-disk CRLF bytes differ from git's LF blob under .gitattributes eol=crlf", async () => {
+    const other = path.join(root, "other");
+    const testCrlf = "it('MARKER_CRLF', () => {});\r\n";
+    const shaCrlf = createHash("sha256").update(testCrlf).digest("hex");
+    fs.mkdirSync(path.join(other, "tests"), { recursive: true });
+    fs.writeFileSync(path.join(other, ".gitattributes"), "*.test.js text eol=crlf\n");
+    fs.writeFileSync(path.join(other, "tests/crlf.test.js"), testCrlf);
+    gitIn(other, "add", ".gitattributes", "tests/crlf.test.js");
+    gitIn(other, "commit", "-qm", "feat: merged crlf test");
+    gitIn(other, "push", "-q", "origin", "main");
+    git("fetch", "-q"); git("checkout", "-qb", "feat/HU-9-crlf", "origin/main");
+
+    expect(fs.readFileSync(path.join(clone, "tests/crlf.test.js"), "utf8")).toBe(testCrlf);
+    fs.mkdirSync(path.join(clone, ".karajan/harness/test-contract"), { recursive: true });
+    fs.writeFileSync(path.join(clone, ".karajan/harness/test-contract/HU-9.json"), JSON.stringify({
+      card: "HU-9", files: [{ path: "tests/crlf.test.js", sha256: shaCrlf }], retired: [], red: "verified",
+    }));
+
+    expect(await state()).toBe("new");
+    expect(await assertStep({ projectDir: clone, cardId: "HU-9", step: "test", base: "main" })).toMatchObject({ legal: true, state: "new" });
+  });
 });

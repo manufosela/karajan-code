@@ -28,8 +28,25 @@ describe("branchPullRequest", () => {
       return args[2] === "feat/p2" ? { number: 2, headRefName: "feat/p2" } : { number: 1, headRefName: "feat/p1" };
     };
     expect(await branchPullRequest({ projectDir: dir, fields: ["number"], ask })).toEqual({ number: 2, headRefName: "feat/p2" });
-    expect(calls).toEqual([["pr", "view", "--json", "number,headRefName"], ["pr", "view", "feat/p2", "--json", "number,headRefName"]]);
+    expect(calls.map((c) => c.slice(0, -1))).toEqual([["pr", "view", "--json"], ["pr", "view", "feat/p2", "--json"]]);
+    expect(new Set(calls[0][3].split(","))).toEqual(new Set(["number", "headRefName", "state"]));
+    expect(new Set(calls[1][4].split(","))).toEqual(new Set(["number", "headRefName", "state"]));
     expect(await branchPullRequest({ projectDir: dir, fields: ["number"], ask: async () => null })).toBeNull();
+  });
+
+  it("finds an open tracked PR of a renamed branch only when no local branch has its head name, and never a merged or closed one", async () => {
+    const dir = makeRepo("feat/p2");
+    const askPr = (tracked, named = null) => async (args) => (args[2] === "feat/p2" ? named : tracked);
+
+    const openP1 = { number: 1, state: "OPEN", headRefName: "feat/p1" };
+    expect(await branchPullRequest({ projectDir: dir, fields: ["number"], ask: askPr(openP1) })).toEqual(openP1);
+    const openP2 = { number: 2, state: "OPEN", headRefName: "feat/p2" };
+    expect(await branchPullRequest({ projectDir: dir, fields: ["number"], ask: askPr(openP1, openP2) })).toEqual(openP2);
+    expect(await branchPullRequest({ projectDir: dir, fields: ["number"], ask: askPr({ number: 1, state: "MERGED", headRefName: "feat/p1" }) })).toBeNull();
+    expect(await branchPullRequest({ projectDir: dir, fields: ["number"], ask: askPr({ number: 1, state: "CLOSED", headRefName: "feat/p1" }) })).toBeNull();
+
+    execFileSync("git", ["-C", dir, "branch", "feat/p1"], { env: isolatedGitEnv(), stdio: "ignore" });
+    expect(await branchPullRequest({ projectDir: dir, fields: ["number"], ask: askPr(openP1) })).toBeNull();
   });
 
   it("rethrows non-no-PR errors from either question and asks only once on detached HEAD", async () => {

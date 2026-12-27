@@ -160,7 +160,7 @@ async function createPr({ projectDir, base, branch, text, draft, run }) {
 /** The open pull request, read before the branch moves: kj brings it up to date on its own base and refuses a --base naming another. */
 async function openPr(gh, projectDir, asked) {
   const pr = await branchPullRequest({ projectDir, fields: ["number", "url", "baseRefName", "author"], ask: askResult(gh, projectDir) });
-  if (!pr) fail("gh found no pull request whose head is the current branch");
+  if (!pr) fail("gh found no pull request opened from the current branch");
   if (typeof pr.baseRefName !== "string" || !pr.baseRefName) fail(`gh named no base branch for the open pull request #${pr.number}`);
   if (asked && asked !== pr.baseRefName) fail(`the open pull request #${pr.number} targets ${pr.baseRefName}, not --base ${asked}: kj never retargets a pull request, and the branch is as it was; leave --base out to bring it up to date on ${pr.baseRefName}`);
   return pr;

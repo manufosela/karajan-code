@@ -8,6 +8,18 @@ export const contractFile = (projectDir, cardId) => join(projectDir, ".karajan",
 /** A contract path kj can trust: a non-empty relative path that stays inside the project. */
 export const insideProject = (path) => typeof path === "string" && path !== "" && !isAbsolute(path) && !normalize(path).startsWith("..");
 
+/**
+ * The bytes of `path` at `rev` as git would check them out (`cat-file --filters`: eol and smudge filters applied, as the
+ * contract hashes the file on disk), null when git cannot give them (never decoded as text).
+ */
+export const bytesAt = (projectDir, rev, path) => {
+  try {
+    return execFileSync("git", ["-C", projectDir, "cat-file", "--filters", `${rev}:${path}`], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+  } catch {
+    return null;
+  }
+};
+
 const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
 const TEST_DIRS = new Set(["test", "tests", "Tests", "spec"]);
 // Directories that only ever hold tests, wherever they are: Jest's __tests__, Android's androidTest*, a .NET *.Tests project.

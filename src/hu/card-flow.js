@@ -2,7 +2,7 @@
 // already records (the tester's contract, the verdict store, the review events and git), never stored apart.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { contractDrift, readContract, testFiles } from "../test/contract.js";
+import { bytesAt, contractDrift, readContract, testFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { diffHash, isSolomonApproval, loadVerdict } from "../review/verdict-store.js";
 import { SOLOMON_AFTER_REJECTIONS, branchOf, currentLoop } from "../review/correction-rounds.js";
@@ -170,8 +170,12 @@ function objectAt(projectDir, ref, path) {
   return out.endsWith(" missing") ? null : out;
 }
 
-const blobSha = (projectDir, ref, path) =>
-  createHash("sha256").update(execFileSync("git", ["cat-file", "blob", `${ref}:${path}`], { cwd: projectDir, stdio: ["ignore", "pipe", "pipe"] })).digest("hex");
+// The sha256 of ref:path as a checkout writes it (eol and smudge filters applied): the contract hashes the file on disk.
+const checkoutSha = (projectDir, ref, path) => {
+  const bytes = bytesAt(projectDir, ref, path);
+  if (!bytes) throw new Error(`git cannot give ${ref}:${path} as a checkout writes it`);
+  return createHash("sha256").update(bytes).digest("hex");
+};
 
 /**
  * HU-6159: whether the base (countingRef) already holds the tester's contract, as a merged PR left it: every file at its
@@ -182,7 +186,7 @@ function heldByBase(projectDir, ref, contract) {
   const paths = [...contract.files.map((f) => String(f.path)), ...(contract.retired ?? []).map(String)];
   if (!ref?.startsWith("origin/") || !contract.files.length || paths.some((p) => /[\r\n]/.test(p))) return false;
   try {
-    const held = (f) => objectAt(projectDir, ref, f.path) === "blob" && blobSha(projectDir, ref, f.path) === f.sha256;
+    const held = (f) => objectAt(projectDir, ref, f.path) === "blob" && checkoutSha(projectDir, ref, f.path) === f.sha256;
     return contract.files.every(held) && (contract.retired ?? []).every((p) => objectAt(projectDir, ref, p) === null);
   } catch (err) {
     throw new Error(`cannot read ${ref} to tell whether it holds the tester's contract: ${err.message}`, { cause: err });

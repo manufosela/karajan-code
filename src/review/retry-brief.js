@@ -19,7 +19,7 @@ function threadBlock(t) {
   return `- thread ${t.id}: ${where} (${t.author ?? "someone"}, ${t.url ?? "no link"})\n${indent(t.body ?? "")}`;
 }
 
-/** The PR of the current branch (HU-6159: the one whose head it is), or null when it has none; a failed read throws. */
+/** The PR of the current branch (HU-6159: the one opened from it, branch-pr.js), or null when it has none; a failed read throws. */
 const branchPr = (projectDir, run) => branchPullRequest({ projectDir, fields: ["number", "author"], ask: askResult(run, projectDir) });
 
 /** HU-5937: the ids of the review threads the card's last hand-overs gave to `side` (kj pr --cycle's events). */
