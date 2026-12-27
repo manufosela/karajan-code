@@ -122,4 +122,19 @@ describe("runTournament fan-out", () => {
       runTournament({ task: "t", coders: ["claude"], config: { projectDir }, logger: {}, deps: baseDeps([]) }),
     ).rejects.toThrow(/2|dos/);
   });
+
+  it("passes rag.embedder.dim to bootstrapFn per lane, defaulting to 768", async () => {
+    const logger = { info: () => {}, warn: () => {} };
+    for (const [rag, expectedDim] of [[{ embedder: { dim: 384 } }, 384], [undefined, 768]]) {
+      const dims = [];
+      await runTournament({
+        task: "t",
+        coders: ["claude", "codex"],
+        config: { projectDir, ...(rag ? { rag } : {}) },
+        logger,
+        deps: baseDeps([], { bootstrapFn: async (opts) => { dims.push(opts.dim); return { ok: true }; } }),
+      });
+      expect(dims).toEqual([expectedDim, expectedDim]);
+    }
+  });
 });
