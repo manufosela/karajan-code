@@ -38,17 +38,44 @@
     <p class="kicker">How it works</p>
     <h1>The life of one card, <em>from idea to merge.</em></h1>
     <p class="lede">Your agent keeps doing the work. Karajan stands at every door it has to go through, and each door says plainly what it does: some are gates that refuse, some are advice that only warns.</p>
-    <p class="lede">The steps below can run themselves: <code>kj test --card HU-412 --cycle</code> launches each step from the outcome of the one before, and <code>kj hu events --card HU-412 --follow</code> shows the cycle live. From 11 January 2027 a governed repo needs kj to commit and a kj review to merge.</p>
+    <p class="lede">From the tests to the open pull request, kj launches each step by the outcome of the one before: <code>kj test --card HU-412 --cycle</code> starts the chain, and <code>kj hu events --card HU-412 --follow</code> shows it live.</p>
+    <p class="lede">The card, the notebook, the human acts and the release stay out of that chain: each one is started with its own command.</p>
     <p class="legend"><span><b class="tag gate">Gate</b> refuses until it holds</span><span><b class="tag hint">Advice</b> warns, you decide</span><span><b class="tag soon">Coming</b> being built</span></p>
   </header>
 
   <ol class="life">
+    <li class="step" id="next">
+      <span class="n"></span>
+      <h2>The path of a card</h2>
+      <div>
+        <p class="what">kj works out each card's state from what it already records: the tester's tests, the verdicts, git and the pull request. <code>kj next --card HU-412</code> prints that state and the next command; it refuses nothing and starts no agent.</p>
+        <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
+        <figure class="states">
+          <figcaption class="visually-hidden">The states of one card</figcaption>
+          <ol class="states-row">
+            <li><a href="#card">new</a></li><li><a href="#test">tests written</a></li><li><a href="#test">red checked</a></li><li><a href="#code">code written</a></li>
+            <li><a href="#review">approved</a></li><li><a href="#commit">committed</a></li><li><a href="#pr">pull request open</a></li><li>merged</li>
+          </ol>
+          <p class="states-from">From code written:</p>
+          <ol class="states-row states-detour">
+            <li><a href="#review">rejected 1</a></li><li><a href="#review">rejected 2</a></li><li><a href="#review">rejected 3</a></li><li><a href="#solomon">settled by Solomon</a></li><li><a href="#commit">committed</a></li>
+          </ol>
+        </figure>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Gate</b><span>A step out of order is refused before any agent starts, naming the step that comes next: kj test, kj code, kj commit and kj pr check it first.</span></li>
+        <li><b class="tag gate">Gate</b><span>After the third rejection, the only step left is Solomon.</span></li>
+        <li><b class="tag gate">Gate</b><span>A diff that Solomon settled is not reviewed again: the ruling stands and the next step is the commit.</span></li>
+        <li><b class="tag soon">Coming</b><span>A step the path does not cover opens only with an exception the user signs in their own terminal, for that step once, with its reason in the log.</span></li>
+      </ul>
+    </li>
+
     <li class="step" id="card">
       <span class="n">01</span>
       <h2>The card comes first</h2>
       <div>
         <p class="what">Every piece of work is a card on the board, with its acceptance criteria and a tier: trivial, standard or deep. Starting it opens a lane of its own, a separate worktree, so two tasks never share a tree. The board is local, GitHub or Linear: with Linear each card is an issue of your team, and each person signs in once with <code>kj login linear</code>.</p>
-        <p class="what">You do not write the card yourself: <code>kj hu add --from</code> a file has a role write it, with its title, story and criteria, the tier and an estimate up to 13. Above 13 it proposes a split.</p>
+        <p class="what">You do not write the card yourself: with <code>kj hu add --from request.md</code> a role writes the card from your request, with its title, story and criteria, the tier and an estimate up to 13. Above 13 it proposes a split.</p>
         <p class="cmd"><span class="ps">$</span> kj hu add --from refuse-expired-tokens.md
 <span class="ps">$</span> kj hu start HU-412</p>
         <a class="more" href="/docs/pieces/board/">The board &rarr;</a>
@@ -80,15 +107,15 @@
       <span class="n">03</span>
       <h2>A test that fails, written by someone else</h2>
       <div>
-        <p class="what">A tester, never the coder, turns the acceptance criteria into failing tests. Karajan seals those files with their hash: the contract the code will have to meet.</p>
+        <p class="what">A tester, never the coder, turns the acceptance criteria into failing tests. kj runs them with the project's own runner, which can be vitest, jest, mocha, node:test, pytest, PHPUnit, Maven, Gradle, Dart, Flutter, Swift, Go, rspec or .NET, and checks that they fail. It seals those files with their hash: the contract the code will have to meet.</p>
         <p class="cmd"><span class="ps">$</span> kj test --card HU-412</p>
         <a class="more" href="/docs/pieces/quality/">Quality &rarr;</a>
       </div>
       <ul class="rules">
+        <li><b class="tag gate">Gate</b><span><code>kj code --card</code> refuses a card until the tester has written its tests and kj has seen them fail.</span></li>
         <li><b class="tag gate">Gate</b><span>If the coder edits the sealed tests, the run fails.</span></li>
         <li><b class="tag gate">Gate</b><span>The review runs the tests the diff touches: a red one rejects it.</span></li>
         <li><b class="tag hint">Advice</b><span>Code that changes no test only warns, unless the project sets it to block.</span></li>
-        <li><b class="tag hint">Advice</b><span>Writing the tests first is advised: Karajan checks the red with the project's own runner: vitest, jest, mocha, node:test, pytest, PHPUnit, Maven, Gradle, Dart, Flutter, Swift, Go, rspec or .NET.</span></li>
       </ul>
     </li>
 
@@ -151,7 +178,7 @@
         <li><b class="tag gate">Gate</b><span>No commit on the base branch. No AI attribution.</span></li>
         <li><b class="tag gate">Gate</b><span>Conventional header of 100 characters at most.</span></li>
         <li><b class="tag gate">Gate</b><span>Security findings are never overridable, by anyone.</span></li>
-        <li><b class="tag hint">Advice</b><span>About 150 lines of code per commit, 200 at most, and 400 of tests. The pull request has no ceiling of its own. A project can make them hard.</span></li>
+        <li><b class="tag hint">Advice</b><span>About 150 lines of code per commit, 200 at most, and 400 of tests. A project can make them hard.</span></li>
       </ul>
     </li>
 
@@ -223,42 +250,16 @@
       </ul>
     </li>
 
-    <li class="step" id="next">
-      <span class="n">13</span>
-      <h2>Next: <em>each card, one path.</em></h2>
-      <div>
-        <p class="what">Each card is a state machine (ADR 0087). kj works out its state from what it already records, the tester's tests, the verdicts, git and the pull request: new, tests written, red checked, code written, rejected up to three times, settled by Solomon, approved, committed, pull request open, merged. kj takes only the step that is legal from that state.</p>
-        <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
-        <figure class="states">
-          <figcaption class="visually-hidden">The states of one card</figcaption>
-          <ol class="states-row">
-            <li>new</li><li>tests written</li><li>red checked</li><li>code written</li>
-            <li>approved</li><li>committed</li><li>pull request open</li><li>merged</li>
-          </ol>
-          <p class="states-from">From code written:</p>
-          <ol class="states-row states-detour">
-            <li>rejected 1</li><li>rejected 2</li><li>rejected 3</li><li>settled by Solomon</li><li>committed</li>
-          </ol>
-        </figure>
-      </div>
-      <ul class="rules">
-        <li><b class="tag gate">Gate</b><span><code>kj next --card HU-412</code> prints the card's state and the next command, and starts no agent.</span></li>
-        <li><b class="tag gate">Gate</b><span>A step out of order is refused before any agent starts, naming the step that comes next.</span></li>
-        <li><b class="tag gate">Gate</b><span>A diff that Solomon settled is not reviewed again: the ruling stands and the next step is the commit.</span></li>
-        <li><b class="tag soon">Coming</b><span>A step the table does not cover opens only with an exception the user signs in their own terminal, for that step once, with its reason in the log.</span></li>
-      </ul>
-    </li>
-
     <li class="step next" id="coming">
       <span class="n">+</span>
-      <h2>Coming: <em>what ADR 0090 still has open.</em></h2>
+      <h2>Coming: <em>what is being built.</em></h2>
       <div>
-        <p class="what">Three pieces are still being built.</p>
+        <p class="what">kj does not do these three yet.</p>
       </div>
       <ul class="rules">
         <li><b class="tag soon">Coming</b><span>kj merges the pull request and closes the card.</span></li>
         <li><b class="tag soon">Coming</b><span>The notebook becomes mandatory for standard and deep cards.</span></li>
-        <li><b class="tag soon">Coming</b><span>The signed exception: a step the table does not cover opens with an exception the user signs.</span></li>
+        <li><b class="tag soon">Coming</b><span>The signed exception: a step the card's path does not cover opens with an exception the user signs.</span></li>
       </ul>
     </li>
   </ol>
