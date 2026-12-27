@@ -7,7 +7,7 @@
 // puede ignorarlo (fallback a long standby capped) hasta que llegue 0414.
 
 import { classifyAgentError, ERROR_CLASS } from "./agent-error-classifier.js";
-import { recordDeadModel } from "../agents/dead-models.js";
+import { modelUsed, recordDeadModel } from "../agents/dead-models.js";
 import { persistStandby, markStandbyDone } from "./standby-store.js";
 
 const ONE_MIN = 60 * 1000;
@@ -122,12 +122,15 @@ export async function withBrainRecovery({
   const tried = [];
 
   while (true) {
+    // HU-6163 (codex on #6178): what this attempt passes on as it starts, read as BaseAgent.getRoleModel reads it: a pin
+    // retired or of another family is dropped and its default runs, on the declared agent and on each backup alike.
+    const passedOn = modelUsed(effectiveProvider, modelOf(effectiveAgent));
     const result = await effectiveAgent.runTask(taskArgs);
     // KJC-TSK-0873: quien HA CORRIDO viaja con el resultado. Tras una caída al
     // fallback, el llamante creía que había escrito el provider declarado, y
     // con eso el recuento del panel contaba trabajo ajeno como propio.
-    // HU-5923: and its model with it: the one asked of it, else the one it reports, else null.
-    if (result?.ok) return { ...result, provider: effectiveProvider, ranModel: modelOf(effectiveAgent) ?? result.model ?? null };
+    // HU-5923: and its model with it: the one it passed on, else the one it reports, else null.
+    if (result?.ok) return { ...result, provider: effectiveProvider, ranModel: passedOn ?? result.model ?? null };
 
     const cls = classifyAgentError({
       provider: effectiveProvider,

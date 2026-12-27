@@ -4,17 +4,21 @@
  * said, and marks the verdict as the same AI. One agent for every role is accepted with a warning.
  */
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
+import { repeatedAi } from "../config/same-ai.js";
 import { pickThirdParty } from "../review/solomon-arbitration.js";
 import { getDefaultModelTiers } from "../utils/model-selector.js";
 
 export const DEFAULT_MAX_WAIT_HOURS = 12;
 
-/** The AIs that make a backup the same AI as another of its step, by name: the first reason wins. */
-function biasMap(pairs) {
-  const bias = new Map();
-  for (const [name, reason] of pairs) if (name && !bias.has(name)) bias.set(name, reason);
-  return bias;
-}
+/**
+ * The installed agents a backup would repeat another AI of its step with, each with why (the first agent it repeats).
+ * HU-6163: by its CLI or the model family it runs, as in the review; a backup runs its own default (setBackup saves
+ * no model), so the host, whose model kj never sees, is told by its CLI.
+ */
+const biasMap = (available, agents) => new Map(available.flatMap(({ name }) => {
+  const reason = repeatedAi(name, null, agents);
+  return reason ? [[name, reason]] : [];
+}));
 
 /** A tester the config refuses is an installed agent that is not the coder: Solomon's, else one that is not the reviewer, else any. */
 function independentTester({ available, coder, reviewer, solomon }) {
@@ -31,16 +35,18 @@ function independentTester({ available, coder, reviewer, solomon }) {
  * backup would be the same AI as another of its step. A role no independent agent runs falls back to the reviewer.
  */
 export async function panelRoles(config, available, host) {
-  const [coder, reviewer] = [resolveRole(config, "coder").provider, resolveRole(config, "reviewer").provider];
+  const [coderRole, reviewerRole] = [resolveRole(config, "coder"), resolveRole(config, "reviewer")];
+  const [coder, reviewer] = [coderRole.provider, reviewerRole.provider];
   const solomon = (await pickThirdParty({ config, hostAgent: host, reviewers: [reviewer], detectAgents: async () => available })) ?? reviewer;
   const tester = resolveTester(config).provider ?? independentTester({ available, coder, reviewer, solomon });
-  const role = (key, primary, pairs = []) => ({ key, primary, bias: biasMap(pairs) });
+  const role = (key, primary, agents = []) => ({ key, primary, bias: biasMap(available, agents) });
+  const [asCoder, asReviewer, asHost] = [{ ...coderRole, as: "coder" }, { ...reviewerRole, as: "reviewer" }, { provider: host, model: null, as: "host" }];
   return [
     role("coder", coder),
-    role("reviewer", reviewer, [[coder, "coder"], [host, "host"]]),
+    role("reviewer", reviewer, [asCoder, asHost]),
     role("planner", resolveRole(config, "planner").provider ?? coder),
-    role("tester", tester, [[coder, "coder"]]),
-    role("solomon", solomon, [[reviewer, "reviewer"], [host, "host"]]),
+    role("tester", tester, [asCoder]),
+    role("solomon", solomon, [asReviewer, asHost]),
   ];
 }
 

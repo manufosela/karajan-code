@@ -77,8 +77,8 @@ for f in ${POSTINSTALL_FILES.join(" ")} src/mcp/server.js; do
 done
 ln -s "${SMOL_TOML_DIR}" "\${pkg}/node_modules/smol-toml"
 ln -s "${path.join(REPO_DIR, "packages", "core")}" "\${pkg}/node_modules/karajan-core"
-for bin in kj karajan-mcp; do
-  printf '#!/usr/bin/env node\\nconsole.log("0.0.0-test");\\n' >"\${prefix}/bin/\${bin}"
+for bin in kj karajan-mcp kj-hook kj-rag-mcp; do
+  printf '#!/usr/bin/env node\\nconsole.log(JSON.stringify({ bin: "%s", argv: process.argv.slice(2) }));\\nprocess.exit(Number(process.env.MARKER_EXIT_CODE || 0));\\n' "\${bin}" >"\${prefix}/bin/\${bin}"
   chmod +x "\${prefix}/bin/\${bin}"
 done
 if [ "$ignore" -eq 0 ]; then
@@ -125,7 +125,7 @@ esac
     encoding: "utf8",
   });
 
-  return { root, home, runInstaller };
+  return { root, home, fakeBin, runInstaller };
 }
 
 describe("install-binary.sh macOS gating — KJC-BUG-0101", () => {
@@ -228,5 +228,30 @@ describe("install-binary.sh MCP registration in final ~/.karajan/node (HU-6166)"
     expect(claudeEntry.env.MARKER_USER_ENV).toBe("MARKER_KEEP_HU6166");
     expect(codexToml).toContain(claudeEntry.args[0]);
     expect(codexToml).not.toMatch(/staging/);
+  });
+});
+
+describe("install-binary.sh wrappers on PATH (HU-6167)", () => {
+  let sandboxRoot;
+  afterEach(() => {
+    if (sandboxRoot) rmSync(sandboxRoot, { recursive: true, force: true });
+    sandboxRoot = null;
+  });
+
+  it("puts working wrappers for kj, karajan-mcp, kj-hook and kj-rag-mcp in the install folder", () => {
+    const sb = buildSandbox();
+    sandboxRoot = sb.root;
+    expect(sb.runInstaller().status).toBe(0);
+
+    const installDir = path.join(sb.home, ".local", "bin");
+    const shBin = path.join(sb.fakeBin, "sh");
+    for (const cmd of ["kj", "karajan-mcp", "kj-hook", "kj-rag-mcp"]) {
+      const res = spawnSync(shBin, ["-c", `${cmd} "$@"`, "_", "MARKER_ARG_HU6167", "with space"], {
+        env: { HOME: sb.home, PATH: `${installDir}:${sb.fakeBin}`, MARKER_EXIT_CODE: "7" },
+        encoding: "utf8",
+      });
+      expect(res.status, `${cmd}: ${res.stderr}`).toBe(7);
+      expect(JSON.parse(res.stdout)).toEqual({ bin: cmd, argv: ["MARKER_ARG_HU6167", "with space"] });
+    }
   });
 });

@@ -94,6 +94,7 @@ export async function assertStep({ projectDir, cardId, step, base, config = null
     return { legal: true, state, step, next: step, ...(warning ? { warning } : {}) };
   }
   if (await rejectedCommittedRange(projectDir, { state, step, range })) return { legal: true, state, step, next: step }; // committed: an unread PR refused above
-  const lines = await nextOf(projectDir, cardId, state, { pr, base: resolvedBase, warning });
+  // HU-6159: a card split into several PRs goes on after its merged one in a branch of its own.
+  const lines = state === "merged" ? [`more work for the card goes on a new branch from ${resolvedBase}`] : await nextOf(projectDir, cardId, state, { pr, base: resolvedBase, warning });
   return { ...check, reason: [`${cardId}: ${check.reason}`, ...lines].join("\n") };
 }

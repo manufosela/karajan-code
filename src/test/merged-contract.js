@@ -1,5 +1,4 @@
 // HU-6108: a recorded test that a committed merge of the base branch changed still belongs to the tester's contract.
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { join } from "node:path";
@@ -9,22 +8,12 @@ import { parentsInRemoteBase } from "../review/merge-scope.js";
 import { approvedVerdictOf } from "../review/publish-pr.js";
 import { remergedTree } from "../review/range-commits.js";
 import { runCommand } from "../utils/process.js";
-import { contractDrift, contractFile, insideProject, readContract } from "./contract.js";
+import { bytesAt, contractDrift, contractFile, insideProject, readContract } from "./contract.js";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-// The bytes of `path` at `rev` as git would check them out (`cat-file --filters`: eol and smudge filters applied, as
-// the contract hashes the file on disk), null when git cannot give them (never decoded as text).
-const bytesAt = (projectDir, rev, path) => {
-  try {
-    return execFileSync("git", ["-C", projectDir, "cat-file", "--filters", `${rev}:${path}`], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
-  } catch {
-    return null;
-  }
-};
-
 const blobOf = async (git, rev, path) => {
-  const res = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}:${path}`]);
+  const res = await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}:./${path}`]); // ./: from projectDir, not the repo root
   return res.exitCode === 0 ? res.stdout.trim() : null;
 };
 

@@ -23,6 +23,7 @@ import { thirdPartyReviewCommand } from "../review/third-party-review.js";
 import { panelOverrideNotice } from "../review/reviewer-fallback.js";
 import { pinnedRoleNotice } from "../checks/panel-pin.js";
 import { KJ_REQUIRED_FROM } from "../harden/kj-required.js";
+import { rethrowIfDeletedCwd } from "../utils/cwd-state.js";
 
 // HU-5830: the step gate's refusal names --base when the default base cannot be resolved.
 const BASE_HELP = "The branch the card is counted against (default: the configured base, else the repo's default)";
@@ -310,6 +311,7 @@ export function registerPipeline(program, { pkgVersion }) {
         });
         if (Number.isInteger(exitCode)) process.exit(exitCode);
       } catch (err) {
+        rethrowIfDeletedCwd(err); // HU-6157
         console.error(`kj install-tools: ${err?.message || err}`);
         process.exit(1);
       }

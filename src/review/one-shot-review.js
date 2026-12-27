@@ -10,6 +10,7 @@
  */
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
+import { modelUsed } from "../agents/dead-models.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { buildReviewerPrompt } from "../prompts/reviewer.js";
 import { resolveReviewProfile } from "./profiles.js";
@@ -243,17 +244,19 @@ export async function runOneShotReview({
       ({ link, parsed } = await ask(link, unanchoredNote(split.unanchored), text, batch));
       split = splitOf(parsed);
     }
-    const unknown = unknownFamilyOf(link.provider, { ...panel, model: resolveRole(link.config, "reviewer").model });
-    return { activeReviewer: link.provider, sameAi: link.sameAi ?? null, unknownFamily: unknown, parsed, split };
+    const ran = resolveRole(link.config, "reviewer").model;
+    const unknown = unknownFamilyOf(link.provider, { ...panel, model: ran });
+    // HU-6163 (codex on #6178): the model it reviewed with, as its agent passes it on (null: its default), kept with the verdict.
+    return { activeReviewer: link.provider, activeModel: modelUsed(link.provider, ran), sameAi: link.sameAi ?? null, unknownFamily: unknown, parsed, split };
   };
 
   // HU-4907: a diff larger than one prompt is reviewed whole, in batches of whole files.
   const plan = shown ? null : planBatches(shownText, logger);
-  const { activeReviewer, sameAi, unknownFamily, parsed, split } = plan
+  const { activeReviewer, activeModel, batchReviewers, sameAi, unknownFamily, parsed, split } = plan
     ? mergeBatches(await reviewEach(plan.batches, reviewText), plan.coverage, reviewer)
     : await reviewText(shownText);
 
-  const record = await verdictRecord(parsed, { reviewer: activeReviewer, hostAgent, projectDir, sonar, rag, ui, merge, range });
+  const record = await verdictRecord(parsed, { reviewer: activeReviewer, model: activeModel, hostAgent, projectDir, sonar, rag, ui, merge, range });
   const solved = parsed.approved && Array.isArray(parsed.solvedThreads) ? [...new Set(parsed.solvedThreads)].filter((id) => shownThreads.includes(id)) : [];
   if (solved.length) record.solvedThreads = solved; // any id the prompt did not show is dropped
   if (sameAi) record.same_ai = sameAi;
@@ -264,7 +267,7 @@ export async function runOneShotReview({
     record.unanchored = split.unanchored;
     if (onlyUnanchored(split)) record.reason = "unanchored-only";
   }
-  if (plan) Object.assign(record, { coverage: plan.coverage, batches: plan.batches.length });
+  if (plan) Object.assign(record, { coverage: plan.coverage, batches: plan.batches.length, batchReviewers });
   if (facts.length > 0) record.facts = facts;
   return persist ? saveVerdict(projectDir, diff, record) : record;
 }
@@ -315,6 +318,13 @@ const minConfidence = (values) => {
   return known.length > 0 ? Math.min(...known) : null;
 };
 
+/**
+ * HU-6163 (codex on #6178): each reviewer and model that reviewed a batch, once, in the order they first answered. The
+ * record's own reviewer is the last batch's: a backup that answered an earlier one stays named, so it never arbitrates.
+ */
+const batchReviewersOf = (results) => [...new Map(results
+  .map(({ activeReviewer: reviewer, activeModel: model }) => [JSON.stringify([reviewer, model]), { reviewer, model }])).values()];
+
 /** One verdict from every batch: approved only when each batch is and no file was left out. */
 function mergeBatches(results, coverage, reviewer) {
   const unreviewed = coverage.unreviewed.map((file, n) => unreviewedIssue(file, n, coverage.unreviewedReasons[file]));
@@ -334,7 +344,8 @@ function mergeBatches(results, coverage, reviewer) {
     unanchored: results.flatMap((r) => r.split.unanchored),
   };
   const unknownFamily = results.find((r) => r.unknownFamily)?.unknownFamily ?? null;
-  return { activeReviewer: results.at(-1)?.activeReviewer ?? reviewer, sameAi: results.find((r) => r.sameAi)?.sameAi ?? null, unknownFamily, parsed, split };
+  const last = results.at(-1);
+  return { activeReviewer: last?.activeReviewer ?? reviewer, activeModel: last?.activeModel, batchReviewers: batchReviewersOf(results), sameAi: results.find((r) => r.sameAi)?.sameAi ?? null, unknownFamily, parsed, split };
 }
 
 // HU-5441: only the word reaches the usage record, never the reviewer's prose.
@@ -362,10 +373,12 @@ function verdictProblems(parsed, { config, contract }) {
   return contract ? contractMarkProblems(parsed) : [];
 }
 
-async function verdictRecord(parsed, { reviewer, hostAgent, projectDir, sonar, rag, ui, merge, range }) {
+async function verdictRecord(parsed, { reviewer, model, hostAgent, projectDir, sonar, rag, ui, merge, range }) {
   return {
     verdict: parsed.approved ? "approved" : "rejected",
     reviewer,
+    // HU-6163 (codex on #6178): the model it reviewed with (null: its default); Solomon judges the reviewer by it.
+    ...(model === undefined ? {} : { model }),
     host: hostAgent || null,
     // KJC-TSK-0680: where the review ran — makes any isolation claim auditable.
     workspace: await detectWorkspace(projectDir),
