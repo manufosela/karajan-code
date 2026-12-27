@@ -55,6 +55,9 @@ function Add-UserPath([string]$dir) {
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("kj-install-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+# HU-6166: irm|iex runs in the user's own session, so the KJ_REGISTER_MCP the
+# install sets for npm and the postinstall goes back to their value on exit.
+$previousRegisterMcp = $env:KJ_REGISTER_MCP
 
 try {
   if ($mode -eq "full") {
@@ -104,6 +107,11 @@ try {
     # %AppData%\npm — without this the global shims would land OUTSIDE the
     # self-contained ~\.karajan\node home (on Windows, prefix root IS the
     # global bin dir, so shims land at $staging\kj.cmd).
+    # HU-6166: KJ_REGISTER_MCP=0 keeps karajan-code's own postinstall from
+    # registering karajan-mcp at the staging path, which stops existing once
+    # renamed; dependency install scripts still run (node-pty's native binary).
+    # It is registered after the swap, from the final ~\.karajan\node.
+    $env:KJ_REGISTER_MCP = "0"
     & (Join-Path $staging "npm.cmd") install -g --prefix "$staging" (Get-NpmPkg)
     if ($LASTEXITCODE -ne 0) { throw "npm install failed with the provisioned Node (exit $LASTEXITCODE)." }
     foreach ($bin in @("kj", "karajan-mcp")) {
@@ -123,6 +131,12 @@ try {
       throw "could not move the staged install into place (previous install restored). $_"
     }
     if (Test-Path $backup) { Remove-Item -Recurse -Force $backup }
+
+    # On Windows the global prefix root holds node_modules (no lib\ level).
+    $env:Path = "$nodeHome;$env:Path"
+    $env:KJ_REGISTER_MCP = "1"
+    & (Join-Path $nodeHome "node.exe") (Join-Path $nodeHome "node_modules\karajan-code\scripts\postinstall.js")
+    if ($LASTEXITCODE -ne 0) { Write-Warning "kj-install: karajan-mcp not registered; run 'kj doctor' to check it" }
 
     # Wrappers, not copies: npm's own .cmd shims live inside nodeHome and
     # resolve node via their folder; these put nodeHome on PATH for children
@@ -179,5 +193,6 @@ try {
   Write-Host ""
   Write-Host "  (avanzado: 'kj doctor' revisa la instalacion; para el producto completo, re-ejecuta sin KJ_STANDALONE)"
 } finally {
+  $env:KJ_REGISTER_MCP = $previousRegisterMcp
   Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

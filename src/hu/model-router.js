@@ -1,6 +1,7 @@
+import { effectiveFamily, resolveRole } from "../config/role-resolver.js";
 import { getDefaultModelTiers } from "../utils/model-selector.js";
 import { huComplexity } from "./complexity-tier.js";
-import { routeCoder } from "./coder-routing.js";
+import { routeCoder, userChoice } from "./coder-routing.js";
 
 // KJC-TSK-0405: dado un HU con complexity score, recomienda coder_model y
 // reviewer_model. El reviewer por defecto usa el provider alternativo al
@@ -44,13 +45,27 @@ export function complexityToLevel(complexity) {
 }
 
 /**
+ * HU-6104: the model the coder runs on: the one fixed for every HU (model_routing.fixed.coder, the coder_model
+ * recommended), else the routed one (the run's decision `route`, else this level's, never over the user's choice),
+ * else its role's; null for its CLI's default.
+ */
+const coderModelOf = (config, route, levelModel) => {
+  const fixed = config.model_routing?.fixed?.coder;
+  if (fixed) return fixed;
+  if (route && !route.skip) return route.model;
+  if (!route && levelModel && !userChoice(config)) return levelModel;
+  return resolveRole(config, "coder").model;
+};
+
+/**
  * @param {object} args
  * @param {string|number} args.complexity - "trivial" | "simple" | "medium" | "complex" | score 1-5
  * @param {string} args.coderProvider - "claude" | "codex" | "agy"
  * @param {object} args.config - karajan config (lee model_routing si existe)
+ * @param {object|null} [args.route] - the coder's routing decision (routeCoder) when the caller made one
  * @returns {{ coder_model: string|null, coder_provider: string, reviewer_model: string|null, reviewer_provider: string }}
  */
-export function recommendModelsForHu({ complexity, coderProvider, config = {} }) {
+export function recommendModelsForHu({ complexity, coderProvider, config = {}, route = null }) {
   const level = complexityToLevel(complexity);
   const routing = config.model_routing || {};
   const fixed = routing.fixed || {};
@@ -67,7 +82,11 @@ export function recommendModelsForHu({ complexity, coderProvider, config = {} })
   const coderAuto = coderTier ? (coderTier[level] || null) : null;
   const coder_model = fixed.coder || coderAuto;
 
-  const reviewer_provider = CROSS_PROVIDER_REVIEWER[coderProvider] || "claude";
+  // HU-6104: the reviewer is of another family than the model the coder runs on (coderModelOf). A multi-model coder on
+  // the mapped reviewer's family gets codex.
+  const mapped = CROSS_PROVIDER_REVIEWER[coderProvider] || "claude";
+  const runs = coderModelOf(config, route, coderAuto);
+  const reviewer_provider = effectiveFamily(coderProvider, runs) === effectiveFamily(mapped) ? "codex" : mapped;
   const reviewerTier = tiers[reviewer_provider];
   const reviewerAuto = reviewerTier ? (reviewerTier[level] || null) : null;
   const reviewer_model = fixed.reviewer || reviewerAuto;
@@ -92,6 +111,6 @@ export function planHuModels({ title = "", goal = "", acceptanceCriteria = [], t
   const complexity = huComplexity({ title, goal, acceptanceCriteria, tier, tierReason });
   const coderProvider = config.roles?.coder?.provider || config.coder || "claude";
   const route = routeCoder({ tier: complexity.tier, attempt: 1, config });
-  const reviewer = recommendModelsForHu({ complexity: TIER_LEVEL[complexity.tier], coderProvider, config });
+  const reviewer = recommendModelsForHu({ complexity: TIER_LEVEL[complexity.tier], coderProvider, config, route });
   return { ...reviewer, coder_model: route.skip ? null : route.model, complexity };
 }

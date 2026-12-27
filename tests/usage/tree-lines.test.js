@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { headCommit, linesSince, treeChanges, treeDiff, treeIsClean, treeLines } from "../../src/usage/tree-lines.js";
+import { headCommit, linesSince, treeChanges, treeDiff, treeIsClean, treeLines, treeStamp } from "../../src/usage/tree-lines.js";
 import { diffFacts } from "../../src/review/diff-facts.js";
 
 let repo;
@@ -108,5 +108,50 @@ describe("treeDiff (HU-5926)", () => {
     expect(diff).not.toContain("MARKER_KJ_STATE_HU5926");
     expect(diff).not.toContain(".karajan/trace.jsonl");
     expect(diff).not.toContain("MARKER_KARAJAN_STATE_HU5926");
+  });
+});
+
+describe("treeStamp (HU-6104)", () => {
+  it("stays stable across reads and ignores .kj, .karajan, and gitignored files", () => {
+    fs.writeFileSync(path.join(repo, ".gitignore"), "ignored.txt\n");
+    git("add", ".gitignore");
+    git("commit", "-qm", "ignore");
+    const baseline = treeStamp(repo);
+    fs.mkdirSync(path.join(repo, ".kj"), { recursive: true });
+    fs.mkdirSync(path.join(repo, ".karajan"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".kj", "run.log"), "MARKER_KJ_HU6104\n");
+    fs.writeFileSync(path.join(repo, ".karajan", "trace.jsonl"), "{}\n");
+    fs.writeFileSync(path.join(repo, "ignored.txt"), "MARKER_IGNORED_HU6104\n");
+
+    expect(baseline.split("\n")[0]).toBe(headCommit(repo));
+    expect(treeStamp(repo)).toBe(baseline);
+  });
+
+  it("changes on untracked writes, tracked edits, staged deletions, and new commits", () => {
+    const clean = treeStamp(repo);
+    fs.writeFileSync(path.join(repo, "new.js"), "MARKER_NEW_HU6104\n");
+    const withNew = treeStamp(repo);
+    fs.writeFileSync(path.join(repo, "a.js"), "MARKER_EDIT_HU6104\n");
+    const withEdit = treeStamp(repo);
+    git("rm", "-fq", "a.js");
+    const withDelete = treeStamp(repo);
+    git("commit", "-qm", "delete a");
+    const afterCommit = treeStamp(repo);
+
+    expect(withNew).not.toBe(clean);
+    expect(withEdit).not.toBe(withNew);
+    expect(withDelete).toContain("a.js\tgone");
+    expect(withDelete).not.toBe(withEdit);
+    expect(afterCommit).not.toBe(withDelete);
+    expect(afterCommit.split("\n")[0]).toBe(headCommit(repo));
+  });
+
+  it("throws outside a git repository", () => {
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), "kj-tree-stamp-none-"));
+    try {
+      expect(() => treeStamp(bare)).toThrow();
+    } finally {
+      fs.rmSync(bare, { recursive: true, force: true });
+    }
   });
 });

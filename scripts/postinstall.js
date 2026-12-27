@@ -171,9 +171,17 @@ function insideLinkedWorktree(dir = ROOT_DIR) {
 
 const isGlobalInstall = () => process.env.npm_config_global === "true" || process.env.KJ_REGISTER_MCP === "1";
 
+// HU-6166: install.sh / install.ps1 run npm in a staging folder they then rename; they pass
+// KJ_REGISTER_MCP=0 so only this registration waits for the final path (dependency scripts still run).
+const registrationTurnedOff = () => process.env.KJ_REGISTER_MCP === "0";
+
 async function main() {
   if (insideLinkedWorktree()) {
     process.stderr.write("karajan-mcp: not registered from a git worktree (a lane); the global MCP keeps pointing at the installed kj\n");
+    return;
+  }
+  if (registrationTurnedOff()) {
+    process.stderr.write("karajan-mcp: not registered (KJ_REGISTER_MCP=0)\n");
     return;
   }
   // HU-5142: a clone or a temp dir (the stable-kj sync runs `npm ci` in one, then renames it) must

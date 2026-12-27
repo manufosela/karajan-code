@@ -12,7 +12,8 @@ const ESCALATED = { level: "complex", effort: "max" };
 // Only claude's CLI takes --effort.
 const EFFORT_PROVIDERS = new Set(["claude"]);
 
-const userChoice = (config) => {
+/** Why the coder is not routed: a choice of the user's (it runs on its role's model, else its CLI's default), or null. */
+export const userChoice = (config) => {
   if (config.model_routing?.enabled === false) return "model_routing.enabled is false";
   if (config.model_routing?.fixed?.coder) return `model_routing.fixed.coder is ${config.model_routing.fixed.coder}`;
   if (config.roles?.coder?.model) return `the coder model was chosen (${config.roles.coder.model})`;

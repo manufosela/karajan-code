@@ -15,8 +15,8 @@ const agentWith = (name, config, logger = mkLogger()) => new BaseAgent(name, con
 describe("isModelCompatible — familias por provider", () => {
   it.each([
     ["agy", "haiku", false],
-    ["agy", "claude-haiku-4.5", false],
-    ["agy", "gemini-2.5-pro", true], // agy = Antigravity, familia gemini
+    ["agy", "claude-haiku-4.5", true], // HU-6104: agy sirve modelos gemini y claude
+    ["agy", "gemini-2.5-pro", true],
     ["codex", "haiku", false],
     ["codex", "gpt-5-mini", true],
     ["claude", "haiku", true],

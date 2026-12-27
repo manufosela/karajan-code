@@ -159,4 +159,95 @@ describe("rangeBinding", () => {
     expect((await sa(d12)).record).toMatchObject({ verdict: "approved", range: bound }); expect((await lv(d12)).range).toEqual(bound);
     const ur = (await sa(d2)).record; expect(ur.verdict).toBe("approved"); expect(ur).not.toHaveProperty("range");
   });
+
+  it("reviews an empty-net-diff range A^..B on A's own diff and binds the verdict to { from: A^, to: B }, distinct from another cancelling pair", async () => {
+    const c0 = process.cwd(), s = vi.spyOn(console, "log").mockImplementation(() => {});
+    const rg = (range) => reviewGateCommand({ config: cfg, flags: { range } });
+    const a = ci("MARKER_A_OWN_DIFF\n"), b = ci("2");
+    const c = ci("MARKER_C_OWN_DIFF\n"), d = ci("2");
+    expect(g("diff", `${a}^..${b}`)).toBe("");
+    expect(g("diff", `${c}^..${d}`)).toBe("");
+    agentReview.mockClear();
+    process.chdir(dir);
+    try {
+      let resAB, errAB;
+      try { resAB = await rg(`${a}^..${b}`); } catch (err) { errAB = err; }
+      expect(errAB).toBeUndefined();
+      expect(resAB.verdict).toBe("approved");
+      expect(process.exitCode).toBe(0);
+      expect(agentReview).toHaveBeenCalledTimes(1);
+      expect(agentReview.mock.calls[0][0].prompt).toContain("## The commit this range starts with, on its own");
+      expect(agentReview.mock.calls[0][0].prompt).toContain(g("diff", `${a}^..${a}`).trim());
+      const storedAB = await lv(g("diff", `${a}^..${b}`));
+      expect(storedAB).toMatchObject({
+        verdict: "approved",
+        range: { from: g("rev-parse", `${a}^`).trim(), to: b },
+      });
+
+      let resCD, errCD;
+      try { resCD = await rg(`${c}^..${d}`); } catch (err) { errCD = err; }
+      expect(errCD).toBeUndefined();
+      expect(resCD.verdict).toBe("approved");
+      expect(agentReview).toHaveBeenCalledTimes(2);
+      expect(agentReview.mock.calls[1][0].prompt).toContain(g("diff", `${c}^..${c}`).trim());
+      const storedCD = await lv(g("diff", `${c}^..${d}`));
+      expect(storedCD).toMatchObject({
+        verdict: "approved",
+        range: { from: g("rev-parse", `${c}^`).trim(), to: d },
+      });
+      expect(rangeBindingHolds(storedCD, { from: g("rev-parse", `${a}^`).trim(), to: b })).toBe(false);
+    } finally {
+      process.chdir(c0);
+      s.mockRestore();
+    }
+  });
+
+  it("refuses a range with no commits (X..X) or whose end is not a descendant of its start, recording nothing", async () => {
+    const c0 = process.cwd(), s = vi.spyOn(console, "log").mockImplementation(() => {});
+    const rg = (range) => reviewGateCommand({ config: cfg, flags: { range } });
+    const a = ci("MARKER_REVERTED\n"), b = ci("2");
+    g("checkout", "-qb", "side1", c1);
+    const s1 = ci("MARKER_SIBLING\n");
+    g("checkout", "-qb", "side2", c1);
+    const s2 = ci("MARKER_SIBLING\n");
+    g("checkout", "-q", "main");
+    agentReview.mockClear();
+    process.chdir(dir);
+    try {
+      await expect(rg(`${c2}..${c2}`)).rejects.toThrow(/nothing to review|no commits|descendant|empty/i);
+      expect(agentReview).not.toHaveBeenCalled();
+      expect(await lv("")).toBeNull();
+
+      await expect(rg(`${b}..${a}^`)).rejects.toThrow(/nothing to review|no commits|descendant|empty/i);
+      expect(agentReview).not.toHaveBeenCalled();
+      expect(await lv("")).toBeNull();
+
+      expect(g("diff", `${s1}..${s2}`)).toBe("");
+      await expect(rg(`${s1}..${s2}`)).rejects.toThrow(/nothing to review|no commits|descendant|empty/i);
+      expect(agentReview).not.toHaveBeenCalled();
+      expect(await lv("")).toBeNull();
+    } finally {
+      process.chdir(c0);
+      s.mockRestore();
+    }
+  });
+
+  it("refuses loudly when an empty-net-diff range's start commit also has an empty own diff", async () => {
+    const c0 = process.cwd(), s = vi.spyOn(console, "log").mockImplementation(() => {});
+    const rg = (range) => reviewGateCommand({ config: cfg, flags: { range } });
+    g("commit", "--allow-empty", "-qm", "empty A");
+    const emptyA = g("rev-parse", "HEAD").trim();
+    g("commit", "--allow-empty", "-qm", "empty B");
+    const emptyB = g("rev-parse", "HEAD").trim();
+    agentReview.mockClear();
+    process.chdir(dir);
+    try {
+      await expect(rg(`${emptyA}^..${emptyB}`)).rejects.toThrow(/nothing to review/i);
+      expect(agentReview).not.toHaveBeenCalled();
+      expect(await lv("")).toBeNull();
+    } finally {
+      process.chdir(c0);
+      s.mockRestore();
+    }
+  });
 });

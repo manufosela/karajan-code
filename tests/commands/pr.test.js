@@ -7,11 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgent } from "../../src/agents/index.js";
 import { registerMeta } from "../../src/cli/register-meta.js";
 import { prCommand } from "../../src/commands/pr.js";
+import { reviewGateCommand } from "../../src/commands/review-gate.js";
 import { appendCardEvent, readCardEvents } from "../../src/hu/card-events.js";
 import { writeIdentity } from "../../src/identity/store.js";
 import { savePlan } from "../../src/plan/plan-store.js";
 import { rangeBinding } from "../../src/review/range-commits.js";
-import { saveVerdict } from "../../src/review/verdict-store.js";
+import { diffHash, loadVerdict, saveVerdict } from "../../src/review/verdict-store.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
 vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
@@ -501,5 +502,81 @@ describe("kj pr --card", () => {
     expect(warnText).toMatch(/(?:src\/published\.js.{0,20}\b2\b|\bline\s*2\b.{0,20}src\/published\.js)/i);
     expect(warnText).toMatch(/denylist/i);
     expect(warnText).not.toContain(markerVal);
+  });
+
+  it("reviews an empty-net-diff range A^..B on A's own diff, pushes, and publishes A together with the commits up to B", async () => {
+    const a = commitIn(repo, "feat: MARKER_A", { "docs/note.md": "MARKER_ADDED_IN_A\n" });
+    await saveVerdict(repo, gitIn(repo, ["diff", `${a}^..${a}`]), { verdict: "rejected", reviewer: "codex", issues: [] });
+    gitIn(repo, ["rm", "-q", "docs/note.md"]);
+    gitIn(repo, ["commit", "-qm", "fix: undo A"], HUMAN);
+    const b = gitIn(repo, ["rev-parse", "HEAD"]).trim();
+    await approveSha(b);
+    expect(gitIn(repo, ["diff", `${a}^..${b}`])).toBe("");
+
+    const reviewerTask = vi.fn(async () => ({
+      ok: true,
+      output: JSON.stringify({ approved: true, blocking_issues: [], non_blocking_suggestions: [], summary: "MARKER_OK", confidence: 0.9 }),
+    }));
+    vi.mocked(createAgent).mockReturnValue({ reviewTask: reviewerTask });
+
+    const gateReview = async ({ range }) => {
+      const prevCwd = process.cwd();
+      const prevExit = process.exitCode;
+      process.chdir(repo);
+      try {
+        const record = await reviewGateCommand({
+          config: cfg({ roles: { coder: { provider: "claude" }, reviewer: { provider: "agy" } }, review_gate: { sonar: false } }),
+          flags: { range },
+        });
+        return { ok: record.verdict === "approved", exitCode: record.verdict === "approved" ? 0 : 1 };
+      } finally {
+        process.chdir(prevCwd);
+        process.exitCode = prevExit;
+      }
+    };
+
+    let res, err;
+    try { res = await runPr({ json: true }, { runRole: roleFn(), review: gateReview }); } catch (e) { err = e; }
+    expect(err).toBeUndefined();
+    expect(res).toMatchObject({ number: 77, created: true, published: true });
+    expect(reviewerTask).toHaveBeenCalledTimes(1);
+    expect(reviewerTask.mock.calls[0][0].prompt).toContain("MARKER_ADDED_IN_A");
+    expect(await loadVerdict(repo, diffHash(""))).toMatchObject({
+      verdict: "approved",
+      range: { from: gitIn(repo, ["rev-parse", `${a}^`]).trim(), to: b },
+    });
+    expect(gitIn(originDir, ["rev-parse", "refs/heads/feat/HU-42"]).trim()).toBe(b);
+    const body = readFx().reviews.at(-1)?.body;
+    expect(body).toContain(`- \`${a.slice(0, 7)}\` feat: MARKER_A: approved by agy together with the commits up to \`${b.slice(0, 7)}\` (diff ${diffHash("").slice(0, 12)})`);
+  });
+
+  it("refuses loudly when kj pr tries to review an empty-net-diff range whose start commit also has an empty own diff", async () => {
+    gitIn(repo, ["commit", "--allow-empty", "-qm", "feat: empty A"], HUMAN);
+    gitIn(repo, ["commit", "--allow-empty", "-qm", "fix: empty B"], HUMAN);
+    await saveVerdict(repo, "", { verdict: "rejected", reviewer: "codex", issues: [] });
+
+    const reviewerTask = vi.fn();
+    vi.mocked(createAgent).mockReturnValue({ reviewTask: reviewerTask });
+
+    const gateReview = async ({ range }) => {
+      const prevCwd = process.cwd();
+      const prevExit = process.exitCode;
+      process.chdir(repo);
+      try {
+        const record = await reviewGateCommand({
+          config: cfg({ roles: { coder: { provider: "claude" }, reviewer: { provider: "agy" } }, review_gate: { sonar: false } }),
+          flags: { range },
+        });
+        return { ok: record.verdict === "approved", exitCode: record.verdict === "approved" ? 0 : 1 };
+      } finally {
+        process.chdir(prevCwd);
+        process.exitCode = prevExit;
+      }
+    };
+
+    await expect(runPr({}, { runRole: roleFn(), review: gateReview })).rejects.toThrow(/nothing to review/i);
+    expect(reviewerTask).not.toHaveBeenCalled();
+    expect(gitIn(originDir, ["branch", "--list", "feat/HU-42"]).trim()).toBe("");
+    expect(readFx().reviews).toEqual([]);
   });
 });
