@@ -5,7 +5,7 @@
  * form (resolveRole reads it as provider gemini when the role has none), the legacy
  * coder/reviewer keys and the legacy fallback agents.
  */
-import { CODER_INHERITED_ROLES, isModelCompatible, resolveRole } from "./role-resolver.js";
+import { CODER_INHERITED_ROLES, resolveRole } from "./role-resolver.js";
 
 const RETIRED = "gemini";
 const REPLACEMENT = "agy";
@@ -37,15 +37,15 @@ function snapshotRoles(config) {
 }
 
 /**
- * Drops a shared pin when agy could take it and a role that reads it ran on gemini: once that role's model is gone,
- * resolveRole would hand the pin to agy. A pin agy cannot take is dropped by resolveRole itself; the roles that ran
- * on another agent get the pin back in reconcileRoles.
+ * Drops a shared pin when a role that reads it ran on gemini: once that role's model is gone, resolveRole would hand
+ * the pin to agy, which takes models of several families. The roles that ran on another agent get the pin back in
+ * reconcileRoles.
  */
 function dropSharedPins(config, snapshot) {
   const before = new Map(snapshot);
   for (const [section, readers] of SHARED_PINS) {
     const pin = config?.[section]?.model;
-    if (!pin || !isModelCompatible(REPLACEMENT, pin)) continue;
+    if (!pin) continue;
     if (readers.some((role) => before.get(role)?.provider === RETIRED)) config[section].model = null;
   }
 }

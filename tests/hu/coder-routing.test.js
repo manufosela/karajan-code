@@ -2,10 +2,51 @@
 // climbs to the most capable one after a failed iteration, and never overrides
 // a model the user chose.
 import { describe, it, expect } from "vitest";
-import { routeCoder } from "../../src/hu/coder-routing.js";
+import { routeCoder, userChoice } from "../../src/hu/coder-routing.js";
 import { safeParseConfig } from "../../src/config/schema.js";
 
 const config = (extra = {}) => ({ coder: "claude", roles: { coder: { provider: null, model: null } }, ...extra });
+
+describe("userChoice", () => {
+  it("returns null when neither routing opt-out nor a coder model choice is set", () => {
+    expect(userChoice({})).toBeNull();
+    expect(userChoice(config())).toBeNull();
+  });
+
+  it.each([
+    ["model_routing.enabled=false", { model_routing: { enabled: false } }, "model_routing.enabled is false"],
+    ["model_routing.fixed.coder", { model_routing: { fixed: { coder: "MARKER_HU6104_FIXED" } } }, "model_routing.fixed.coder is MARKER_HU6104_FIXED"],
+    ["roles.coder.model", { roles: { coder: { model: "MARKER_HU6104_ROLE" } } }, "the coder model was chosen (MARKER_HU6104_ROLE)"],
+    ["coder_options.model", { coder_options: { model: "MARKER_HU6104_OPT" } }, "the coder model was chosen (MARKER_HU6104_OPT)"],
+    ["model_profile", { model_profile: "frugal" }, "the model profile frugal was chosen"],
+  ])("reports %s as the reason routing is skipped", (_label, cfg, expected) => {
+    expect(userChoice(cfg)).toBe(expected);
+  });
+
+  it("checks routing opt-out and fixed override before role, legacy, and profile pins", () => {
+    expect(userChoice({
+      model_routing: { enabled: false, fixed: { coder: "MARKER_FIXED" } },
+      roles: { coder: { model: "MARKER_ROLE" } },
+      coder_options: { model: "MARKER_OPT" },
+      model_profile: "frugal",
+    })).toBe("model_routing.enabled is false");
+    expect(userChoice({
+      model_routing: { fixed: { coder: "MARKER_FIXED" } },
+      roles: { coder: { model: "MARKER_ROLE" } },
+      coder_options: { model: "MARKER_OPT" },
+      model_profile: "frugal",
+    })).toBe("model_routing.fixed.coder is MARKER_FIXED");
+    expect(userChoice({
+      roles: { coder: { model: "MARKER_ROLE" } },
+      coder_options: { model: "MARKER_OPT" },
+      model_profile: "frugal",
+    })).toBe("the coder model was chosen (MARKER_ROLE)");
+    expect(userChoice({
+      coder_options: { model: "MARKER_OPT" },
+      model_profile: "frugal",
+    })).toBe("the coder model was chosen (MARKER_OPT)");
+  });
+});
 
 describe("routeCoder", () => {
   it("gives a trivial or standard HU its tier's model and effort", () => {

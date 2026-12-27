@@ -170,7 +170,7 @@ describe("migrateAndAnnounce", () => {
     expect(await resolveRole(config, "planner")).toEqual({ provider: "agy", model: null });
   });
 
-  it("keeps reviewer options while using the agy default for a migrated reviewer", async () => {
+  it("drops the legacy reviewer pin so a migrated reviewer runs agy's default", async () => {
     const { migrateAndAnnounce } = await import("../../src/config/retired-agents.js");
     const { resolveRole } = await import("../../src/config.js");
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -179,7 +179,8 @@ describe("migrateAndAnnounce", () => {
     await migrateAndAnnounce(config);
 
     expect(await resolveRole(config, "reviewer")).toEqual({ provider: "agy", model: null });
-    expect(config.reviewer_options.model).toBe("gpt-6.1-terra");
+    // HU-6104: agy takes any model, so a pin left in place would reach it.
+    expect(config.reviewer_options.model).toBeNull();
   });
 
   it("respects a qualified coder model and preserves the shared Claude model", async () => {
