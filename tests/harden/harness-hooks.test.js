@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { guardCommand, installHarnessHooks, mergeClaudeHooks } from "../../src/harden/harness-hooks.js";
+import { guardCommand, installHarnessHooks, kjHookOnPath, mergeClaudeHooks } from "../../src/harden/harness-hooks.js";
 
 let dir, script;
 const runHook = (payload, env = {}) =>
@@ -108,5 +108,65 @@ describe("guardCommand", () => {
   it("the guard's own verdict reaches the host unchanged", () => {
     const bin = fakeBin("kj-hook", 2);
     expect(sh(guardCommand("stop", { viaKj: false }), `${bin}:/usr/bin:/bin`).status).toBe(2);
+  });
+});
+
+describe("kjHookOnPath ignores provisioned Node bin (HU-6167)", () => {
+  let prevHome;
+  let prevPath;
+  let fakeHome;
+
+  beforeEach(() => {
+    prevHome = process.env.HOME;
+    prevPath = process.env.PATH;
+    fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "kj-hook-path-"));
+    process.env.HOME = fakeHome;
+  });
+
+  afterEach(() => {
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevPath === undefined) delete process.env.PATH;
+    else process.env.PATH = prevPath;
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+  });
+
+  const makeHookBin = (binDir) => {
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(path.join(binDir, "kj-hook"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  };
+
+  it("returns false and wires kj sentinel hook when kj-hook is only in ~/.karajan/node/bin", () => {
+    const provisionedBin = path.join(fakeHome, ".karajan", "node", "bin");
+    const projectDir = fs.mkdtempSync(path.join(fakeHome, "proj-"));
+    makeHookBin(provisionedBin);
+    process.env.PATH = `${provisionedBin}:/usr/bin:/bin`;
+
+    expect(kjHookOnPath()).toBe(false);
+
+    installHarnessHooks({ projectDir });
+    const all = JSON.stringify(JSON.parse(fs.readFileSync(path.join(projectDir, ".claude", "settings.local.json"), "utf8")).hooks.PreToolUse);
+    expect(all).toContain("kj sentinel hook pretooluse;");
+    expect(all).not.toContain("kj-hook pretooluse;");
+  });
+
+  it("returns true when kj-hook is in another PATH folder even if ~/.karajan/node/bin is first", () => {
+    const provisionedBin = path.join(fakeHome, ".karajan", "node", "bin");
+    const userBin = path.join(fakeHome, ".local", "bin");
+    makeHookBin(provisionedBin);
+    makeHookBin(userBin);
+    process.env.PATH = `${provisionedBin}:${userBin}:/usr/bin:/bin`;
+
+    expect(kjHookOnPath()).toBe(true);
+  });
+
+  it("returns true when kj-hook is on PATH outside ~/.karajan/node/bin and false when absent", () => {
+    const userBin = path.join(fakeHome, "custom-bin");
+    process.env.PATH = "/usr/bin:/bin";
+    expect(kjHookOnPath()).toBe(false);
+
+    makeHookBin(userBin);
+    process.env.PATH = `${userBin}:/usr/bin:/bin`;
+    expect(kjHookOnPath()).toBe(true);
   });
 });

@@ -9,11 +9,12 @@ const gitOut = (run, cwd, args) => run("git", ["-C", cwd, ...args]).then((res) =
 const readStamps = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; } };
 
 /** HU-5005: once a day per GitHub repo, on stderr, kj harden's event-policy warning; only a definitive answer is stamped. Never throws. */
-export async function printEventPolicyReminder({ cwd = process.cwd(), now = Date.now(), home = getKarajanHome(),
+export async function printEventPolicyReminder({ cwd, now = Date.now(), home = getKarajanHome(),
   env = process.env, write = (s) => process.stderr.write(s), timeoutMs = 5_000, run = boundedRun(timeoutMs), identity } = {}) {
   try {
     if (env.KJ_NO_UPDATE_CHECK === "1") return;
-    const projectDir = await gitOut(run, cwd, ["rev-parse", "--show-toplevel"]);
+    // HU-6157: read in the try, so a deleted folder is no reminder rather than an unhandled rejection.
+    const projectDir = await gitOut(run, cwd ?? process.cwd(), ["rev-parse", "--show-toplevel"]);
     const match = projectDir && GITHUB_REMOTE.exec(await gitOut(run, projectDir, ["remote", "get-url", "origin"]));
     if (!match) return;
     const repo = `${match[1]}/${match[2]}`;

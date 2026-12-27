@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
+import { modelUsed } from "../agents/dead-models.js";
 import { buildCoderPrompt } from "../prompts/coder.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { takeCard } from "../hu/take-card.js";
@@ -119,8 +120,9 @@ async function runCode({ task, config, logger, flags }) {
     const baseline = weakenedBaseline(projectDir, contract);
     const filesBefore = contract ? new Set(workingTreeFiles(projectDir)) : null; // HU-5949
     // HU-6104: kj review judges its reviewer against each agent and model the card's coder ran on: a backup, a failed run too.
+    // HU-6163 (codex on #6178): the model it passes on as it starts (a pin retired by then runs its default, null), so the hop and a dispute never claim the pin.
     const chain = recordedCoderChain({ projectDir, cardId: card && !card.external ? card.huId : null, logger,
-      agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: routed.route?.model ?? coderRole.model },
+      agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: modelUsed(coderRole.provider, routed.route?.model ?? coderRole.model) },
       fallback: buildRoleFallbackChain({ config, role: "coder", logger }) });
     try {
       run = await guard.watch(() => withBrainRecovery({
