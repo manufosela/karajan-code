@@ -13,6 +13,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse as parseToml } from "smol-toml";
 import { exists } from "../utils/fs.js";
 import { getConfigPath } from "../config.js";
 import { resolveRoleMdPath, loadFirstExisting } from "../roles/base-role.js";
@@ -279,6 +280,49 @@ export function createCodexConfigCheck({ env = process.env, home = os.homedir() 
 }
 
 /**
+ * HU-6166: the karajan-mcp server path registered in a Codex config.toml, or
+ * null when the text does not parse or registers no karajan-mcp server.
+ */
+export function codexKarajanMcpServerPath(tomlText) {
+  try {
+    return karajanMcpServerPath({ mcpServers: parseToml(tomlText).mcp_servers });
+  } catch {
+    return null; // unparseable TOML is the codex config check's to report
+  }
+}
+
+/**
+ * HU-6166: karajan-mcp registration path validity in the Codex config, the
+ * same dead-path diagnosis ~/.claude.json gets (a renamed staging install
+ * left Codex pointing at a folder that no longer exists).
+ */
+export function createCodexMcpPathCheck({ env = process.env, home = os.homedir() } = {}) {
+  const codexTomlPath = path.join(codexHome({ home, env }), "config.toml");
+  return {
+    name: "agent-config:codex-karajan-mcp-path",
+    label: `MCP registration path (${codexTomlPath})`,
+    strategy: STRATEGY.MANUAL,
+    async detect() {
+      let raw;
+      try {
+        raw = await fs.readFile(codexTomlPath, "utf8");
+      } catch {
+        return { ok: true, severity: "info", detail: "Not present or unreadable (skipped)" };
+      }
+      const registered = codexKarajanMcpServerPath(raw);
+      if (!registered) return { ok: true, severity: "info", detail: "karajan-mcp not registered (skipped)" };
+      if (await exists(registered)) return { ok: true, severity: "info", detail: "karajan-mcp path valid" };
+      return {
+        ok: false,
+        severity: "warn",
+        detail: `karajan-mcp points at a path that no longer exists: ${registered}`,
+        fix: `Re-point karajan-mcp to an existing server (or remove the entry) in ${codexTomlPath}`,
+      };
+    },
+  };
+}
+
+/**
  * KJ config (~/.karajan/kj.config.yml) YAML validity (separate from existence).
  */
 function createKjConfigYamlCheck() {
@@ -321,6 +365,7 @@ export function getConfigFileChecks() {
     createClaudeConfigCheck(),
     createStaleMcpPathCheck(),
     createCodexConfigCheck(),
+    createCodexMcpPathCheck(),
     createKjConfigYamlCheck(),
   ];
 }
