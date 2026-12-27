@@ -122,6 +122,15 @@ describe("pre-commit Sentinel check on real git commit (HU-6168)", () => {
     expect(headCount()).toBe(1);
   });
 
+  it("refuses a real git commit after installing the Sentinel and deleting settings.local.json", () => {
+    expect(spawnSync(process.execPath, [KJ_BIN, "sentinel", "install"], { cwd: repo, encoding: "utf8", env: baseEnv() }).status).toBe(0);
+    fs.rmSync(path.join(repo, ".claude", "settings.local.json"));
+    const res = commitChange("fix: installed then deleted");
+    expect(res.status).not.toBe(0);
+    expect(res.stdout + res.stderr).toMatch(/kj harden/);
+    expect(headCount()).toBe(1);
+  });
+
   it("refuses a real git commit with this hook when an older kj on PATH exits 1", () => {
     useFakeOlderKj();
     seedHarness("notebook-hint/HU-1", "rag-active-card.json");

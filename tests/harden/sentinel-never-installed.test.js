@@ -7,8 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { SENTINEL_HARNESS_FILES } from "../../src/harden/harness-hooks.js";
-import { verifyExitCode, verifyReportLines, verifySentinelScripts } from "../../src/harden/sentinel-hooks.js";
+import { SENTINEL_HARNESS_FILES, SENTINEL_WIRED_RECORD, ignoreInClone } from "../../src/harden/harness-hooks.js";
+import { installSentinelHooks, verifyExitCode, verifyReportLines, verifySentinelScripts } from "../../src/harden/sentinel-hooks.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 const NOT_INSTALLED_RE = /(not installed|no (est[aá] )?instalad)/i;
@@ -146,12 +146,20 @@ describe("sentinel never-installed vs tampered and kj sentinel install (HU-5920)
     expect(install.status).toBe(0);
 
     const created = listFiles(mainDir).filter((f) => !filesBefore.has(f));
+    const wiredRecord = `.karajan/harness/${SENTINEL_WIRED_RECORD}`;
+    expect(SENTINEL_HARNESS_FILES).toContain(SENTINEL_WIRED_RECORD);
     expect(created).toContain(".claude/settings.local.json");
+    expect(created).toContain(wiredRecord);
     expect(created.every((f) => isGitIgnored(mainDir, f))).toBe(true);
     expect(created.every((f) => !isGitTracked(mainDir, f))).toBe(true);
     expect(fs.readFileSync(sharedPath, "utf8")).toBe(sharedBefore);
     expect(fs.readFileSync(gitignorePath, "utf8")).toBe(gitignoreBefore);
     expect(gitStatus(mainDir)).toBe("");
+
+    fs.rmSync(path.join(mainDir, wiredRecord));
+    expect(runKj(mainDir, ["sentinel", "install"]).status).toBe(0);
+    expect(fs.existsSync(path.join(mainDir, wiredRecord))).toBe(true);
+    expect(isGitIgnored(mainDir, wiredRecord)).toBe(true);
 
     const verify = runKj(mainDir, ["sentinel", "verify"]);
     expect(verify.status).toBe(0);
@@ -245,12 +253,9 @@ describe("sentinel never-installed vs tampered and kj sentinel install (HU-5920)
 
   // HU-6168: any file only the Sentinel's own guards or installer write proves it ran here, even with settings.local.json deleted.
   it.each([
-    ...SENTINEL_HARNESS_FILES,
-    "stop.mjs",
-  ])("exits 1 as tampered when .karajan/harness holds %s and settings.local.json is absent", (artifact) => {
+    ...new Set([...SENTINEL_HARNESS_FILES, SENTINEL_WIRED_RECORD, "stop.mjs"]),
+  ])("exits 1 as tampered when .karajan/harness holds %s without settings.local.json", (artifact) => {
     initRepo(mainDir);
-    expect(runKj(mainDir, ["sentinel", "install"]).status).toBe(0);
-    fs.rmSync(path.join(mainDir, ".claude", "settings.local.json"));
     const harness = path.join(mainDir, ".karajan", "harness");
     fs.mkdirSync(harness, { recursive: true });
     fs.writeFileSync(path.join(harness, artifact), artifact.endsWith(".mjs") ? "// guard\n" : "{}\n");
@@ -286,9 +291,84 @@ describe("sentinel never-installed vs tampered and kj sentinel install (HU-5920)
     expect(cli.stdout).toMatch(NOT_INSTALLED_RE);
   });
 
+  it("exits 1 as tampered when installed and settings.local.json is deleted before any guard runs", () => {
+    initRepo(mainDir);
+    expect(runKj(mainDir, ["sentinel", "install"]).status).toBe(0);
+    fs.rmSync(path.join(mainDir, ".claude", "settings.local.json"));
+
+    const bare = runKj(mainDir, ["sentinel", "verify"]);
+    expect(bare.status).toBe(1);
+    expect(bare.stdout).not.toMatch(NOT_INSTALLED_RE);
+
+    const hint = path.join(mainDir, ".karajan", "harness", "notebook-hint", "HU-1");
+    fs.mkdirSync(path.dirname(hint), { recursive: true });
+    fs.writeFileSync(hint, "{}\n");
+
+    const withHint = runKj(mainDir, ["sentinel", "verify"]);
+    expect(withHint.status).toBe(1);
+    expect(withHint.stdout).not.toMatch(NOT_INSTALLED_RE);
+  });
+
+  it("exits 1 as tampered when .karajan/harness is an empty folder left by an older installer", () => {
+    initRepo(mainDir);
+    fs.mkdirSync(path.join(mainDir, ".karajan", "harness"), { recursive: true });
+
+    const cli = runKj(mainDir, ["sentinel", "verify"]);
+    expect(cli.status).toBe(1);
+    expect(cli.stdout).not.toMatch(NOT_INSTALLED_RE);
+  });
+
+  it(`writes no ${SENTINEL_WIRED_RECORD} when kj sentinel install writes no wiring`, () => {
+    initRepo(mainDir);
+    expect(runKj(mainDir, ["sentinel", "install"]).status).toBe(0);
+    expect(fs.existsSync(path.join(mainDir, ".karajan", "harness", SENTINEL_WIRED_RECORD))).toBe(true);
+
+    const unwired = path.join(tmp, "unwired");
+    initRepo(unwired);
+    fs.mkdirSync(path.join(unwired, ".claude"), { recursive: true });
+    fs.writeFileSync(path.join(unwired, ".claude", "settings.local.json"), "{ not json");
+    expect(runKj(unwired, ["sentinel", "install"]).status).toBe(1);
+    expect(fs.existsSync(path.join(unwired, ".karajan", "harness", SENTINEL_WIRED_RECORD))).toBe(false);
+  });
+
+  it("ignoreInClone writes an unignored path once into the clone exclude file and twice adds nothing", () => {
+    initRepo(mainDir);
+    const rel = "MARKER_UNIGNORED_HU6168.json";
+    const excludeFile = path.join(mainDir, ".git", "info", "exclude");
+    ignoreInClone(mainDir, rel);
+    const once = fs.readFileSync(excludeFile, "utf8");
+    ignoreInClone(mainDir, rel);
+    expect(once.split("\n").filter((line) => line === `/${rel}`)).toHaveLength(1);
+    expect(fs.readFileSync(excludeFile, "utf8")).toBe(once);
+  });
+
   it("verifyExitCode returns 0 for intact, 1 for tampered and 3 for never installed", () => {
     expect(verifyExitCode({ ok: true, mismatched: [] })).toBe(0);
     expect(verifyExitCode({ ok: false, mismatched: ["Stop → stop"] })).toBe(1);
     expect(verifyExitCode({ ok: false, notInstalled: true, mismatched: ["Stop → stop"] })).toBe(3);
+  });
+
+  it(`refuses kj sentinel install when .gitignore re-includes .karajan/harness/${SENTINEL_WIRED_RECORD}`, () => {
+    initRepo(mainDir);
+    fs.writeFileSync(path.join(mainDir, ".gitignore"), `!/.karajan/harness/${SENTINEL_WIRED_RECORD}\n`);
+    git(mainDir, "add", ".gitignore");
+    git(mainDir, "commit", "-qm", "reinclude record");
+
+    const cli = runKj(mainDir, ["sentinel", "install"]);
+    expect(cli.status).toBe(1);
+    expect(cli.stdout).toContain(`.karajan/harness/${SENTINEL_WIRED_RECORD}`);
+    expect(cli.stdout).toMatch(/\.gitignore/i);
+    expect(fs.existsSync(path.join(mainDir, ".claude", "settings.local.json"))).toBe(false);
+    expect(fs.existsSync(path.join(mainDir, ".karajan", "harness", SENTINEL_WIRED_RECORD))).toBe(false);
+  });
+
+  it(`installSentinelHooks wires and writes ${SENTINEL_WIRED_RECORD} outside a git repository`, () => {
+    const plain = path.join(tmp, "plain");
+    fs.mkdirSync(plain, { recursive: true });
+
+    const res = installSentinelHooks({ projectDir: plain, logger: { info() {}, warn() {} } });
+    expect(res.wired).toBe(true);
+    expect(fs.existsSync(path.join(plain, ".claude", "settings.local.json"))).toBe(true);
+    expect(fs.existsSync(path.join(plain, ".karajan", "harness", SENTINEL_WIRED_RECORD))).toBe(true);
   });
 });

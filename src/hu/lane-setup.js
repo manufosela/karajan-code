@@ -121,8 +121,11 @@ export async function setupLane({ mainDir, lanePath, logger = console, install =
     // KJC-BUG-0537 (#3739): only the lane's ignored settings.local.json; the versioned settings.json
     // is the branch's, and editing it made the start reject the lane it had just created.
     const opts = { projectDir: lanePath, logger: quiet, moveShared: false };
-    const results = [install.sentinel(opts), install.harness(opts)];
-    if (results.some((r) => !r?.wired)) throw new Error("the hooks were not wired (unreadable .claude/settings.json?)");
+    // HU-6168: in turn, so a Sentinel refused (its record not git-ignored) wires nothing more, and says why.
+    for (const name of ["sentinel", "harness"]) {
+      const r = install[name](opts);
+      if (!r?.wired) throw new Error(`the hooks were not wired (${r?.reason ?? "unreadable .claude/settings.json?"})`);
+    }
   });
   logger.info?.("  Sentinel: hooks wired in the lane");
   return { identity, config, rules, wired: true };

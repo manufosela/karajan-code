@@ -71,6 +71,7 @@ describe("kj review Sentinel check when never installed vs tampered (HU-5920)", 
     expect(reviewMock).not.toHaveBeenCalled();
 
     fs.mkdirSync(path.join(mainDir, ".karajan", "harness"), { recursive: true });
+    fs.writeFileSync(path.join(mainDir, ".karajan", "harness", "rag-active-card.json"), "{}\n");
     const withEmptyHarness = await reviewGateCommand({ config: { projectDir: mainDir }, flags: { staged: true } });
     expect(withEmptyHarness).toMatchObject({ verdict: "rejected", reviewer: "rag-first" });
     expect(withEmptyHarness.issues[0].description).toMatch(NOT_INSTALLED_RE);
@@ -83,6 +84,7 @@ describe("kj review Sentinel check when never installed vs tampered (HU-5920)", 
     git(mainDir, "worktree", "add", "-q", "-b", "feat/hu5920-lane", laneDir);
     const diff = seedStagedDiff(laneDir);
     fs.mkdirSync(path.join(laneDir, ".karajan", "harness"), { recursive: true });
+    fs.writeFileSync(path.join(laneDir, ".karajan", "harness", "rag-active-card.json"), "{}\n");
     process.chdir(laneDir);
 
     const laneCfg = { projectDir: laneDir, method_gates: { card_first: "warn" } };

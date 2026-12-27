@@ -919,7 +919,7 @@ export function registerMeta(program, { pkgVersion }) {
     });
   // HU-5920: a checkout never wired is fixed here, without kj harden rewriting tracked files.
   sentinel.command("install")
-    .description("Wire the Sentinel in this checkout writing only git-ignored local files (.claude/settings.local.json); never edits a tracked file")
+    .description("Wire the Sentinel in this checkout writing only git-ignored local files (.claude/settings.local.json, .karajan/harness/sentinel-wired.json); never edits a tracked file")
     .action(() => {
       const res = installSentinelLocally();
       if (!res.wired) {
