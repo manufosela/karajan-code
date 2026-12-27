@@ -452,6 +452,27 @@ async function assertOwnDiffToReview({ diff, own, binding }) {
   if (!patches.some((patch) => patch.trim())) throw new Error("nothing to review: the range's net diff is empty and so is the own diff of its start commit");
 }
 
+/**
+ * HU-6153: the files Sonar judges in a bound range: its live files, and those its start commits (ownCommits) leave alive that the range's
+ * end still holds, read from git's trees. The range's approval stands for those commits, and publishing asks Sonar's proof of their files,
+ * also of one a later commit puts back, which the net diff leaves out: that one ends as it was before the range, so an issue on it is a trend, never this range's veto. Which of them are generated is judged as for the others; git failing throws.
+ */
+async function sonarScopeOf({ projectDir, range, attrBase, own, binding, liveFiles, generated }) {
+  const names = (diffRange, args) => rawDiff(diffRange, ["--name-only", ...args]).then(
+    (out) => out.split("\n").map((f) => f.trim()).filter(Boolean),
+    (err) => { throw new Error(`sonar: git cannot read the files of ${diffRange}: ${err.message}`, { cause: err }); },
+  );
+  const held = new Set();
+  for (const c of own) {
+    const gone = new Set(await names(`${c.sha}..${binding.to}`, ["--no-renames", "--diff-filter=D"]));
+    for (const file of await names(`${c.parent}..${c.sha}`, [LIVE_FILTER])) if (!gone.has(file)) held.add(file);
+  }
+  const added = [...held.difference(new Set(liveFiles))];
+  if (added.length === 0) return { files: liveFiles, generated };
+  const theirs = await generatedFiles(added, { cwd: projectDir, source: attrBase, textOf: (file) => resultingContent(range, file, projectDir) });
+  return { files: [...liveFiles, ...added], generated: generated.union(theirs) };
+}
+
 /** HU-5937: the `own` commits' (ownCommits) own diffs for the reviewer; ownDiffPrivacyGate read what each adds, and every line withholdBlocked blocks (a context line no author can take out of the history) is withheld; a failed scan refuses. */
 async function ownDiffNote({ own, attrBase, generated, config, netEmpty = false }) {
   const read = async (c) => summarizeGeneratedFiles(await (await baseDiffReader({ base: attrBase, range: `${c.parent}..${c.sha}`, git: rawGit }))(), generated);
@@ -1278,9 +1299,10 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // HU-5826: one that replaces a Solomon ruling holds it, so the ruling comes back once the gate passes.
   const recorded = (rejection) => saveVerdict(projectDir, diff, storedRuling ? { ...rejection, heldRuling: storedRuling } : rejection).then(() => rejection);
   if (scope && changedFiles.length === 0) return approveWithoutHand({ projectDir, diff, parents: scope.parents });
-  const sonar = await sonarPregate({ config, logger, read, liveFiles, enabled: flags.sonar !== false, generated, layout });
+  const scanned = await sonarScopeOf({ projectDir, range: flags.range, attrBase, own, binding, liveFiles, generated });
+  const sonar = await sonarPregate({ config, logger, read, liveFiles: scanned.files, enabled: flags.sonar !== false, generated: scanned.generated, layout });
   if (sonar.rejection) return recorded(sonar.rejection);
-  const sonarRejection = sonarRequirementGate({ config, liveFiles, std, record: sonar.record, generated, layout });
+  const sonarRejection = sonarRequirementGate({ config, liveFiles: scanned.files, std, record: sonar.record, generated: scanned.generated, layout });
   if (sonarRejection) return recorded(sonarRejection);
   const rag = await ragGate({ config, projectDir, range: scopeRange, liveFiles, std, generated, cardId: card.huId });
   if (rag.rejection) return recorded(rag.rejection);
