@@ -7,7 +7,8 @@
 #   1. Node >= 22.12 present  → npm install -g karajan-code
 #   2. No usable Node         → auto-provision official Node LTS into
 #      ~/.karajan/node (checksum-verified, nothing system-wide touched),
-#      install karajan-code with it, symlink kj into ~/.local/bin.
+#      install karajan-code with it, put wrappers for kj, karajan-mcp,
+#      kj-hook and kj-rag-mcp into ~/.local/bin.
 # Standalone route (CLI only, no native-module features — RAG/board/MCP
 # unavailable): opt-in with `--standalone` or KJ_STANDALONE=1.
 #
@@ -124,7 +125,8 @@ if [ "$MODE" = "full" ]; then
   mkdir -p "$INSTALL_DIR"
   # Wrappers, not symlinks: the shebang (#!/usr/bin/env node) must find the
   # provisioned Node even though it is not on the user's PATH.
-  for bin in kj karajan-mcp; do
+  # HU-6167: every command of the package an agent or a host calls by name.
+  for bin in kj karajan-mcp kj-hook kj-rag-mcp; do
     [ -e "${node_home}/bin/${bin}" ] || continue
     {
       echo '#!/bin/sh'

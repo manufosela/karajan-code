@@ -14,6 +14,8 @@ import { syncStep } from "../hu/board-sync.js";
 import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
+import { repeatedAi } from "../config/same-ai.js";
+import { coderRuns } from "../hu/coder-runs.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { outOfQuota } from "../review/reviewer-backups.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
@@ -85,6 +87,8 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   if (first.error) return refuse(logger, first.error);
   const tester = resolveTester(config);
   if (tester.refused) return refuse(logger, `${tester.refused}: set roles.tester.provider (and model) to an agent other than the coder`);
+  const { coders, error: unread } = codersOf(config, projectDir, card.huId);
+  if (unread) return refuse(logger, unread);
   await d.assertAgentsAvailable([tester.provider]);
   // KJC-TSK-1880 (ADR 0073): the card is in progress before the tester works it.
   await d.takeCard({ config: { ...config, projectDir }, card, logger });
@@ -96,7 +100,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     const base = headCommit(projectDir); // clean tree, or a retry's fingerprint: every change from here on is the tester's, even one it commits
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the tester runs, checked before the red check
     found = { base, ...stateOf(projectDir, base) }; // HU-6122: the tree just before the tester runs, put back when the run records nothing
-    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, logger, deps: d, findings: prior?.findings, orchestratorNote: retireNote(first.text, retire), notebook, packages: guard.section, projectDir, base })))
+    const [run, changed] = await watching(projectDir, base, () => guard.watch(() => runTesterWithBackups({ config, flags, card: { ...card, task_type: taskType }, tester, coders, logger, deps: d, findings: prior?.findings, orchestratorNote: retireNote(first.text, retire), notebook, packages: guard.section, projectDir, base })))
       .finally(() => keepCardQueriesOrWarn(projectDir, card.huId, logger)); // HU-6054: whatever the run's result
     const { result, violation } = run;
     const ranBy = result?.provider ?? tester.provider; // no result: the tester threw, and the violation tells its error
@@ -105,8 +109,9 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     if (!result.ok) return refuse(logger, result.error || `the tester failed (exit ${result.exitCode})`, who);
     const dispute = flags.cycle ? disputeIn(result.output) : null; // HU-5937: read as the coder's; a dispute changes no file, and records nothing
     if (dispute?.against === "reviewer") return changed.length ? refuse(logger, `the tester's dispute of ${dispute.finding} came with file changes, and a dispute changes no file: ${changed.join(", ")}`, who) : { ok: true, dispute, ...who };
-    const sameAi = ranBy === resolveRole(config, "coder").provider ? { same_ai: `${ranBy} is also the coder` } : {}; // HU-5945: allowed (a declared backup, or a single-agent panel), never silent
-    if (sameAi.same_ai && config?.panel?.single_agent === true) logger.warn(`Single-agent panel: the tester ${ranBy} is also the coder; the contract is marked as the same AI.`);
+    const repeated = repeatedAi(ranBy, result.ranModel === undefined ? tester.model : result.ranModel, coders); // HU-6163: by its CLI and the model family it ran
+    const sameAi = repeated ? { same_ai: `${ranBy} is also the ${repeated}` } : {}; // HU-5945: allowed (a declared backup, or a single-agent panel), never silent
+    if (sameAi.same_ai && !result.backupOf) logger.warn(`${config?.panel?.single_agent === true ? "Single-agent panel: the" : "The"} tester ${sameAi.same_ai}; the contract is marked as the same AI.`); // a backup's is said as it is picked
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drifted: prior.drifted, drop, retire, logger, deps: d, cardBase: { branch: flags.base, config } }) : await firstRun({ projectDir, base, retire, logger, deps: d });
     if (ran.error) return refuse(logger, ran.error, who);
     recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
@@ -286,18 +291,27 @@ async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, d
   } finally { git(["worktree", "remove", "--force", wt]); fs.rmSync(wt, { recursive: true, force: true }); git(["worktree", "prune"]); }
 }
 
-function* usableBackups(link, coder, logger) { // HU-5672: roles.tester.fallback's links in order; HU-5945 (ADR 0090): the coder's agent too, said and marked as the same AI; at most MAX_CHAIN_LINKS in the whole command
-  const { ordered, overflow } = orderedChain(link, (provider) => (provider === coder ? "coder" : null)); // the independent backups first
+// HU-6163: who wrote the card's code, each "the coder": every agent and model kj code ran it on (on the model it ran, retired since or not: codex on #6178), else the declared coder; a record kj cannot read is the refusal
+function codersOf(config, projectDir, cardId) {
+  try {
+    const ran = coderRuns(projectDir, cardId).map(({ provider, model }) => ({ provider, model, as: "coder", ran: true }));
+    if (ran.length) return { coders: ran };
+    const { provider, model } = resolveRole(config, "coder");
+    return { coders: [{ provider, model, as: "coder" }] };
+  } catch (err) { return { error: err.message }; }
+}
+function* usableBackups(link, coders, logger) { // HU-5672: roles.tester.fallback's links in order; HU-5945 (ADR 0090): the coder's agent too, said and marked as the same AI (HU-6163: its CLI, or its model family through another); at most MAX_CHAIN_LINKS in the whole command
+  const { ordered, overflow } = orderedChain(link, (provider, model) => repeatedAi(provider, model, coders)); // the independent backups first
   for (const { link: backup, bias } of ordered) {
-    if (bias) logger.warn(`The tester's backup ${backup.provider} is the coder's agent: it writes the tests, and the contract is marked as the same AI.`);
+    if (bias) logger.warn(`The tester's backup ${backup.provider} is ${bias === "coder" ? "the coder's agent" : `also the ${bias}`}: it writes the tests, and the contract is marked as the same AI.`);
     yield backup;
   }
   if (overflow) logger.warn(`The tester's backups after the first ${MAX_CHAIN_LINKS} are ignored: a longer chain is a config smell, not a plan.`);
 }
 const outOfAccounts = (err) => { if (err instanceof AccountsExhaustedError) return { ok: false, error: err.message, accountsExhausted: true }; throw err; }; // HU-5672: every registered account of the agent out of its limit, no rescue key: its quota, told by its type; any other throw propagates
-async function runTesterWithBackups({ tester, config, logger, deps, projectDir, base, ...rest }) { // HU-5672: out of quota on a tree it left as it found it, the next configured backup runs in the same command; none left, or a tree it changed, and its error (with its reset time) stands
+async function runTesterWithBackups({ tester, coders, config, logger, deps, projectDir, base, ...rest }) { // HU-5672: out of quota on a tree it left as it found it, the next configured backup runs in the same command; none left, or a tree it changed, and its error (with its reset time) stands
   const chain = config?.roles?.tester?.fallback;
-  const backups = usableBackups(chain, resolveRole(config, "coder").provider, logger);
+  const backups = usableBackups(chain, coders, logger);
   let [current, backupOf] = [tester, null];
   for (;;) {
     const found = chain ? stateOf(projectDir, base) : null; // the tree as this attempt finds it: only a backup needs it

@@ -4,7 +4,7 @@
  * the board), a backup may run instead, and a retry keeps the first attempt's work, so each pair that ran counts, a
  * failed run that changed the tree too. One file per card in the lane's traces (KJC-BUG-0527: writable under the
  * sandbox), kj's own state, never the coder's work. Without it no reviewer can be judged against what wrote the work:
- * a run kj cannot record never starts, and a record kj cannot read stops kj code and kj review.
+ * a run kj cannot record never starts, and a record kj cannot read stops kj code, kj review and (HU-6163) kj test.
  */
 import fs from "node:fs";
 import { dirname, join } from "node:path";
@@ -41,7 +41,7 @@ export function coderRuns(projectDir, cardId) {
   try {
     return storedRuns(file);
   } catch (err) {
-    throw new Error(`the coder runs of ${cardId} cannot be read (${file}: ${err.message}), so kj cannot tell which AI wrote its work: fix the file, or remove it to judge the reviewer against the declared coder alone`, { cause: err });
+    throw new Error(`the coder runs of ${cardId} cannot be read (${file}: ${err.message}), so kj cannot tell which AI wrote its work: fix the file, or remove it to judge the card's reviewer and tester against the declared coder alone`, { cause: err });
   }
 }
 

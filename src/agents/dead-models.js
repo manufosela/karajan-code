@@ -20,7 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { isModelCompatible } from "../config/role-resolver.js";
+import { isModelCompatible } from "../config/model-family.js"; // HU-6163: a leaf, so role resolution may read this store
 import { getKarajanHome } from "../utils/paths.js";
 
 /** A month is long enough to stop paying for it, short enough to be wrong. */

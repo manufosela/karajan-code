@@ -33,6 +33,10 @@ import { keepSonarSecrets } from "../sonar/keep-secrets.js";
 import { keepSonarcloudToken } from "../sonar/sonarcloud.js";
 import { applyEffectiveGates } from "../gates/effective.js";
 import { WITHHELD, putBack, withheld } from "../trust/withhold.js";
+import { currentDirOrNull } from "../utils/cwd-state.js";
+
+// HU-6157: a deleted folder has no project layer, so only the defaults and the global file are loaded.
+const NO_PROJECT_SIGNALS = () => ({ project: {} });
 
 /**
  * Parse a YAML config file with an actionable error message.
@@ -96,8 +100,8 @@ export async function loadGlobalConfigFile() {
   return (await readYamlIfPresent(getConfigPath())) ?? {};
 }
 
-export async function loadProjectConfig(projectDir = process.cwd()) {
-  return readYamlIfPresent(getProjectConfigPath(projectDir));
+export async function loadProjectConfig(projectDir = currentDirOrNull()) {
+  return projectDir === null ? null : readYamlIfPresent(getProjectConfigPath(projectDir));
 }
 
 /** HU-5245: the project file without what nobody approved, for who uses it apart from loadConfig. */
@@ -127,8 +131,9 @@ export async function loadProjectLayer(projectDir = process.cwd()) {
 }
 
 export async function loadConfig(projectDir) {
+  const dir = projectDir || currentDirOrNull();
   const configPath = getConfigPath();
-  const projectPricing = await loadProjectPricingOverrides(projectDir);
+  const projectPricing = dir && await loadProjectPricingOverrides(dir);
 
   // Load global config
   let globalConfig = {};
@@ -139,8 +144,8 @@ export async function loadConfig(projectDir) {
   }
 
   // Load project config (.karajan/kj.config.yml)
-  const declared = await loadProjectConfig(projectDir);
-  const localConfig = await readYamlIfPresent(getLocalConfigPath(projectDir));
+  const declared = dir && await loadProjectConfig(dir);
+  const localConfig = dir && await readYamlIfPresent(getLocalConfigPath(dir));
 
   // KJC-TSK-0395: enforce the local-overrides-global hierarchy. A project
   // config with no global counterpart is almost always user error (copied
@@ -151,14 +156,14 @@ export async function loadConfig(projectDir) {
   // team's committed project config sits on the defaults instead. A member's local
   // config is never committed, so without a global it is still refused, in CI too.
   if (!globalExists && (localConfig || (declared && !process.env.CI))) {
-    const found = declared ? getProjectConfigPath(projectDir) : getLocalConfigPath(projectDir);
+    const found = declared ? getProjectConfigPath(dir) : getLocalConfigPath(dir);
     throw new Error(
       `Local config found at ${found} but no global config exists.\n` +
       "Local configs are merged ON TOP of the global one — run `kj init --global` first to create the base."
     );
   }
 
-  const { config: projectConfig, entries } = await withheld(projectDir ?? process.cwd(), declared); // HU-5245: only this layer, the others are the user's
+  const { config: projectConfig, entries } = dir ? await withheld(dir, declared) : { config: null, entries: [] }; // HU-5245: only this layer, the others are the user's
   // Merge: DEFAULTS < global < project (the team's) < local (the member's, ADR 0032)
   let merged = mergeDeep(DEFAULTS, globalConfig);
   if (projectConfig) {
@@ -202,7 +207,7 @@ export async function loadConfig(projectDir) {
 
   merged.testHarness = resolveTestHarness(merged.testHarness);
   // KJC-TSK-1387 (ADR 0045): every gate reads its rule's resolved value.
-  merged = applyEffectiveGates(merged, projectDir || process.cwd());
+  merged = applyEffectiveGates(merged, dir, dir ? undefined : NO_PROJECT_SIGNALS);
   // HU-3522: merged.base_branch is "main" even when nobody wrote it; this says whether a layer did.
   // HU-3694: `kj init` dumps the defaults into the global file, so a global "main" is not a choice.
   const globalBase = globalConfig?.base_branch;
