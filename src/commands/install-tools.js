@@ -25,6 +25,8 @@ import { downloadBinary, binDir, runInstallCommand } from "../utils/tool-install
 import { dockerInstallPlan } from "../utils/docker-install.js";
 import { collectPending, renderPendingBlock, PENDING_EXIT_CODE } from "../utils/pending-user-action.js";
 import { linkProvisionedBins, runsOnProvisionedNode } from "../utils/provisioned-wrappers.js";
+import { pickSonarScanner } from "../sonar/scanner.js";
+import { loadConfig } from "../config.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -354,6 +356,29 @@ async function handlePackageManaged(ctx) {
   return { tool, action: "failed", command: hint.command, error: r.error };
 }
 
+// A fresh machine may have no kj config yet and must still get its tools, so a config that fails to load is said, not fatal.
+async function configuredScanner(logger) {
+  try {
+    return (await loadConfig()).config.sonarqube?.scanner;
+  } catch (err) {
+    logger.warn?.(`sonar-scanner: kj config not read, so sonarqube.scanner.command counts as not set (${err.message})`);
+    return undefined;
+  }
+}
+
+/**
+ * HU-7: with the SonarQube server up, ARM64 without the native scanner still scans with the emulated image.
+ * The config is read only in that case, so nothing changes on any other machine.
+ * @returns {Promise<Object|null>} the install result, or null when there is nothing to ask
+ */
+async function handleSonarScanner({ scannerDeps, ...ctx }) {
+  if (!(await pickSonarScanner({}, scannerDeps)).emulated) return null;
+  const pick = await pickSonarScanner(await configuredScanner(ctx.logger), scannerDeps);
+  if (!pick.emulated) return null;
+  ctx.logger.warn?.(`✗ sonar-scanner: ${pick.reason}`);
+  return handlePackageManaged({ ...ctx, tool: "sonar-scanner" });
+}
+
 /**
  * HU-6167: with the Node install.sh provisioned, npm puts claude and codex in
  * ~/.karajan/node only; a wrapper in the install folder puts them on the PATH.
@@ -383,6 +408,7 @@ const TOOL_HANDLERS = {
  * @param {boolean} [opts.yes] - skip prompts
  * @param {boolean} [opts.dryRun] - plan-only, no execution
  * @param {Object} [opts.logger]
+ * @param {Object} [opts.scannerDeps] - pickSonarScanner deps, injectable for tests
  * @returns {Promise<{ results: Array<Object>, exitCode: number }>}
  */
 export async function installToolsCommand(opts = {}) {
@@ -413,6 +439,8 @@ export async function installToolsCommand(opts = {}) {
       results.push(await install({ tool, available, dryRun, yes, logger }));
     }
     linkAgentClis({ tool, dryRun, logger });
+    const scanner = tool === "sonar" ? await handleSonarScanner({ available, dryRun, yes, logger, scannerDeps: opts.scannerDeps }) : null;
+    if (scanner) results.push(scanner);
   }
 
   // KJC-TSK-0659 stop-on-sudo: anything that still needs the user's hands

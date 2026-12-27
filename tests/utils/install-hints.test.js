@@ -42,6 +42,13 @@ describe("getInstallHint — manager prioritization", () => {
     expect(hint.command).toBe("npm install -g lighthouse");
   });
 
+  it("uses brew for sonar-scanner, and only the manual URL without it (HU-7)", async () => {
+    expect(await getInstallHint("sonar-scanner", { brew: true })).toMatchObject({ command: "brew install sonar-scanner", manager: "brew" });
+    const hint = await getInstallHint("sonar-scanner", { brew: false, apt: true });
+    expect(hint).toMatchObject({ command: null, manager: null });
+    expect(hint.manualUrl).toMatch(/^https:\/\/docs\.sonarsource\.com\/.*sonarscanner/);
+  });
+
   it("returns null manager + fallback command when nothing matches", async () => {
     const hint = await getInstallHint("semgrep", { pipx: false, brew: false, pip: false });
     expect(hint.manager).toBeNull();
