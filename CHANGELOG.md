@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **`kj pr --card <id>` opens the card's pull request, or brings the open one up to date**: it takes the fresh base, pushes with the project's identity once each commit passes the privacy scan on its own, has the pr-writer role write the title and body, publishes the verdicts, and answers and resolves the review threads fixed in an approved commit. It never merges (#5937).
 - **`kj code --retry --range <A..B>`** works from the rejection of a range already committed, and the fix goes in a commit on top. `kj pr` then reviews the rejected commit together with its fixes, and that approval counts for it (#5937).
+- **`kj stage` shows the notebook debate of a card**: its agents sit round a table with a mark per agent and round, and the ring turns green when they sign. A click opens the whole debate, with the signed contract and every turn (#6187, #6189, #6192).
 
 ### Changed
 - **The card cycle now opens and tends the pull request**: after the commit it runs `kj pr --card <id> --cycle`, which hands each open review thread to the coder or the tester (only their own threads reach each one), takes a disputed thread to Solomon, and stops for you on one that goes round twice. The review says which handed-over threads the diff solves. `kj next` names `kj pr --card <id>`. A review that arrives later: run `kj pr --card <id> --cycle` again (#5937).
