@@ -33,15 +33,19 @@ describe("factory replay starter parity", () => {
   });
 
   it("imports from the scene only names the board's modules export", () => {
-    const list = replay.match(/\[([^\]]+)\]\.map\(\(name\)\s*=>\s*import\(`\.\//)?.[1] ?? "";
-    const mods = [...list.matchAll(/'([^']+)'/g)].map(([, m]) => m);
-    expect(mods.length).toBeGreaterThan(0);
+    const lists = [...replay.matchAll(/\[([^\]]+)\]\.map\(\(name\)\s*=>\s*import\(`\.\//g)].map(([, l]) => l);
+    const direct = [...replay.matchAll(/import\(['"`]\.\/\$\{dir\}\/([a-z0-9-]+)\.js['"`]\)/g)].map(([, m]) => m);
+    const mods = [...new Set([...lists.flatMap((l) => [...l.matchAll(/'([^']+)'/g)].map(([, m]) => m)), ...direct])];
+    expect(mods).toEqual(expect.arrayContaining(["factory", "camera-fit", "frame-pace"]));
     for (const mod of mods) {
       const source = read(`../../packages/hu-board/public/stage/${mod}.js`);
+      const alias = mod.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
       const pattern = mod === "live"
         ? /modules\.live\.([A-Za-z0-9_]+)/g
-        : new RegExp(`(?:modules\\.)?\\b${mod}\\.([A-Za-z0-9_]+)`, "g");
-      const used = [...new Set([...replay.matchAll(pattern)].map(([, n]) => n))];
+        : new RegExp(`(?:modules\\.)?\\b${alias}\\.([A-Za-z0-9_]+)`, "g");
+      const destructured = [...replay.matchAll(new RegExp(`const\\s+\\{([^}]+)\\}\\s*=\\s*(?:await\\s+import\\(['"\`]\\.\\/\\$\\{dir\\}\\/${mod}\\.js['"\`]\\)|(?:modules\\.)?${alias}(?![.\\w]))`, "g"))]
+        .flatMap(([, names]) => keys(names));
+      const used = [...new Set([...[...replay.matchAll(pattern)].map(([, n]) => n), ...destructured])];
       expect(used.length).toBeGreaterThan(0);
       for (const name of used) expect(source).toMatch(new RegExp(`export (async )?(function|const|class) ${name}\\b`));
     }

@@ -29,29 +29,72 @@ const showTime = (at) => {
 async function loadScene() {
   const { dir } = await (await fetch(new URL('./stage.json', import.meta.url))).json();
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL(`./${dir}/stage.css`, import.meta.url).href }));
-  const [factory, layout, live, rest, zoom, marks] = await Promise.all(
-    ['factory', 'layout', 'live', 'rest', 'zoom', 'marks'].map((name) => import(`./${dir}/${name}.js`)),
+  const [factory, layout, live, rest, zoom, marks, warehouse, light] = await Promise.all(
+    ['factory', 'layout', 'live', 'rest', 'zoom', 'marks', 'warehouse', 'light'].map((name) => import(`./${dir}/${name}.js`)),
   );
-  return { factory, layout, live, rest, zoom, marks };
+  // HU-6218: the board's camera fit and frame pace; their file names are no identifiers, so they load apart.
+  const [cameraFit, framePace] = await Promise.all(['camera-fit', 'frame-pace'].map((name) => import(`./${dir}/${name}.js`)));
+  return { factory, layout, live, rest, zoom, marks, warehouse, light, cameraFit, framePace };
 }
 
-/** Builds the hall with one workshop per lane, as the board's starter does. */
-function buildScene(lanes, { factory, layout, zoom }) {
+/** HU-6218: the renderer as the board sets it, its pixel ratio capped as the board caps it. */
+function createRenderer(framePace) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  const { scene, camera, target } = factory.createFactory(renderer);
-  const centreZ = target.z;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, framePace.MAX_PIXEL_RATIO));
+  // KJC-TSK-1893: the shadows are redone at most every SHADOW_EVERY_MS, not on every frame.
+  renderer.shadowMap.autoUpdate = false;
+  return renderer;
+}
+
+/** HU-6218: a render that redoes the shadows when the board would; with no motion, every render does. */
+const shadowedRender = (renderer, scene, camera, framePace) => {
+  let shadowAt = -Infinity;
+  return () => {
+    const now = performance.now();
+    if (still || framePace.shadowDue(shadowAt, now)) { renderer.shadowMap.needsUpdate = true; shadowAt = now; }
+    renderer.render(scene, camera);
+  };
+};
+
+/**
+ * HU-6218: the room's light, set as the board sets it (KJC-TSK-2015). The board releases it when its
+ * factory goes; this page's factory goes with the page (a restart reloads it), not when it is only cached.
+ */
+const lightRoom = (scene, renderer, { light }) => {
+  const release = light.roomLight(scene, new THREE.PMREMGenerator(renderer));
+  addEventListener('pagehide', (event) => { if (!event.persisted) release(); });
+};
+
+/** HU-6218: a floor that follows the hall, relaid when floorFor gives it another size (KJC-TSK-1842). */
+const floorKeeper = (scene, ground, { factory, warehouse }) => {
+  let floor = ground;
+  let laid = null;
+  return (n) => {
+    const wanted = warehouse.floorFor(n);
+    if (laid && ['x', 'width', 'z', 'depth'].every((k) => wanted[k] === laid[k])) return;
+    floor = factory.relayFloor(scene, floor, wanted);
+    laid = wanted;
+  };
+};
+
+/** Builds the hall with one workshop per lane and frames it as the board's refit does (HU-6218). */
+function buildScene(lanes, modules) {
+  const { factory, layout, zoom, cameraFit, framePace } = modules;
+  const renderer = createRenderer(framePace);
+  const { scene, camera, target, floor: ground } = factory.createFactory(renderer);
+  lightRoom(scene, renderer, modules);
   const { crew, pieces, stand, showRowAgents, rowPosts, hall, wall, releaseTable, versionBoard } = factory.buildFactory(scene, lanes);
-  const render = () => renderer.render(scene, camera);
+  const render = shadowedRender(renderer, scene, camera, framePace);
+  const layFloor = floorKeeper(scene, ground, modules);
   let level = 1;
   const refit = () => {
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     const n = hall.count();
-    const deep = layout.hallDepth(n) > 0 ? layout.hallDepth(n) + 10 : 0;
-    target.z = centreZ + deep / 2;
-    camera.position.copy(target).add(factory.framing(Math.max(layout.hallWidth(n), deep * camera.aspect), camera.aspect).multiplyScalar(level));
+    target.x = layout.viewCentre(n);
+    layFloor(n);
+    camera.position.copy(target).add(factory.framing(cameraFit.fitWidth(n), camera.aspect, cameraFit.CAMERA.elevation).multiplyScalar(level));
     camera.lookAt(target);
     camera.updateProjectionMatrix();
     render();

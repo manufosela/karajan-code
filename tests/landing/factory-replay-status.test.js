@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { copyStage } from "../../apps/landing/scripts/copy-stage.mjs";
 
+const scenes = [];
 // The repo installs no three: resolve bare `three` to the stage's own bundle with a headless renderer.
 vi.mock("three", async () => {
   const mod = await import("../../packages/hu-board/public/stage/three-stage.min.js");
@@ -19,7 +20,17 @@ vi.mock("three", async () => {
     setSize() {}
     render() {}
   }
-  return { ...mod, WebGLRenderer };
+  class Scene extends mod.Scene {
+    constructor(...args) {
+      super(...args);
+      scenes.push(this);
+    }
+  }
+  class PMREMGenerator {
+    fromScene() { return { texture: new mod.Texture(), dispose() {} }; }
+    dispose() {}
+  }
+  return { ...mod, WebGLRenderer, Scene, PMREMGenerator };
 });
 
 const BOARD = fileURLToPath(new URL("../../packages/hu-board/public/", import.meta.url));
@@ -116,9 +127,10 @@ async function runReplay({ demo = null, webgl2 = true, still = false } = {}) {
     throw new Error(`Unexpected fetch in replay test: ${href}`);
   });
 
+  scenes.length = 0;
   runId += 1;
   await import(`${pathToFileURL(join(workDir, "replay.js")).href}?run=${runId}`);
-  return { status: byId.get("stage-status"), demoAsked };
+  return { status: byId.get("stage-status"), demoAsked, scene: scenes[0] };
 }
 
 describe("factory replay status list (HU-5973)", () => {
@@ -274,5 +286,20 @@ describe("factory replay status list (HU-5973)", () => {
     expect(log).toContain("rejected by codex");
     expect(log).toContain("approved by codex");
     expect(log).toContain("commit passed");
+  });
+
+  it("sets the room light on the scene as the board does", async () => {
+    vi.useFakeTimers();
+    const emptyDemo = {
+      task: "HU-0",
+      from: "2026-11-11T10:50:00.000Z",
+      to: "2026-11-11T10:55:00.000Z",
+      lanes: ["main"],
+      state: { lanes: [{ lane: "main", cards: [], working: [] }] },
+      events: [],
+    };
+    const { scene } = await runReplay({ demo: emptyDemo, still: true });
+    expect(scene.environment).not.toBeNull();
+    expect(scene.environmentIntensity).toBe(0.28);
   });
 });
