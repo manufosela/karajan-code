@@ -51,17 +51,31 @@ const show = (run, spec) => {
 };
 
 /**
+ * HU-6208: the ref the base's CI judges from: origin/<base> (what the remote has), else the local
+ * <base> only when there is no remote branch. A stale local base must not name the judge.
+ */
+export function baseRefOf(run, baseBranch = "main") {
+  try {
+    run(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${baseBranch}`]);
+    return `origin/${baseBranch}`;
+  } catch {
+    return baseBranch;
+  }
+}
+
+/**
  * The kj the base branch's verdicts workflow judges with, or null when it has none. Like the
  * workflow: the base's own bin/kj.js when it has one (kj's source), else the npm pin it installs.
  */
 export function basePinOf(run, baseBranch = "main") {
-  if (show(run, `${baseBranch}:bin/kj.js`) !== null) {
+  const ref = baseRefOf(run, baseBranch);
+  if (show(run, `${ref}:bin/kj.js`) !== null) {
     let version;
-    try { version = JSON.parse(show(run, `${baseBranch}:package.json`) ?? "{}").version; } catch { version = null; }
+    try { version = JSON.parse(show(run, `${ref}:package.json`) ?? "{}").version; } catch { version = null; }
     const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ""));
     return m ? m.slice(1).map(Number) : null;
   }
-  const m = PIN.exec(show(run, `${baseBranch}:.github/workflows/kj-verdicts.yml`) ?? "");
+  const m = PIN.exec(show(run, `${ref}:.github/workflows/kj-verdicts.yml`) ?? "");
   return m ? m.slice(1).map(Number) : null;
 }
 
@@ -76,7 +90,8 @@ export function sealGoverns({ hashed, previous, isGovernance, run, baseBranch = 
   if (hashed.some((e) => e.deleted === true && !wasDeleted.has(e.file))) return "the seal records a deletion";
   const before = new Map((previous?.files ?? []).map((e) => [e?.file, e?.sha256]));
   // Step 2c: a workflow whose only change from the base is the kj it pins, moved up, governs nothing new.
-  const pinBump = (file) => file.startsWith(".github/workflows/") && pinOnlyUpgrade(show(run, `${baseBranch}:${file}`), readNow(file));
+  const baseRef = baseRefOf(run, baseBranch);
+  const pinBump = (file) => file.startsWith(".github/workflows/") && pinOnlyUpgrade(show(run, `${baseRef}:${file}`), readNow(file));
   const changed = hashed.filter((e) => isGovernance(e.file) && before.get(e.file) !== e.sha256 && !pinBump(e.file)).map((e) => e.file);
   if (changed.length > 0) return `the seal changes the governance config (${changed.join(", ")})`;
   const pin = basePinOf(run, baseBranch);
