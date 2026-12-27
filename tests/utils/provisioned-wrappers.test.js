@@ -464,6 +464,38 @@ describe("provisioned-wrappers (HU-6167)", () => {
       expect(existsSync(path.join(userBin, "claude"))).toBe(false);
       expect(existsSync(path.join(customDir, "claude"))).toBe(true);
     });
+
+    it("warns and returns failed when installDir is a file, continuing with other bins", () => {
+      setPlatform("linux");
+      setupProvisionedBins(["claude", "codex"]);
+      const blocker = path.join(sandboxRoot, "MARKER_BLOCKER_HU6191");
+      writeFileSync(blocker, "MARKER_BLOCKER_HU6191\n");
+      process.env.KJ_INSTALL_DIR = blocker;
+      const warn = vi.fn();
+      const results = linkProvisionedBins(["claude", "missing-bin", "codex"], { logger: { warn } });
+      expect(results).toEqual([
+        expect.objectContaining({ bin: "claude", action: "failed" }),
+        { bin: "missing-bin", action: "not-provisioned" },
+        expect.objectContaining({ bin: "codex", action: "failed" }),
+      ]);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls[0][0]).toContain(path.join(blocker, "claude"));
+      expect(warn.mock.calls[1][0]).toContain(path.join(blocker, "codex"));
+    });
+
+    it("keeps an existing wrapper without warning", () => {
+      setPlatform("linux");
+      setupProvisionedBins(["claude"]);
+      const installDir = wrapperInstallDir();
+      mkdirSync(installDir, { recursive: true });
+      const userClaude = path.join(installDir, "claude");
+      writeFileSync(userClaude, "MARKER_KEPT_HU6191\n", { mode: 0o755 });
+      const warn = vi.fn();
+      expect(linkProvisionedBins(["claude"], { logger: { info: vi.fn(), warn } })).toEqual([
+        { bin: "claude", action: "kept", path: userClaude },
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 
   describe("linkWhenProvisioned (HU-6191)", () => {

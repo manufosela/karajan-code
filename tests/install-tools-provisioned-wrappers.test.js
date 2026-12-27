@@ -187,4 +187,18 @@ fi
       expect(existsSync(path.join(env.installDir, cmd))).toBe(false);
     }
   });
+
+  it.skipIf(process.platform === "win32")("completes kj install-tools and warns when the install folder is a file", async () => {
+    const env = setupSandbox({ provisioned: true });
+    const blocker = path.join(sandboxRoot, "MARKER_BLOCKER_HU6191");
+    writeFileSync(blocker, "MARKER_BLOCKER_HU6191\n");
+    process.env.KJ_INSTALL_DIR = blocker;
+    const { results, exitCode } = await installToolsCommand({ only: "qmd,squeezr,lighthouse", yes: true, logger });
+    expect(exitCode).toBe(0);
+    expect(results.map((r) => r.action)).toEqual(["installed", "installed", "installed"]);
+    for (const cmd of ["qmd", "squeezr", "lighthouse"]) {
+      expect(existsSync(path.join(env.provisionedBin, cmd))).toBe(true);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(path.join(blocker, cmd)));
+    }
+  });
 });

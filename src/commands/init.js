@@ -29,6 +29,7 @@ import { setupAiTrash } from "../utils/ai-trash.js";
 import { detectQmd } from "../utils/qmd-detect.js";
 import { installQmd } from "../utils/qmd-install.js";
 import { registerQmdCollections } from "../utils/qmd-collection.js";
+import { linkWhenProvisioned } from "../utils/provisioned-wrappers.js";
 import { isGitRepo } from "../harden/harden-engine.js";
 import { assertNothingTracked } from "../harden/personal-mode.js";
 import { isPhoneEnrolled } from "../harden/phone-sign.js";
@@ -924,6 +925,8 @@ export async function initCommand({ logger, flags = {} }) {
         logger.warn(`  Manual install: ${getInstallCommand("squeezr")}`);
       }
     }
+    // HU-6191: on the Node install.sh provisioned, npm leaves squeezr off the PATH.
+    linkWhenProvisioned(["squeezr"], { logger });
   }
 
   // Check QMD availability — auto-install if missing and register project
@@ -942,6 +945,7 @@ export async function initCommand({ logger, flags = {} }) {
         logger.warn(`  Manual install: ${getInstallCommand("qmd")}`);
       }
     }
+    linkWhenProvisioned(["qmd"], { logger });
     const recheck = await detectQmd();
     if (recheck.available) {
       await registerQmdCollections(process.cwd(), logger, { onNoOp: noOps?.note });
