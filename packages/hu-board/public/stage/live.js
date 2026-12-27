@@ -170,7 +170,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
   const watchFloater = createFloater({ still });
   const plumbers = createPlumbersFloor(scene, { still }); // KJC-TSK-1642: the ones that fix a failed pipeline
   const coffee = createCoffeeFloor(scene, { still }); // KJC-TSK-1663: the cart that serves a waiting host
-  const debates = createDebateFloor(scene, { still }); // HU-6189: the notebook debates, round tables
+  const debates = createDebateFloor(scene, { still, judgeOf: () => rowPosts?.solomon.agent ?? null }); // HU-6189; HU-6192: the judge in its agent's colour
   floor.cups(coffee.holds); // and the cup that host holds
   const benchNotes = createBenchNotes(scene); // KJC-TSK-1462: and the cards over the benches
   let flight = null; // KJC-TSK-1547: the release the drone is taking away, if one is
@@ -360,7 +360,7 @@ export function createLive({ scene, pieces, crew, camera, stand, hall, wall, rel
     /** KJC-TSK-1625: what the hall's things hold now, for their tooltips. */
     /** KJC-TSK-1836: the visible AI review copies, for the pointer's figure boxes. */
     reviewFigures: () => [...copies.values()],
-    things: () => ({ cards: state.cards ?? [], release: state.release ?? null, stacked, letters: allLetters(letters) }),
+    things: () => ({ cards: state.cards ?? [], release: state.release ?? null, stacked, letters: allLetters(letters), seats }), // HU-6192: and the debates' seats
     /** Takes one stream event at `now` (performance clock, ms). */
     push(raw, now) {
       // KJC-BUG-0620: a denial goes to the lane where the robot of the session it stopped is seen.

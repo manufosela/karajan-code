@@ -31,7 +31,7 @@ function pose(fig, mode, now, still) {
   fig.robot.pose('R', ...settled.R);
 }
 /** The blocks mounted on `scene`: `update(seats, now)` as the seats change, `frame(now)` every frame. */
-export function createDebateFloor(scene, { still = false } = {}) {
+export function createDebateFloor(scene, { still = false, judgeOf = () => null } = {}) {
   let [slots, leaving, bodies, first] = [[], [], [], true]; // the blocks of the first update stand whole
   const clear = (entry) => {
     for (const { robot } of entry.figs) { entry.block.group.remove(robot.root); dispose(robot); }
@@ -40,7 +40,9 @@ export function createDebateFloor(scene, { still = false } = {}) {
   const free = (entry) => { clear(entry); scene.remove(entry.block.group); entry.block.dispose(); };
   const seat = (entry, panel, judge) => {
     clear(entry);
-    const members = judge ? [...panel, { role: 'solomon', agent: 'solomon', model: null }] : panel;
+    entry.panel = panel;
+    entry.judgeName = judge ? judgeOf() : null; // HU-6192: the judge in the colour of the agent the panel names
+    const members = judge ? [...panel, { role: 'solomon', agent: entry.judgeName ?? 'solomon', model: null }] : panel;
     entry.figs = spotsOf(panel.length, judge).map(({ x, z, yaw }, i) => {
       const robot = robotFor(members[i]);
       robot.root.position.set(x, 0, z);
@@ -77,6 +79,7 @@ export function createDebateFloor(scene, { still = false } = {}) {
       bodies = [];
       leaving.filter((entry) => scaleOf(entry, now) === 0).forEach(free);
       leaving = leaving.filter((entry) => scaleOf(entry, now) > 0);
+      for (const entry of slots.filter((e) => e?.look.judge && e.judgeName !== judgeOf())) seat(entry, entry.panel, true);
       for (const entry of [...slots.filter(Boolean), ...leaving]) {
         const k = scaleOf(entry, now);
         const { group } = entry.block;
