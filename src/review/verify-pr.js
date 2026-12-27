@@ -15,7 +15,7 @@ import { isCodexStateComment, parseCodexState } from "./codex-state.js";
 import { isCleanMerge } from "./clean-merge.js";
 import { commitBaseline } from "./merge-scope.js";
 import { verifiedSupervisorFiles } from "../policy/supervisor-verify.js";
-import { isSealCommit } from "./seal-commit.js";
+import { isSealCommit, sealJudgeBase } from "./seal-commit.js";
 import { isRosterCommit } from "./roster-commit.js";
 import { sonarSourcesOf } from "./sonar-requirement.js";
 import { unresolvedThreadProblems } from "./review-threads.js";
@@ -283,8 +283,9 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
       if (!(await sonarMet(projectDir, c.oid, holding, { run, config, layout, base: prBaseRef(info), head: info.headRefOid }))) problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): ${NO_SONAR}`);
       continue;
     }
-    seal ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true });
-    if (await isSealCommit(projectDir, c.oid, run, seal)) sealCommits.push(c.oid.slice(0, 7));
+    // HU-6210: judged at the PR's head, an unsigned critical seal against the PR's base, as publish-pr does.
+    seal ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true, ref: info.headRefOid, base: await sealJudgeBase(projectDir, run, prBaseRef(info), info.headRefOid) });
+    if (await isSealCommit(projectDir, c.oid, run, seal, info.headRefOid)) sealCommits.push(c.oid.slice(0, 7));
     else if (await isRosterCommit(projectDir, c.oid, run)) rosterCommits.push(c.oid.slice(0, 7));
     else problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): no approved verdict for the diff it brings`);
   }

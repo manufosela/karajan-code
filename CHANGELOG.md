@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A seal with no phone signature reaches main through `kj pr`**: at the critical level a `kj harden --commit` that changes only what kj writes needs no signature, but in a repo with a roster `kj pr`, the published review and `kj review --verify-pr` did not recognise it, and sent kj's own hooks to the AI review. They now recompute it against the pull request's base, and the published line says it is a seal without a signature. One that also changes a governance file, a hook edited by hand or a file the seal does not list still goes to the review (#6210).
 - **`kj doctor` no longer says git is missing outside a repository when git is installed**: two of its checks were named `git`, and the prerequisites line read the one that looks for a repository. That one is now named `git-repository`, also in `--json` (#5780).
 
 ## [5.62.0] - 2026-12-27

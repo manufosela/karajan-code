@@ -84,6 +84,26 @@ export async function isSealCommit(projectDir, sha, run, sealed, head = "HEAD") 
 }
 
 /**
+ * HU-6210: the PR's base an unsigned critical seal is judged against (verifiedSupervisorFiles `base`):
+ * where the head forked from `left`, so neither a stale local base nor one origin moved later counts;
+ * undefined when git cannot tell, and then the unsigned seal backs no governance file.
+ * @returns {Promise<string|undefined>}
+ */
+export async function sealJudgeBase(projectDir, run, left, head = "HEAD") {
+  if (!left || String(left).startsWith("-")) return undefined;
+  const res = await run("git", ["-C", projectDir, "merge-base", left, head]);
+  return res.exitCode === 0 ? String(res.stdout || "").trim() || undefined : undefined;
+}
+
+/** HU-6210: the published line of a seal commit, saying whether a roster signature or kj's recomputation proved it. */
+export function sealLine(c, sealed) {
+  const how = sealed?.unsigned === true
+    ? "the owner's seal without a signature (kj harden --commit), checked by recomputing it against the base"
+    : "the owner's sealed act (kj harden --commit, signed)";
+  return `- \`${c.oid.slice(0, 7)}\` ${c.messageHeadline}: ${how}, not an AI review`;
+}
+
+/**
  * KJC-BUG-0590: true only when the range brings at least one commit and every one, clean
  * merges aside (as verify-pr counts them), is the roster-signed seal act.
  * @returns {Promise<boolean>}
@@ -99,7 +119,7 @@ export async function rangeIsOnlySeals({ projectDir, range, run }) {
   for (const sha of (res.stdout || "").split("\n").filter(Boolean)) {
     if (await isCleanMerge(projectDir, sha, run)) continue;
     // Judged at the range's head, read from git, against the checkout's (the base's) roster.
-    sealed ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true, ref: head });
+    sealed ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true, ref: head, base: await sealJudgeBase(projectDir, run, m[1], head) });
     if (!(await isSealCommit(projectDir, sha, run, sealed, head))) return false;
     seals += 1;
   }
