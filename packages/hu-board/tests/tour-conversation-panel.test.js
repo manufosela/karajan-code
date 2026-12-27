@@ -246,7 +246,7 @@ function loadBoardScripts({ windowSearch = '', fetchImpl = null, activeBodyClass
     fetch: fetchImpl ?? (async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ termId: 'MARKER_TERM_1', token: 'MARKER_CONV_1' }),
+      json: async () => ({ termId: 'MARKER_TERM_1', token: 'conv-1' }),
     })),
     Terminal: FakeTerminal,
     WebSocket: FakeWebSocket,
@@ -303,7 +303,7 @@ describe('guided tour vs conversation panel (HU-6184)', () => {
     resolveStart({
       ok: true,
       status: 200,
-      json: async () => ({ termId: 'MARKER_TERM_LATE', token: 'MARKER_CONV_LATE' }),
+      json: async () => ({ termId: 'MARKER_TERM_LATE', token: 'conv-2' }),
     });
     await opening;
 
