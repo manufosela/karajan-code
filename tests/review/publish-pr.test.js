@@ -6,7 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { approvedVerdictOf, publishPrReview } from "../../src/review/publish-pr.js";
+import { approvedVerdictOf, MARKER, publishPrReview } from "../../src/review/publish-pr.js";
+import { verifyPrReview } from "../../src/review/verify-pr.js";
 import { mergeBinding } from "../../src/review/merge-scope.js";
 import { rangeBinding } from "../../src/review/range-commits.js";
 import { diffHash, saveVerdict } from "../../src/review/verdict-store.js";
@@ -294,7 +295,11 @@ describe("publishPrReview", () => {
   });
   it("del Sonar", async () => {
     const { c1, c2, xs } = await setup(2); await mr(c1, c2, []);
-    await expect(pub(xs.slice(0, 2))).rejects.toThrow(`${s7(c1)} (t1): Sonar is mandatory for code`); expect(p).toHaveLength(0);
+    let res, err;
+    try { res = await pub(xs.slice(0, 2)); } catch (e) { err = e; }
+    expect(err).toBeUndefined();
+    expect(res).toMatchObject({ published: true, commits: 2 });
+    expect(p[0].find((a) => a.startsWith("body="))).toContain(`- \`${s7(c1)}\` t1: approved by codex together with the commits up to \`${s7(c2)}\` (diff ${diffHash(d(c1, c2)).slice(0, 12)}) · sonar n/a`);
   });
   it("publishes when gh lists the range end before the rejected commit", async () => {
     const { c1, c2 } = await setup("d");
@@ -373,5 +378,154 @@ describe("publishPrReview", () => {
     await mr(m, c2, ["s.js", "c.js"]);
     expect(await av(m, [c2])).toMatchObject({ v: { verdict: "approved" }, from: `${m}^`, to: c2 });
     expect(await av(m, [])).toBeNull();
+  });
+
+  it("finds an empty-net-diff range approval for A^..B, isolates it from another cancelling pair C^..D, publishes it, and passes verify-pr", async () => {
+    ci("0", "R", "0\n");
+    g("checkout", "-qb", "side");
+    const side = ci("side", "s.js", "s=1\n");
+    g("checkout", "-q", "-");
+    const a = ci("feat a", "a.js", "a=1\n");
+    const b = ci("undo a", "", "", "a.js");
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, sn());
+    expect(d(a, b)).toBe("");
+    expect(await av(a, [b])).toBeNull();
+    await mr(a, b, ["a.js"]);
+    expect(await av(a, [b])).toMatchObject({ v: { verdict: "approved" }, from: `${a}^`, to: b });
+
+    const c = ci("feat c", "c.js", "c=1\n");
+    const d2 = ci("undo c", "", "", "c.js");
+    await mk(c, c, { verdict: "rejected", issues: [] });
+    await mk(d2, d2, sn());
+    expect(d(c, d2)).toBe("");
+    expect(await av(c, [d2])).toBeNull();
+    await expect(pub([[a, "feat a"], [b, "undo a"], [c, "feat c"], [d2, "undo c"]], [])).rejects.toThrow(`${s7(c)} (feat c)`);
+
+    expect(await pub([[a, "feat a"], [b, "undo a"]])).toMatchObject({ published: true, commits: 2 });
+    const publishedBody = p[0].find((arg) => arg.startsWith("body=")).slice("body=".length);
+    expect(publishedBody).toContain(
+      `- \`${s7(a)}\` feat a: approved by codex together with the commits up to \`${s7(b)}\` (diff ${diffHash("").slice(0, 12)}) · sonar ok`
+    );
+
+    const verifyWith = (body, commits) => verifyPrReview({
+      projectDir: dir,
+      pr: 42,
+      run: async (cmd, args, opts) => {
+        if (cmd === "git") return runCommand(cmd, args, opts);
+        if (cmd === "gh" && args[0] === "pr") return { exitCode: 0, stdout: JSON.stringify({ headRefOid: commits.at(-1).oid, commits }) };
+        if (cmd === "gh" && args.includes("--jq")) return { exitCode: 0, stdout: JSON.stringify({ body, author_association: "OWNER", state: "COMMENTED", user: { login: "o" } }) };
+        if (cmd === "gh" && args[0] === "api") return { exitCode: 0, stdout: "[]" };
+        throw new Error(`unexpected ${cmd} ${args.join(" ")}`);
+      },
+    });
+    expect(await verifyWith(publishedBody, [{ oid: a, messageHeadline: "feat a" }, { oid: b, messageHeadline: "undo a" }])).toMatchObject({
+      ok: true,
+      commits: 2,
+      problems: [],
+    });
+    const lineFor = (to) => [
+      `- \`${s7(a)}\` feat a: approved by codex together with the commits up to \`${s7(to)}\` (diff ${diffHash("").slice(0, 12)}) · sonar ok`,
+      `- \`${s7(b)}\` undo a: approved by codex (diff ${diffHash(d(b)).slice(0, 12)}) · sonar n/a`,
+      MARKER(to),
+    ].join("\n");
+    expect(await verifyWith(lineFor(side), [{ oid: a, messageHeadline: "feat a" }, { oid: b, messageHeadline: "undo a" }])).toMatchObject({
+      ok: false,
+      problems: [`${s7(a)} (feat a): no approved verdict for the diff it brings`],
+    });
+    const e = ci("feat e", "e.js", "e=1\n");
+    const lineE = `- \`${s7(e)}\` feat e: approved by codex (diff ${diffHash(d(e)).slice(0, 12)}) · sonar ok`;
+    expect(await verifyWith(`${lineFor(e)}\n${lineE}`, [{ oid: a, messageHeadline: "feat a" }, { oid: b, messageHeadline: "undo a" }, { oid: e, messageHeadline: "feat e" }])).toMatchObject({
+      ok: false,
+      problems: [`${s7(a)} (feat a): no approved verdict for the diff it brings`],
+    });
+
+    await mr(c, d2, ["c.js"]);
+    expect(await av(a, [b, c, d2])).toMatchObject({ v: { verdict: "approved" }, from: `${a}^`, to: b });
+    expect(await av(c, [d2])).toMatchObject({ v: { verdict: "approved" }, from: `${c}^`, to: d2 });
+  });
+
+  it("refuses a zero-commit range or a non-descendant end in approvedVerdictOf", async () => {
+    ci("0", "R", "0\n");
+    g("checkout", "-qb", "side");
+    const side = ci("side", "s.js", "s=1\n");
+    g("checkout", "-q", "-");
+    const x = ci("x", "x.js", "x=1\n");
+    const y = ci("y", "", "", "x.js");
+    await saveVerdict(dir, "", { verdict: "approved", reviewer: "codex", ...sn(["x.js"]), range: { from: x, to: x } });
+    expect(await av(x, [x])).toBeNull();
+    await saveVerdict(dir, "", { verdict: "approved", reviewer: "codex", ...sn(["x.js"]), range: { from: g("rev-parse", `${x}^`).trim(), to: side } });
+    expect(await av(x, [side])).toBeNull();
+    await saveVerdict(dir, "", { verdict: "approved", reviewer: "codex", ...sn(["x.js"]), range: { from: g("rev-parse", `${y}^`).trim(), to: x } });
+    expect(await av(y, [x])).toBeNull();
+  });
+
+  it("publishes an empty-net-diff range A^..B with a docs-only proof when B removes A's source file, and verify-pr accepts it", async () => {
+    ci("0", "R", "0\n");
+    const a = ci("feat a", "a.js", "a=1\n");
+    const b = ci("undo a", "", "", "a.js");
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, { sonar: { ran: true, covered: [], mode: "docs-only" } });
+    await mr(a, b, undefined, `${a}^`, { sonar: { ran: true, covered: [], mode: "docs-only" } });
+    let res, err;
+    try { res = await pub([[a, "feat a"], [b, "undo a"]]); } catch (e) { err = e; }
+    expect(err).toBeUndefined();
+    expect(res).toMatchObject({ published: true, commits: 2 });
+    const body = p[0].find((arg) => arg.startsWith("body=")).slice("body=".length);
+    expect(body).toContain(`- \`${s7(a)}\` feat a: approved by codex together with the commits up to \`${s7(b)}\` (diff ${diffHash("").slice(0, 12)}) · sonar n/a`);
+    const commits = [{ oid: a, messageHeadline: "feat a" }, { oid: b, messageHeadline: "undo a" }];
+    const verified = await verifyPrReview({
+      projectDir: dir,
+      pr: 42,
+      run: async (cmd, args, opts) => {
+        if (cmd === "git") return runCommand(cmd, args, opts);
+        if (cmd === "gh" && args[0] === "pr") return { exitCode: 0, stdout: JSON.stringify({ headRefOid: b, commits }) };
+        if (cmd === "gh" && args.includes("--jq")) return { exitCode: 0, stdout: JSON.stringify({ body, author_association: "OWNER", state: "COMMENTED", user: { login: "o" } }) };
+        if (cmd === "gh" && args[0] === "api") return { exitCode: 0, stdout: "[]" };
+        throw new Error(`unexpected ${cmd} ${args.join(" ")}`);
+      },
+    });
+    expect(verified).toMatchObject({ ok: true, commits: 2, problems: [] });
+  });
+
+  it("still asks Sonar proof when A brings two source files and only one is gone at the head", async () => {
+    ci("0", "R", "0\n");
+    fs.writeFileSync(`${dir}/keep.js`, "k=1\n");
+    fs.writeFileSync(`${dir}/gone.js`, "g=1\n");
+    g("add", "keep.js", "gone.js");
+    g("commit", "-qm", "feat both");
+    const a = g("rev-parse", "HEAD").trim();
+    const b = ci("rm gone", "", "", "gone.js");
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, sn());
+    await mr(a, b, ["gone.js"]);
+    await expect(pub([[a, "feat both"], [b, "rm gone"]])).rejects.toThrow(/feat both\): Sonar is mandatory for code.*keep\.js/);
+    expect(p).toHaveLength(0);
+  });
+
+  it("still asks Sonar proof when a source file is removed and added again so it exists at the head", async () => {
+    ci("0", "R", "0\n");
+    const a = ci("feat a", "a.js", "a=1\n");
+    const b = ci("rm a", "", "", "a.js");
+    const c = ci("readd a", "a.js", "a=2\n");
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, sn());
+    await mk(c, c, sn(["a.js"]));
+    await mr(a, b, []);
+    await expect(pub([[a, "feat a"], [b, "rm a"], [c, "readd a"]])).rejects.toThrow(`${s7(a)} (feat a): Sonar is mandatory for code`);
+    expect(p).toHaveLength(0);
+  });
+
+  it("still asks Sonar proof for the new name when a source file is renamed", async () => {
+    ci("0", "R", "0\n");
+    const a = ci("feat old", "old.js", "x=1\n");
+    g("mv", "old.js", "new.js");
+    g("commit", "-qm", "rename");
+    const b = g("rev-parse", "HEAD").trim();
+    await mk(a, a, { verdict: "rejected", issues: [] });
+    await mk(b, b, sn(["new.js"]));
+    await mr(a, b, ["old.js"]);
+    await expect(pub([[a, "feat old"], [b, "rename"]])).rejects.toThrow(/feat old\): Sonar is mandatory for code.*new\.js/);
+    expect(p).toHaveLength(0);
   });
 });

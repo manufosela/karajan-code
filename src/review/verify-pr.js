@@ -65,17 +65,21 @@ function listedCommits(kjReviews) {
  * Whether a commit touches code, by the extension rule and config the commit gate uses. HU-6057: measured from the
  * commit itself, never from what the published review says: a merge by what it adds over git's automatic merge.
  * HU-5937: with `span`, a range its verdict judged (`from`..`to`), measured over that range.
+ * HU-6153: given the PR's `head`, a source file its tree no longer holds is not code to prove (commitFiles, as publish-pr reads it).
  */
-export async function touchesCode(projectDir, sha, run, config, layout, base, span = null) {
+export async function touchesCode(projectDir, sha, run, config, layout, base, span = null, head = "") {
   const { from } = span ?? (await commitBaseline(projectDir, sha, run));
-  const { files, generated } = await commitFiles(projectDir, span?.to ?? sha, run, base, from);
+  const { files, generated } = await commitFiles(projectDir, span?.to ?? sha, run, base, from, head);
   return sonarSourcesOf({ config, files, generated, layout }).length > 0;
 }
 
-/** HU-5937: whether a line needs its Sonar proof: the commit touches code or, judged up to a later one (`span`, null for none), that range does. */
-async function needsSonarProof(projectDir, sha, span, { run, config, layout, base }) {
-  if (await touchesCode(projectDir, sha, run, config, layout, base)) return true;
-  return span !== null && touchesCode(projectDir, sha, run, config, layout, base, span);
+/**
+ * HU-5937: whether a line needs its Sonar proof: the commit touches code or, judged up to a later one (`span`, null for none), that range does.
+ * HU-6153: only code the PR's `head` still holds counts.
+ */
+async function needsSonarProof(projectDir, sha, span, { run, config, layout, base, head }) {
+  if (await touchesCode(projectDir, sha, run, config, layout, base, null, head)) return true;
+  return span !== null && touchesCode(projectDir, sha, run, config, layout, base, span, head);
 }
 
 /**
@@ -276,7 +280,7 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
     }
     const holding = await holdingLines(projectDir, commits, i, listed.get(c.oid.slice(0, 7)) ?? [], run);
     if (holding.length > 0) {
-      if (!(await sonarMet(projectDir, c.oid, holding, { run, config, layout, base: prBaseRef(info) }))) problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): ${NO_SONAR}`);
+      if (!(await sonarMet(projectDir, c.oid, holding, { run, config, layout, base: prBaseRef(info), head: info.headRefOid }))) problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): ${NO_SONAR}`);
       continue;
     }
     seal ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true });

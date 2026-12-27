@@ -443,8 +443,38 @@ async function ownCommits(binding) {
   return commits.length > 1 ? commits.filter((c) => c.parent === binding.from) : [];
 }
 
+const OWN_DIFF_NET_EMPTY = "## The commit this range starts with, on its own\nThe net diff of this range is empty: what the commits on top of it bring undoes it entirely. Yet it ships in the history, so its own diff follows and is what you are asked to judge.";
+
+/** HU-6153: a bound range with an empty net diff has something to review only when a start commit has a diff of its own; else it is refused. */
+async function assertOwnDiffToReview({ diff, own, binding }) {
+  if (!binding || diff.trim()) return;
+  const patches = await Promise.all(own.map((c) => rawDiff(`${c.parent}..${c.sha}`)));
+  if (!patches.some((patch) => patch.trim())) throw new Error("nothing to review: the range's net diff is empty and so is the own diff of its start commit");
+}
+
+/**
+ * HU-6153: the files Sonar judges in a bound range: its live files, and those its start commits (ownCommits) leave alive that the range's
+ * end still holds, read from git's trees. The range's approval stands for those commits, and publishing asks Sonar's proof of their files,
+ * also of one a later commit puts back, which the net diff leaves out: that one ends as it was before the range, so an issue on it is a trend, never this range's veto. Which of them are generated is judged as for the others; git failing throws.
+ */
+async function sonarScopeOf({ projectDir, range, attrBase, own, binding, liveFiles, generated }) {
+  const names = (diffRange, args) => rawDiff(diffRange, ["--name-only", ...args]).then(
+    (out) => out.split("\n").map((f) => f.trim()).filter(Boolean),
+    (err) => { throw new Error(`sonar: git cannot read the files of ${diffRange}: ${err.message}`, { cause: err }); },
+  );
+  const held = new Set();
+  for (const c of own) {
+    const gone = new Set(await names(`${c.sha}..${binding.to}`, ["--no-renames", "--diff-filter=D"]));
+    for (const file of await names(`${c.parent}..${c.sha}`, [LIVE_FILTER])) if (!gone.has(file)) held.add(file);
+  }
+  const added = [...held.difference(new Set(liveFiles))];
+  if (added.length === 0) return { files: liveFiles, generated };
+  const theirs = await generatedFiles(added, { cwd: projectDir, source: attrBase, textOf: (file) => resultingContent(range, file, projectDir) });
+  return { files: [...liveFiles, ...added], generated: generated.union(theirs) };
+}
+
 /** HU-5937: the `own` commits' (ownCommits) own diffs for the reviewer; ownDiffPrivacyGate read what each adds, and every line withholdBlocked blocks (a context line no author can take out of the history) is withheld; a failed scan refuses. */
-async function ownDiffNote({ own, attrBase, generated, config }) {
+async function ownDiffNote({ own, attrBase, generated, config, netEmpty = false }) {
   const read = async (c) => summarizeGeneratedFiles(await (await baseDiffReader({ base: attrBase, range: `${c.parent}..${c.sha}`, git: rawGit }))(), generated);
   const diffs = await Promise.all(own.map(async (c) => ({ c, patch: await read(c) })));
   if (diffs.length === 0) return {};
@@ -452,7 +482,7 @@ async function ownDiffNote({ own, attrBase, generated, config }) {
     const list = loadPrivacyList();
     const shown = diffs.map(({ c, patch }) => ({ c, ...withholdBlocked(patch, { list, config }) }));
     for (const { c, withheld } of shown) for (const w of withheld) console.log(`⚠ privacy: [${w.type}] ${c.short}, line ${w.line} of its own diff, withheld from the reviewer → ${w.masked}`);
-    return { note: [OWN_DIFF, ...shown.map(({ c, text }) => `### ${c.short}\n${text}`)].join("\n") };
+    return { note: [netEmpty ? OWN_DIFF_NET_EMPTY : OWN_DIFF, ...shown.map(({ c, text }) => `### ${c.short}\n${text}`)].join("\n") };
   } catch (err) {
     return { rejection: privacyGateError(err) }; // null in the build without the scanner: the note stays out, never sent unchecked
   }
@@ -1241,6 +1271,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const pol = loadPolicy({ projectDir });
   // HU-5937: the commits of a bound range the reviewer is shown each with its own diff (ownDiffNote); --check shows a reviewer none.
   const own = flags.check ? [] : await ownCommits(binding);
+  if (!flags.check) await assertOwnDiffToReview({ diff, own, binding });
   // KJC-TSK-1257: the pre-gates in their order; the first rejection ends the review.
   const preRejection = await prSizeGate({ projectDir, config, range: flags.range, attrBase, generated, read })
     ?? privacyGate({ diff: rendered, config })
@@ -1268,9 +1299,10 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // HU-5826: one that replaces a Solomon ruling holds it, so the ruling comes back once the gate passes.
   const recorded = (rejection) => saveVerdict(projectDir, diff, storedRuling ? { ...rejection, heldRuling: storedRuling } : rejection).then(() => rejection);
   if (scope && changedFiles.length === 0) return approveWithoutHand({ projectDir, diff, parents: scope.parents });
-  const sonar = await sonarPregate({ config, logger, read, liveFiles, enabled: flags.sonar !== false, generated, layout });
+  const scanned = await sonarScopeOf({ projectDir, range: flags.range, attrBase, own, binding, liveFiles, generated });
+  const sonar = await sonarPregate({ config, logger, read, liveFiles: scanned.files, enabled: flags.sonar !== false, generated: scanned.generated, layout });
   if (sonar.rejection) return recorded(sonar.rejection);
-  const sonarRejection = sonarRequirementGate({ config, liveFiles, std, record: sonar.record, generated, layout });
+  const sonarRejection = sonarRequirementGate({ config, liveFiles: scanned.files, std, record: sonar.record, generated: scanned.generated, layout });
   if (sonarRejection) return recorded(sonarRejection);
   const rag = await ragGate({ config, projectDir, range: scopeRange, liveFiles, std, generated, cardId: card.huId });
   if (rag.rejection) return recorded(rag.rejection);
@@ -1292,7 +1324,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   if (cooldown.rejection) return recorded(cooldown.rejection);
   if (ruling) return settledBySolomon({ projectDir, stored, ruling, evidence: gateEvidence({ sonar: sonar.record, rag: rag.record, ui: uiRecord }) });
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
-  const ownNote = await ownDiffNote({ own, attrBase, generated: summarized, config });
+  const ownNote = await ownDiffNote({ own, attrBase, generated: summarized, config, netEmpty: !diff.trim() });
   if (ownNote.rejection) return ownNote.rejection;
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note, ownNote.note].reduce(withNote, flags.task);
 
@@ -1302,7 +1334,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const merge = scope ? mergeBinding(scope.parents) : null;
   const threads = flags.staged && !flags.range && card.huId ? await threadsShown(projectDir, card.huId) : []; // HU-5937: shown in every review while unsettled
   const shownThreads = threads.map((thread) => thread.id);
-  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads });
+  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0 });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

@@ -148,8 +148,10 @@ export async function runOneShotReview({
   range = null,
   // HU-5937: the ids of the PR's review threads the prompt showed; only those count in an approval's solvedThreads.
   shownThreads = [],
+  // HU-6153: a bound range whose net diff is empty is reviewed on the own diff of its start commit(s), which the task carries.
+  ownDiffShown = false,
 }) {
-  if (!diff || !diff.trim()) {
+  if ((!diff || !diff.trim()) && !(ownDiffShown && range)) {
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
   }
 
