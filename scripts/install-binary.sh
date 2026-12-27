@@ -68,6 +68,46 @@ node_ok() {
 
 npm_pkg() { if [ "$VERSION" = "latest" ]; then echo "karajan-code"; else echo "karajan-code@${VERSION#v}"; fi; }
 
+# HU-6191: the npm tools kj installs on the provisioned Node (kj install-tools,
+# kj init), as command|package|kj install-tools id.
+NPM_TOOLS="claude|@anthropic-ai/claude-code|agent-cli codex|@openai/codex|agent-cli qmd|@tobilu/qmd|qmd squeezr|squeezr-ai|squeezr lighthouse|lighthouse|lighthouse"
+tool_failures=""
+
+# A second install replaces ~/.karajan/node whole: give every tool the previous
+# one held its copy on the new Node, in the staging dir, before the swap. A tool
+# that fails is named with the command that brings it back; kj still installs.
+reinstall_npm_tools() {
+  for entry in $NPM_TOOLS; do
+    tool_bin="${entry%%|*}"; rest="${entry#*|}"; tool_pkg="${rest%%|*}"; tool_id="${rest#*|}"
+    [ -f "${node_home}/lib/node_modules/${tool_pkg}/package.json" ] || continue
+    echo "kj-install: reinstalling ${tool_bin} on the new Node..."
+    PATH="${staging}/bin:$PATH" "${staging}/bin/npm" install -g --prefix "$staging" "$tool_pkg" && continue
+    echo "kj-install: WARNING: ${tool_bin} could not be reinstalled on the new Node" >&2
+    tool_failures="${tool_failures}  ${tool_bin}: kj install-tools --only ${tool_id}
+"
+  done
+}
+
+# Wrappers, not symlinks: the shebang (#!/usr/bin/env node) must find the
+# provisioned Node even though it is not on the user's PATH.
+write_wrapper() {
+  {
+    echo '#!/bin/sh'
+    echo "export PATH=\"${node_home}/bin:\$PATH\""
+    echo "exec \"${node_home}/bin/${1}\" \"\$@\""
+  } >"${INSTALL_DIR}/${1}"
+  chmod +x "${INSTALL_DIR}/${1}"
+}
+
+# A tool's wrapper never replaces a file already in the install folder.
+link_npm_tools() {
+  for entry in $NPM_TOOLS; do
+    tool_bin="${entry%%|*}"
+    [ -e "${node_home}/bin/${tool_bin}" ] || continue
+    [ -e "${INSTALL_DIR}/${tool_bin}" ] || [ -L "${INSTALL_DIR}/${tool_bin}" ] || write_wrapper "$tool_bin"
+  done
+}
+
 if [ "$MODE" = "full" ]; then
   if node_ok; then
     echo "kj-install: Node $(node --version) found — installing via npm (full product)..."
@@ -106,6 +146,7 @@ if [ "$MODE" = "full" ]; then
   # renamed; dependency install scripts still run (node-pty's native binary).
   # It is registered below, from the final ~/.karajan/node.
   KJ_REGISTER_MCP=0 PATH="${staging}/bin:$PATH" "${staging}/bin/npm" install -g "$(npm_pkg)" || die "npm install failed with the provisioned Node"
+  reinstall_npm_tools
 
   # Swap keeping the previous install recoverable at EVERY instant: park it
   # as a backup, arm a trap that restores it on any exit (signal included),
@@ -123,20 +164,18 @@ if [ "$MODE" = "full" ]; then
   KJ_REGISTER_MCP=1 PATH="${node_home}/bin:$PATH" "${node_home}/bin/node" "$postinstall" \
     || echo "kj-install: karajan-mcp not registered; run 'kj doctor' to check it" >&2
   mkdir -p "$INSTALL_DIR"
-  # Wrappers, not symlinks: the shebang (#!/usr/bin/env node) must find the
-  # provisioned Node even though it is not on the user's PATH.
   # HU-6167: every command of the package an agent or a host calls by name.
   for bin in kj karajan-mcp kj-hook kj-rag-mcp; do
     [ -e "${node_home}/bin/${bin}" ] || continue
-    {
-      echo '#!/bin/sh'
-      echo "export PATH=\"${node_home}/bin:\$PATH\""
-      echo "exec \"${node_home}/bin/${bin}\" \"\$@\""
-    } >"${INSTALL_DIR}/${bin}"
-    chmod +x "${INSTALL_DIR}/${bin}"
+    write_wrapper "$bin"
   done
+  link_npm_tools
   installed="$("${INSTALL_DIR}/kj" --version 2>/dev/null || echo '?')"
   echo "kj-install: installed kj ${installed} (full product) — kj at ${INSTALL_DIR}/kj"
+  if [ -n "$tool_failures" ]; then
+    echo "kj-install: these tools are not on the new Node; bring each one back with its command:" >&2
+    printf '%s' "$tool_failures" >&2
+  fi
   path_hint "$INSTALL_DIR"
   echo ""
   echo "  Listo. Ahora escribe:  kj go"

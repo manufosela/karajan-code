@@ -30,9 +30,10 @@ function findBin(name) {
   return null;
 }
 
-function buildSandbox() {
+function buildSandbox({ homeDirName = "home", installDirRel = ".local/bin", nodeGen = "MARKER_NODE_V1" } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "kj-sh-install-"));
-  const home = path.join(root, "home");
+  const home = path.join(root, homeDirName);
+  const installDir = path.join(home, installDirRel);
   const fakeBin = path.join(root, "bin");
   const tmp = path.join(root, "tmp");
   const pkgTpl = path.join(root, "pkg-tpl");
@@ -51,14 +52,19 @@ function buildSandbox() {
   const arch = process.arch === "arm64" ? "arm64" : "x64";
   const folderName = `node-v22.14.0-${plat}-${arch}`;
   const assetName = `${folderName}.tar.gz`;
-  const archiveSrc = path.join(root, "archive-src");
-  const binDir = path.join(archiveSrc, folderName, "bin");
-  mkdirSync(binDir, { recursive: true });
-  writeFileSync(path.join(binDir, "node"), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
-  const fakeNpm = `#!/bin/sh
+  const archivePath = path.join(root, assetName);
+  const shasumsPath = path.join(root, "SHASUMS256.txt");
+
+  const buildArchive = (gen) => {
+    const archiveSrc = path.join(root, `archive-src-${gen}`);
+    const binDir = path.join(archiveSrc, folderName, "bin");
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(path.join(binDir, "node"), `#!/bin/sh\nexport MARKER_NODE_GEN="${gen}"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+    const fakeNpm = `#!/bin/sh
 set -eu
 prefix="$(cd "$(dirname "$0")/.." && pwd)"
 ignore=0; global_flag=0; prev=""
+pkgs=""
 for arg in "$@"; do
   if [ "$prev" = "--prefix" ]; then prefix="$arg"; prev=""; continue; fi
   case "$arg" in
@@ -66,7 +72,31 @@ for arg in "$@"; do
     --prefix) prev="--prefix" ;;
     --ignore-scripts) ignore=1 ;;
     -g|--global) global_flag=1 ;;
+    -*) ;;
+    install|i) ;;
+    *) pkgs="$pkgs $arg" ;;
   esac
+done
+[ -n "\${FAKE_NPM_LOG:-}" ] && printf '%s\\n' "$pkgs" >>"$FAKE_NPM_LOG"
+for pkg_arg in $pkgs; do
+  case " \${FAKE_NPM_FAIL_PKGS:-} " in *" $pkg_arg "*) echo "simulated npm error for $pkg_arg" >&2; exit 1 ;; esac
+done
+for pkg_arg in $pkgs; do
+  tool_bin=""
+  case "$pkg_arg" in
+    @anthropic-ai/claude-code) tool_bin="claude" ;;
+    @openai/codex) tool_bin="codex" ;;
+    @tobilu/qmd) tool_bin="qmd" ;;
+    squeezr-ai) tool_bin="squeezr" ;;
+    lighthouse) tool_bin="lighthouse" ;;
+  esac
+  if [ -n "$tool_bin" ]; then
+    mkdir -p "\${prefix}/bin" "\${prefix}/lib/node_modules/\${pkg_arg}"
+    printf '{"name":"%s"}\\n' "$pkg_arg" >"\${prefix}/lib/node_modules/\${pkg_arg}/package.json"
+    printf '#!/usr/bin/env node\\nconsole.log(JSON.stringify({ bin: "%s", nodeGen: process.env.MARKER_NODE_GEN || null, argv: process.argv.slice(2) }));\\nprocess.exit(Number(process.env.MARKER_EXIT_CODE || 0));\\n' "$tool_bin" >"\${prefix}/bin/\${tool_bin}"
+    chmod +x "\${prefix}/bin/\${tool_bin}"
+    exit 0
+  fi
 done
 [ "\${npm_config_ignore_scripts:-}" = "true" ] || [ "\${npm_config_ignore_scripts:-}" = "1" ] && ignore=1
 [ "\${NPM_CONFIG_IGNORE_SCRIPTS:-}" = "true" ] || [ "\${NPM_CONFIG_IGNORE_SCRIPTS:-}" = "1" ] && ignore=1
@@ -78,7 +108,7 @@ done
 ln -s "${SMOL_TOML_DIR}" "\${pkg}/node_modules/smol-toml"
 ln -s "${path.join(REPO_DIR, "packages", "core")}" "\${pkg}/node_modules/karajan-core"
 for bin in kj karajan-mcp kj-hook kj-rag-mcp; do
-  printf '#!/usr/bin/env node\\nconsole.log(JSON.stringify({ bin: "%s", argv: process.argv.slice(2) }));\\nprocess.exit(Number(process.env.MARKER_EXIT_CODE || 0));\\n' "\${bin}" >"\${prefix}/bin/\${bin}"
+  printf '#!/usr/bin/env node\\nconsole.log(JSON.stringify({ bin: "%s", nodeGen: process.env.MARKER_NODE_GEN || null, argv: process.argv.slice(2) }));\\nprocess.exit(Number(process.env.MARKER_EXIT_CODE || 0));\\n' "\${bin}" >"\${prefix}/bin/\${bin}"
   chmod +x "\${prefix}/bin/\${bin}"
 done
 if [ "$ignore" -eq 0 ]; then
@@ -94,12 +124,12 @@ fi
 [ "\${FAKE_NPM_FAIL_AFTER_POSTINSTALL:-0}" = "1" ] && exit 1
 exit 0
 `;
-  writeFileSync(path.join(binDir, "npm"), fakeNpm, { mode: 0o755 });
-  const archivePath = path.join(root, assetName);
-  spawnSync("tar", ["-czf", archivePath, "-C", archiveSrc, folderName], { stdio: "ignore" });
-  const digest = createHash("sha256").update(readFileSync(archivePath)).digest("hex");
-  const shasumsPath = path.join(root, "SHASUMS256.txt");
-  writeFileSync(shasumsPath, `${digest}  ${assetName}\n`);
+    writeFileSync(path.join(binDir, "npm"), fakeNpm, { mode: 0o755 });
+    spawnSync("tar", ["-czf", archivePath, "-C", archiveSrc, folderName], { stdio: "ignore" });
+    const digest = createHash("sha256").update(readFileSync(archivePath)).digest("hex");
+    writeFileSync(shasumsPath, `${digest}  ${assetName}\n`);
+  };
+  buildArchive(nodeGen);
 
   for (const name of ALLOWED_BIN) {
     const real = findBin(name);
@@ -121,11 +151,17 @@ esac
   chmodSync(path.join(fakeBin, "curl"), 0o755);
 
   const runInstaller = (extraEnv = {}) => spawnSync("sh", [SH_PATH], {
-    env: { HOME: home, PATH: fakeBin, TMPDIR: tmp, KJ_INSTALL_DIR: path.join(home, ".local", "bin"), ...extraEnv },
+    env: { HOME: home, PATH: fakeBin, TMPDIR: tmp, KJ_INSTALL_DIR: installDir, ...extraEnv },
     encoding: "utf8",
   });
 
-  return { root, home, fakeBin, runInstaller };
+  const runInNormalShell = (cmd, args = [], extraEnv = {}) => spawnSync(
+    path.join(fakeBin, "sh"),
+    ["-c", `${cmd} "$@"`, "_", ...args],
+    { env: { HOME: home, PATH: `${installDir}:${fakeBin}`, ...extraEnv }, encoding: "utf8" },
+  );
+
+  return { root, home, installDir, fakeBin, buildArchive, runInstaller, runInNormalShell };
 }
 
 describe("install-binary.sh macOS gating — KJC-BUG-0101", () => {
@@ -251,7 +287,126 @@ describe("install-binary.sh wrappers on PATH (HU-6167)", () => {
         encoding: "utf8",
       });
       expect(res.status, `${cmd}: ${res.stderr}`).toBe(7);
-      expect(JSON.parse(res.stdout)).toEqual({ bin: cmd, argv: ["MARKER_ARG_HU6167", "with space"] });
+      expect(JSON.parse(res.stdout)).toEqual({ bin: cmd, nodeGen: "MARKER_NODE_V1", argv: ["MARKER_ARG_HU6167", "with space"] });
+    }
+  });
+});
+
+describe("install-binary.sh second install preserves provisioned npm tools (HU-6191)", () => {
+  let sandboxRoot;
+  afterEach(() => {
+    if (sandboxRoot) rmSync(sandboxRoot, { recursive: true, force: true });
+    sandboxRoot = null;
+  });
+
+  const TOOL_PKGS = [
+    ["claude", "@anthropic-ai/claude-code"],
+    ["codex", "@openai/codex"],
+    ["qmd", "@tobilu/qmd"],
+    ["squeezr", "squeezr-ai"],
+    ["lighthouse", "lighthouse"],
+  ];
+
+  function seedToolsInProvisionedNode(sb, bins = TOOL_PKGS.map(([b]) => b)) {
+    const nodeBin = path.join(sb.home, ".karajan", "node", "bin");
+    const npmCmd = path.join(nodeBin, "npm");
+    for (const [bin, pkg] of TOOL_PKGS) {
+      if (!bins.includes(bin)) continue;
+      const res = spawnSync(npmCmd, ["install", "-g", pkg], {
+        env: { HOME: sb.home, PATH: `${nodeBin}:${sb.fakeBin}` },
+        encoding: "utf8",
+      });
+      if (res.status !== 0) throw new Error(`seed ${pkg} failed: ${res.stderr}`);
+    }
+  }
+
+  it("reinstalls claude, codex, qmd, squeezr and lighthouse on the new Node, skips user globals and preserves existing installDir files", () => {
+    const sb = buildSandbox();
+    sandboxRoot = sb.root;
+    expect(sb.runInstaller().status).toBe(0);
+
+    seedToolsInProvisionedNode(sb);
+    // Simulate stale node_modules and an unrelated user global package that kj must not reinstall.
+    writeFileSync(path.join(sb.home, ".karajan", "node", "lib", "node_modules", "@tobilu", "qmd", "MARKER_STALE_NM.txt"), "stale");
+    mkdirSync(path.join(sb.home, ".karajan", "node", "lib", "node_modules", "MARKER_USER_EXTRA_PKG"), { recursive: true });
+    writeFileSync(path.join(sb.home, ".karajan", "node", "bin", "MARKER_USER_EXTRA_PKG"), "#!/bin/sh\necho extra\n", { mode: 0o755 });
+    // Existing wrappers for claude/codex/qmd, missing wrapper for squeezr, and a user-owned lighthouse file.
+    const nodeBin = path.join(sb.home, ".karajan", "node", "bin");
+    for (const bin of ["claude", "codex", "qmd"]) {
+      writeFileSync(path.join(sb.installDir, bin), `#!/bin/sh\nexport PATH="${nodeBin}:$PATH"\nexec "${nodeBin}/${bin}" "$@"\n`, { mode: 0o755 });
+    }
+    writeFileSync(path.join(sb.installDir, "lighthouse"), "#!/bin/sh\necho MARKER_USER_LIGHTHOUSE_HU6191\n", { mode: 0o755 });
+
+    sb.buildArchive("MARKER_NODE_V2");
+    const npmLog = path.join(sb.root, "npm-install.log");
+    const res = sb.runInstaller({ FAKE_NPM_LOG: npmLog });
+    expect(res.status, res.stderr).toBe(0);
+
+    for (const cmd of ["kj", "claude", "codex", "qmd", "squeezr"]) {
+      const run = sb.runInNormalShell(cmd, ["MARKER_ARG_HU6191"]);
+      expect(run.status, `${cmd}: ${run.stderr}`).toBe(0);
+      expect(JSON.parse(run.stdout)).toEqual({ bin: cmd, nodeGen: "MARKER_NODE_V2", argv: ["MARKER_ARG_HU6191"] });
+    }
+    expect(readFileSync(path.join(sb.installDir, "lighthouse"), "utf8")).toContain("MARKER_USER_LIGHTHOUSE_HU6191");
+    expect(existsSync(path.join(nodeBin, "lighthouse"))).toBe(true);
+    expect(existsSync(path.join(sb.home, ".karajan", "node", "lib", "node_modules", "@tobilu", "qmd", "MARKER_STALE_NM.txt"))).toBe(false);
+    expect(readFileSync(npmLog, "utf8")).not.toContain("MARKER_USER_EXTRA_PKG");
+  });
+
+  it("keeps kj installed on the new Node and names the missing tool + kj install-tools --only qmd when qmd fails", () => {
+    const sb = buildSandbox();
+    sandboxRoot = sb.root;
+    expect(sb.runInstaller().status).toBe(0);
+    seedToolsInProvisionedNode(sb, ["claude", "qmd", "squeezr"]);
+
+    sb.buildArchive("MARKER_NODE_V2");
+    const res = sb.runInstaller({ FAKE_NPM_FAIL_PKGS: "@tobilu/qmd" });
+    expect(res.status, res.stderr).toBe(0);
+
+    for (const cmd of ["kj", "claude", "squeezr"]) {
+      const run = sb.runInNormalShell(cmd, ["--version"]);
+      expect(run.status, `${cmd}: ${run.stderr}`).toBe(0);
+      expect(JSON.parse(run.stdout).nodeGen).toBe("MARKER_NODE_V2");
+    }
+    const output = `${res.stdout}\n${res.stderr}`;
+    expect(output).toMatch(/\bqmd\b/);
+    expect(output).toContain("kj install-tools --only qmd");
+  });
+
+  it("names claude and kj install-tools --only agent-cli when claude fails during second install", () => {
+    const sb = buildSandbox();
+    sandboxRoot = sb.root;
+    expect(sb.runInstaller().status).toBe(0);
+    seedToolsInProvisionedNode(sb, ["claude", "squeezr"]);
+
+    sb.buildArchive("MARKER_NODE_V2");
+    const res = sb.runInstaller({ FAKE_NPM_FAIL_PKGS: "@anthropic-ai/claude-code" });
+    expect(res.status, res.stderr).toBe(0);
+
+    for (const cmd of ["kj", "squeezr"]) {
+      const run = sb.runInNormalShell(cmd, ["--version"]);
+      expect(run.status, `${cmd}: ${run.stderr}`).toBe(0);
+      expect(JSON.parse(run.stdout).nodeGen).toBe("MARKER_NODE_V2");
+    }
+    const output = `${res.stdout}\n${res.stderr}`;
+    expect(output).toMatch(/\bclaude\b/);
+    expect(output).toContain("kj install-tools --only agent-cli");
+  });
+
+  it("handles paths with spaces in HOME and KJ_INSTALL_DIR across both installs", () => {
+    const sb = buildSandbox({ homeDirName: "home with spaces", installDirRel: "bin dir/kj" });
+    sandboxRoot = sb.root;
+    expect(sb.runInstaller().status).toBe(0);
+    seedToolsInProvisionedNode(sb, ["qmd"]);
+
+    sb.buildArchive("MARKER_NODE_V2");
+    const res = sb.runInstaller();
+    expect(res.status, res.stderr).toBe(0);
+
+    for (const cmd of ["kj", "qmd"]) {
+      const run = sb.runInNormalShell(cmd, ["MARKER_ARG_HU6191", "arg with space"]);
+      expect(run.status, `${cmd}: ${run.stderr}`).toBe(0);
+      expect(JSON.parse(run.stdout)).toEqual({ bin: cmd, nodeGen: "MARKER_NODE_V2", argv: ["MARKER_ARG_HU6191", "arg with space"] });
     }
   });
 });
