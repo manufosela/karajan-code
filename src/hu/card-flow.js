@@ -8,6 +8,7 @@ import { diffHash, isSolomonApproval, loadVerdict } from "../review/verdict-stor
 import { SOLOMON_AFTER_REJECTIONS, branchOf, currentLoop } from "../review/correction-rounds.js";
 import { reviewRecords } from "../review/review-events.js";
 import { taskTypeOf } from "./card-task-type.js";
+import { withoutPendingSeal } from "../harden/pending-seal.js";
 
 export const CARD_STATES = Object.freeze([
   "new", "tests_written", "red_checked", "code_written", "rejected_1", "rejected_2", "rejected_3",
@@ -134,7 +135,7 @@ function commitsAheadOf(projectDir, base) {
 // HU-6014: the files of the card's whole diff, from where its branch left base to the tree (kj's own state aside).
 function branchPaths(projectDir, base) {
   const from = git(projectDir, ["merge-base", countingRef(projectDir, base), "HEAD"]).trim();
-  return treeChanges(projectDir, from).map((c) => c.path);
+  return withoutPendingSeal(projectDir, treeChanges(projectDir, from).map((c) => c.path));
 }
 
 // HU-6014: the old path of a pure rename (same bytes) is no code when it is a test file itself and the contract path holding
@@ -208,7 +209,7 @@ function unreviewedPaths(projectDir, contract, driftedFiles) {
   const drifted = new Set(driftedFiles);
   const recorded = new Set([...(contract?.files ?? []).map((f) => f.path), ...(contract?.retired ?? [])].filter((p) => !drifted.has(p)));
   const staged = new Set(stagedPaths(projectDir));
-  return unstagedPaths(projectDir).filter((p) => staged.has(p) || !recorded.has(p));
+  return withoutPendingSeal(projectDir, unstagedPaths(projectDir)).filter((p) => staged.has(p) || !recorded.has(p));
 }
 
 /**
@@ -222,7 +223,8 @@ export async function cardState({ projectDir, cardId, base = "main", pr = null }
   // HU-6159: the contract of a PR the base already holds is done; the card's next branch starts without it.
   const contract = recorded && heldByBase(projectDir, countingRef(projectDir, base), recorded) ? null : recorded;
   const driftedFiles = contract ? contractDrift(projectDir, contract) : [];
-  const changedFiles = treeChanges(projectDir, "HEAD").map((c) => c.path);
+  // HU-6213: the seal-only files kj harden wrote and nobody committed are the installation's, not the card's.
+  const changedFiles = withoutPendingSeal(projectDir, treeChanges(projectDir, "HEAD").map((c) => c.path));
   const commitsAhead = commitsAheadOf(projectDir, base);
   // The task type only judges a changed tree with a tester contract: the board is read for that alone.
   const taskType = contract && changedFiles.length ? await taskTypeOf(projectDir, cardId) : null;

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { baseBranchFrom } from "../config/base-branch.js";
+import { isKjOwnFile, pendingSeal, repoPrefix } from "../harden/pending-seal.js";
 import { commitSizeLimit } from "../review/commit-budget.js";
 import { budgetNote } from "../review/language-budget.js";
 import { linguistGenerated } from "../review/linguist-generated.js";
@@ -40,11 +41,30 @@ export async function branchSize({ projectDir = process.cwd(), base = "main", ex
   return { ...(await workingSize(projectDir, from, new Set(exclude))), base };
 }
 
-// Working tree against `from`: committed and uncommitted together, new files included.
-async function workingSize(projectDir, from, skip) {
-  const rows = parseNumstat(git(projectDir, ["diff", "-M", "--numstat", "-z", from])).filter((r) => !skip.has(r.to));
-  // New files not yet added are where a branch grows while it is written.
-  for (const file of git(projectDir, ["ls-files", "--others", "--exclude-standard"]).split("\n").filter((f) => f && !skip.has(f))) {
+// HU-6213: the pending seal-only files no commit of from..HEAD touched: a branch commit that changed one keeps it in the
+// count, also when a later commit put it back (the range's commits are read, not the diff between its two ends). Named
+// from projectDir, as the record names them: --relative has git log name them so too, and --no-show-signature keeps the
+// gpg lines of a user's log.showSignature out of the names.
+function uncommittedSeal(projectDir, from) {
+  const pending = pendingSeal(projectDir);
+  if (!pending.length) return new Set();
+  const touched = git(projectDir, ["--literal-pathspecs", "log", "--relative", "--no-show-signature", "--no-renames", "--name-only", "--format=", "-z", `${from}..HEAD`, "--", ...pending]);
+  const committed = new Set(touched.split("\0").filter(Boolean));
+  return new Set(pending.filter((file) => !committed.has(file)));
+}
+
+// Working tree against `from`: committed and uncommitted together, new files included. HU-6213: the seal-only files
+// kj harden wrote and nobody committed are the installation's, not the branch's; a committed one counts as always.
+// git diff names them from the repository's root (--no-relative, whatever the user's diff.relative), ls-files from
+// projectDir: each is matched on its own base.
+async function workingSize(projectDir, from, exclude) {
+  const seal = uncommittedSeal(projectDir, from);
+  const prefix = seal.size ? repoPrefix(projectDir) : "";
+  const skip = exclude.union(new Set([...seal].map((file) => `${prefix}${file}`)));
+  const rows = parseNumstat(git(projectDir, ["diff", "--no-relative", "-M", "--numstat", "-z", from])).filter((r) => !skip.has(r.to));
+  // New files not yet added are where a branch grows while it is written. HU-6213: not those kj keeps under .karajan/
+  // (its rules, its lock), which count once staged or committed; a seal-only one there is judged by `seal`.
+  for (const file of git(projectDir, ["ls-files", "--others", "--exclude-standard"]).split("\n").filter((f) => f && !exclude.has(f) && !seal.has(f) && !isKjOwnFile(f))) {
     let text;
     try { text = readFileSync(join(projectDir, file), "utf8"); } catch { continue; }
     if (text.includes("\0")) continue; // binary

@@ -25,6 +25,7 @@ import { sealPanel } from "../environment/panel.js";
 import { withCliRunLog } from "../utils/cli-run-log.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
+import { unsealedNotice } from "../harden/pending-seal.js";
 import { diffFacts, factLine } from "../review/diff-facts.js";
 import { contractDrift, contractSection, createdTestFiles, followContractRenames, readContract, workingTreeFiles } from "../test/contract.js";
 import { followMergedContract } from "../test/merged-contract.js";
@@ -66,6 +67,8 @@ async function runCode({ task, config, logger, flags }) {
     if (solomon) return failCoder({ logger, runLog, provider: coderRole.provider, card: null, message: solomon });
     if (gate && !gate.legal) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: gate.reason });
     if (gate?.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
+    const unsealed = unsealedNotice(projectDir); // HU-6213: said once; the files kj wrote are not the card's
+    if (unsealed) logger.info(unsealed);
     // KJC-TSK-1880 (ADR 0073): the card is in progress before the coder works it; a throw stops here.
     await takeCard({ config: { ...config, projectDir }, card, logger });
     if (card) startCardQueriesOrWarn(projectDir, card.huId, logger); // HU-6054: what is asked from here on is kept for the card
