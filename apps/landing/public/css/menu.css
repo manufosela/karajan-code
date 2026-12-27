@@ -29,7 +29,9 @@
 }
 @media (max-width: 880px) {
   .top { padding-inline: 1rem; }
+  /* The open menu ends above the screen's bottom (the 4.5rem bar plus a gap) and scrolls on a short landscape phone. */
   .menu-items { position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 6; flex-direction: column; align-items: stretch; min-width: 12rem;
+    max-height: calc(100dvh - 5rem); overflow-y: auto; overscroll-behavior: contain;
     padding: 0.5rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
   .menu-items a, .menu-items .ghost-btn { justify-content: flex-start; width: 100%; }
 }
