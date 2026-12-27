@@ -167,12 +167,14 @@ program.action(async (_opts, command) => {
 // KJC-BUG-0458 (ADR 0040): every gh kj runs uses the repo's account, not whichever another
 // session left active. A broken config is each command's to report; here it only means the
 // account comes from the remote. Kept in a top-level try: the SEA build wraps from here on.
-if (HAS_CWD) try {
-  const { config } = await loadConfig().catch(() => ({ config: null }));
-  const githubAccount = config?.review?.github_account ?? null;
-  applyDeclaredGhConfig({ projectDir: process.cwd() });
-  const ghPin = pinGhAccount({ account: githubAccount });
-  if (githubAccount && ghPin.reason) console.warn(`\x1b[33m[warn]\x1b[0m review.github_account: ${ghPin.reason}`);
+try {
+  if (HAS_CWD) {
+    const { config } = await loadConfig().catch(() => ({ config: null }));
+    const githubAccount = config?.review?.github_account ?? null;
+    applyDeclaredGhConfig({ projectDir: process.cwd() });
+    const ghPin = pinGhAccount({ account: githubAccount });
+    if (githubAccount && ghPin.reason) console.warn(`\x1b[33m[warn]\x1b[0m review.github_account: ${ghPin.reason}`);
+  }
 } catch (err) {
   console.warn(`\x1b[33m[warn]\x1b[0m gh account not pinned: ${err.message}`);
 }
@@ -189,8 +191,8 @@ try {
 }
 
 // HU-5558: a project whose migrations are pending is migrated before the command's own work (stderr only).
-if (HAS_CWD) try {
-  await migrateCurrentProject();
+try {
+  if (HAS_CWD) await migrateCurrentProject();
 } catch (err) {
   console.warn(`\x1b[33m[warn]\x1b[0m project migrations skipped: ${err.message}`);
 }
