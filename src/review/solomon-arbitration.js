@@ -31,7 +31,7 @@ import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
 import { backupConfig, pickedLast, solomonBackups } from "./solomon-backups.js";
-import { arbiterCandidates, arbiterConfig, arbiterRepeat, repeatMark } from "./solomon-family.js";
+import { arbiterCandidates, arbiterConfig, arbiterRepeat, repeatMark, sideName } from "./solomon-family.js";
 import { loopContract, writeLoopReports } from "./loop-stop-reports.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -229,9 +229,12 @@ function singleAgentMark({ config, solomon, hostAgent, reviewers }) {
   return sameAiMark({ solomon, hostAgent, reviewers, note: " (single agent)" });
 }
 
+/** The CLIs of the dispute's sides, each once: a side may be given as `{provider, role}`. */
+const sideNames = (reviewers) => [...new Set(reviewers.map(sideName))];
+
 /** Names which AI of the loop the arbiter repeats, or null when it is independent. */
 function sameAiMark({ solomon, hostAgent, reviewers, note = "" }) {
-  const same = [solomon === hostAgent && "the host", reviewers.includes(solomon) && "a reviewer of the loop"].filter(Boolean);
+  const same = [solomon === hostAgent && "the host", sideNames(reviewers).includes(solomon) && "a reviewer of the loop"].filter(Boolean);
   return same.length ? `${solomon} is also ${same.join(" and ")}${note}` : null;
 }
 
@@ -265,7 +268,7 @@ async function pickArbiter({ config, hostAgent, reviewers, detectAgents, logger 
     if (isInstalled(backup.provider)) return { solomon: backup.provider, runConfig: backupConfig(config, backup), sameAi: backup.sameAi ?? null, backups };
   }
   throw new Error(
-    `arbitration requires a third AI distinct from the brain (${hostAgent || "unknown"}) and the reviewers (${reviewers.join(", ")}) — install a third agent CLI`
+    `arbitration requires a third AI distinct from the brain (${hostAgent || "unknown"}) and the reviewers (${sideNames(reviewers).join(", ")}) — install a third agent CLI`
   );
 }
 
@@ -290,12 +293,13 @@ function disputedFindings(verdict, findingId) {
  * Fail with the way out, not just the wreckage: name the other agents that could arbitrate instead.
  */
 async function arbiterFailure({ solomon, result, hostAgent, reviewers, detectAgents }) {
+  const names = sideNames(reviewers);
   const others = (await detectAgents())
-    .filter((a) => a.available && a.name !== solomon && a.name !== hostAgent && !reviewers.includes(a.name))
+    .filter((a) => a.available && a.name !== solomon && a.name !== hostAgent && !names.includes(a.name))
     .map((a) => a.name);
   const hint = others.length > 0
     ? `If ${solomon} is not operational on this machine (account tier, auth, workspace trust), set roles.solomon.provider in your kj config to another agent: ${others.join(", ")}.`
-    : `No other agent CLI on this machine can arbitrate (needs one distinct from brain "${hostAgent}" and reviewers "${reviewers.join(", ")}") — install a third agent CLI or fix ${solomon}.`;
+    : `No other agent CLI on this machine can arbitrate (needs one distinct from brain "${hostAgent}" and reviewers "${names.join(", ")}") — install a third agent CLI or fix ${solomon}.`;
   return new Error(`solomon ${solomon} failed: ${String(result?.error || "no output").slice(0, 400)}\n${hint}`);
 }
 
@@ -404,7 +408,8 @@ export async function runSolomonArbitration({
   }
   // HU-5497: the earlier rounds are context only, and none of the loop's reviewers arbitrates. HU-5501: the disputed review aside, not every review of its diff.
   const earlier = loop.filter((r) => reviewId(r) !== reviewId(verdict));
-  const reviewers = [...new Set([verdict.reviewer, ...loop.map((r) => r.reviewer)])];
+  // HU-6163 (codex on #6178): each on the reviewer's model, never the coder's on its CLI.
+  const reviewers = [...new Set([verdict.reviewer, ...loop.map((r) => r.reviewer)])].map((provider) => ({ provider, role: "reviewer" }));
   const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
   const contract = loop.length >= SOLOMON_AFTER_REJECTIONS ? loopContract({ projectDir, card, logger }) : null;
   if (contract) {
@@ -459,7 +464,8 @@ const TEST_RULING_FORMAT = [
  */
 export async function arbitrateTestDispute({ config, logger, projectDir, card, dispute, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
   const coder = dispute.by ?? config?.roles?.coder?.provider ?? "unknown";
-  const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers: [coder], detectAgents, logger });
+  const sides = [{ provider: coder, role: "coder" }]; // HU-6163 (codex on #6178): on the coder's model, never the reviewer's on its CLI
+  const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers: sides, detectAgents, logger });
   const criteria = await cardCriteria(projectDir, card);
   const prompt = [
     "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",
@@ -470,7 +476,7 @@ export async function arbitrateTestDispute({ config, logger, projectDir, card, d
     "", "## The tester's tests under dispute", disputedTests(projectDir, card, dispute.target),
   ].join("\n");
   logger?.info?.(`kj solomon: coder=${coder} vs tester → arbiter=${solomon}`);
-  return disputeRuling("test", { solomon, runConfig, sameAi: standInMark, backups, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers: [coder], detectAgents });
+  return disputeRuling("test", { solomon, runConfig, sameAi: standInMark, backups, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers: sides, detectAgents });
 }
 
 /** A dispute between two sides settles as approve, reject or human; an arbiter that repeats the host or a side says so: the backup's own mark, else the single-agent one. */
@@ -501,7 +507,8 @@ const commentData = (thread) => [...["path", "line", "author"].map((key) => `${k
  * as it is now. What others wrote is data, between markers: the comment, after its file, line and author as JSON with every control character escaped (a file name may hold a newline).
  */
 export async function arbitrateThreadDispute({ config, logger, projectDir, thread, position, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
-  const reviewers = [...new Set([config?.roles?.reviewer?.provider, config?.roles?.coder?.provider].filter(Boolean))];
+  // HU-6163 (codex on #6178): each side on its own role's model: an agy reviewer on Gemini and an agy coder on Claude are two sides.
+  const reviewers = ["reviewer", "coder"].filter((role) => config?.roles?.[role]?.provider).map((role) => ({ provider: config.roles[role].provider, role }));
   const pick = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
   const prompt = [
     "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",

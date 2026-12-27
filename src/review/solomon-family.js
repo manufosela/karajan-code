@@ -13,19 +13,28 @@ import { provenFamily, runningFamily, sameCli } from "../config/same-ai.js";
 const HOST = "the brain (host)";
 const REVIEWER = "a reviewer of the loop";
 
-/** The model a reviewer of the loop runs: the reviewer role's, else the coder's (a test dispute's side is the coder). */
-function loopModel(config, provider) {
-  for (const role of ["reviewer", "coder"]) {
+/** The model `provider` runs as the first of `roles` whose agent it is; null when it is none's (a stand-in, on its own default). */
+function loopModel(config, provider, roles) {
+  for (const role of roles) {
     const runs = resolveRole(config, role);
     if (runs.provider === provider) return runs.model ?? null;
   }
   return null;
 }
 
-/** The agents of the loop Solomon must not repeat: the brain and each reviewer, with the model each runs. */
+/**
+ * A side of the loop: `{provider, role}`, judged by its own role's model (codex on #6178: an agy coder on Claude disputing a
+ * test is never read as the agy reviewer on Gemini), or a bare CLI name, which runs the reviewer's model, else the coder's.
+ */
+const sideModel = (config, side) => (typeof side === "string" ? loopModel(config, side, ["reviewer", "coder"]) : loopModel(config, side.provider, [side.role]));
+
+/** A side's CLI, given by name or as `{provider, role}`. */
+export const sideName = (side) => (typeof side === "string" ? side : side.provider);
+
+/** The agents of the loop Solomon must not repeat: the brain and each side of the dispute, with the model each runs. */
 export const loopAgents = (config, { hostAgent, reviewers }) => [
   { provider: hostAgent, model: null, as: HOST },
-  ...reviewers.map((provider) => ({ provider, model: loopModel(config, provider), as: REVIEWER })),
+  ...reviewers.map((side) => ({ provider: sideName(side), model: sideModel(config, side), as: REVIEWER })),
 ];
 
 /** True when `provider` on `model` is the loop agent's CLI (sameCli); the host's, by its CLI alone. */

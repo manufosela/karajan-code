@@ -31,7 +31,7 @@ afterEach(() => {
   fs.rmSync(karajanHome, { recursive: true, force: true });
 });
 
-async function runCase({ hostAgent = "claude", reviewer = "codex", config, installed, answerFor, testDispute = false }) {
+async function runCase({ hostAgent = "claude", reviewer = "codex", config, installed, answerFor, testDispute = false, disputeBy = config?.roles?.coder?.provider ?? "claude" }) {
   const logger = createNoopLogger();
   const models = [];
   const createAgentFn = (who, cfg) => {
@@ -49,7 +49,7 @@ async function runCase({ hostAgent = "claude", reviewer = "codex", config, insta
     }));
     const res = await arbitrateTestDispute({
       config, logger, projectDir: dir, card: { huId: "HU-6163" }, hostAgent, createAgentFn,
-      dispute: { target: "tests/feature.test.js", position: "MARKER_POS_HU6163", by: "claude" },
+      dispute: { target: "tests/feature.test.js", position: "MARKER_POS_HU6163", by: disputeBy },
       detectAgents: agentsUp(...installed),
     });
     return { res, logger, models };
@@ -180,6 +180,52 @@ describe("Solomon model family comparison (HU-6163)", () => {
       expect(res).not.toHaveProperty("same_ai");
       expect(logger.warn).not.toHaveBeenCalled();
     }
+  });
+
+  it("judges a test dispute's coder side by the coder model rather than the reviewer model on the same CLI", async () => {
+    const cleanConfig = {
+      roles: {
+        coder: { provider: "agy", model: CLAUDE_PIN },
+        reviewer: { provider: "agy", model: "gemini-3-pro" },
+        solomon: { provider: "agy", model: "gemini-3-pro" },
+      },
+    };
+    const clean = await runCase({
+      hostAgent: "codex",
+      config: cleanConfig,
+      installed: ["codex", "agy"],
+      testDispute: true,
+    });
+    expect(clean.res.solomon).toBe("agy");
+    expect(clean.res).not.toHaveProperty("same_ai");
+    expect(clean.logger.warn).not.toHaveBeenCalled();
+
+    const sameFamilyConfig = {
+      roles: {
+        coder: { provider: "agy", model: CLAUDE_PIN },
+        reviewer: { provider: "agy", model: "gemini-3-pro" },
+        solomon: { provider: "claude" },
+      },
+    };
+    const preferred = await runCase({
+      hostAgent: "codex",
+      config: sameFamilyConfig,
+      installed: ["codex", "agy", "claude"],
+      testDispute: true,
+    });
+    expect(preferred.res.solomon).toBe("agy");
+    expect(preferred.res).not.toHaveProperty("same_ai");
+    expect(preferred.logger.warn).not.toHaveBeenCalled();
+
+    const marked = await runCase({
+      hostAgent: "codex",
+      config: sameFamilyConfig,
+      installed: ["codex", "claude"],
+      testDispute: true,
+    });
+    expect(marked.res.solomon).toBe("claude");
+    expect(marked.res.same_ai).toMatch(/claude/i);
+    expect(marked.logger.warn).toHaveBeenCalled();
   });
 
   it.each([
