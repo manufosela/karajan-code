@@ -27,6 +27,11 @@ import { pinGitDiffFormat } from "./utils/git-diff-format.js";
 import { pinGhAccount } from "./utils/gh-account.js";
 import { explainGhError } from "./utils/gh-pin.js";
 import { applyDeclaredGhConfig } from "./hu/gh-identity.js";
+import { cwdExists, isDeletedCwdError, DELETED_CWD_REASON } from "./utils/cwd-state.js";
+
+// HU-6157: asked once; without a folder the start steps that need one are skipped, and one warning says why.
+const HAS_CWD = cwdExists();
+if (!HAS_CWD) process.stderr.write(`kj: ${DELETED_CWD_REASON}\n`);
 
 // KJC-BUG-0408: every git kj runs prints a/ and b/, whatever the user's gitconfig says.
 pinGitDiffFormat();
@@ -38,7 +43,7 @@ const PKG_VERSION = JSON.parse(readFileSync(PKG_PATH, "utf8")).version;
 printUpdateNotice(PKG_VERSION).catch(() => {});
 // Daily Node 24 reminder: stderr only, so --json and stdout-parsing hooks stay clean (KJC-BUG-0389)
 printNodeReminder();
-printEventPolicyReminder(); // HU-5005: not awaited, never throws
+if (HAS_CWD) printEventPolicyReminder(); // HU-5005: not awaited, never throws
 printModelsNotice(); // HU-5437: once a day, stderr only, never throws
 
 const program = new Command();
@@ -162,7 +167,7 @@ program.action(async (_opts, command) => {
 // KJC-BUG-0458 (ADR 0040): every gh kj runs uses the repo's account, not whichever another
 // session left active. A broken config is each command's to report; here it only means the
 // account comes from the remote. Kept in a top-level try: the SEA build wraps from here on.
-try {
+if (HAS_CWD) try {
   const { config } = await loadConfig().catch(() => ({ config: null }));
   const githubAccount = config?.review?.github_account ?? null;
   applyDeclaredGhConfig({ projectDir: process.cwd() });
@@ -184,7 +189,7 @@ try {
 }
 
 // HU-5558: a project whose migrations are pending is migrated before the command's own work (stderr only).
-try {
+if (HAS_CWD) try {
   await migrateCurrentProject();
 } catch (err) {
   console.warn(`\x1b[33m[warn]\x1b[0m project migrations skipped: ${err.message}`);
@@ -203,6 +208,7 @@ try {
   } else logActsEnd([...attempted].map(actIdOf), process.exitCode); // HU-5262: a non-zero exit code without a throw is a failed act too
 } catch (error) {
   for (const label of attempted) logAct({ act: actIdOf(label), step: "error", outcome: "failed", reason: error.typed ? typedReason(error.typed) : error.message });
-  console.error(explainGhError(error.message)); // HU-5350: a rejected pinned gh token says how to renew it
+  // HU-6157: the start warning already gave the reason of a deleted folder; it is not printed twice.
+  if (HAS_CWD || !isDeletedCwdError(error)) console.error(explainGhError(error.message)); // HU-5350: a rejected pinned gh token says how to renew it
   process.exit(1);
 }

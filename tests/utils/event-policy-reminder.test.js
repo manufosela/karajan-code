@@ -1,5 +1,5 @@
 // HU-5005: any kj command reminds, once a day per repo, that a public repo lacks the Actions event policy.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -69,5 +69,19 @@ describe("printEventPolicyReminder", () => {
     await expect(remind(async () => { throw new Error("boom"); })).resolves.toBeUndefined();
     expect(lines).toEqual([]);
     expect(calls).not.toContain("gh");
+  });
+
+  it("resolves and writes nothing when process.cwd throws", async () => {
+    const spy = vi.spyOn(process, "cwd").mockImplementation(() => {
+      throw Object.assign(new Error("ENOENT: no such file or directory, uv_cwd"), { code: "ENOENT" });
+    });
+    try {
+      await expect(
+        printEventPolicyReminder({ now: NOW, home, env: {}, write: (s) => lines.push(s), run: fakeRun(), identity: () => {} })
+      ).resolves.toBeUndefined();
+      expect(lines).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
