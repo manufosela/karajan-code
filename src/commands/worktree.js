@@ -112,7 +112,7 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
       fs.writeFileSync(path.join(laneGitDir.trim(), LANE_BASE_FILE), `${base}\n`);
     }
     clearLaneNote(mainCheckout(projectDir), slug); // KJC-TSK-1541: never the note of an older lane of that slug
-    const boot = await bootstrapWorktree({ worktreePath: wtPath, setupCommand: config?.session?.worktree_setup || null });
+    const boot = await bootstrapWorktree({ worktreePath: wtPath, setupCommand: config?.session?.worktree_setup || null, dim: config?.rag?.embedder?.dim || 768 });
     // KJC-TSK-1371 (#2852): identity and Sentinel in the lane; a failure names the step and the way out.
     const retire = `kj worktree done ${slug} --force`;
     // HU-5583: with progressOnStderr (kj hu start --json) the progress goes to stderr, stdout stays clean.

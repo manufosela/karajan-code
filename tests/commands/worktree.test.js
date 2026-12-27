@@ -3,7 +3,9 @@
 // editing the project root. The compliant path must be the easy one.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { openVecStore, insertChunk, projectSlug, setLastIndexedCommit } from "../../src/rag/vec-store.js";
+import { openVecStore, insertChunk, projectSlug, setLastIndexedCommit, getLastIndexedCommit } from "../../src/rag/vec-store.js";
+import { storeDim } from "../../src/rag/seed-lane.js";
+import { query } from "../../src/rag/retriever.js";
 import { writeEmbedSchema } from "../../src/rag/embed-schema.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -50,12 +52,23 @@ describe("kj worktree", () => {
 
   // HU-3260: the lane's index starts as a copy of main's, with ONE line saying so.
   describe("start and the lane index", () => {
-    const ragLines = async () => {
+    const ragLines = async (config = cfg(), deps = {}) => {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       try {
-        const r = await worktreeCommand({ config: cfg(), action: "start", args: ["rag-lane"], flags: {} });
+        const r = await worktreeCommand({ config, action: "start", args: ["rag-lane"], flags: {}, deps });
         return { r, lines: log.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith("rag:")) };
       } finally { log.mockRestore(); }
+    };
+    const unitVec = (dim) => { const v = new Float32Array(dim); v[0] = 1; return v; };
+    const seedMain = (dim, text = "x") => {
+      const slug = projectSlug(dir);
+      const db = openVecStore({ dim, path: path.join(dir, ".karajan", "rag.db") });
+      insertChunk(db, { source: `${dir}/a.js`, kind: "code", text, metadata: { source: `${dir}/a.js` }, embedding: unitVec(dim), project: slug });
+      const head = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"]).toString().trim();
+      setLastIndexedCommit(db, slug, head);
+      db.close();
+      writeEmbedSchema(dir);
+      return head;
     };
     beforeEach(() => { vi.stubEnv("KJ_RAG_DB", ""); dir = fs.realpathSync(dir); });
     afterEach(() => vi.unstubAllEnvs());
@@ -71,6 +84,47 @@ describe("kj worktree", () => {
       const { r, lines } = await ragLines();
       expect(fs.existsSync(path.join(r.path, ".karajan", "rag.db"))).toBe(true);
       expect(lines).toEqual([`rag: index seeded from main (1 chunks @ ${head.slice(0, 7)})`]);
+    });
+
+    it("seeds and answers at rag.embedder.dim when it is not 768, without full indexing", async () => {
+      const head = seedMain(384, "MARKER_HU6141_DIM384");
+      const startDeltaIndex = vi.fn();
+      const { r, lines } = await ragLines({ projectDir: dir, rag: { embedder: { provider: "onnx", dim: 384 } } }, { startDeltaIndex });
+      const laneDb = path.join(r.path, ".karajan", "rag.db");
+      expect(lines).toEqual([`rag: index seeded from main (1 chunks @ ${head.slice(0, 7)})`]);
+      expect(fs.existsSync(laneDb)).toBe(true);
+      expect(fs.existsSync(`${laneDb}.bootstrap`)).toBe(false);
+      expect(startDeltaIndex).not.toHaveBeenCalled();
+      const db = openVecStore({ dim: 384, path: laneDb });
+      try {
+        expect(storeDim(db)).toBe(384);
+        expect(getLastIndexedCommit(db, projectSlug(r.path))).toBe(head);
+        const hits = await query(db, { embed: async () => unitVec(384), dim: 384 }, "MARKER_HU6141_DIM384", { topK: 5, project: projectSlug(r.path) });
+        expect(hits.map((h) => ({ source: h.source, text: h.text }))).toEqual([{ source: `${r.path}/a.js`, text: "MARKER_HU6141_DIM384" }]);
+      } finally { db.close(); }
+    });
+
+    it.each([
+      ["no dim property", { provider: "onnx" }],
+      ["null dim", { dim: null }],
+      ["zero dim", { dim: 0 }],
+    ])("takes 768 when rag.embedder sets %s", async (_label, embedder) => {
+      const head = seedMain(768);
+      const { r, lines } = await ragLines({ projectDir: dir, rag: { embedder } });
+      expect(fs.existsSync(path.join(r.path, ".karajan", "rag.db"))).toBe(true);
+      expect(lines).toEqual([`rag: index seeded from main (1 chunks @ ${head.slice(0, 7)})`]);
+    });
+
+    it.each([
+      ["main 768, config 384", 768, { provider: "onnx", dim: 384 }],
+      ["main 384, config unset (768)", 384, undefined],
+      ["main 384, config 512", 384, { provider: "onnx", dim: 512 }],
+    ])("refuses with dim-mismatch and copies nothing when sizes differ (%s)", async (_label, mainDim, embedder) => {
+      seedMain(mainDim);
+      const config = embedder ? { projectDir: dir, rag: { embedder } } : cfg();
+      const { r, lines } = await ragLines(config);
+      expect(fs.existsSync(path.join(r.path, ".karajan", "rag.db"))).toBe(false);
+      expect(lines).toEqual(["rag: not seeded (dim-mismatch) — the first query indexes this lane in the background"]);
     });
 
     it("a seed behind the lane HEAD starts the delta once and the line states its commits and files", async () => {

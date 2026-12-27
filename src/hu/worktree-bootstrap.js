@@ -26,16 +26,17 @@ const STEP_TIMEOUT_MS = 5 * 60 * 1000;
  * @param {object|null} [params.logger]
  * @param {number} [params.timeoutMs]
  * @param {Function} [params.run]  Injectable runner (tests).
+ * @param {number} [params.dim]  HU-6141: the project's vector size (rag.embedder.dim); unset, seedLaneIndex takes 768.
  * @returns {Promise<{ok: boolean, steps: string[], warnings: string[], seed: {seeded: boolean, chunks?: number, commit?: string, reason?: string}}>}
  */
-export async function bootstrapWorktree({ worktreePath, setupCommand = null, logger = null, timeoutMs = STEP_TIMEOUT_MS, run = runCommand, seed = seedLaneIndex, mainOf = mainCheckout }) {
+export async function bootstrapWorktree({ worktreePath, setupCommand = null, logger = null, timeoutMs = STEP_TIMEOUT_MS, run = runCommand, seed = seedLaneIndex, mainOf = mainCheckout, dim = null }) {
   const warnings = [];
   const steps = [];
 
   // HU-3260: the lane starts from a copy of main's index. Never throws; the reason is returned for the caller to say.
   let seeded;
   try {
-    seeded = await seed({ mainDir: mainOf(worktreePath), laneDir: worktreePath });
+    seeded = await seed({ mainDir: mainOf(worktreePath), laneDir: worktreePath, ...(dim ? { dim } : {}) });
   } catch (err) {
     seeded = { seeded: false, reason: `main-unresolved: ${err.message}` };
   }
