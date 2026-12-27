@@ -37,8 +37,16 @@ if (args[0] === "repo" && args[1] === "view") {
 if (args[0] === "issue" && args[1] === "list") { process.stdout.write(JSON.stringify(fx.issues ?? []) + "\\n"); process.exit(0); }
 const activePr = wrongRepo ? (fx.defaultPr ?? null) : fx.pr;
 if (args[0] === "pr" && args[1] === "view") {
-  if (fx.prError) die(fx.prError); if (!activePr) die("no pull requests found for branch");
-  const pr = { ...activePr };
+  if (fx.prError) die(fx.prError);
+  let targetPr = activePr;
+  if (fx.prsByBranch) {
+    let sel = null;
+    for (let i = 2; i < args.length; i += 1) { if (["--json", "-q", "--jq", "-R", "--repo"].includes(args[i])) { i += 1; continue; } if (!args[i].startsWith("-")) { sel = args[i]; break; } }
+    if (!sel) { try { sel = execFileSync("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().replace(/^origin\\//, ""); } catch { sel = execFileSync("git", ["symbolic-ref", "--short", "HEAD"], { encoding: "utf8" }).trim(); } }
+    targetPr = Object.values(fx.prsByBranch).find((p) => String(p.number) === sel) ?? fx.prsByBranch[sel] ?? null;
+  }
+  if (!targetPr) die("no pull requests found for branch");
+  const pr = { ...targetPr };
   if (fx.originDir && pr.headRefName && pr.baseRefName) try {
     pr.headRefOid = execFileSync("git", ["-C", fx.originDir, "rev-parse", "refs/heads/" + pr.headRefName], { encoding: "utf8" }).trim();
     const log = execFileSync("git", ["-C", fx.originDir, "log", "--reverse", "--format=%H\\t%s", "refs/heads/" + pr.baseRefName + "..refs/heads/" + pr.headRefName], { encoding: "utf8" }).trim();
@@ -51,7 +59,7 @@ if (args[0] === "pr" && args[1] === "view") {
 if (args[0] === "pr" && args[1] === "create") {
   const bf = flag(["--body-file"]), body = bf ? readFileSync(bf, "utf8") : flag(["--body"]), head = execFileSync("git", ["symbolic-ref", "--short", "HEAD"], { encoding: "utf8" }).trim(), base = flag(["--base"]) ?? "main", url = "https://github.com/" + targetRepo + "/pull/77";
   fx.created = { args, base, title: flag(["--title"]), body, draft: args.includes("--draft"), ghAuth: process.env.GH_TOKEN ?? null, repo: targetRepo };
-  fx.pr = { number: 77, state: "OPEN", url, baseRefName: base, headRefName: head }; save(); process.stdout.write(url + "\\n"); process.exit(0);
+  fx.pr = { number: 77, state: "OPEN", url, baseRefName: base, headRefName: head }; if (fx.prsByBranch) fx.prsByBranch[head] = fx.pr; save(); process.stdout.write(url + "\\n"); process.exit(0);
 }
 if (wrongRepo) die("not found");
 if (args[0] === "pr" && args[1] === "comment") { fx.comments = [...(fx.comments ?? []), { pr: args[2], body: flag(["--body"]), repo: targetRepo }]; save(); }
@@ -501,5 +509,23 @@ describe("kj pr --card", () => {
     expect(warnText).toMatch(/(?:src\/published\.js.{0,20}\b2\b|\bline\s*2\b.{0,20}src\/published\.js)/i);
     expect(warnText).toMatch(/denylist/i);
     expect(warnText).not.toContain(markerVal);
+  });
+
+  it("openPr reads the PR of the current branch when pushed without changing upstream or branched from a merged PR", async () => {
+    await commitApproved("feat: p2", { "src/p2.js": "export const p2 = 1;\n" });
+    gitIn(repo, ["push", "-q", "-u", "origin", "feat/HU-42"]);
+    gitIn(repo, ["checkout", "-qb", "feat/HU-42-p2", "origin/main"]);
+    await commitApproved("feat: p2 branch", { "src/p2b.js": "export const p2b = 1;\n" });
+    gitIn(repo, ["push", "-q", "origin", "feat/HU-42-p2"]);
+    writeFx({ prsByBranch: { "feat/HU-42-p2": { number: 78, state: "OPEN", url: "https://github.com/acme/app/pull/78", baseRefName: "main", headRefName: "feat/HU-42-p2" } } });
+    const resMainTrack = await runPr({ json: true }, { runRole: roleFn(), review: reviewOk() });
+    expect(resMainTrack).toMatchObject({ number: 78, created: false });
+
+    gitIn(repo, ["checkout", "-qb", "feat/HU-42-p3", "origin/feat/HU-42"]);
+    await commitApproved("feat: p3", { "src/p3.js": "export const p3 = 1;\n" });
+    gitIn(repo, ["push", "-q", "origin", "feat/HU-42-p3"]);
+    writeFx({ prsByBranch: { "feat/HU-42": { number: 10, state: "MERGED", url: "https://github.com/acme/app/pull/10", baseRefName: "main", headRefName: "feat/HU-42" }, "feat/HU-42-p3": { number: 79, state: "OPEN", url: "https://github.com/acme/app/pull/79", baseRefName: "main", headRefName: "feat/HU-42-p3" } } });
+    const resMergedTrack = await runPr({ json: true }, { runRole: roleFn(), review: reviewOk() }).catch((e) => e);
+    expect(resMergedTrack).toMatchObject({ number: 79, created: false });
   });
 });

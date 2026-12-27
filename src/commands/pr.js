@@ -13,6 +13,7 @@ import { findBoardHu } from "../hu/board-lookup.js";
 import { readBoardConfig, repoFromRemote } from "../hu/board-config.js";
 import { pinGhIdentity } from "../hu/gh-identity.js";
 import { ghRun, readPrState } from "../hu/next-command.js";
+import { askResult, branchPullRequest } from "../hu/branch-pr.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { baseBranchFrom } from "../config/base-branch.js";
 import { resolveRunIdentity } from "../git/run-identity.js";
@@ -158,7 +159,8 @@ async function createPr({ projectDir, base, branch, text, draft, run }) {
 
 /** The open pull request, read before the branch moves: kj brings it up to date on its own base and refuses a --base naming another. */
 async function openPr(gh, projectDir, asked) {
-  const pr = JSON.parse(await ok(gh, "gh", ["pr", "view", "--json", "number,url,baseRefName,author"], projectDir));
+  const pr = await branchPullRequest({ projectDir, fields: ["number", "url", "baseRefName", "author"], ask: askResult(gh, projectDir) });
+  if (!pr) fail("gh found no pull request whose head is the current branch");
   if (typeof pr.baseRefName !== "string" || !pr.baseRefName) fail(`gh named no base branch for the open pull request #${pr.number}`);
   if (asked && asked !== pr.baseRefName) fail(`the open pull request #${pr.number} targets ${pr.baseRefName}, not --base ${asked}: kj never retargets a pull request, and the branch is as it was; leave --base out to bring it up to date on ${pr.baseRefName}`);
   return pr;

@@ -9,8 +9,7 @@ import { NO_REJECTION, rejectedReview } from "./retry-findings.js";
 import { openThreads } from "./review-threads.js";
 import { handOvers } from "./pr-threads.js";
 import { readCardEvents } from "../hu/card-events.js";
-
-const NO_PR = /no pull requests found/i;
+import { askResult, branchPullRequest } from "../hu/branch-pr.js";
 
 const indent = (text) => String(text).split("\n").map((l) => `  ${l}`).join("\n");
 
@@ -20,14 +19,8 @@ function threadBlock(t) {
   return `- thread ${t.id}: ${where} (${t.author ?? "someone"}, ${t.url ?? "no link"})\n${indent(t.body ?? "")}`;
 }
 
-/** The PR of the current branch, or null when it has none; a failed read throws. */
-async function branchPr(projectDir, run) {
-  const res = await run("gh", ["pr", "view", "--json", "number,author"], { cwd: projectDir });
-  if (res.exitCode === 0) return JSON.parse(res.stdout);
-  const reason = (res.stderr || res.stdout || "").trim();
-  if (NO_PR.test(reason)) return null;
-  throw new Error(reason || "gh pr view failed");
-}
+/** The PR of the current branch (HU-6159: the one whose head it is), or null when it has none; a failed read throws. */
+const branchPr = (projectDir, run) => branchPullRequest({ projectDir, fields: ["number", "author"], ask: askResult(run, projectDir) });
 
 /** HU-5937: the ids of the review threads the card's last hand-overs gave to `side` (kj pr --cycle's events). */
 export const handedTo = (projectDir, cardId, side) => new Set([...handOvers(readCardEvents(projectDir, cardId))].filter(([, hand]) => hand.side === side).map(([id]) => id));

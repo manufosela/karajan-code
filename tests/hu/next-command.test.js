@@ -232,6 +232,27 @@ describe("readPrState", () => {
     expect(missing).toEqual({ pr: null, warning: "could not read the PR state (spawn gh ENOENT)" });
     expect((await readPrState("/p", async () => "<html>")).warning).toMatch(/^could not read the PR state \(.*JSON/);
   });
+
+  it("ignores a PR of another head branch, retries by current branch name, and keeps errors as warnings", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kj-next-pr-"));
+    try {
+      execFileSync("git", ["-C", dir, "init", "-q", "-b", "feat/part-2"]);
+      const targetOf = (args) => { for (let i = 2; i < args.length; i += 1) { if (args[i] === "--json") { i += 1; continue; } if (!args[i].startsWith("-")) return args[i]; } return null; };
+      const byName = (table) => async (args) => {
+        const res = table[targetOf(args) ?? "tracked"];
+        if (res instanceof Error) throw res;
+        return JSON.stringify(res);
+      };
+      const noPr = Object.assign(new Error("none"), { stderr: "no pull requests found for branch" });
+      expect(await readPrState(dir, byName({ tracked: { state: "MERGED", number: 1, headRefName: "feat/part-1" }, "feat/part-2": noPr }))).toEqual({ pr: null, warning: null });
+      expect(await readPrState(dir, byName({ tracked: noPr, "feat/part-2": { state: "OPEN", number: 12, headRefName: "feat/part-2" } }))).toEqual({ pr: { state: "open", number: 12 }, warning: null });
+      expect(await readPrState(dir, byName({ tracked: { state: "OPEN", number: 1, headRefName: "feat/part-1" }, "feat/part-2": { state: "OPEN", number: 9, headRefName: "other" } }))).toEqual({ pr: null, warning: null });
+      const err503 = Object.assign(new Error("fail"), { stderr: "HTTP 503: Service Unavailable" });
+      expect(await readPrState(dir, byName({ tracked: { state: "MERGED", number: 1, headRefName: "feat/part-1" }, "feat/part-2": err503 }))).toEqual({ pr: null, warning: "could not read the PR state (HTTP 503: Service Unavailable)" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("formatNext", () => {

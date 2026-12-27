@@ -1,10 +1,13 @@
 // HU-5832: the retry brief reads the PR's open findings as written, and reports a failed read instead of hiding it.
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { prFindings, retryBrief } from "../../src/review/retry-brief.js";
+import { appendCardEvent } from "../../src/hu/card-events.js";
+import { handedThreads, prFindings, retryBrief } from "../../src/review/retry-brief.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
+import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
 const thread = (over) => ({ isResolved: false, isOutdated: false, path: "a.js", line: 3, author: "codex", body: "fix it\nmore", url: "https://x/pr/1#r1", ...over });
 const fakeGh = ({ pr = { number: 1, author: { login: "me" } }, threads = [], fail = null }) => async (_cmd, args) => {
@@ -49,5 +52,37 @@ describe("retryBrief", () => {
     expect(brief.review.section).toContain("MARKER_RECORDED guard a");
     expect(brief.pr.error).toBe("auth required");
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("auth required"));
+  });
+});
+
+describe("branchPr resolves the current branch PR (HU-6159)", () => {
+  it("ignores a tracked PR of another head branch, reads the current branch PR for findings and handed threads, and surfaces gh errors", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "kj-branch-pr-")));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const [origin, repo] = [join(root, "origin.git"), join(root, "repo")];
+    const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@e", ...args], { env: isolatedGitEnv(), encoding: "utf8" });
+    git(root, "init", "--bare", "-q", "-b", "main", origin); git(root, "clone", "-q", origin, repo);
+    writeFileSync(join(repo, "a.js"), "export const a = 1;\n"); git(repo, "add", "a.js"); git(repo, "commit", "-qm", "init"); git(repo, "push", "-q", "-u", "origin", "main");
+    git(repo, "checkout", "-qb", "feat/p1"); git(repo, "push", "-q", "-u", "origin", "feat/p1"); git(repo, "fetch", "-q");
+    git(repo, "checkout", "-qb", "feat/p2", "origin/feat/p1");
+    let prs = { tracked: { number: 11, author: { login: "me" }, headRefName: "feat/p1" } };
+    const threads = { 11: [thread({ id: "PRRT_1", body: "MARKER_PR1" })], 22: [thread({ id: "PRRT_2", body: "MARKER_PR2" })] };
+    const run = async (_cmd, args) => {
+      if (args[0] === "api") { const n = Number(args.find((a) => a.startsWith("number="))?.slice(7) ?? 11); return { exitCode: 0, stdout: (threads[n] ?? []).map((t) => JSON.stringify(t)).join("\n"), stderr: "" }; }
+      let sel = null; for (let i = 2; i < args.length; i += 1) { if (["--json", "-q", "--jq"].includes(args[i])) { i += 1; continue; } if (!args[i].startsWith("-")) { sel = args[i]; break; } }
+      const hit = prs[sel ?? "tracked"];
+      if (!hit) return { exitCode: 1, stdout: "", stderr: "no pull requests found for branch" };
+      return hit.err ? { exitCode: 1, stdout: "", stderr: hit.err } : { exitCode: 0, stdout: JSON.stringify(hit), stderr: "" };
+    };
+    expect(await prFindings({ projectDir: repo, run })).toMatchObject({ count: 0, error: null });
+    git(repo, "branch", "-u", "origin/main");
+    prs = { "feat/p2": { number: 22, author: { login: "me" }, headRefName: "feat/p2" } };
+    appendCardEvent(repo, "HU-6159", { threads: [{ id: "PRRT_2", side: "coder" }], head: "abc" });
+    const found = await prFindings({ projectDir: repo, run });
+    expect(found).toMatchObject({ count: 1, error: null });
+    expect(found.section).toContain("MARKER_PR2");
+    expect((await handedThreads({ projectDir: repo, cardId: "HU-6159", run })).map((t) => t.id)).toEqual(["PRRT_2"]);
+    prs = { tracked: { number: 11, author: { login: "me" }, headRefName: "feat/p1" }, "feat/p2": { err: "HTTP 502" } };
+    expect(await prFindings({ projectDir: repo, run })).toMatchObject({ count: 0, error: "HTTP 502" });
   });
 });
