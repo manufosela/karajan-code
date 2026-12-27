@@ -59,6 +59,7 @@ import { accountCommand } from "../commands/account.js";
 import { rulesDecide } from "../commands/rules-decide.js";
 import { rulesReview } from "../commands/rules-review.js";
 import { rulesCompileBrief } from "../commands/rules-compile.js";
+import { rethrowIfDeletedCwd } from "../utils/cwd-state.js";
 
 /** Says why kj did not bring the HU Board up: a note for an external board, an error (exit 1) for a disabled one. */
 function reportBoardRefusal({ level, message }, logger) {
@@ -111,6 +112,7 @@ export function registerMeta(program, { pkgVersion }) {
           if (flags.json) console.log(JSON.stringify(res));
           else console.log(`Detailed spec: ${res.file}\nReview it (assumptions and open questions first), then: kj plan generate --task-file ${res.file}`);
         } catch (err) {
+          rethrowIfDeletedCwd(err); // HU-6157
           if (flags.json) console.log(JSON.stringify({ error: err.message }));
           else logger.error(err.message);
           process.exitCode = 1;
@@ -1238,6 +1240,7 @@ export function registerMeta(program, { pkgVersion }) {
             if (flags.json) console.log(JSON.stringify(res));
             else console.log(`SBOM (CycloneDX, ${res.components} components): ${res.file}`);
           } catch (err) {
+            rethrowIfDeletedCwd(err); // HU-6157
             if (flags.json) console.log(JSON.stringify({ error: err.message }));
             else logger.error(err.message);
             process.exitCode = 1;
