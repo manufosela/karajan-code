@@ -7,7 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { verifyReportLines, verifySentinelScripts } from "../../src/harden/sentinel-hooks.js";
+import { SENTINEL_HARNESS_FILES } from "../../src/harden/harness-hooks.js";
+import { verifyExitCode, verifyReportLines, verifySentinelScripts } from "../../src/harden/sentinel-hooks.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 const NOT_INSTALLED_RE = /(not installed|no (est[aá] )?instalad)/i;
@@ -82,14 +83,14 @@ describe("sentinel never-installed vs tampered and kj sentinel install (HU-5920)
     initRepo(mainDir);
 
     const cli = runKj(mainDir, ["sentinel", "verify"]);
-    expect(cli.status).toBe(1);
+    expect(cli.status).toBe(3);
     expect(cli.stdout).toMatch(NOT_INSTALLED_RE);
     expect(cli.stdout).toContain("kj sentinel install");
     expect(cli.stdout).not.toMatch(TAMPERED_RE);
 
     const jsonCli = runKj(mainDir, ["sentinel", "verify", "--json"]);
-    expect(jsonCli.status).toBe(1);
-    expect(JSON.parse(jsonCli.stdout).ok).toBe(false);
+    expect(jsonCli.status).toBe(3);
+    expect(JSON.parse(jsonCli.stdout)).toMatchObject({ ok: false, notInstalled: true });
 
     const res = verifySentinelScripts({ projectDir: mainDir, gitShowFn: () => "{}" });
     const lines = verifyReportLines(res).join("\n");
@@ -108,7 +109,7 @@ describe("sentinel never-installed vs tampered and kj sentinel install (HU-5920)
     });
 
     const cli = runKj(mainDir, ["sentinel", "verify"]);
-    expect(cli.status).toBe(1);
+    expect(cli.status).toBe(3);
     expect(cli.stdout).toMatch(NOT_INSTALLED_RE);
     expect(cli.stdout).toContain("kj sentinel install");
     expect(cli.stdout).not.toMatch(TAMPERED_RE);
@@ -123,7 +124,7 @@ describe("sentinel never-installed vs tampered and kj sentinel install (HU-5920)
     const laneDir = addLane();
 
     const cli = runKj(laneDir, ["sentinel", "verify"]);
-    expect(cli.status).toBe(1);
+    expect(cli.status).toBe(3);
     expect(cli.stdout).toMatch(NOT_INSTALLED_RE);
     expect(cli.stdout).toContain("kj sentinel install");
     expect(cli.stdout).not.toMatch(TAMPERED_RE);
@@ -209,5 +210,85 @@ describe("sentinel never-installed vs tampered and kj sentinel install (HU-5920)
     expect(cli.status).toBe(1);
     expect(cli.stdout).toMatch(/modificados? fuera de kj harden|modified outside kj harden/i);
     expect(cli.stdout).not.toMatch(NOT_INSTALLED_RE);
+  });
+
+  // HU-6168: files written by kj review / kj test / kj rag / kj harden in .karajan/harness prove no Sentinel.
+  it("exits 3 as never installed when .karajan/harness holds only non-Sentinel files", () => {
+    initRepo(mainDir);
+    const harness = path.join(mainDir, ".karajan", "harness");
+    for (const rel of [
+      "notebook-hint/HU-1",
+      "rag-active-card.json",
+      "rag-cards/HU-1.json",
+      "rag-cli-000000000000001-1-abc.json",
+      "rag-answer.json",
+      "rag-query.json",
+      "rag-index.json",
+      "test-contract/HU-1.json",
+      "refused-tests/HU-1/a.test.js",
+      "hooks-written.json",
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(harness, rel)), { recursive: true });
+      fs.writeFileSync(path.join(harness, rel), "{}\n");
+    }
+
+    const cli = runKj(mainDir, ["sentinel", "verify"]);
+    expect(cli.status).toBe(3);
+    expect(cli.stdout).toMatch(NOT_INSTALLED_RE);
+    expect(cli.stdout).toContain("kj sentinel install");
+    expect(cli.stdout).not.toMatch(TAMPERED_RE);
+
+    const jsonCli = runKj(mainDir, ["sentinel", "verify", "--json"]);
+    expect(jsonCli.status).toBe(3);
+    expect(JSON.parse(jsonCli.stdout)).toMatchObject({ ok: false, notInstalled: true });
+  });
+
+  // HU-6168: any file only the Sentinel's own guards or installer write proves it ran here, even with settings.local.json deleted.
+  it.each([
+    ...SENTINEL_HARNESS_FILES,
+    "stop.mjs",
+  ])("exits 1 as tampered when .karajan/harness holds %s and settings.local.json is absent", (artifact) => {
+    initRepo(mainDir);
+    expect(runKj(mainDir, ["sentinel", "install"]).status).toBe(0);
+    fs.rmSync(path.join(mainDir, ".claude", "settings.local.json"));
+    const harness = path.join(mainDir, ".karajan", "harness");
+    fs.mkdirSync(harness, { recursive: true });
+    fs.writeFileSync(path.join(harness, artifact), artifact.endsWith(".mjs") ? "// guard\n" : "{}\n");
+
+    const cli = runKj(mainDir, ["sentinel", "verify"]);
+    expect(cli.status).toBe(1);
+    expect(cli.stdout).not.toMatch(NOT_INSTALLED_RE);
+
+    const jsonCli = runKj(mainDir, ["sentinel", "verify", "--json"]);
+    expect(jsonCli.status).toBe(1);
+    const parsed = JSON.parse(jsonCli.stdout);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.notInstalled).not.toBe(true);
+  });
+
+  // HU-6168: an unreadable .karajan/harness (e.g. a plain file, ENOTDIR) fails closed as tampered (exit 1), while its absence keeps exit 3.
+  it("exits 1 and does not say not installed when .karajan/harness is a plain file instead of a folder", () => {
+    initRepo(mainDir);
+    fs.mkdirSync(path.join(mainDir, ".karajan"), { recursive: true });
+    fs.writeFileSync(path.join(mainDir, ".karajan", "harness"), "MARKER_FILE_HU6168\n");
+
+    const cli = runKj(mainDir, ["sentinel", "verify"]);
+    expect(cli.status).toBe(1);
+    expect(cli.stdout).not.toMatch(NOT_INSTALLED_RE);
+  });
+
+  it("exits 3 as never installed when .karajan/harness does not exist at all", () => {
+    initRepo(mainDir);
+    expect(fs.existsSync(path.join(mainDir, ".karajan", "harness"))).toBe(false);
+
+    const cli = runKj(mainDir, ["sentinel", "verify"]);
+    expect(cli.status).toBe(3);
+    expect(cli.stdout).toMatch(NOT_INSTALLED_RE);
+  });
+
+  it("verifyExitCode returns 0 for intact, 1 for tampered and 3 for never installed", () => {
+    expect(verifyExitCode({ ok: true, mismatched: [] })).toBe(0);
+    expect(verifyExitCode({ ok: false, mismatched: ["Stop → stop"] })).toBe(1);
+    expect(verifyExitCode({ ok: false, notInstalled: true, mismatched: ["Stop → stop"] })).toBe(3);
   });
 });

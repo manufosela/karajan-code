@@ -11,7 +11,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { isSea } from "node:sea";
 
@@ -160,14 +160,37 @@ function sharedSilentOnKj(file) {
 }
 
 /**
+ * HU-6168: what only the Sentinel writes in `.karajan/harness`, by who writes it. Any of them there
+ * proves the Sentinel ran in this checkout. What kj review, kj test or kj rag write there proves nothing.
+ */
+export const SENTINEL_HARNESS_FILES = [
+  "sentinel-state.json", // the guards' session state (sentinel/sentinel-lib.mjs STATE)
+  "host-beats.json", // the host's beats (sentinel/sentinel-activity.mjs traceHost)
+  "denials.jsonl", // the log of denials, where the PreToolUse guard of an older kj wrote it
+  "installed.json", // the installer's record of the guards it wrote (sentinel-hooks.js INSTALLED_RECORD)
+];
+
+/**
+ * HU-6168: a guard's `.mjs` (writeHarnessScript) or a file of SENTINEL_HARNESS_FILES in the dir's harness.
+ * Only a missing harness says the Sentinel never ran there: one that cannot be read may hold its files,
+ * so it counts as ran and the check fails closed.
+ */
+function sentinelRanIn(dir) {
+  let names;
+  try { names = readdirSync(join(dir, ".karajan", "harness")); } catch (err) { return err?.code !== "ENOENT"; }
+  return names.some((name) => name.endsWith(".mjs") || SENTINEL_HARNESS_FILES.includes(name));
+}
+
+/**
  * HU-5920: the Sentinel was never installed here. Narrow on purpose: no local settings file in the
- * checkout nor in its main checkout, and no kj hook in their shared one. A settings file still
- * there with the wiring gone is tampering, never this.
+ * checkout nor in its main checkout, no kj hook in their shared one, and (HU-6168) nothing in their
+ * harness that only the Sentinel writes. A settings file still there with the wiring gone, or a
+ * Sentinel that ran and lost its wiring, is tampering, never this.
  */
 export function sentinelNeverInstalled(projectDir, mainOf = laneMainCheckout) {
   const main = mainOf(projectDir);
   const dirs = main && resolve(main) !== resolve(projectDir) ? [projectDir, main] : [projectDir];
-  return dirs.every((dir) => !existsSync(join(dir, LOCAL_SETTINGS)) && sharedSilentOnKj(join(dir, SHARED_SETTINGS)));
+  return dirs.every((dir) => !existsSync(join(dir, LOCAL_SETTINGS)) && sharedSilentOnKj(join(dir, SHARED_SETTINGS)) && !sentinelRanIn(dir));
 }
 
 /** The hook commands of an event's entries whose matcher passes the test. */

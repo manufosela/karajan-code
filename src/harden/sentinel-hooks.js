@@ -228,6 +228,15 @@ export function verifyReportLines(res) {
 }
 
 /**
+ * What `kj sentinel verify` exits with: 0 intact, 1 tampered. HU-6168: never installed still
+ * fails, with a code of its own (3) that a script can tell from tampering.
+ */
+export function verifyExitCode(res) {
+  if (res.notInstalled) return 3;
+  return res.ok ? 0 : 1;
+}
+
+/**
  * Wire the Sentinel's hooks to the guards of the installed kj (ADR 0030).
  *
  * KJC-TSK-1208: no guard is copied into the project any more; what runs is the
