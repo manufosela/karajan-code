@@ -58,6 +58,24 @@ describe("the Spanish factory article", () => {
     for (const re of terms) expect(body).toMatch(re);
   });
 
+  it("shows the HU-6215 capture in Spanish with width, height and alt, and tells the real trace", () => {
+    expect(es).not.toContain("3870");
+    const img = es.match(/<img[^>]*src="\/img\/factory-hu-6215\.jpg"[^>]*>/)?.[0] ?? "";
+    expect(img).toMatch(/\bwidth="\d+"/);
+    expect(img).toMatch(/\bheight="\d+"/);
+    const alt = img.match(/\balt="([^"]+)"/)?.[1] ?? "";
+    expect(alt).toMatch(/HU-6215/);
+    expect(alt).toMatch(/codex|rechaz/i);
+    const real = es.slice(es.indexOf("<h2>Una tarea real"), es.indexOf("<h2>Qué es cada pieza"));
+    expect(real).toContain("HU-6215");
+    expect(real).not.toMatch(/--cycle|corri[oó] sola|debate del cuaderno/i);
+    const items = [...(real.match(/<ol class="story">([\s\S]*?)<\/ol>/)?.[1] ?? "").matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, t]) => t);
+    expect(items.length).toBeGreaterThanOrEqual(4);
+    expect(items.length).toBeLessThanOrEqual(5);
+    const story = items.join(" ");
+    for (const re of [/bugfix-queue/, /Sentinel/, /codex/i, /Solomon/, /commit|ledger/i]) expect(story).toMatch(re);
+  });
+
   it("keeps the shared top menu, flat colours, light and dark themes, and mobile viewport", () => {
     expect(es).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
     expect(es).toContain('<header class="top">');

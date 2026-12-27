@@ -72,18 +72,19 @@
     <h1>La Factory</h1>
     <p><code>kj stage</code> dibuja tu proyecto como una nave de fábrica en 3D, vista de frente. Cada taller es una línea de trabajo, cada figura es un agente, una pieza del método Karajan o alguien de la tripulación de la nave, y nada se mueve sin un hecho real: un commit, un veredicto de revisión, un comando que el Sentinel ha parado. Al abrirse, cada pieza enseña su último estado real; a partir de ahí reproduce lo que va pasando.</p>
     <figure>
-      <img src="/img/factory-hu-3870.jpg" width="1568" height="684" alt="La fábrica a las 11:05 UTC durante la HU-3870: los talleres main y kj-stage, las piezas del método en fila detrás, la pared de tareas y una lista de estado que dice que codex acaba de rechazar la revisión.">
-      <figcaption>La HU-3870 a las 11:05 UTC, unos segundos después de que codex rechazara el primer diff.</figcaption>
+      <img src="/img/factory-hu-6215.jpg" width="1568" height="684" alt="La fábrica durante la HU-6215: los talleres main y bugfix-queue, las piezas del método en fila detrás con las figuras de codex y agy en los puestos de revisión y de Solomon, la pared de tareas y una lista de estado que dice que codex acaba de rechazar la revisión.">
+      <figcaption>La HU-6215 en el taller bugfix-queue, unos segundos después de que codex rechazara un diff.</figcaption>
     </figure>
-    <a class="play" href="/factory/play/">Ver la HU-3870 reproducida, a pantalla completa</a>
+    <a class="play" href="/factory/play/">Ver la HU-6215 reproducida, a pantalla completa</a>
 
-    <h2>Una tarea real: la HU-3870</h2>
-    <p>La reproducción no es una maqueta. Es el rastro que escribió kj mientras Claude Code hacía la HU-3870 del propio Karajan Code, el 11 de noviembre de 2026, de 10:53 a 11:24 UTC. Las esperas de más de 2,5 segundos se recortan, así que media hora se ve en menos de dos minutos; el reloj enseña la hora real de cada hecho.</p>
+    <h2>Una tarea real: la HU-6215</h2>
+    <p>La reproducción no es una maqueta. Es el rastro que escribió kj mientras Claude Code hacía la HU-6215 del propio Karajan Code, el 27 de diciembre de 2026, de 17:52 a 20:07 UTC. Las esperas de más de 0,6 segundos se recortan (hasta 3 segundos tras un veredicto, un fallo de Solomon o un commit), así que más de dos horas se ven en unos dos minutos; el reloj enseña la hora real de cada hecho.</p>
     <ol class="story">
-      <li>Se crea la card y el agente empieza a editar en el taller <code>kj-stage</code>.</li>
-      <li>El Sentinel para dos comandos de shell que no puede verificar.</li>
-      <li>TDD, SonarQube y el Steward comprueban el diff y codex lo rechaza. El agente lo corrige y codex vuelve a rechazarlo.</li>
-      <li>En la tercera revisión codex lo aprueba; la puerta del commit lo deja pasar y el ledger lo sella.</li>
+      <li>La card pasa a en curso en el taller <code>bugfix-queue</code> y claude empieza a programar.</li>
+      <li>El Sentinel para las ediciones hechas antes de que el RAG respondiera sobre el fichero, y los comandos de shell que no puede verificar.</li>
+      <li>TDD, SonarQube y el Steward comprueban cada diff antes de que codex lo revise; codex rechaza los dos primeros y claude reintenta cada uno.</li>
+      <li>En el tercero arbitra Solomon, primero agy y luego opencode; el diff sigue rechazado, y también el cuarto.</li>
+      <li>codex aprueba el quinto diff; la puerta del commit lo deja pasar y el ledger lo sella. claude programa una vez más antes de que la card quede hecha.</li>
     </ol>
 
     <h2>Qué es cada pieza</h2>
