@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { contractDrift, contractSection, gitListedFiles, readContract, workingTreeFiles } from "../../src/test/contract.js";
+import { bytesAt, contractDrift, contractSection, gitListedFiles, readContract, workingTreeFiles } from "../../src/test/contract.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
 let dir;
@@ -100,5 +100,27 @@ describe("gitListedFiles", () => {
     } finally {
       rmSync(nonRepo, { recursive: true, force: true });
     }
+  });
+});
+
+describe("bytesAt", () => {
+  const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { encoding: "utf8", env: isolatedGitEnv() });
+
+  it("reads a subfolder's file as a checkout writes it and returns null for one the revision lacks", () => {
+    const subLf = "it('MARKER_SUB_CRLF', () => {});\n";
+    const subCrlf = "it('MARKER_SUB_CRLF', () => {});\r\n";
+    mkdirSync(join(dir, "app/tests"), { recursive: true });
+    writeFileSync(join(dir, ".gitattributes"), "*.test.js text eol=crlf\n");
+    writeFileSync(join(dir, "tests/a.test.js"), "it('MARKER_ROOT', () => {});\n");
+    writeFileSync(join(dir, "tests/only-root.test.js"), "it('MARKER_ONLY_ROOT', () => {});\n");
+    writeFileSync(join(dir, "app/tests/a.test.js"), subLf);
+    git("init", "-q");
+    git("add", ".gitattributes", "tests/a.test.js", "tests/only-root.test.js", "app/tests/a.test.js");
+    git("commit", "-qm", "sub and root");
+
+    const appDir = join(dir, "app");
+    expect(bytesAt(appDir, "HEAD", "tests/a.test.js")).toEqual(Buffer.from(subCrlf));
+    expect(bytesAt(appDir, "HEAD", "tests/only-root.test.js")).toBeNull();
+    expect(bytesAt(appDir, "HEAD", "tests/missing.test.js")).toBeNull();
   });
 });

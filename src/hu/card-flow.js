@@ -2,7 +2,7 @@
 // already records (the tester's contract, the verdict store, the review events and git), never stored apart.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { contractDrift, readContract, testFiles } from "../test/contract.js";
+import { bytesAt, contractDrift, insideProject, readContract, testFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { diffHash, isSolomonApproval, loadVerdict } from "../review/verdict-store.js";
 import { SOLOMON_AFTER_REJECTIONS, branchOf, currentLoop } from "../review/correction-rounds.js";
@@ -143,13 +143,13 @@ function branchPaths(projectDir, base) {
 function renamedAwayPaths(projectDir, base, contract) {
   const from = git(projectDir, ["merge-base", countingRef(projectDir, base), "HEAD"]).trim();
   const existedAtBase = (path) => {
-    try { git(projectDir, ["cat-file", "-e", `${from}:${path}`]); return true; } catch { return false; }
+    try { git(projectDir, ["cat-file", "-e", `${from}:./${path}`]); return true; } catch { return false; }
   };
   // Each new contract path answers for one deleted test at most: the deletions left over are deletions, not renames.
   const targets = new Map();
   for (const f of contract.files.filter((file) => !existedAtBase(file.path))) targets.set(f.sha256, [...(targets.get(f.sha256) ?? []), f.path]);
   const sha = (path) => {
-    try { return createHash("sha256").update(execFileSync("git", ["show", `${from}:${path}`], { cwd: projectDir, stdio: ["ignore", "pipe", "ignore"] })).digest("hex"); } catch { return null; }
+    try { return createHash("sha256").update(execFileSync("git", ["show", `${from}:./${path}`], { cwd: projectDir, stdio: ["ignore", "pipe", "ignore"] })).digest("hex"); } catch { return null; }
   };
   const claim = (path) => {
     const free = targets.get(sha(path)) ?? [];
@@ -162,6 +162,37 @@ function renamedAwayPaths(projectDir, base, contract) {
     .filter((c) => c.status === "D" && testFiles([c.path], contract).length === 1)
     .filter((c) => claim(c.path))
     .map((c) => c.path);
+}
+
+// The type of the object at ref:path, or null when the ref has none there; a git that cannot read the ref throws.
+// ./: the path is read from projectDir, which may sit inside the repository, not from its root.
+function objectAt(projectDir, ref, path) {
+  const out = execFileSync("git", ["cat-file", "--batch-check=%(objecttype)"], { cwd: projectDir, input: `${ref}:./${path}\n`, encoding: "utf8" }).trim();
+  return out.endsWith(" missing") ? null : out;
+}
+
+// The sha256 of ref:path as a checkout writes it (eol and smudge filters applied): the contract hashes the file on disk.
+const checkoutSha = (projectDir, ref, path) => {
+  const bytes = bytesAt(projectDir, ref, path);
+  if (!bytes) throw new Error(`git cannot give ${ref}:${path} as a checkout writes it`);
+  return createHash("sha256").update(bytes).digest("hex");
+};
+
+/**
+ * HU-6159: whether the base (countingRef) already holds the tester's contract, as a merged PR left it: every file at its
+ * recorded sha256 and every retired one absent. An empty contract never is; a base git fails to read fails loudly. A base
+ * origin does not hold never is: without the remote no pull request merged into it (as step-gate.js: no remote, no PR).
+ * A path outside the project never is: the project at the base cannot hold it (and git dies reading it from projectDir).
+ */
+function heldByBase(projectDir, ref, contract) {
+  const paths = [...contract.files.map((f) => String(f.path)), ...(contract.retired ?? []).map(String)];
+  if (!ref?.startsWith("origin/") || !contract.files.length || paths.some((p) => !insideProject(p) || /[\r\n]/.test(p))) return false;
+  try {
+    const held = (f) => objectAt(projectDir, ref, f.path) === "blob" && checkoutSha(projectDir, ref, f.path) === f.sha256;
+    return contract.files.every(held) && (contract.retired ?? []).every((p) => objectAt(projectDir, ref, p) === null);
+  } catch (err) {
+    throw new Error(`cannot read ${ref} to tell whether it holds the tester's contract: ${err.message}`, { cause: err });
+  }
 }
 
 async function stagedVerdict(projectDir) {
@@ -187,7 +218,9 @@ function unreviewedPaths(projectDir, contract, driftedFiles) {
 export async function cardState({ projectDir, cardId, base = "main", pr = null }) {
   const branch = await branchOf(projectDir);
   const loop = branch ? currentLoop(await reviewRecords(projectDir), { branch }) : [];
-  const contract = readContract(projectDir, cardId);
+  const recorded = readContract(projectDir, cardId);
+  // HU-6159: the contract of a PR the base already holds is done; the card's next branch starts without it.
+  const contract = recorded && heldByBase(projectDir, countingRef(projectDir, base), recorded) ? null : recorded;
   const driftedFiles = contract ? contractDrift(projectDir, contract) : [];
   const changedFiles = treeChanges(projectDir, "HEAD").map((c) => c.path);
   const commitsAhead = commitsAheadOf(projectDir, base);

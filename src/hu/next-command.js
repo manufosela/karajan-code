@@ -7,6 +7,7 @@ import { listHandoffs as readHandoffs } from "../harden/handoff.js";
 import { rejectedReview } from "../review/retry-findings.js";
 import { contractDrift, readContract } from "../test/contract.js";
 import { samePath } from "../utils/main-checkout.js";
+import { askThrowing, branchPullRequest } from "./branch-pr.js";
 import { nextStep } from "./card-flow.js";
 
 const needPr = (pr) => {
@@ -108,16 +109,15 @@ export const ghRun = (cwd, env = {}) => async (args) => (await promisify(execFil
 const errorOf = (error) => String(error.stderr?.trim() ? error.stderr : error.message).trim().split("\n")[0];
 
 /**
- * The PR of the current branch from `gh pr view`. Only gh's "no pull requests found" is no PR: any other failure
+ * The PR of the current branch from `gh pr view`, the one opened from that branch (HU-6159, branch-pr.js). Only gh's "no pull requests found" is no PR: any other failure
  * (network, auth, an answer that does not parse) leaves the PR UNKNOWN, pr null with a warning that names the error.
  */
 export async function readPrState(projectDir, run = ghRun(projectDir)) {
   try {
-    const { state, number } = JSON.parse(await run(["pr", "view", "--json", "state,number"]));
-    const known = { OPEN: "open", MERGED: "merged" }[state];
-    return { pr: known ? { state: known, number } : null, warning: null };
+    const found = await branchPullRequest({ projectDir, fields: ["state", "number"], ask: askThrowing(run) });
+    const known = { OPEN: "open", MERGED: "merged" }[found?.state];
+    return { pr: known ? { state: known, number: found.number } : null, warning: null };
   } catch (error) {
-    if (/no pull requests? found/i.test(error.stderr ?? "")) return { pr: null, warning: null };
     return { pr: null, warning: `could not read the PR state (${errorOf(error)})` };
   }
 }
