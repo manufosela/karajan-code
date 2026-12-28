@@ -52,7 +52,7 @@ beforeEach(async () => {
   put(".gitignore", ".karajan/\nnode_modules/\n");
   put("src/a.js", "export const a = 1;\n");
   git("add", ".gitignore", "src/a.js");
-  git("commit", "-qm", "chore: init");
+  git("commit", "-qm", "chore: init"); git("checkout", "-qb", "work");
   await savePlan(repo, {
     planId: "plan-commit",
     version: 2,
@@ -133,7 +133,7 @@ describe("kj commit --card", () => {
     put("src/side.js", "export const side = 1;\n");
     git("add", "src/side.js");
     git("commit", "-qm", "feat: side");
-    git("checkout", "-q", "main");
+    git("checkout", "-q", "work");
     git("merge", "--no-commit", "--no-ff", "side");
     const diff = git("diff", "--cached");
     await saveVerdict(repo, diff, { verdict: "approved", reviewer: "codex" });
@@ -152,7 +152,7 @@ describe("kj commit --card", () => {
     put("src/s.js", "s\n");
     git("add", "src/s.js");
     git("commit", "-qm", "feat: MARKER_SIDE_MERGE");
-    git("checkout", "-q", "main");
+    git("checkout", "-q", "work");
     git("merge", "--no-ff", "-qm", "Merge branch 'side-merge'", "side-merge");
     for (let i = 1; i <= 10; i += 1) {
       put("src/hist.js", `${i}\n`);

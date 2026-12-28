@@ -40,7 +40,7 @@ beforeEach(() => {
   put("src/a.js", "export const a = 1;\n");
   put(".gitignore", ".karajan/\n");
   git("add", "-A");
-  git("commit", "-qm", "init");
+  git("commit", "-qm", "init"); git("checkout", "-qb", "work");
   put("src/a.js", "export const a = 2;\n"); // the coder's change: the card's code is written, so a retry is legal
   const entries = [["tests/keep.test.js", KEEP_TEST], ["tests/move.test.js", MOVE_TEST]]; // both recorded, as the first kj test left them
   for (const [path, body] of entries) put(path, body);
