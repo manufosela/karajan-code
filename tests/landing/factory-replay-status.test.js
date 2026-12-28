@@ -1,12 +1,13 @@
 // HU-5973: the factory replay writes each status line as the board does — a string as its text,
 // and a status entry with its text, its tone class and the newest class (never "[object Object]").
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { copyStage } from "../../apps/landing/scripts/copy-stage.mjs";
 
+const scenes = [];
 // The repo installs no three: resolve bare `three` to the stage's own bundle with a headless renderer.
 vi.mock("three", async () => {
   const mod = await import("../../packages/hu-board/public/stage/three-stage.min.js");
@@ -19,12 +20,22 @@ vi.mock("three", async () => {
     setSize() {}
     render() {}
   }
-  return { ...mod, WebGLRenderer };
+  class Scene extends mod.Scene {
+    constructor(...args) {
+      super(...args);
+      scenes.push(this);
+    }
+  }
+  class PMREMGenerator {
+    fromScene() { return { texture: new mod.Texture(), dispose() {} }; }
+    dispose() {}
+  }
+  return { ...mod, WebGLRenderer, Scene, PMREMGenerator };
 });
 
 const BOARD = fileURLToPath(new URL("../../packages/hu-board/public/", import.meta.url));
 const FACTORY = fileURLToPath(new URL("../../apps/landing/public/factory/", import.meta.url));
-const DEMO_PATH = join(FACTORY, "demo-hu-3870.json");
+const DEMO_PATH = join(FACTORY, "demo-hu-6215.json");
 
 let workDir = "";
 let stageDir = "";
@@ -104,16 +115,22 @@ async function runReplay({ demo = null, webgl2 = true, still = false } = {}) {
   vi.stubGlobal("innerHeight", 720);
   vi.stubGlobal("devicePixelRatio", 1);
   vi.stubGlobal("location", { hash: "", reload() {} });
+  let demoAsked = null;
   vi.stubGlobal("fetch", async (url) => {
     const href = String(url);
     if (href.endsWith("stage.json")) return { ok: true, json: async () => ({ dir: stageDir }) };
-    if (href.endsWith("demo-hu-3870.json")) return { ok: true, json: async () => demo };
+    const name = href.split("/").pop()?.split(/[?#]/)[0] ?? "";
+    if (/^demo-.*\.json$/.test(name)) {
+      demoAsked = name;
+      return { ok: true, json: async () => demo };
+    }
     throw new Error(`Unexpected fetch in replay test: ${href}`);
   });
 
+  scenes.length = 0;
   runId += 1;
   await import(`${pathToFileURL(join(workDir, "replay.js")).href}?run=${runId}`);
-  return { status: byId.get("stage-status") };
+  return { status: byId.get("stage-status"), demoAsked, scene: scenes[0] };
 }
 
 describe("factory replay status list (HU-5973)", () => {
@@ -225,18 +242,64 @@ describe("factory replay status list (HU-5973)", () => {
     expect(items[2].classes).toEqual(["stage-tone-pass"]);
   });
 
-  it("replays HU-3870 without showing [object Object] in the status list", async () => {
+  it("fetches demo-hu-6215.json when starting the replay", async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-11-11T11:00:00.000Z"));
+    const emptyDemo = {
+      task: "HU-0",
+      from: "2026-11-11T10:50:00.000Z",
+      to: "2026-11-11T10:55:00.000Z",
+      lanes: ["main"],
+      state: { lanes: [{ lane: "main", cards: [], working: [] }] },
+      events: [],
+    };
+    const { demoAsked } = await runReplay({ demo: emptyDemo, still: true });
+    expect(demoAsked).toBe("demo-hu-6215.json");
+  });
+
+  it("replays HU-6215 completely without console errors or [object Object], showing coder, reviewer and Solomon", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-27T17:52:43.711Z"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(existsSync(DEMO_PATH)).toBe(true);
     const demo = JSON.parse(readFileSync(DEMO_PATH, "utf8"));
 
+    const seen = [];
     const { status } = await runReplay({ demo, still: false });
-    vi.advanceTimersByTime(15000);
+    const orig = status.replaceChildren.bind(status);
+    status.replaceChildren = (...nodes) => {
+      orig(...nodes);
+      seen.push(nodes.map((n) => n.textContent).join(" | "));
+    };
+    vi.advanceTimersByTime(200_000);
     const items = status.children.map((li) => ({ text: li.textContent, classes: classTokens(li) }));
+    const log = seen.join("\n");
 
+    expect(errorSpy).not.toHaveBeenCalled();
     expect(items.length).toBeGreaterThan(0);
     expect(items.every((item) => item.text.length > 0 && !item.text.includes("[object Object]"))).toBe(true);
     expect(items.every((item) => item.classes.some((c) => /^stage-tone-(live|pass|refuse|wait|info)$/.test(c)))).toBe(true);
     expect(items.filter((item) => item.classes.includes("stage-newest"))).toHaveLength(1);
+    expect(log).toContain("claude coding");
+    expect(log).toContain("codex reviewing");
+    expect(log).toContain("agy arbitrating");
+    expect(log).toContain("opencode arbitrating");
+    expect(log).toContain("rejected by codex");
+    expect(log).toContain("approved by codex");
+    expect(log).toContain("commit passed");
+  });
+
+  it("sets the room light on the scene as the board does", async () => {
+    vi.useFakeTimers();
+    const emptyDemo = {
+      task: "HU-0",
+      from: "2026-11-11T10:50:00.000Z",
+      to: "2026-11-11T10:55:00.000Z",
+      lanes: ["main"],
+      state: { lanes: [{ lane: "main", cards: [], working: [] }] },
+      events: [],
+    };
+    const { scene } = await runReplay({ demo: emptyDemo, still: true });
+    expect(scene.environment).not.toBeNull();
+    expect(scene.environmentIntensity).toBe(0.28);
   });
 });

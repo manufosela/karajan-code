@@ -15,6 +15,7 @@ const [APP_HEAD, APP_BAD] = ['export const app = () => "MARKER_HEAD";\n', 'expor
 const [CODER_MOD, CODER_NEW] = ['export const coder = "MARKER_CODER_MOD";\n', 'export const coderNew = "MARKER_CODER_NEW";\n'];
 const [OLD_A, NEW_A, GOOD_A, OLD_GONE, CREATED, BAD_1, BAD_2] = ["// MARKER_OLD_A\n", "// MARKER_NEW_A\n", "// MARKER_GOOD_A\n", "// MARKER_OLD_GONE\n", "// MARKER_CREATED\n", "// MARKER_BAD_1\n", "// MARKER_BAD_2\n"];
 const TEST_BASE = 'import { expect, it } from "vitest"; it("fails", () => { expect(1).toBe(2); }); // MARKER_BASE_TEST\n';
+const TEST_PASS_SKIP = 'import { expect, it } from "vitest"; it("passes", () => { expect(1).toBe(1); }); it.skip("skipped", () => {}); // MARKER_PASS_SKIP\n';
 const card = { huId: CARD_ID, title: "refused puts back", section: `## Card ${CARD_ID}`, acceptanceTests: [{ type: "gherkin", content: "Then tree is restored" }] };
 
 let repo, extraDir, logger, exitBefore;
@@ -28,11 +29,14 @@ const reportRunner = (status) => ({ args, cwd }) => {
   const idx = args.findIndex((a) => a.startsWith("--outputFile="));
   const out = args[idx].slice(13);
   if (status === "missing") { writeFileSync(out, JSON.stringify({ testResults: [] })); return { exitCode: 1, output: "" }; }
-  const passed = status === "pass";
+  const passed = status === "pass" || status === "pass-skipped";
+  const assertions = status === "pass-skipped"
+    ? [{ status: "passed" }, { status: "skipped" }]
+    : [{ status: passed ? "passed" : "failed", ...(passed ? {} : { failureMessages: ["AssertionError: red"] }) }];
   const testResults = args.slice(idx + 1).map((p) => ({
     name: join(cwd, p),
     status: passed ? "passed" : "failed",
-    assertionResults: [{ status: passed ? "passed" : "failed", ...(passed ? {} : { failureMessages: ["AssertionError: red"] }) }],
+    assertionResults: assertions,
   }));
   writeFileSync(out, JSON.stringify({ testResults }));
   return { exitCode: passed ? 0 : 1, output: "" };
@@ -178,11 +182,11 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
 
   it("puts nothing back and makes no copy when the tester staged files, warning about the index", async () => {
     const res = await runKjTest(makeDeps(async () => {
-      put("tests/s.test.js", TEST_BASE);
+      put("tests/s.test.js", TEST_PASS_SKIP);
       git("add", "tests/s.test.js");
       return { ok: true, provider: "agy" };
-    }, reportRunner("pass")));
-    expect([res.ok, res.error, read("tests/s.test.js")]).toEqual([false, "the tester's tests already pass, they encode nothing new: the run passed", TEST_BASE]);
+    }, reportRunner("pass-skipped")));
+    expect([res.ok, res.error, read("tests/s.test.js")]).toEqual([false, "the tester's tests already pass, they encode nothing new: the run passed", TEST_PASS_SKIP]);
     expect([git("diff", "--cached", "--name-only").trim(), existsSync(join(repo, REFUSED_REL))]).toEqual(["tests/s.test.js", false]);
     expect(warns()).toMatch(/index/i);
   });

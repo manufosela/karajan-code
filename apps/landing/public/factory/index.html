@@ -72,18 +72,19 @@
     <h1>The Factory</h1>
     <p><code>kj stage</code> draws your project as a factory hall in 3D, seen from the front. Each workshop is a line of work, each figure is an agent, a piece of the Karajan method or one of the hall's crew, and nothing moves without a real event: a commit, a review verdict, a command the Sentinel stopped. When it opens, every piece shows its last real state; from then on it plays what happens.</p>
     <figure>
-      <img src="/img/factory-hu-3870.jpg" width="1568" height="684" alt="The factory at 11:05 UTC during HU-3870: the main and kj-stage workshops, the method's pieces in a row behind them, the task wall, and a status list saying codex has just rejected the review.">
-      <figcaption>HU-3870 at 11:05 UTC, a few seconds after codex rejected the first diff.</figcaption>
+      <img src="/img/factory-hu-6215.jpg" width="1568" height="684" alt="The factory during HU-6215: the main and bugfix-queue workshops, the method's pieces in a row behind them with the codex and agy figures at the review and Solomon posts, the task wall, and a status list saying codex has just rejected the review.">
+      <figcaption>HU-6215 in the bugfix-queue workshop, a few seconds after codex rejected a diff.</figcaption>
     </figure>
-    <a class="play" href="/factory/play/">Watch HU-3870 replayed, full screen</a>
+    <a class="play" href="/factory/play/">Watch HU-6215 replayed, full screen</a>
 
-    <h2>One real task: HU-3870</h2>
-    <p>The replay is not a mock-up. It is the trace kj wrote while Claude Code built HU-3870 of Karajan Code itself, on 11 November 2026, from 10:53 to 11:24 UTC. Waits longer than 2.5 seconds are shortened, so half an hour plays in under two minutes; the clock shows the real time of each event.</p>
+    <h2>One real task: HU-6215</h2>
+    <p>The replay is not a mock-up. It is the trace kj wrote while Claude Code built HU-6215 of Karajan Code itself, on 27 December 2026, from 17:52 to 20:07 UTC. Waits longer than 0.6 seconds are shortened (up to 3 seconds after a verdict, a Solomon ruling or a commit), so over two hours play in about two minutes; the clock shows the real time of each event.</p>
     <ol class="story">
-      <li>The card is added and the agent starts editing in the <code>kj-stage</code> workshop.</li>
-      <li>The Sentinel stops two shell commands it cannot verify.</li>
-      <li>TDD, SonarQube and the Steward check the diff, then codex rejects it. The agent fixes it and codex rejects it again.</li>
-      <li>On the third review codex approves; the commit gate lets the commit through and the ledger seals it.</li>
+      <li>The card goes to in progress in the <code>bugfix-queue</code> workshop and claude starts coding.</li>
+      <li>The Sentinel stops the edits made before the RAG answered about the file, and the shell commands it cannot verify.</li>
+      <li>TDD, SonarQube and the Steward check each diff before codex reviews it; codex rejects the first two and claude retries each one.</li>
+      <li>On the third, Solomon arbitrates, first agy and then opencode; the diff is still rejected, and so is the fourth.</li>
+      <li>codex approves the fifth diff; the commit gate lets the commit through and the ledger seals it. claude codes once more before the card is done.</li>
     </ol>
 
     <h2>What each piece is</h2>

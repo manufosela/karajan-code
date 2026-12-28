@@ -4,35 +4,51 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>The Factory, full screen · Karajan Code</title>
-  <meta name="description" content="Watch one real Karajan task, HU-3870, replayed on the 3D factory scene: the method's pieces react to every recorded event.">
+  <meta name="description" content="Watch one real Karajan task, HU-6215, replayed on the 3D factory scene: the method's pieces react to every recorded event.">
   <link rel="icon" href="/img/logo-120.png">
   <style>
     html, body { margin: 0; height: 100%; background: #05080d; color: #e2e8f0; font: 14px/1.5 Inter, system-ui, sans-serif; }
     #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-    header { position: fixed; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 12px 20px; }
+    /* HU-6218: the header and the status sit on a flat solid panel over the scene and its labels (#stage-counts). */
+    header { position: fixed; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 12px 20px; background: #0e1520; border-bottom: 1px solid #2a3a4e; }
     header a { color: #8cb4c9; display: inline-flex; align-items: center; min-height: 44px; }
     header button { min-width: 44px; min-height: 44px; padding: 0 16px; border: 1px solid #8cb4c9; border-radius: 8px; background: #10161f; color: #e2e8f0; font: inherit; cursor: pointer; }
     header :focus-visible { outline: 3px solid #f0b429; outline-offset: 2px; }
     #factory-clock { color: #9ca6ae; font-variant-numeric: tabular-nums; }
-    #stage-status { position: fixed; left: 20px; bottom: 16px; margin: 0; padding: 0; list-style: none; color: #9ca6ae; }
+    /* The status sits at the bottom right, where the hall's floor is empty, clear of the workshops. */
+    #stage-status-box { position: fixed; right: 20px; bottom: 16px; z-index: 2; box-sizing: border-box; max-width: 33vw; max-height: 45vh; overflow: auto; padding: 8px 14px; background: #0e1520; border: 1px solid #2a3a4e; border-radius: 8px; }
+    #stage-status-box summary { min-height: 32px; display: flex; align-items: center; color: #8cb4c9; cursor: pointer; }
+    #stage-status { margin: 0; padding: 0; list-style: none; color: #9ca6ae; }
+    /* On a phone the header packs tighter, its title wraps beside the link, and the status spans the foot,
+       folded behind its summary. The board's stage.css, loaded after this sheet, styles `header` too: `body > header` wins. */
+    @media (max-width: 720px) {
+      body > header { gap: 4px 10px; padding: 6px 12px; }
+      body > header strong { flex: 1 1 9em; min-width: 0; white-space: normal; }
+      #stage-status-box { left: 8px; right: 8px; bottom: 8px; max-width: none; max-height: 30vh; }
+    }
     #stage-loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #9ca6ae; pointer-events: none; }
     #stage-loading[hidden] { display: none; }
   </style>
   <!-- The hosting caches .js as immutable: each module's URL carries a hash of its content (KJL-BUG-0016). -->
-  <script type="importmap">{ "imports": { "three": "/factory/three-stage.min.js?v=4182351d38", "/factory/replay-timeline.js": "/factory/replay-timeline.js?v=e8207f1615" } }</script>
+  <script type="importmap">{ "imports": { "three": "/factory/three-stage.min.js?v=4182351d38", "/factory/replay-timeline.js": "/factory/replay-timeline.js?v=e93d837599" } }</script>
 </head>
 <body>
   <main><canvas id="stage" aria-label="3D factory: the method's pieces react to the recorded events of one real Karajan task"></canvas></main>
   <header>
     <a href="/factory/">← What you are seeing</a>
-    <strong id="stage-project">The Factory: one real task, HU-3870</strong>
+    <strong id="stage-project">The Factory: one real task, HU-6215</strong>
     <time id="factory-clock"></time>
     <button type="button" id="factory-play">Play</button>
     <button type="button" id="factory-restart">Restart</button>
   </header>
   <output id="stage-loading" aria-live="polite">Loading the factory…</output>
-  <ul id="stage-status" aria-live="polite"></ul>
+  <details id="stage-status-box" open>
+    <summary>Status</summary>
+    <ul id="stage-status" aria-live="polite"></ul>
+  </details>
+  <!-- HU-6218: on a phone the status starts folded, so the scene is seen. -->
+  <script>if (matchMedia('(max-width: 720px)').matches) document.getElementById('stage-status-box').open = false;</script>
   <div id="stage-counts" aria-hidden="true"></div>
-  <script type="module" src="../replay.js?v=c75ca07bc3"></script>
+  <script type="module" src="../replay.js?v=e7b23f690a"></script>
 </body>
 </html>

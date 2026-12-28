@@ -15,7 +15,7 @@ const CARD_ID = "HU-6138";
 const TEST_PATH = "tests/feature.test.js";
 const CONTRACT_REL = `.karajan/harness/test-contract/${CARD_ID}.json`;
 const TEST_FAILING = 'import { expect, it } from "vitest"; it("fails", () => { expect(1).toBe(2); }); // MARKER_HU6138_FAIL\n';
-const TEST_PASSING = 'import { expect, it } from "vitest"; it("passes", () => { expect(1).toBe(1); }); // MARKER_HU6138_PASS\n';
+const TEST_PASSING = 'import { expect, it } from "vitest"; it("passes", () => { expect(1).toBe(1); }); it.skip("skipped", () => {}); // MARKER_HU6138_PASS\n';
 const CANCELLED_STDERR = "\x1b[91m\x1b[1mError: \x1b[0mCancelled a request for input this run cannot answer: Web Search\n";
 const card = {
   huId: CARD_ID,
@@ -35,7 +35,7 @@ const reportRunner = (status) => ({ args, cwd }) => {
   const testResults = [{
     name: join(cwd, TEST_PATH),
     status: passed ? "passed" : "failed",
-    assertionResults: [{ status: passed ? "passed" : "failed", ...(passed ? {} : { failureMessages: ["AssertionError: red"] }) }],
+    assertionResults: passed ? [{ status: "passed" }, { status: "skipped" }] : [{ status: "failed", failureMessages: ["AssertionError: red"] }],
   }];
   writeFileSync(out, JSON.stringify({ testResults }));
   return { exitCode: passed ? 0 : 1, output: "" };

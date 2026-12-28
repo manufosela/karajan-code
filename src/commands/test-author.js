@@ -9,7 +9,7 @@ import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { takeCard } from "../hu/take-card.js";
 import { assertStep, gateBase } from "../hu/step-gate.js";
-import { countingRef } from "../hu/card-flow.js";
+import { commitsAheadOf, countingRef } from "../hu/card-flow.js";
 import { syncStep } from "../hu/board-sync.js";
 import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
@@ -118,9 +118,10 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     const repeated = repeatedAi(ranBy, result.ranModel === undefined ? tester.model : result.ranModel, coders); // HU-6163: by its CLI and the model family it ran
     const sameAi = repeated ? { same_ai: `${ranBy} is also the ${repeated}` } : {}; // HU-5945: allowed (a declared backup, or a single-agent panel), never silent
     if (sameAi.same_ai && !result.backupOf) logger.warn(`${config?.panel?.single_agent === true ? "Single-agent panel: the" : "The"} tester ${sameAi.same_ai}; the contract is marked as the same AI.`); // a backup's is said as it is picked
-    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drifted: prior.drifted, drop, retire, logger, deps: d, cardBase: { branch: flags.base, config } }) : await firstRun({ projectDir, base, retire, logger, deps: d });
+    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drifted: prior.drifted, drop, retire, logger, deps: d, cardBase: { branch: flags.base, config } }) : await firstRun({ projectDir, base, retire, logger, deps: { ...d, greenFromStart: !d.allowGreen && noOwnCommits({ projectDir, branch: flags.base, config }) } });
     if (ran.error) return refuse(logger, ran.error, who);
-    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.unbuilt && { unbuilt: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.unbuilt && { unbuilt: true }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
+    if (recorded.greenFromStart) logger.info(`The code there already meets the criteria of ${card.huId}: every test the tester wrote passes on it, so kj keeps them.`);
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     return { ...recorded, ...who };
@@ -227,6 +228,10 @@ function cardStart({ projectDir, base, branch, config }) {
   const found = from ? spawnSync("git", ["merge-base", from, base], { cwd: projectDir, encoding: "utf8" }) : null;
   return found?.status === 0 ? { start: found.stdout.trim() } : { error: `cannot tell where the card's branch left ${name}, so kj cannot check the changed tests against the code without the card's` };
 }
+function noOwnCommits({ projectDir, branch, config }) { // HU-6235: the card's branch has no commit of its own since its base, counted as the card's state counts them; uncountable: as today
+  const { ref } = gateBase({ projectDir, base: branch, config });
+  try { return Boolean(ref) && commitsAheadOf(projectDir, ref) === 0; } catch { return false; }
+}
 function committed(projectDir, base, p) { // the file as the commit has it, null when the commit lacks it
   const r = spawnSync("git", ["show", `${base}:./${p}`], { cwd: projectDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
@@ -272,7 +277,8 @@ async function firstRun({ projectDir, base, retire = [], logger, deps }) { // th
   const written = changes.filter((c) => c.status !== "D").map((c) => c.path);
   if (!written.length) return { error: "the tester wrote no test, nothing recorded" };
   const ran = await redAndUnchanged({ projectDir, base, paths: written, logger, deps });
-  return ran.error ? ran : { ...ran, retired: deleted.toSorted() };
+  if (ran.error) return ran;
+  return { ...ran, retired: deleted.toSorted(), ...(deps.greenFromStart && ran.red === "green" && { greenFromStart: true }) }; // HU-6235: only that path records green on a card that is not add-tests
 }
 async function redAndUnchanged({ projectDir, base, paths, failing = paths, drop = [], logger, deps, inHeadCopy = false, copyOf = base }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing; HU-6158: copyOf, the commit the copy is made of
   const files = paths.map((path) => ({ path, sha256: sha256Of(join(projectDir, path)) })); // each file as it is on disk now, never an old hash
@@ -378,16 +384,16 @@ const byTestHome = (projectDir, paths) => Object.groupBy(paths, (path) => testHo
 async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) { // HU-5332: the new tests must fail before the code exists; tests that already pass pin nothing new.
   if ((await deps.pinnedCommands(projectDir)).test) return unverified(logger, "the pinned test command's output cannot be read reliably");
   const homes = byTestHome(projectDir, paths);
-  const statuses = [];
-  let unbuilt = false; // HU-6134: a runner could not build the tests, which use code the card has not written yet
+  const runs = [];
   for (const [home, files] of Object.entries(homes)) { // HU-5620: a workspace package's files run with its own runner (vitest, or node:test: HU-6060), from its directory, with paths relative to it
     const red = await checkRedIn({ projectDir: join(projectDir, home), cwd: join(cwd, home), boundary: cwd, paths: files.map((f) => f.slice(home ? home.length + 1 : 0)), ownRunner: Boolean(home), logger, deps });
     if (red.error) return red;
-    statuses.push(red.status);
-    unbuilt ||= Boolean(red.unbuilt);
+    runs.push(red);
   }
-  const status = mergedRed(statuses);
-  return { status, ...(status === "unverified" && unbuilt && { unbuilt }) }; // HU-6134: unverified as the tests do not build
+  const status = mergedRed(runs.map((r) => r.status));
+  const kept = runs.find((r) => r.refusal); // HU-6235: a green from the start holds only when every runner's files are green
+  const unbuilt = status === "unverified" && runs.some((r) => r.unbuilt); // HU-6134: unverified as the tests do not build
+  return kept && status !== "green" ? refused(logger, kept.refusal) : { status, ...(unbuilt && { unbuilt }) };
 }
 // HU-6014: unverified when a runner could not tell; green only when every runner's files pass (an add-tests card's tests:
 // only it gets green); else verified: a runner saw a red, failing tests the card's code still owes, whatever passes beside them.
@@ -420,16 +426,20 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger,
     if (!files.length) return { status: "unverified" };
     const allowGreen = deps.allowGreen && (!deps.strictGreen || readsEachTest(runner.name)); // HU-6127: a strict green is read test by test; with another runner the red is asked
     // HU-6014: an add-tests card's green is read from the report, file by file, for every runner: a file that never ran is never green
-    const judge = (only) => classify({ runner: runner.name, exitCode, report, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: allowGreen, everyTest: deps.strictGreen });
+    const judge = (only, strict = {}) => classify({ runner: runner.name, exitCode, report, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: allowGreen, everyTest: deps.strictGreen, ...strict });
     const { verdict, reason } = judge(files);
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
     if (verdict === "unverified") return { ...unverified(logger, reason), ...(UNBUILT.test(reason) && { unbuilt: true }) };
     if (verdict === "green" && allowGreen) return offline.length ? { status: "unverified" } : addTestsRun(logger, files.map((file) => judge([file])), exitCode); // HU-6014: an add-tests card's tests may pin code that already works; one that never ran tells nothing
-    logger.error(lastLines(output));
     const green = verdict === "green"; // HU-6041: said by data, so a retry can name the files it asked red of
-    return { error: green ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}`, green };
+    const refusal = { error: green ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}`, green, output: lastLines(output) };
+    return green && greenFromStart({ runner, exitCode, offline, files, judge, deps }) ? { status: "green", refusal } : refused(logger, refusal);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
+// HU-6235: a first round whose card has no commit of its own keeps its green only as HU-6127's strict one: read test by test, every file ran, none skipped
+const greenFromStart = ({ runner, exitCode, offline, files, judge, deps }) =>
+  Boolean(deps.greenFromStart) && readsEachTest(runner.name) && exitCode === 0 && !offline.length && files.every((file) => judge([file], { proveGreen: true, everyTest: true }).verdict === "green");
+const refused = (logger, { output, ...refusal }) => { logger.error(output); return refusal; };
 /** HU-6014: an add-tests card's run that classify calls green (a file passes, none errs), told file by file: green only when
  * every file passes; a file that fails beside them is a red, tests the card's code still owes; one kj cannot tell leaves it unverified. */
 function addTestsRun(logger, verdicts, exitCode) { // green needs a successful exit too: a file nobody asked for may have failed
@@ -485,7 +495,7 @@ const readReport = (file, runner) => { // pytest's and phpunit's are XML text, d
 };
 const readPython = (dir) => ["pyproject.toml", "requirements.txt", "requirements-dev.txt", "setup.cfg"].map((f) => readText(join(dir, f))).join("\n");
 
-const redNote = ({ red, card }) => ({ // HU-6014: an add-tests card's tests that already pass go to the review, not to kj code
+const redNote = ({ red, card, greenFromStart }) => (greenFromStart ? "checked that they pass on the current code from the start, not a verified red" : { // HU-6014: an add-tests card's tests that already pass go to the review, not to kj code; HU-6235: a green from the start is never called a red
   verified: `checked that they fail before kj code --card ${card}`,
   green: "checked that they pass on the current code, as an add-tests card's may: their review comes next (kj next)",
 }[red] ?? `not yet checked that they fail: run them before kj code --card ${card}`);

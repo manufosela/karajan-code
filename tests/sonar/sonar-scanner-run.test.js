@@ -348,8 +348,9 @@ describe("[opt-in: sonar] runSonarScan", () => {
       "Missing git remote.origin.url. Configure remote origin or set sonarqube.project_key explicitly."
     );
     expect(sonarUp).not.toHaveBeenCalled();
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledTimes(2);
     expect(runCommand.mock.calls[0]).toEqual(["git", ["config", "--get", "remote.origin.url"]]);
+    expect(runCommand.mock.calls[1].slice(0, 2)).toEqual(["git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]]);
   });
 
   it("resolves token from sonar-credentials.json when no token is configured", async () => {

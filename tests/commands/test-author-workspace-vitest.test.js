@@ -99,7 +99,7 @@ describe("kj test red check in workspace packages with own vitest (HU-5620)", ()
   });
 
   it("judges a passing workspace package test (proving its own vitest.config.js ran) as green and refuses it", async () => {
-    const d = makeDeps({ [PKG_TEST]: PASSING_PKG_CFG });
+    const d = makeDeps({ [PKG_TEST]: `${PASSING_PKG_CFG}it.skip("skipped", () => {});\n` });
     const res = await runKjTest(d);
     expect([res.ok, process.exitCode, existsSync(join(repo, CONTRACT_REL))]).toEqual([false, 1, false]);
     expect(res.error).toMatch(/already pass/);
@@ -133,7 +133,7 @@ describe("kj test red check in workspace packages with own vitest (HU-5620)", ()
 
     git("clean", "-qfd");
     rmSync(join(repo, CONTRACT_REL), { force: true });
-    const dPass = makeDeps({ [ROOT_TEST]: PASSING_ROOT_CFG });
+    const dPass = makeDeps({ [ROOT_TEST]: `${PASSING_ROOT_CFG}it.skip("skipped", () => {});\n` });
     const green = await runKjTest(dPass);
     expect([green.ok, process.exitCode, existsSync(join(repo, CONTRACT_REL))]).toEqual([false, 1, false]);
     expect(green.error).toMatch(/already pass/);
