@@ -29,6 +29,7 @@ import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { isRename, lostLines } from "../test/same-behaviour.js";
 import { followMergedContract } from "../test/merged-contract.js";
+import { splitSupport } from "../test/support-files.js";
 import { driftSection, followCopy, writeContractCopy } from "../test/contract-copy.js";
 import { requestedFiles } from "../hu/card-cycle-test-requests.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
@@ -199,8 +200,9 @@ async function retryRun({ projectDir, base, changed: byTester, contract, drifted
   const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
   const testers = new Set([...paths, ...drop, ...retired]); // HU-6024: the contract's files, the ones the tester changed and the validated drops
   const inPlace = treeChanges(projectDir, base).every((c) => testers.has(c.path)); // the original is the commit plus them: the red is checked in place; any other change, a test helper or fixture too, is not in the commit and sends it to the copy
-  const { failing, onlyValues } = mustFail({ projectDir, base, paths, changed, drifted, leaving: [...drop, ...retire] });
+  const { failing, onlyValues } = withServedTests(projectDir, paths, mustFail({ projectDir, base, paths, changed, drifted, leaving: [...drop, ...retire] }));
   if (!worked) return { error: "the tester changed no test, nothing recorded" };
+  if (!splitSupport(projectDir, paths).tests.length) return { error: `no test ran: every file of the tester's contract is a support file (never given to a runner), nothing recorded: ${paths.join(", ")}` }; // HU-6249: the first round's rule
   const run = onlyValues && !deps.allowGreen ? { ...deps, allowGreen: true, strictGreen: true } : deps; // HU-6127: a change that only renames values may record green, if every test of its files ran; an add-tests card's green stays as it is
   const ran = await askRed({ projectDir, base, paths, failing, drifted, cardBase, drop: [...drop, ...retired], logger, deps: run, inHeadCopy: !inPlace });
   if (onlyValues && ran.red === "green") logger.info("Recorded without a red: the tests only change values.");
@@ -257,6 +259,11 @@ function mustFail({ projectDir, base, paths, changed, drifted = [], leaving = []
   if (real.length) return { failing: real };
   return { failing: touched.length ? touched : paths };
 }
+// HU-6249: a support file is never run, so a selection of support files alone asks red of the contract's runnable tests, the ones its support files are there for
+function withServedTests(projectDir, paths, selection) {
+  if (splitSupport(projectDir, selection.failing).tests.length) return selection;
+  return { ...selection, failing: [...selection.failing, ...splitSupport(projectDir, paths).tests] };
+}
 function touchedError({ projectDir, paths, contract }) { // HU-5986: a contract file deleted without --drop is named apart, with the way to let it go
   const inContract = new Set(contract.files.map((f) => f.path));
   const gone = paths.filter((p) => inContract.has(p) && isTestFile(p) && !fs.existsSync(join(projectDir, p)));
@@ -276,6 +283,7 @@ async function firstRun({ projectDir, base, retire = [], logger, deps }) { // th
   if (undeclared.length) return { error: `the tester deleted test files nobody retired, nothing recorded: ${undeclared.join(", ")}; pass them with --retire when the card retires them` };
   const written = changes.filter((c) => c.status !== "D").map((c) => c.path);
   if (!written.length) return { error: "the tester wrote no test, nothing recorded" };
+  if (!splitSupport(projectDir, written).tests.length) return { error: `no test ran: every file the tester wrote is a support file (never given to a runner), nothing recorded: ${written.join(", ")}` }; // HU-6249
   const ran = await redAndUnchanged({ projectDir, base, paths: written, logger, deps });
   if (ran.error) return ran;
   return { ...ran, retired: deleted.toSorted(), ...(deps.greenFromStart && ran.red === "green" && { greenFromStart: true }) }; // HU-6235: only that path records green on a card that is not add-tests
@@ -381,8 +389,10 @@ function linkEntry(root, wt, entry, link) { // a workspace package links to the 
   fs.symlinkSync(target, link, "dir");
 }
 const byTestHome = (projectDir, paths) => Object.groupBy(paths, (path) => testHome(path, { pkgAt: (dir) => readReport(join(projectDir, dir, "package.json")), has: (p) => fs.existsSync(join(projectDir, p)) })); // HU-5620: the test files by the directory whose runner runs them
-async function checkRed({ projectDir, cwd = projectDir, paths, logger, deps }) { // HU-5332: the new tests must fail before the code exists; tests that already pass pin nothing new.
+async function checkRed({ projectDir, cwd = projectDir, paths: asked, logger, deps }) { // HU-5332: the new tests must fail before the code exists; tests that already pass pin nothing new.
   if ((await deps.pinnedCommands(projectDir)).test) return unverified(logger, "the pinned test command's output cannot be read reliably");
+  const { tests: paths } = splitSupport(projectDir, asked); // HU-6249: a support file is never a runner argument
+  if (!paths.length) return unverified(logger, "no test file to run: every file asked is a support file");
   const homes = byTestHome(projectDir, paths);
   const runs = [];
   for (const [home, files] of Object.entries(homes)) { // HU-5620: a workspace package's files run with its own runner (vitest, or node:test: HU-6060), from its directory, with paths relative to it
@@ -503,7 +513,9 @@ function record({ projectDir, logger, manifest, backupOf }) {
   writeContractCopy({ projectDir, cardId: manifest.card, paths: manifest.files.map((f) => f.path) }); // HU-6158: what a retry diffs against; before the contract, so a copy that fails records nothing
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
   const why = backupOf ? `, the backup of ${backupOf}, which hit its quota or rate limit` : "";
-  logger.info(`Tests written by ${manifest.ranBy} (${manifest.tester.source}${why}): ${manifest.files.length} file(s), ${redNote(manifest)} (the coder may not change them).`);
+  const { support } = splitSupport(projectDir, manifest.files.map((f) => f.path)); // HU-6249: recorded and hash-checked like the tests, never run
+  const supportNote = support.length ? `; support files, not run: ${support.join(", ")}` : "";
+  logger.info(`Tests written by ${manifest.ranBy} (${manifest.tester.source}${why}): ${manifest.files.length} file(s), ${redNote(manifest)} (the coder may not change them)${supportNote}.`);
   return { ok: true, ...manifest };
 }
 
