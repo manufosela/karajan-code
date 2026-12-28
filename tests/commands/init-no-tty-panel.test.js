@@ -240,6 +240,64 @@ describe("kj init without a terminal (HU-6240)", () => {
     expect(deps.createAgent.mock.calls[0][0]).toBe("codex");
     expect(deps.createAgent.mock.calls[0][0]).not.toBe(config.coder);
   });
+
+  const writeGlobalPanel = (tester = "agy") => {
+    const globalPath = path.join(home, "kj.config.yml");
+    const cfg = {
+      coder: "codex",
+      reviewer: "claude",
+      roles: {
+        coder: { provider: "codex", fallback: { provider: "agy", max_wait_hours: 3 } },
+        reviewer: { provider: "claude", fallback: { provider: "codex", max_wait_hours: 3 } },
+        planner: { fallback: { provider: "claude", max_wait_hours: 3 } },
+        tester: { provider: tester, fallback: { provider: "claude", max_wait_hours: 3 } },
+        solomon: { provider: "agy", fallback: { provider: "claude", max_wait_hours: 3 } },
+      },
+    };
+    fs.writeFileSync(globalPath, `# MARKER_GLOBAL_PANEL_HU6240\n${yaml.dump(cfg)}`, "utf8");
+    return { globalPath, before: fs.readFileSync(globalPath), roles: cfg.roles };
+  };
+
+  it("keeps the user's global panel when --local runs without a terminal and no project config exists", async () => {
+    detectAvailableAgents.mockResolvedValue(agentList("claude", "codex", "agy"));
+    detectHostAgent.mockReturnValue("claude");
+    const { globalPath, before, roles } = writeGlobalPanel("agy");
+    const { logger, entries } = makeLogger();
+
+    await initCommand({ logger, flags: { ...BASE_FLAGS, local: true } });
+
+    const { config: resolved } = await loadConfig(projectDir);
+    expect(fs.readFileSync(globalPath).equals(before)).toBe(true);
+    expect(resolved.coder).toBe("codex");
+    expect(resolved.reviewer).toBe("claude");
+    expect(resolveRole(resolved, "coder").provider).toBe("codex");
+    expect(resolveRole(resolved, "reviewer").provider).toBe("claude");
+    expect(resolveTester(resolved).provider).toBe("agy");
+    for (const [key, role] of Object.entries(roles)) expect(resolved.roles[key].fallback).toEqual(role.fallback);
+    expect(entries.info.join("\n")).not.toMatch(/Proposed panel/i);
+  });
+
+  it("keeps the global panel and warns once when --local runs without a terminal and global tester is the coder", async () => {
+    detectAvailableAgents.mockResolvedValue(agentList("claude", "codex", "agy"));
+    detectHostAgent.mockReturnValue("claude");
+    const { globalPath, before, roles } = writeGlobalPanel("codex");
+    const { logger, entries } = makeLogger();
+
+    await initCommand({ logger, flags: { ...BASE_FLAGS, local: true } });
+
+    const { config: resolved } = await loadConfig(projectDir);
+    const combined = [...entries.warn, ...entries.info];
+    const testerRefusals = combined.filter((line) => /tester/i.test(line) && /(?:coder|unresolved|no agent)/i.test(line));
+    expect(fs.readFileSync(globalPath).equals(before)).toBe(true);
+    expect(resolved.coder).toBe("codex");
+    expect(resolved.reviewer).toBe("claude");
+    expect(resolved.roles.tester.provider).toBe("codex");
+    for (const [key, role] of Object.entries(roles)) expect(resolved.roles[key].fallback).toEqual(role.fallback);
+    expect(entries.info.join("\n")).not.toMatch(/Proposed panel/i);
+    expect(testerRefusals).toHaveLength(1);
+    expect(combined.join("\n")).toMatch(/kj init/i);
+    expect(combined.join("\n")).toMatch(/Reconfigure\?/i);
+  });
 });
 
 describe("applyDefaultPanel and warnRefusedTester (HU-6240)", () => {

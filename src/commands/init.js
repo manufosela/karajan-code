@@ -508,12 +508,14 @@ async function handleConfigSetup({ config, configExists, interactive, configPath
     const updated = await runWizard(config, logger);
     await writeInitConfig(configPath, updated);
     logger.info(`Created ${configPath}`);
-  } else if (!configExists) {
-    await setNonInteractivePanel(config, logger);
+  } else {
+    // HU-6240: the panel is worked out only for a user with no config at all, neither at this scope nor the global one
+    const hasConfig = configExists || (await exists(getConfigPath()));
+    if (hasConfig) warnRefusedTester(config, logger);
+    else await setNonInteractivePanel(config, logger);
+    if (configExists) return;
     await writeInitConfig(configPath, config);
     logger.info(`Created ${configPath}`);
-  } else {
-    warnRefusedTester(config, logger);
   }
 }
 
