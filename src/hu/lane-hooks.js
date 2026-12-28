@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
+import { recordPendingSeal } from "../harden/pending-seal.js";
 import { resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { isLane } from "../utils/is-lane.js";
 import { mainCheckout } from "../utils/main-checkout.js";
@@ -148,10 +149,14 @@ export function dropKjHooksIgnore(projectDir) {
   if (copyRecords(projectDir)) fs.rmSync(path.join(projectDir, IGNORE));
 }
 
-/** kj harden in a lane: only kj's managed copies go, then its marked .gitignore, so harden writes and records each hook. */
+/**
+ * kj harden in a lane: only kj's marked .gitignore goes; every file stays, as harden keeps what it does not write.
+ * @returns {string[]} the managed copies there were, which harden records as pending seal: none of them is the card's
+ */
 export function dropLaneHooksCopies(projectDir) {
-  const records = copyRecords(projectDir); // null: another .gitignore, or none, so nothing there is kj's to remove
-  const dir = path.join(projectDir, HOOKS);
-  for (const name of records ? hookFiles(dir) : []) if (managed(projectDir, name, records)) fs.rmSync(path.join(dir, name));
-  dropKjHooksIgnore(projectDir); // last, so no copy is ever seen untracked
+  const records = copyRecords(projectDir); // null: another .gitignore, or none, so nothing there is kj's
+  const copies = records ? hookFiles(path.join(projectDir, HOOKS)).filter((name) => managed(projectDir, name, records)) : [];
+  if (copies.length > 0) recordPendingSeal(projectDir, copies.map((name) => `.karajan/hooks/${name}`)); // before the record goes
+  dropKjHooksIgnore(projectDir); // after the copies are named: only its records say which are kj's
+  return copies;
 }

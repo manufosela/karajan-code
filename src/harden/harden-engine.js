@@ -104,7 +104,7 @@ export async function installHooks({
   // HU-5032 (ADR 0069), HU-5296: a hook whose template is newer than the base's judges is written with the
   // template they render and the current settings; the generation names the release that template predates.
   const previousTemplate = Object.fromEntries(hooks.map((hook) => [hook, predatedRelease(judgeVersion, hook)]).filter(([, release]) => release));
-  if (!dryRun) dropLaneHooksCopies(projectDir); // HU-6214: in a lane, the hooks written here are the real ones git must see
+  if (!dryRun) dropLaneHooksCopies(projectDir); // HU-6214: in a lane, git must see the hooks
   for (const hook of hooks) {
     const target = join(absHooksDir, hook);
     const release = previousTemplate[hook] ?? null;

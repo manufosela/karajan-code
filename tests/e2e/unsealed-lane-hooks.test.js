@@ -17,6 +17,7 @@ import { saveVerdict } from "../../src/review/verdict-store.js";
 const PKG_VERSION = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 const FETCH_OK = async () => ({ ok: true, json: async () => ({ versions: { [PKG_VERSION]: {} } }) });
 const KJ_BIN = path.resolve(import.meta.dirname, "..", "..", "bin", "kj.js");
+const MARKER_API = "MARKER_API_HU6214";
 
 let root, dir, home, bin, logger;
 const gitEnv = () => ({ ...isolatedGitEnv(), HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), KARAJAN_HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH}`, KJ_NO_UPDATE_CHECK: "1" });
@@ -67,7 +68,7 @@ describe("HU-6214 e2e: unsealed lane hooks and seal merge", () => {
     expect(runGit(lane, "commit", "-m", "feat: add feature").status).not.toBe(0);
     expect(gitIn(lane, "rev-parse", "HEAD").trim()).toBe(headBefore);
 
-    fs.writeFileSync(path.join(lane, ".karajan/kj.config.yml"), "claude:\n  api_key: MARKER_API_HU6214\n");
+    fs.writeFileSync(path.join(lane, ".karajan/kj.config.yml"), `claude:\n  api_key: ${MARKER_API}\n`);
     gitIn(lane, "add", "-f", ".karajan/kj.config.yml");
     expect(runGit(lane, "commit", "-m", "chore: cfg").status).not.toBe(0);
     expect(gitIn(lane, "rev-parse", "HEAD").trim()).toBe(headBefore);
@@ -105,11 +106,24 @@ describe("HU-6214 e2e: unsealed lane hooks and seal merge", () => {
   });
 
   it("hardenCommand in a lane holding copies drops the marked .gitignore, records every hook in pendingSeal, and keeps branchSize at 0", async () => {
+    const postCommit = path.join(dir, ".karajan/hooks/post-commit");
+    const helper = path.join(dir, ".karajan/hooks/helper.sh");
+    const prePush = path.join(dir, ".karajan/hooks/pre-push");
+    fs.writeFileSync(postCommit, "#!/bin/sh\necho MARKER_POST\n", { mode: 0o755 });
+    fs.chmodSync(postCommit, 0o755);
+    fs.writeFileSync(helper, "#!/bin/sh\necho MARKER_HELPER\n", { mode: 0o644 });
+    fs.appendFileSync(prePush, "# MARKER_CUSTOM_PUSH\n");
     const lane = (await worktreeCommand({ config: { projectDir: dir }, action: "start", args: ["HU-3-harden"], flags: {} })).path;
     const hooks = ["pre-commit", "prepare-commit-msg", "commit-msg", "pre-push", "post-merge"].map((h) => `.karajan/hooks/${h}`);
     expect(fs.existsSync(path.join(lane, ".karajan/hooks/.gitignore"))).toBe(true);
     await hardenCommand({ projectDir: lane, profile: "standard", guidelines: false, fetchFn: FETCH_OK, contractReview: async () => ({ status: "unavailable" }), logger });
     expect(fs.existsSync(path.join(lane, ".karajan/hooks/.gitignore"))).toBe(false);
+    for (const [src, name] of [[postCommit, "post-commit"], [helper, "helper.sh"], [prePush, "pre-push"]]) {
+      const dst = path.join(lane, ".karajan/hooks", name);
+      expect(fs.existsSync(dst)).toBe(true);
+      expect(fs.readFileSync(dst)).toEqual(fs.readFileSync(src));
+    }
+    expect(fs.statSync(path.join(lane, ".karajan/hooks/post-commit")).mode & 0o777).toBe(fs.statSync(postCommit).mode & 0o777);
     expect(pendingSeal(lane)).toEqual(expect.arrayContaining(hooks));
     expect(await branchSize({ projectDir: lane, base: "main" })).toMatchObject({ net: 0, codeNet: 0, testNet: 0 });
   });

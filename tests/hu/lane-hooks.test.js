@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
+import { pendingSeal } from "../../src/harden/pending-seal.js";
 
 let mod, root, dir, lanePath;
 
@@ -265,20 +266,28 @@ describe("HU-6214: laneWithoutHooks", () => {
     expect(mod.laneWithoutHooks(lanePath)).toBeNull();
   });
 
-  it("dropLaneHooksCopies removes only untouched copies and .gitignore, leaving edited copies and helpers", () => {
+  it("dropLaneHooksCopies removes kj's .gitignore alone, leaves every file, and returns managed copy names", () => {
     expect(mod.dropLaneHooksCopies).toBeTypeOf("function");
     putHook(dir, "pre-commit", "#!/bin/sh\necho MARKER_PRE\n");
     putHook(dir, "commit-msg", "#!/bin/sh\necho MARKER_MSG\n");
     mod.giveLaneHooks({ mainDir: dir, lanePath });
+    const pre = path.join(lanePath, ".karajan/hooks/pre-commit");
     const edited = path.join(lanePath, ".karajan/hooks/commit-msg");
     const helper = putHook(lanePath, "helper.sh", "#!/bin/sh\necho MARKER_HELPER\n");
     fs.writeFileSync(edited, "#!/bin/sh\necho MARKER_EDITED\n");
-    mod.dropLaneHooksCopies(lanePath);
-    expect(fs.existsSync(path.join(lanePath, ".karajan/hooks/pre-commit"))).toBe(false);
-    expect(fs.existsSync(path.join(lanePath, ".karajan/hooks/.gitignore"))).toBe(false);
+    expect(mod.dropLaneHooksCopies(lanePath)).toEqual(["pre-commit"]);
+    expect(pendingSeal(lanePath)).toEqual([".karajan/hooks/pre-commit"]);
+    const gi = path.join(lanePath, ".karajan/hooks/.gitignore");
+    expect(fs.existsSync(gi)).toBe(false);
+    expect(fs.existsSync(pre)).toBe(true);
+    expect(fs.readFileSync(pre, "utf8")).toContain("MARKER_PRE");
     expect(fs.existsSync(edited)).toBe(true);
     expect(fs.readFileSync(edited, "utf8")).toContain("MARKER_EDITED");
     expect(fs.existsSync(helper)).toBe(true);
     expect(fs.readFileSync(helper, "utf8")).toContain("MARKER_HELPER");
+    fs.writeFileSync(gi, "# custom\n*\n");
+    expect(mod.dropLaneHooksCopies(lanePath)).toEqual([]);
+    expect(fs.readFileSync(gi, "utf8")).toBe("# custom\n*\n");
+    expect(fs.readFileSync(pre, "utf8")).toContain("MARKER_PRE");
   });
 });
