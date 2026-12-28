@@ -82,6 +82,8 @@ vi.mock("../src/utils/squeezr-install.js", () => ({
 vi.mock("../src/commands/harden.js", () => ({
   hardenCommand: vi.fn().mockResolvedValue({ ok: true })
 }));
+// HU-6246: init writes the review gate marker before the harness, so it is mocked for the same reason.
+vi.mock("../src/commands/init-review-gate.js", async (importOriginal) => ({ ...(await importOriginal()), installReviewGate: vi.fn() }));
 
 // HU-0011: a rulesync that is never there (the repo's own .rulesync/ included), so init cannot touch this repo.
 vi.mock("../src/utils/rulesync.js", async (importOriginal) => ({ ...(await importOriginal()), defaultRun: vi.fn(), detectRulesync: vi.fn(() => false) }));

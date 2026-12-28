@@ -216,16 +216,19 @@ async function reviewContractAlone({ projectDir, env, git, plan, reviewStaged })
  * pre-commit hook. A rejection commits nothing; a reviewer that cannot run still
  * lets the commit be tried (a repo without the gate commits fine), and then the
  * review carries the command that reviews that commit later.
- * @param {{reviewStaged: (opts: {indexFile: string}) => Promise<{status: string}>}} opts reviewStaged: reviews what indexFile stages
+ * @param {{reviewStaged: (opts: {indexFile: string}) => Promise<{status: string}>, personal?: boolean}} opts reviewStaged: reviews what
+ *   indexFile stages; personal (HU-6246, as in commitContract): no team contract to commit.
  * @returns {Promise<{committed: boolean, files?: string[], reason?: string, review?: object}>}
  */
-export async function commitContractReviewed({ projectDir, before = new Set(), baseBranch = "main", env = process.env, reviewStaged }) {
+export async function commitContractReviewed({ projectDir, before = new Set(), baseBranch = "main", env = process.env, reviewStaged, personal = false }) {
+  if (personal) return { committed: false, reason: PERSONAL_REASON };
   const git = runner(projectDir, env);
   const plan = planFormatted({ git, before, baseBranch, projectDir, env });
   if (plan.result) return plan.result;
   const review = await reviewContractAlone({ projectDir, env, git, plan, reviewStaged });
   if (review.status === "unindexed") return { committed: false, files: plan.files, review, reason: `kj could not stage the contract alone for its review: ${review.error}. ${commitByHand(plan.files)}` };
-  if (review.status === "rejected") return { committed: false, files: plan.files, review, reason: "the cross-AI review rejected the contract diff, nothing was committed" };
+  // HU-6246: a rejection names the commit to make by hand, as every other contract kj could not commit does.
+  if (review.status === "rejected") return { committed: false, files: plan.files, review, reason: `the cross-AI review rejected the contract diff, nothing was committed. ${commitByHand(plan.files)}` };
   const done = commitPlan(git, plan);
   if (!done.committed || review.status !== "unavailable") return { ...done, review };
   const sha = git(["rev-parse", "--short=7", "HEAD"]).trim();

@@ -39,6 +39,7 @@ import { installKarajanCommands } from "./init-atril.js";
 import { askBoardBackend } from "./init-board.js";
 import { ensureCoderRules } from "./init-coder-rules.js";
 import { hardenCommand } from "./harden.js";
+import { installReviewGate, reviewGateState, reviewGateLines } from "./init-review-gate.js";
 import { contractChanges } from "../environment/contract-commit.js";
 import { detectProjectStack } from "../utils/stack-detect.js";
 import { defaultBranchProblem } from "../checks/repo-state.js";
@@ -879,7 +880,7 @@ export async function initCommand({ logger, flags = {} }) {
   await ensureReviewRules(reviewRulesPath, logger);
   await ensureCoderRules(coderRulesPath, { config, projectDir: process.cwd(), logger });
   if (personalRepo) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES);
-  if (!personal) await ensureGitignoreEntries(process.cwd(), logger);
+  if (!personal && !teamRepo) await ensureGitignoreEntries(process.cwd(), logger);
   if (!personal || !detectRulesync(process.cwd())) await installSkills(logger, interactive && !teamRepo, flags.rulesync !== false, noOps?.note);
   await bootstrapOllama({ flags, config, logger, interactive });
 
@@ -990,14 +991,26 @@ export async function initCommand({ logger, flags = {} }) {
   // so init and harden never drift. Opt-out: --no-harden. Needs a git repo.
   const skipHarden = flags?.noHarden === true || flags?.harden === false;
   let hardened = false;
+  let hardenState = "skipped";
+  let gateInstalled = false;
+  let contract = null; // HU-6246: what kj harden did with the contract, the marker in it
+  let hardenError = null;
   if (skipHarden) {
     logger.info("Quality harness skipped (--no-harden).");
   } else if (ensureGitRepo({ projectDir: process.cwd(), logger })) {
     if (personal) await excludeLocalArtifacts(process.cwd(), undefined, PERSONAL_EXCLUDES); // a new repo: written earlier, it would leave half a .git
+    // HU-6246: the gate marker goes in before harden, which commits the contract; a team's own files are never written.
+    if (!teamRepo) gateInstalled = Boolean((await installReviewGate({ projectDir: process.cwd() }))?.installed);
     logger.info("Installing quality harness (kj harden)...");
-    await hardenCommand({ projectDir: process.cwd(), logger, contractBefore });
-    hardened = true;
+    const harden = await hardenCommand({ projectDir: process.cwd(), logger, contractBefore });
+    contract = harden?.contract ?? null;
+    // HU-6246: a harden that failed (ok:false) installed no harness; the close says so, with its error.
+    hardened = harden?.ok !== false;
+    hardenState = hardened ? "done" : "failed";
+    hardenError = harden?.error ?? null;
+    if (!hardened) process.exitCode = 1; // HU-6246: callers and CI see the failure, with and without --json
   } else {
+    hardenState = "no-git";
     logger.warn("Quality harness NOT installed: this is not a git repository and `git init` failed — Karajan's guarantees live in git hooks. Fix git, then run `kj harden`.");
   }
   // ADR 0075: kj harden above already named the two manual steps; without it, init names them.
@@ -1029,10 +1042,12 @@ export async function initCommand({ logger, flags = {} }) {
 
   // AB-B (KJC-TSK-0656): machine contract for brains — one JSON object with
   // what init actually did, instead of parsing the human log.
+  const gate = reviewGateState({ projectDir: process.cwd(), harden: hardenState, error: hardenError, personal, installed: gateInstalled, contract, config });
   if (flags.json) {
     console.log(JSON.stringify({
-      ok: true, configPath, scope, interactive,
+      ok: hardenState !== "failed", configPath, scope, interactive,
       skipped: ["ollama", "rtk", "squeezr", "qmd", "sonar", "harden"].filter((t) => flags[t] === false),
+      reviewGate: { on: gate.on, reason: gate.reason, command: gate.command },
     }));
     return;
   }
@@ -1042,13 +1057,17 @@ export async function initCommand({ logger, flags = {} }) {
   logger.info("");
   // KJC-BUG-0187: never declare a setup that did not happen. Without the
   // harness there are no gates, and saying otherwise is the worst outcome.
-  logger.info(hardened || skipHarden
-    ? "✓ Karajan is set up in this project."
-    : "⚠ Karajan is set up EXCEPT the quality harness — without it there are no gates.");
+  if (gate.on) logger.info("✓ Karajan is set up in this project."); // also with --no-harden, when HEAD and the hook already gate
+  else if (!hardened && !skipHarden) logger.info("⚠ Karajan is set up EXCEPT the quality harness — without it there are no gates.");
+  else logger.info("⚠ Karajan is set up, but the review gate is not on.");
+  for (const line of reviewGateLines(gate)) logger.info(line);
   warnIfDefaultBranchNotMain({ projectDir: process.cwd(), logger });
   // KJC-TSK-1388 (ADR 0045): init asks nothing about rules; it says which ones govern and how to change them.
   const { config: loaded } = await loadConfig(process.cwd());
-  for (const line of rulesAtClose({ config: loaded, projectDir: process.cwd() })) logger.info(line);
+  // HU-6246: with the gate not on, the rule's "every diff reviewed" line would say what is not true.
+  for (const line of rulesAtClose({ config: loaded, projectDir: process.cwd() })) {
+    if (gate.on || !line.includes("cross-ai-review:")) logger.info(line);
+  }
   logger.info("  Next:  ask your agent for the work; it follows the method kj installed");
   logger.info("  More:  kj --help   ·   kj doctor (check your setup)");
 }

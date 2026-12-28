@@ -386,21 +386,20 @@ async function installGateAction(projectDir) {
   const fs = await import("node:fs/promises");
   const marker = join(projectDir, ".karajan", "review-gate");
   await fs.mkdir(join(projectDir, ".karajan"), { recursive: true });
-  await fs.writeFile(marker, "# Cross-AI review gate enabled (ENV-C1). Commit this file so the whole team inherits the gate.\n");
+  // HU-6246: an existing marker is the team's: kept byte for byte, so running this again changes no file.
+  await fs.writeFile(marker, "# Cross-AI review gate enabled (ENV-C1). Commit this file so the whole team inherits the gate.\n", { flag: "wx" })
+    .catch((err) => { if (err.code !== "EEXIST") throw err; });
   // KJC-BUG-0447 (#2655): the marker declares the gate; only a pre-commit that runs it enforces it.
+  // HU-6246: the lines go back to the caller, which prints them (kj init says the gate once, at its close).
   const hook = gateHookStatus(projectDir);
-  if (hook.enforced) console.log("✓ review gate enabled — commits now require an approved cross-AI verdict (kj review --staged)");
-  else {
-    console.log(`✗ review gate declared (.karajan/review-gate) but NOT enforced: ${hook.reason} — run \`kj harden\` so the pre-commit hook runs it`);
-    process.exitCode = 1;
-  }
+  const lines = [hook.enforced
+    ? "✓ review gate enabled — commits now require an approved cross-AI verdict (kj review --staged)"
+    : `✗ review gate declared (.karajan/review-gate) but NOT enforced: ${hook.reason} — run \`kj harden\` so the pre-commit hook runs it`];
   // KJC-TSK-0646: a `.karajan/` dir-exclude would silently keep the
   // contract out of git: rewrite it so the team inherits it (HU-5202: not in personal mode).
   const gi = (await isPersonalMode(projectDir)) ? { changed: false } : await ensureGateTrackable(projectDir);
-  if (gi.changed) {
-    console.log("✓ .gitignore adjusted: the gate contract (.karajan/review-gate, hooks) is now trackable — commit it");
-  }
-  return { installed: true, enforced: hook.enforced };
+  if (gi.changed) lines.push("✓ .gitignore adjusted: the gate contract (.karajan/review-gate, hooks) is now trackable — commit it");
+  return { installed: true, enforced: hook.enforced, lines };
 }
 
 // KJC-BUG-0173: manual GC of the verdict store. Opportunistic pruning runs
