@@ -36,7 +36,9 @@ import { loadPrivacyList, scanText } from "../privacy/scan.js";
 import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
 import { rangeBlocks, withholdBlocked } from "./privacy.js";
 import { annotateBudgetViolations, budgetNote } from "../review/language-budget.js";
-import { weighedNet, movedLines, showSpec, biggestFiles } from "../review/loc-budget.js";
+import { weighedNet, movedLines, showSpec, biggestFiles, fileBudgets } from "../review/loc-budget.js";
+import { splitProposal } from "../review/commit-split.js";
+import { printableQuote } from "../hu/next-command.js";
 import { printable } from "../trust/sensitive.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
 import { commitSizeLimit } from "../review/commit-budget.js";
@@ -608,7 +610,23 @@ async function prSizeGate({ projectDir, config, range, attrBase, generated, read
 async function weighedLines({ range, generated, read }) {
   const numstat = await read(["-M", "--numstat", "-z"]);
   const linesOf = await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated);
-  return { ...weighedNet(numstat, linesOf, generated), files: biggestFiles(numstat, linesOf, generated) };
+  return { ...weighedNet(numstat, linesOf, generated), files: biggestFiles(numstat, linesOf, generated), all: fileBudgets(numstat, linesOf, generated) };
+}
+
+/** HU-6257: the paths to take out of the index for the rest: a rename brings its old path too, so its deletion goes with the rest. */
+function restPaths(all, rest) {
+  const oldPathOf = new Map(all.filter((f) => f.from && f.from !== f.file).map((f) => [f.file, f.from]));
+  return rest.flatMap((file) => (oldPathOf.has(file) ? [oldPathOf.get(file), file] : [file]));
+}
+
+/** HU-6257: how to split a refused staged commit in whole files: the first commit and the way to take the rest out of the index, or the files that have to be split. */
+function splitAdvice(all, limits) {
+  const proposal = splitProposal(all, limits);
+  if (proposal.tooBig) return proposal.tooBig.map((t) => `${printable(t.file)} has ${t.net} net lines, over the ${t.limit} limit by itself: it has to be split`);
+  if (!proposal.rest.length) return [];
+  // Literal pathspecs: git reads no :(magic) or glob in a name, as kj next's git add.
+  const rest = restPaths(all, proposal.rest).map(printableQuote).join(" ");
+  return [`a first commit within both limits: ${proposal.first.map(printable).join(", ")}`, `take the rest out of the index first: git --literal-pathspecs restore --staged -- ${rest}`];
 }
 
 /**
@@ -627,6 +645,7 @@ async function largestCommitLines({ projectDir, range, attrBase, generated, read
 
 /** One commit's diff against the budget: what it says on the way and the limits it crosses, named by its label. */
 async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource, testSource }, { range, generated, read, label }) {
+  // HU-6257: the proposal is only for a staged commit; a range is not the person's to take apart.
   // KJC-BUG-0205: the budget caps CODE growth, so generated output and human
   // documentation are exempt — the same rule CI applies. Counting everything
   // here warned 234 lines on a doc-only PR that CI counted at 104, and two
@@ -634,7 +653,8 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   // KJC-BUG-0434: measured NET, as CI and the policy's net_lines_added do — a rewrite in place is not growth.
   // HU-5525: code and tests apart, each against its own limit.
   // HU-5655: the limits judge the lines weighed by language; the message names both.
-  const { codeNet, testNet, codeBudget, testBudget, exempt, files } = await weighedLines({ range, generated, read });
+  const { codeNet, testNet, codeBudget, testBudget, exempt, files, all } = await weighedLines({ range, generated, read });
+  const split = range ? [] : splitAdvice(all, { limit: sizeWarn, testLimit });
   // HU-6256: a refusal names both figures, both limits with their source and the biggest files, their control characters escaped.
   const biggest = files.map((f) => `${printable(f.file)} (${f.net})`).join(", ");
   const both = `${codeNet} net lines of code (limit ${sizeWarn}, source: ${sizeSource}) and ${testNet} net lines of tests (limit ${testLimit}, source: ${testSource})`;
@@ -648,11 +668,11 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   }
   return [
     codeBudget > sizeWarn && {
-      what: code, limit: `${sizeWarn}-line limit`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`, sizes,
+      what: code, limit: `${sizeWarn}-line limit`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`, sizes, split,
     },
     testBudget > testLimit && {
       what: `${label}${testNet} net lines of tests${budgetNote(testNet, testBudget)}`, limit: `${testLimit}-line test limit`,
-      warn: `source: ${testSource}`, sizes,
+      warn: `source: ${testSource}`, sizes, split,
     },
   ].filter(Boolean);
 }
@@ -664,6 +684,7 @@ function judgeOversize({ block, blockedBy }, over) {
     const sizes = [...new Set(over.map((o) => o.sizes))].join("; ");
     const reason = `${crossed}; ${sizes}; it blocks because ${blockedBy} — partition the commit (ADR 0083: the line budget binds each commit)`;
     console.log(`✗ pr-size gate: ${reason}`);
+    for (const line of new Set(over.flatMap((o) => o.split))) console.log(`  ${line}`);
     return rejected("pr-size", [{ severity: "high", description: reason }]);
   }
   for (const o of over) console.log(`⚠ pr-size: ${o.what}, over the ${o.limit} (${o.warn}) — partition the commit (method_gates.commit_size: block to harden)`);
