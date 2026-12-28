@@ -11,7 +11,7 @@ import { taskTypeOf } from "./card-task-type.js";
 import { withoutPendingSeal } from "../harden/pending-seal.js";
 
 export const CARD_STATES = Object.freeze([
-  "new", "tests_written", "red_checked", "code_written", "rejected_1", "rejected_2", "rejected_3",
+  "new", "tests_written", "red_checked", "red_again", "code_written", "rejected_1", "rejected_2", "rejected_3",
   "settled_by_solomon", "approved", "committed", "pr_open", "merged",
 ]);
 
@@ -26,6 +26,8 @@ export const TRANSITIONS = Object.freeze({
   // HU-5830: kj next proposes test_retry for a card with a tester contract (its red unverified or its tests drifted).
   tests_written: row("test", ["test", "test_retry"]),
   red_checked: row("code"),
+  // HU-6262: a committed card whose next delivery has its tests written first: the tester's red awaits the coder.
+  red_again: row("code", ["code", "code_retry", "test_retry"]),
   // HU-5830: retries over the coder's tree (HU-5466) and a pair design review (HU-5521) keep their own preconditions.
   code_written: row("review", ["review", "code_retry", "test_retry"]),
   rejected_1: OPEN_REJECTION,
@@ -33,7 +35,7 @@ export const TRANSITIONS = Object.freeze({
   rejected_3: row("solomon"),
   settled_by_solomon: row("commit"),
   approved: row("commit"),
-  committed: row("pr", ["code", "pr"]),
+  committed: row("pr", ["code", "pr", "test_retry"]),
   // HU-5956: a review finding on the open PR gets its test from the tester (test_retry), as it gets its code (code_retry).
   pr_open: row("merge", ["merge", "code_retry", "test_retry"]),
   merged: row(null),
@@ -85,6 +87,12 @@ function addTestsState({ contract, driftedFiles, codeChanged }) {
 // HU-6236: a card whose contract holds greenFromStart (its tests pass on the code from the start) is judged as an add-tests card is.
 const judgedOnContract = (contract, taskType) => taskType === "add-tests" || contract?.greenFromStart === true;
 
+// HU-6262: on a committed card, tests of the contract alone in the tree, their red verified or not, no open rejection nor verdict: the coder's turn.
+function redAgain({ contract, driftedFiles, changedFiles, verdict, rejections, commitsAhead }, isCode) {
+  if (!contract || contract.passesNow || verdict || rejections > 0 || commitsAhead < 1 || driftedFiles.length) return false; // passesNow: the tests pass on the present code, nothing for a coder
+  return ["verified", "unverified"].includes(contract.red) && !changedFiles.some(isCode);
+}
+
 function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], unreviewedFiles, verdict, rejections, commitsAhead, taskType }) {
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
   if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
@@ -94,7 +102,9 @@ function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamed
   const isCode = (file) => !tests.has(file) && !renamed.has(file);
   // HU-6014: code the card's commits already made counts too, so a later test-only commit cannot skip the red it needs.
   const addTests = judgedOnContract(contract, taskType) ? addTestsState({ contract, driftedFiles, codeChanged: (branchFiles ?? changedFiles).some(isCode) }) : null;
-  return addTests ?? (changedFiles.some(isCode) || commitsAhead > 0 || !contract ? "code_written" : contractState(contract, driftedFiles));
+  if (addTests) return addTests;
+  if (redAgain({ contract, driftedFiles, changedFiles, verdict, rejections, commitsAhead }, isCode)) return "red_again";
+  return changedFiles.some(isCode) || commitsAhead > 0 || !contract ? "code_written" : contractState(contract, driftedFiles);
 }
 
 /**

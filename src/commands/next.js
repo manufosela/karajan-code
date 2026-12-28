@@ -6,6 +6,7 @@ import { baseBranchFrom } from "../config/base-branch.js";
 import { cardBranch } from "../hu/card-branch.js";
 import { cardState } from "../hu/card-flow.js";
 import { syncMerged } from "../hu/board-sync.js";
+import { readContract } from "../test/contract.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
 import { unsealedNotice, withoutPendingSeal } from "../harden/pending-seal.js";
 import { alreadyMetOf, describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../hu/next-command.js";
@@ -35,7 +36,8 @@ export async function nextCommand({ config, flags = {}, log = console.log, runGh
   const tester = state === "tests_written" ? await testerContract(projectDir, flags.card) : null;
   const outside = state === "code_written" ? withoutPendingSeal(projectDir, unstagedPaths(projectDir)) : []; // HU-6213
   const alreadyMet = alreadyMetOf(projectDir, flags.card, state); // HU-6236
-  const described = describeNext(state, flags.card, { pr, user, prUnknown: warning !== null, base, tester, outside, alreadyMet });
+  const redUnverified = state === "red_again" && readContract(projectDir, flags.card)?.red === "unverified"; // HU-6262
+  const described = describeNext(state, flags.card, { pr, user, prUnknown: warning !== null, base, tester, outside, alreadyMet, redUnverified });
   // HU-5834: a merged card is done on its boards with its commits and PR; what a board did not take is one more warning.
   const warnings = [warning, ...(state === "merged" ? await syncMerged({ projectDir, cardId: flags.card, base, pr, config, runGh }) : [])].filter(Boolean);
   const next = { card: flags.card, ...described, pendingHandoffs, warning: warnings.length ? warnings.join("; ") : null };

@@ -79,6 +79,79 @@ beforeEach(async () => {
 afterEach(() => { process.exitCode = exitBefore; vi.restoreAllMocks(); rmSync(parentDir, { recursive: true, force: true }); rmSync(extraDir, { recursive: true, force: true }); });
 
 describe("HU-6158 contract copy and drift recovery", () => {
+  it("routes to code when passing drift accompanies a new failing test", async () => {
+    await runTestCmd(makeTesterDeps({ act: () => put(TEST_A, TEST_V1) }));
+    put(SRC, CODER_SRC); git("add", SRC, TEST_A); git("commit", "-qm", "feat: card code");
+    put(TEST_A, TEST_DRIFTED);
+    const deps = makeTesterDeps({ act: () => put(TEST_B, TEST_B_V1) });
+    deps.runTestFiles = vi.fn(({ args, cwd }) => {
+      const present = readFileSync(join(cwd, SRC), "utf8").includes("MARKER_CODER_SRC");
+      const files = args.filter((arg) => arg.endsWith(".test.js"));
+      const testResults = files.map((file) => {
+        const passed = present && file === TEST_A;
+        return { name: join(cwd, file), status: passed ? "passed" : "failed", assertionResults: [{ status: passed ? "passed" : "failed", failureMessages: passed ? [] : ["AssertionError: red"] }] };
+      });
+      const out = args.find((arg) => arg.startsWith("--outputFile="));
+      if (out) writeFileSync(out.slice(13), JSON.stringify({ testResults }));
+      return { exitCode: testResults.some((result) => result.status === "failed") ? 1 : 0, output: "" };
+    });
+    const result = await runTestCmd(deps, { retry: true });
+    const recorded = JSON.parse(read(CONTRACT));
+    const next = await nextCommand({ config: config(), flags: { card: CARD_ID, base: "main" }, log: () => {} });
+    expect(result.ok).toBe(true);
+    expect(recorded.passesNow).not.toBe(true);
+    expect(next.command).toBe(`kj code --card ${CARD_ID}`);
+  });
+  it.each([
+    ["passes", true, "kj review --staged"],
+    ["fails", false, `kj code --card ${CARD_ID}`],
+    ["unknown", false, "kj review --staged"],
+  ])("routes a kept drift when its current run %s", async (current, passesNow, command) => {
+    await runTestCmd(makeTesterDeps({ act: () => put(TEST_A, TEST_V1) }));
+    put(SRC, CODER_SRC); git("add", SRC, TEST_A); git("commit", "-qm", "feat: card code");
+    put(TEST_A, TEST_DRIFTED);
+    const observations = [];
+    const presentRuns = [];
+    const deps = makeTesterDeps();
+    deps.runTestFiles = vi.fn(({ args, cwd }) => {
+      const src = readFileSync(join(cwd, SRC), "utf8");
+      const test = readFileSync(join(cwd, TEST_A), "utf8");
+      const present = src.includes("MARKER_CODER_SRC");
+      if (present) presentRuns.push({ cwd, src });
+      observations.push({ present, test });
+      if (present && current === "unknown") return { exitCode: 2, output: "MARKER_RUN_UNAVAILABLE" };
+      const passed = present && current === "passes";
+      const out = args.find((arg) => arg.startsWith("--outputFile="));
+      if (out) writeFileSync(out.slice(13), JSON.stringify({ testResults: [{ name: join(cwd, TEST_A), status: passed ? "passed" : "failed", assertionResults: [{ status: passed ? "passed" : "failed", ...(passed ? {} : { failureMessages: ["AssertionError: red"] }) }] }] }));
+      return { exitCode: passed ? 0 : 1, output: "" };
+    });
+    const result = await runTestCmd(deps, { retry: true });
+    const recorded = JSON.parse(read(CONTRACT));
+    const next = await nextCommand({ config: config(), flags: { card: CARD_ID, base: "main" }, log: () => {} });
+    expect(result.ok).toBe(true);
+    expect(recorded.red).toBe("verified");
+    expect(recorded.passesNow === true).toBe(passesNow);
+    expect(observations).toEqual(expect.arrayContaining([{ present: false, test: TEST_DRIFTED }, { present: true, test: TEST_DRIFTED }]));
+    expect(presentRuns).toEqual([expect.objectContaining({ src: CODER_SRC })]);
+    expect(presentRuns[0].cwd === repo || presentRuns[0].cwd.startsWith(`${repo}/`)).toBe(false);
+    expect(next.command).toBe(command);
+  });
+  it("refuses a present-code run that writes into the project without recording a contract", async () => {
+    await runTestCmd(makeTesterDeps({ act: () => put(TEST_A, TEST_V1) }));
+    put(SRC, CODER_SRC); git("add", SRC, TEST_A); git("commit", "-qm", "feat: card code");
+    put(TEST_A, TEST_DRIFTED);
+    const contractBefore = read(CONTRACT);
+    const deps = makeTesterDeps();
+    const run = deps.runTestFiles;
+    deps.runTestFiles = vi.fn((options) => {
+      if (readFileSync(join(options.cwd, SRC), "utf8") === CODER_SRC) put("MARKER_RUN_WRITE.txt", "MARKER_WRITE\n");
+      return run(options);
+    });
+    const result = await runTestCmd(deps, { retry: true });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("MARKER_RUN_WRITE.txt");
+    expect(read(CONTRACT)).toBe(contractBefore);
+  });
   it("keeps hash-named copies with no extension under test-contract, and a new record leaves only the contract's file contents", async () => {
     const first = await runTestCmd(makeTesterDeps({ act: () => { put(TEST_A, TEST_V1); put(TEST_B, TEST_B_V1); } }));
     expect([first, readFileSync(copyFile(TEST_V1), "utf8"), readFileSync(copyFile(TEST_B_V1), "utf8"), nonManifestExts()]).toEqual([
