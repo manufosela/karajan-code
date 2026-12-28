@@ -1,7 +1,7 @@
 // HU-5332: which runner runs the tester's files, and whether its report proves they fail before the code exists. Pure: nothing runs here.
 // vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606), Go (HU-5608), mocha and node:test (HU-5611), rspec (HU-5610), .NET (HU-5609) are each read from their own failure format.
-import { existsSync } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readDartTests } from "./dart-report.js";
 import { goRunner, readGoTests } from "./go-report.js";
@@ -177,7 +177,9 @@ const worst = (verdicts) => ["error", "green", "unverified"].map((k) => verdicts
 const redReason = (verdicts) => {
   const missing = verdicts.flatMap((v) => v.missing ?? []);
   const failed = `${verdicts.reduce((n, v) => n + v.failed, 0)} test(s) failed`;
-  return missing.length ? `${failed}; missing module(s) not written yet: ${missing.join(", ")}` : failed;
+  const names = [...new Set(verdicts.flatMap((v) => v.names ?? []))];
+  const notes = [missing.length && `missing module(s) not written yet: ${missing.join(", ")}`, names.length && `name(s) not written yet in project modules: ${names.join(", ")}`];
+  return [failed, ...notes.filter(Boolean)].join("; ");
 };
 const count = (items, test) => items.filter(test).length;
 /** What keeps a passed run (exit 0) from being green, in precedence order. */
@@ -222,10 +224,59 @@ function judgeEntry(f, root, boundary, runner) {
   const broken = brokenReason(f, runner);
   return broken ? error(broken) : judgeNode(f, runner);
 }
+// HU-6241: a name the test file asks of a module of the project itself (the card writes it), told from the report's own text.
+const MODULE_NAME = /^\w+(?:\.\w+)*$/;
+const MODULE_ATTR = /^E\s+AttributeError: module '([\w.]+)' has no attribute '(\w+)'\s*$/m;
+const FROM_IMPORT = /^E\s+ImportError: cannot import name '(\w+)' from '([\w.]+)'(?: \((.*)\))?/m; // then the file Python loaded the module from, or "unknown location"
+const lastPath = (text, frame) => [...text.matchAll(frame)].at(-1)?.[1];
+// pytest writes a chain's exceptions in order, one of these lines between each and the next: the failure ends with the last
+const CHAINED = /^(?:The above exception was the direct cause of the following exception|During handling of the above exception, another exception occurred):$/m;
+/** The text of the exception the failure ends with, its `E` lines and its last `path:line`: one earlier in its chain never tells why it failed. */
+const finalException = (text) => text.split(CHAINED).at(-1);
+const sameFile = (path, file, root) => Boolean(path) && resolve(root, path) === resolve(root, file);
+/** A module's own files, relative to the import path's directory that holds it (`shop/cart.py`, `shop/cart/__init__.py`); none for a name no module has. */
+const moduleFiles = (module) => (MODULE_NAME.test(module) ? [".py", "/__init__.py"].map((end) => `${module.replaceAll(".", "/")}${end}`) : []);
+const INSTALLED = new Set(["site-packages", "dist-packages"]); // where pip, a virtualenv or the system's Python installs a package
+/** Whether the file an ImportError names, where Python loaded the module from, is the module's own in the project, never an installed copy. */
+function projectFile(location, module, root) {
+  const path = relative(root, resolve(root, location));
+  const parts = path.split(sep);
+  if (isAbsolute(path) || parts[0] === ".." || parts.some((part) => INSTALLED.has(part))) return false;
+  return moduleFiles(module).some((f) => `/${parts.join("/")}`.endsWith(`/${f}`));
+}
+/** The site-packages of each virtualenv (its pyvenv.cfg marks it) at the project's top level: `lib/python3.12/site-packages`, Windows' `Lib/site-packages`. */
+function venvPackages(root) {
+  const libs = (venv) => [resolve(venv, "Lib"), ...(existsSync(resolve(venv, "lib")) ? readdirSync(resolve(venv, "lib")).map((name) => resolve(venv, "lib", name)) : [])];
+  const venvs = readdirSync(root).map((name) => resolve(root, name)).filter((dir) => existsSync(resolve(dir, "pyvenv.cfg")));
+  return venvs.flatMap(libs).map((lib) => resolve(lib, "site-packages"));
+}
+/** An AttributeError names no file: the module is the project's when it is on disk in it (its root or src/) and no virtualenv of the project has a copy installed.
+ * Limit: a copy installed outside the project (another virtualenv, the system's Python) is not seen, and Python may have loaded that one. */
+function inProject(module, root) {
+  const has = (dir) => moduleFiles(module).some((f) => existsSync(resolve(dir, f)));
+  return [root, resolve(root, "src")].some(has) && !venvPackages(root).some(has);
+}
+/** `module.name` when the failure ends with an AttributeError raised in the test file itself on a project module, else null. */
+function missingName({ text }, file, root) {
+  const last = finalException(text);
+  const [, module, name] = MODULE_ATTR.exec(last) ?? [];
+  const raised = lastPath(last, /^(.+?):\d+: AttributeError$/gm);
+  return module && sameFile(raised, file, root) && inProject(module, root) ? `${module}.${name}` : null;
+}
+/** A collection ImportError of a name from a project module, imported by the test file itself: red, else unverified. `text` is the exception collection ended with. */
+function collectionImport(file, text, root) {
+  const [, name, module, location = ""] = FROM_IMPORT.exec(text) ?? [];
+  const importedBy = lastPath(text, /^(.+?):\d+: in <module>$/gm);
+  if (name && sameFile(importedBy, file, root) && projectFile(location, module, root)) return { verdict: "red", failed: 0, names: [`${module}.${name}`], collection: true };
+  return { verdict: "unverified", reason: `${file} imports a name that is not in a module of the project` };
+}
 /** A collection error (no classname): an absolute import cannot tell a module the card creates from a missing dependency. */
-function judgeError(file, { classname, message, text }) {
+function judgeError(file, { classname, message, text }, root) {
   const collection = classname === "" && message === "collection failure";
   if (collection && text.includes("ModuleNotFoundError: No module named")) return { verdict: "unverified", reason: `${file} imports a module that does not exist yet or is not installed` };
+  const last = finalException(text); // an ImportError caught and followed by another error is not why collection failed
+  if (collection && FROM_IMPORT.test(last)) return collectionImport(file, last, root);
+  if (!collection && MODULE_ATTR.test(text)) return { verdict: "unverified", reason: `${file}: a fixture or hook raised an AttributeError on a module` };
   return error(`${file}: ${message}`);
 }
 const casesOf = (file, cases, root) => cases.filter((t) => t.file && resolve(root, t.file) === resolve(root, file));
@@ -464,8 +515,15 @@ function judgePytest(file, cases, root) {
   const own = casesOf(file, cases, root);
   if (!own.length) return notRun("pytest", file);
   const broken = own.find((t) => t.outcome === "error");
-  if (broken) return judgeError(file, broken);
-  return judgeTests(file, own.filter((t) => t.outcome === "failure"), count(own, (t) => t.outcome === "passed"), ASSERTED.pytest);
+  if (broken) return judgeError(file, broken, root);
+  const failed = own.filter((t) => t.outcome === "failure");
+  const asserted = count(failed, ASSERTED.pytest);
+  const names = failed.filter((t) => !ASSERTED.pytest(t)).map((t) => missingName(t, file, root));
+  if (!asserted && names.includes(null)) return untold(file); // HU-6241: with no failed assertion, a failure that is neither one nor a missing name
+  // judged as judgeTests judges it, a missing name counting as a failed test: a failure neither one explains is not counted
+  const found = names.filter(Boolean);
+  const judged = judge(file, asserted + found.length, count(own, (t) => t.outcome === "passed"));
+  return found.length ? { ...judged, names: [...new Set(found)] } : judged;
 }
 const PYTEST_EXITS = { 3: "internal error", 4: "usage error", 5: "no tests collected" };
 const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytest.exit, Ctrl-C): its partial report says why a file did not run, never that all are red
@@ -492,8 +550,10 @@ function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boun
   if (runner === "go") return classifyGo({ exitCode, report, files, tests });
   if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes });
   const cases = readTestcases(report);
-  const judged = byExit(exitCode, files.map((file) => judgePytest(file, cases, root)));
-  return exitCode === PYTEST_INTERRUPTED && judged.verdict === "red" ? error("pytest: interrupted") : judged;
+  const verdicts = files.map((file) => judgePytest(file, cases, root));
+  const judged = byExit(exitCode, verdicts);
+  // HU-6241: an interrupted run is red only when each file's red is its own collection error
+  return exitCode === PYTEST_INTERRUPTED && judged.verdict === "red" && !verdicts.every((v) => v.collection) ? error("pytest: interrupted") : judged;
 }
 // HU-6127: each test's status by file, for the runners JavaScript, TypeScript and Python tests run with: their reports give it test by test
 const vitestStatuses = (report, file, root) => (ownEntries(report, [file], root)[0].assertionResults ?? []).map((a) => a.status);
