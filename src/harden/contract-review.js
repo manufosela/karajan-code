@@ -13,7 +13,7 @@ async function reviewStaged({ projectDir }) {
   const exitCode = process.exitCode;
   process.chdir(projectDir);
   try {
-    return await reviewGateCommand({ config: { ...config, projectDir }, flags: { staged: true } });
+    return await reviewGateCommand({ config: { ...config, projectDir }, flags: { staged: true, contractCommit: true } });
   } finally {
     process.chdir(cwd);
     process.exitCode = exitCode; // a rejection here is reported by harden, not by the exit code
@@ -31,6 +31,12 @@ async function withIndexFile(indexFile, run) {
     if (previous === undefined) delete process.env.GIT_INDEX_FILE;
     else process.env.GIT_INDEX_FILE = previous;
   }
+}
+
+/** HU-6269: the summary and the findings a refused verdict carried, each once; what it said when it said nothing readable. */
+function reviewerWords({ summary, issues = [] }) {
+  const texts = [summary, ...issues.map((issue) => issue?.description)].filter((text) => typeof text === "string" && text.trim() !== "");
+  return [...new Set(texts.map((text) => text.trim()))].join("; ") || "it gave no reason";
 }
 
 /**
@@ -52,6 +58,11 @@ export async function reviewContractCommit({ projectDir, indexFile, say = (line)
     say(`kj harden: the contract needs a fix before it is committed (rejected by ${record?.reviewer ?? "the reviewer"}):\n${issues}`);
     return { status: "rejected" };
   } catch (err) {
+    // HU-6269 (HU-4833): a reviewer that answered a verdict breaking its schema refused it; never a pass.
+    if (err.schemaRefusal) {
+      say(`kj harden: the contract needs a fix before it is committed (the reviewer's verdict breaks its schema, which is a refusal): ${reviewerWords(err.schemaRefusal)}`);
+      return { status: "rejected" };
+    }
     say(`kj harden: no reviewer reviewed the contract (${String(err.message).split("\n")[0]})`);
     return { status: "unavailable" };
   }

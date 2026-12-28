@@ -171,6 +171,8 @@ export async function runOneShotReview({
   coders = null,
   // HU-6153: a bound range whose net diff is empty is reviewed on the own diff of its start commit(s), which the task carries.
   ownDiffShown = false,
+  // HU-6269: "kj-contract" when card-first let kj's own contract review through; its --check reads it.
+  cardFirst = null,
 }) {
   if ((!diff || !diff.trim()) && !(ownDiffShown && range)) {
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
@@ -260,6 +262,7 @@ export async function runOneShotReview({
   const solved = parsed.approved && Array.isArray(parsed.solvedThreads) ? [...new Set(parsed.solvedThreads)].filter((id) => shownThreads.includes(id)) : [];
   if (solved.length) record.solvedThreads = solved; // any id the prompt did not show is dropped
   if (sameAi) record.same_ai = sameAi;
+  if (cardFirst) record.cardFirst = cardFirst;
   // HU-6104: an agent of a family nobody knows proves no other AI; the verdict says so, as same_ai says a repeated one.
   if (!reviewerOverride && unknownFamily) record.family_unknown = `kj cannot tell the model family of ${unknownFamily}`;
   if (!parsed.approved) {
@@ -401,7 +404,9 @@ async function parseVerdictAnswer(result, { config, projectDir, diff, reviewer, 
   const problems = verdictProblems(parsed, { config, contract });
   if (problems.length > 0) {
     const saved = await reportUnparseableVerdict({ projectDir, reviewer, output: result.output, hash: diffHash(diff) });
-    throw new Error(`reviewer ${reviewer} answered a verdict that breaks its schema:\n- ${problems.join("\n- ")}\n${saved}`);
+    // HU-6269: the reviewer's own words travel with the refusal, so kj's contract commit can say why.
+    const words = { summary: parsed.summary, issues: Array.isArray(parsed.blocking_issues) ? parsed.blocking_issues : [] };
+    throw Object.assign(new Error(`reviewer ${reviewer} answered a verdict that breaks its schema:\n- ${problems.join("\n- ")}\n${saved}`), { schemaRefusal: words });
   }
   return parsed;
 }

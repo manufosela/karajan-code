@@ -246,13 +246,14 @@ describe("commitContract", () => {
 describe("commitContractReviewed", () => {
   const stagedIn = (indexFile) => execFileSync("git", ["-C", dir, "diff", "--cached", "--name-only"], { encoding: "utf8", env: { ...process.env, GIT_INDEX_FILE: indexFile } }).trim().split("\n").sort();
 
-  it("with no commit yet, the review reads the contract alone, then the contract commits", async () => {
+  it("with no commit yet, the contract commits without asking for a review", async () => {
     generate();
     write("notes.md", "mine\n");
     git("add", "notes.md");
-    const res = await commitContractReviewed({ projectDir: dir, reviewStaged: async ({ indexFile }) => ({ status: "approved", seen: stagedIn(indexFile) }) });
+    let reviews = 0;
+    const res = await commitContractReviewed({ projectDir: dir, reviewStaged: async () => { reviews++; return { status: "rejected" }; } });
     expect(res.committed).toBe(true);
-    expect(res.review.seen).toEqual(res.files);
+    expect(reviews).toBe(0);
     expect(committed()).toEqual(res.files);
     expect(git("diff", "--cached", "--name-only").trim()).toBe("notes.md");
   });
