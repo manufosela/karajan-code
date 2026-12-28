@@ -178,6 +178,41 @@ export function applySingleAgent(config, only, logger) {
   logger.warn(`  Verdicts, contracts and rulings are marked as the same AI (${only}). Install a second agent CLI (codex, agy, opencode...) for an independent review, then run kj init again.`);
 }
 
+/** Without a terminal: the host agent, else the default one if installed, else the first installed; the reviewer is another one when there is another. */
+function pickNonInteractive(config, available, host) {
+  const names = available.map((a) => a.name);
+  const coder = [host, config.coder].find((name) => names.includes(name)) ?? names[0];
+  const reviewer = [config.reviewer, ...names].find((name) => names.includes(name) && name !== coder) ?? coder;
+  return { coder, reviewer };
+}
+
+/**
+ * HU-6240: no terminal and no config yet, the panel the wizard proposes is saved as it is: one agent gets the
+ * single-agent panel, two or more get the proposal with a backup for every role, said as the wizard says it.
+ */
+export async function applyDefaultPanel(config, available, host, logger) {
+  const { coder, reviewer } = pickNonInteractive(config, available, host);
+  config.coder = coder;
+  config.reviewer = reviewer;
+  config.roles = config.roles || {};
+  config.roles.coder = { ...config.roles.coder, provider: coder };
+  config.roles.reviewer = { ...config.roles.reviewer, provider: reviewer };
+  if (available.length < 2) return applySingleAgent(config, coder, logger);
+  clearSingleAgent(config);
+  const roles = await panelRoles(config, available, host);
+  logger.info("Proposed panel (agent → backup):");
+  for (const line of panelLines(roles, available)) logger.info(line);
+  proposePanel(config, roles, available, logger);
+}
+
+/** HU-6240: a config kept as it is whose tester is the coder or resolves to no agent is said once, with the command that fixes it. */
+export function warnRefusedTester(config, logger) {
+  const { refused } = resolveTester(config);
+  if (!refused) return false;
+  logger.warn(`⚠ kj test cannot find a tester: ${refused}. Run kj init in a terminal and answer yes to "Reconfigure?" to choose the panel.`);
+  return true;
+}
+
 /** A re-run with two or more agents leaves single-agent mode. */
 export function clearSingleAgent(config) {
   if (config.panel) delete config.panel.single_agent;
