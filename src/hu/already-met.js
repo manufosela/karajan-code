@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { indexState, uncommitted } from "../harden/pending-seal.js";
 import { contractDrift, contractFile, readContract } from "../test/contract.js";
-import { prepareTakeAway } from "../test/refused-run.js";
+import { prepareTakeAway, REFUSED_EXT } from "../test/refused-run.js";
 import { isOffline } from "./board-errors.js";
 import { appendCardEvent } from "./card-events.js";
 import { cardState } from "./card-flow.js";
@@ -60,7 +60,7 @@ function takeContractAway({ projectDir, cardId, plan, say, json }) {
   const { taken, back, left } = plan.run();
   unstage(projectDir, back);
   fs.rmSync(contractFile(projectDir, cardId));
-  const moved = taken.length ? `; the tester's tests moved to ${plan.folder}: ${taken.join(", ")}` : "";
+  const moved = taken.length ? `; the tester's tests moved to ${plan.folder}: ${taken.map((p) => `${p}${REFUSED_EXT}`).join(", ")} (each file kept with the ${REFUSED_EXT} extension)` : "";
   const restored = back.length ? `; the tests it retired are back as HEAD has them: ${back.join(", ")}` : "";
   say[json ? "error" : "log"](`${cardId}: the contract is taken away${moved}${restored}`);
   if (plan.changed.length) say.warn(`⚠ ${cardId}: left where they are, as they changed since the tester recorded them, on disk or in the index: ${plan.changed.join(", ")}`);

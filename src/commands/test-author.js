@@ -24,7 +24,7 @@ import { headCommit, treeChanges as allTreeChanges, treeIsClean } from "../usage
 import { unsealedNotice, withoutPendingSeal } from "../harden/pending-seal.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
 import { chooseRunner, classify, lastLines, packageRunner, readsEachTest, testHome } from "../test/red-check.js";
-import { changedFrom, putBackRefused, stateOf } from "../test/refused-run.js";
+import { changedFrom, putBackRefused, renameOldRefused, stateOf } from "../test/refused-run.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { isRename, lostLines } from "../test/same-behaviour.js";
@@ -64,6 +64,7 @@ export async function testAuthorCommand(args) {
 async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const d = { ...DEFAULT_DEPS, ...deps };
   const projectDir = config?.projectDir || process.cwd();
+  renameOldRefused(projectDir, logger); // HU-6264
   const card = await d.resolveCardContext({ projectDir, ref: flags.card || null });
   if (!/^[\w-]+$/.test(card?.huId ?? "")) return refuse(logger, `not a card id kj can name a file after: ${card?.huId}`);
   // HU-6014: only an add-tests card may record tests that already pass. Its type as kj next reads it (taskTypeOf): a board

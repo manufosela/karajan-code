@@ -41,6 +41,7 @@ describe("card already met (HU-6236)", () => {
   };
   const read = (rel) => fs.readFileSync(path.join(repo, rel), "utf8");
   const exists = (rel) => fs.existsSync(path.join(repo, rel));
+  const existsRefused = (rel) => fs.existsSync(path.join(repo, rel));
   const git = (...args) =>
     execFileSync("git", ["-C", repo, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { env: isolatedGitEnv(), encoding: "utf8" });
 
@@ -195,10 +196,11 @@ describe("card already met (HU-6236)", () => {
     expect(hu.done_reason).toBe("MARKER_REASON");
     expect(exists(CONTRACT_REL)).toBe(false);
     expect(exists(TEST_A)).toBe(false);
-    expect(read(`${REFUSED_REL}/${TEST_A}`)).toBe(PASS_A);
+    expect(existsRefused(`${REFUSED_REL}/${TEST_A}.refused`)).toBe(true);
+    expect(read(`${REFUSED_REL}/${TEST_A}.refused`)).toBe(PASS_A);
     expect(exists(TEST_B)).toBe(true);
     expect(read(TEST_B)).toBe(DRIFT_B);
-    expect(exists(`${REFUSED_REL}/${TEST_B}`)).toBe(false);
+    expect(exists(`${REFUSED_REL}/${TEST_B}.refused`)).toBe(false);
     expect(out).toContain(REFUSED_REL);
     expect(out).toContain(TEST_B);
   });
@@ -259,14 +261,17 @@ describe("card already met (HU-6236)", () => {
     await seedCard("sw");
     writeContract({ red: "green", greenFromStart: true });
     expect(keepRefused(repo, CODE_FILE, ".karajan/harness/refused-tests/MARKER_KEEP")).toBe(true);
-    expect(read(`.karajan/harness/refused-tests/MARKER_KEEP/${CODE_FILE}`)).toBe(read(CODE_FILE));
+    expect(existsRefused(`.karajan/harness/refused-tests/MARKER_KEEP/${CODE_FILE}.refused`)).toBe(true);
+    expect(read(`.karajan/harness/refused-tests/MARKER_KEEP/${CODE_FILE}.refused`)).toBe(read(CODE_FILE));
     git("add", TEST_A, TEST_B);
 
     await move("done", { alreadyMet: "MARKER_REASON" });
     expect(git("status", "--porcelain").trim()).toBe("");
     expect(exists(CONTRACT_REL)).toBe(false);
     expect([exists(TEST_A), exists(TEST_B)]).toEqual([false, false]);
-    expect([read(`${REFUSED_REL}/${TEST_A}`), read(`${REFUSED_REL}/${TEST_B}`)]).toEqual([PASS_A, PASS_B]);
+    expect(existsRefused(`${REFUSED_REL}/${TEST_A}.refused`)).toBe(true);
+    expect(existsRefused(`${REFUSED_REL}/${TEST_B}.refused`)).toBe(true);
+    expect([read(`${REFUSED_REL}/${TEST_A}.refused`), read(`${REFUSED_REL}/${TEST_B}.refused`)]).toEqual([PASS_A, PASS_B]);
   });
 
   it("keeps JSON move output to one document and sends contract notices to stderr", async () => {
@@ -382,13 +387,14 @@ describe("card already met (HU-6236)", () => {
     expect(exists(TEST_A)).toBe(true);
     expect(read(TEST_A)).toBe(PASS_A);
     expect(git("status", "--porcelain").trim()).toBe("");
-    expect(read(`${REFUSED_REL}/${TEST_A}`)).toBe(added);
+    expect(existsRefused(`${REFUSED_REL}/${TEST_A}.refused`)).toBe(true);
+    expect(read(`${REFUSED_REL}/${TEST_A}.refused`)).toBe(added);
     expect(exists(CONTRACT_REL)).toBe(false);
   });
 
   it("overwrites an earlier refused-tests copy when closing as already met", async () => {
     await seedCard("sw");
-    put(`${REFUSED_REL}/${TEST_A}`, DRIFT_A);
+    put(`${REFUSED_REL}/${TEST_A}.refused`, DRIFT_A);
     writeContract({ red: "green", greenFromStart: true, files: [[TEST_A, PASS_A]] });
 
     await expect(move("done", { alreadyMet: "MARKER_REASON" })).resolves.toMatchObject({ id: "hu_6236", status: "done" });
@@ -396,7 +402,8 @@ describe("card already met (HU-6236)", () => {
     expect(hu).toMatchObject({ status: "done", done_reason: "MARKER_REASON" });
     expect(exists(CONTRACT_REL)).toBe(false);
     expect(exists(TEST_A)).toBe(false);
-    expect(read(`${REFUSED_REL}/${TEST_A}`)).toBe(PASS_A);
+    expect(existsRefused(`${REFUSED_REL}/${TEST_A}.refused`)).toBe(true);
+    expect(read(`${REFUSED_REL}/${TEST_A}.refused`)).toBe(PASS_A);
   });
 
   it("leaves a contract test whose index differs from disk on disk and in the index with a warning, moving the other", async () => {
@@ -408,9 +415,10 @@ describe("card already met (HU-6236)", () => {
     await move("done", { alreadyMet: "MARKER_REASON" });
     const stagedA = (() => { try { return git("show", `:${TEST_A}`); } catch { return null; } })();
     expect(exists(TEST_A)).toBe(true);
-    expect([read(TEST_A), stagedA, exists(`${REFUSED_REL}/${TEST_A}`)]).toEqual([PASS_A, DRIFT_A, false]);
+    expect([read(TEST_A), stagedA, exists(`${REFUSED_REL}/${TEST_A}.refused`)]).toEqual([PASS_A, DRIFT_A, false]);
     expect(warns.join("\n")).toContain(TEST_A);
-    expect([exists(TEST_B), read(`${REFUSED_REL}/${TEST_B}`)]).toEqual([false, PASS_B]);
+    expect(existsRefused(`${REFUSED_REL}/${TEST_B}.refused`)).toBe(true);
+    expect([exists(TEST_B), read(`${REFUSED_REL}/${TEST_B}.refused`)]).toEqual([false, PASS_B]);
   });
 
   it("keeps a contract test modified while the board takes the close with a warning, moving the other", async () => {
@@ -425,9 +433,10 @@ describe("card already met (HU-6236)", () => {
       deps: { boardConfig: async () => ({ backend: "github", repo: "acme/app" }), pinGhIdentity: () => {}, who: "dev", manager },
     });
     expect(exists(TEST_A)).toBe(true);
-    expect([read(TEST_A), exists(`${REFUSED_REL}/${TEST_A}`)]).toEqual([DRIFT_A, false]);
+    expect([read(TEST_A), exists(`${REFUSED_REL}/${TEST_A}.refused`)]).toEqual([DRIFT_A, false]);
     expect(warns.join("\n")).toContain(TEST_A);
-    expect([exists(TEST_B), read(`${REFUSED_REL}/${TEST_B}`)]).toEqual([false, PASS_B]);
+    expect(existsRefused(`${REFUSED_REL}/${TEST_B}.refused`)).toBe(true);
+    expect([exists(TEST_B), read(`${REFUSED_REL}/${TEST_B}.refused`)]).toEqual([false, PASS_B]);
     expect(prepareTakeAway(repo, CARD, []).folder).toBe(REFUSED_REL);
   });
 });
