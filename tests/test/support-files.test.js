@@ -16,6 +16,47 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("isRunnableTest", () => {
   it.each([
+    ["shop/tests/tests.py", "def test_total():\n    assert False\n"],
+    ["tests/cart.py", "class TestCart:\n    pass\n"],
+    ["src/test/java/shop/TestCart.java", "class TestCart { @Test void total() {} }"],
+    ["src/test/java/shop/CartIT.java", "class CartIT { @Test void total() {} }"],
+    ["Shop.Tests/CartShould.cs", "class CartShould { [Fact] void Total() {} }"],
+    ["Shop.Tests/CartTheory.cs", "class CartTheory { [Theory] void Total() {} }"],
+    ["Shop.Tests/CartNunit.cs", "class CartNunit { [Test] void Total() {} }"],
+    ["Shop.Tests/CartCases.cs", "class CartCases { [TestCase(1)] void Total(int x) {} }"],
+    ["Shop.Tests/CartMs.cs", "class CartMs { [TestMethod] void Total() {} }"],
+    ["Tests/ShopTests/CartChecks.swift", "@Test func total() {}"],
+    ["Tests/ShopTests/CartChecksX.swift", "class CartChecksX: XCTestCase { func testTotal() {} }"],
+    ["tests/Cart.php", "<?php class Cart { public function testTotal() {} }"],
+    ["tests/CartAttribute.php", "<?php class CartAttribute { #[Test] public function total() {} }"],
+    ["spec/cart.rb", "RSpec.describe Cart do\n it 'total' do\n end\nend"],
+    ["spec/order.rb", "describe Order do\n it 'total' do\n end\nend"],
+  ])("recognizes a test declared in %s", (path, body) => {
+    put(path, body);
+    expect(isRunnableTest(dir, path)).toBe(true);
+  });
+
+  it.each([
+    ["tests/conftest.py", "def test_cart():\n    assert False\n"],
+    ["tests/__init__.py", "def test_cart():\n    assert False\n"],
+    ["tests/helpers.py", "import pytest\n@pytest.fixture\ndef test_client():\n    return 1\n"],
+    ["tests/TestHelper.java", "class TestHelper { /* @Test */ String text = \"@Test\"; }"],
+    ["tests/Helper.php", "<?php class Helper { /* #[Test] */ public function help() {} }"],
+    ["tests/helpers.rb", "# describe 'cart' do\nvalue = \"it 'cart' do\""],
+    ["spec/spec_helper.rb", "RSpec.configure do |config|\nend"],
+    ["tests/TestCase.php", "<?php class TestCase { public function setUp() {} }"],
+    ["pkg/helpers.go", "package pkg\nfunc TestCart(t *testing.T) {}"],
+    ["spec/shared.rb", "RSpec.shared_examples 'cart' do\nend"],
+    ["tests/fixtures/cart.py", "def test_cart():\n    assert False\n"],
+    ["tests/__snapshots__/CartIT.java", "class CartIT { @Test void total() {} }"],
+    ["tests/__mocks__/cart.rb", "describe Cart do\nend"],
+    ["tests/testdata/Cart.php", "<?php #[Test] function total() {}"],
+  ])("keeps %s as support despite its contents", (path, body) => {
+    put(path, body);
+    expect(isRunnableTest(dir, path)).toBe(false);
+  });
+
+  it.each([
     "tests/cart.test.js",
     "tests/cart.spec.ts",
     "pkg/cart_test.go",

@@ -71,6 +71,20 @@ it("does not give pytest conftest, helper modules or data files", async () => {
   expect(manifest().files.map((f) => f.path)).toEqual(expect.arrayContaining([test, helper, conftest, data]));
 });
 
+it("gives pytest both conventionally and unconventionally named test files", async () => {
+  rmSync(join(repo, "package.json")); put("requirements.txt", "pytest\n"); git("add", "-A"); git("commit", "-qm", "pytest");
+  const paths = ["tests/test_cart.py", "tests/tests.py"];
+  const d = deps(Object.fromEntries(paths.map((path) => [path, "def test_cart():\n    assert False\n"])), true);
+  d.runTestFiles.mockImplementation(({ args }) => {
+    const report = args.find((arg) => arg.startsWith("--junitxml=")).slice(11);
+    writeFileSync(report, `<testsuite>${paths.map((path) => `<testcase classname="t" name="test_cart" file="${path}"><failure message="x">${path}:1: AssertionError</failure></testcase>`).join("")}</testsuite>`);
+    return { exitCode: 1, output: "" };
+  });
+  const result = await run(d);
+  expect(result).toMatchObject({ ok: true, red: "verified" });
+  expect(d.runTestFiles.mock.calls[0][0].args).toEqual(expect.arrayContaining(paths));
+});
+
 it("runs an arbitrarily named JavaScript file that declares a test", async () => {
   const path = "test/cart.js", d = deps({ [path]: "it('cart', () => { throw new Error('red'); });\n", [SUPPORT]: DATA });
   expect(await run(d)).toMatchObject({ ok: true, red: "verified" });
