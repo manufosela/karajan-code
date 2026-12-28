@@ -9,7 +9,7 @@ description: Solo coder — escribe el código, salta reviewer, sonar y el loop 
 
 `kj code` toma una task (inline o `--task-file`) e invoca el rol coder exactamente una vez contra tu working tree. El coder lee el código relevante, hace el cambio, y lo escribe a disco. Ese es el pipeline entero — los guards deterministas siguen protegiendo contra output catastrófico (leaks de credenciales, escapes de filesystem), pero no hay reviewer evaluando calidad, ni quality gate de Sonar, ni loop que reintente ante un rechazo.
 
-Como no hay loop, no hay comportamiento de convergencia: tienes un intento. Si el resultado está mal, lo lees, ajustas la task, y corres otra vez — *tú* eres el loop de review. El output es el working tree modificado; nada se commitea salvo que lo hagas tú.
+Como no hay loop, no hay comportamiento de convergencia: tienes un intento. Si el resultado está mal, lo lees, ajustas la task, y corres otra vez — *tú* eres el loop de review. El output es el working tree modificado; nada se commitea salvo que lo hagas tú. Si el coder no cambió ningún fichero (lo que git ignora y `.karajan/` no cuentan), kj lo dice tras el final de su respuesta, nombra el `kj code` que toca repetir y sale con 1; una card conserva su estado.
 
 Es el mismo agente coder y el mismo scaffolding de prompt que `kj run` usa para su paso coder — la diferencia es puramente la ausencia de todo lo demás.
 

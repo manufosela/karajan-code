@@ -65,7 +65,7 @@ beforeEach(async () => {
   await savePlan(dir, { planId: "p1", version: 2, hus: [{ id: "HU-5497", short_id: "HU-5497", title: "Optimal Solomon", status: "running", acceptance_criteria: ["MARKER_AC1_HU5497", "MARKER_AC2_HU5497"] }] });
   seedRagLedger(dir, [SRC, TEST]); process.chdir(dir); vi.spyOn(console, "log").mockImplementation(() => {}); vi.spyOn(console, "error").mockImplementation(() => {});
   solomonReview = vi.fn().mockResolvedValue({ ok: true, output: JSON.stringify({ ruling: "approve", reasoning: "MARKER_REASON_HU5497" }) });
-  coderRun = vi.fn(async () => ({ ok: true, output: "done", exitCode: 0 })); createAgent.mockImplementation((p) => (p === "gemini" ? { reviewTask: solomonReview } : { runTask: coderRun }));
+  let coderOut = 0; coderRun = vi.fn(async () => { fs.mkdirSync(path.join(dir, "src"), { recursive: true }); fs.writeFileSync(path.join(dir, "src/coder-output.js"), `export const out = ${++coderOut};\n`); return { ok: true, output: "done", exitCode: 0 }; }); createAgent.mockImplementation((p) => (p === "gemini" ? { reviewTask: solomonReview } : { runTask: coderRun }));
   diffTestsMock.mockResolvedValue({ rejection: null, note: null }); reviewMock.mockResolvedValue({ verdict: "approved", reviewer: "codex", diffHash: "abc123456789", branch: BRANCH, issues: [] }); process.exitCode = 0;
 });
 afterEach(() => { process.chdir(cwd0); process.exitCode = exit0; if (plans0 === undefined) delete process.env.KJ_PLANS_DIR; else process.env.KJ_PLANS_DIR = plans0; vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(plansDir, { recursive: true, force: true }); });
