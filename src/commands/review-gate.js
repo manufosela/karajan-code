@@ -599,7 +599,7 @@ function refuseReview({ reviewer, reason }) {
 async function prSizeGate({ projectDir, config, range, attrBase, generated, read, ci = false }) {
   const budget = commitSizeLimit({ projectDir, config, ci });
   if (budget.notice) console.log(budget.notice);
-  if (budget.limit <= 0) return null;
+  if (budget.limit <= 0 && !budget.fromWorkflow) return null;
   const over = [];
   for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit)));
   return over.length ? judgeOversize(budget, over) : null;

@@ -80,6 +80,7 @@ describe("review staged CI commit size (HU-6256)", () => {
   it.each([
     ["higher code limit", 300, 250, 1, {}, "approved"],
     ["lower code limit", 100, 150, 1, {}, "rejected"],
+    ["zero workflow code limit", 0, 10, 1, {}, "rejected"],
     ["project test limit", 200, 10, 80, { commit_test_size_max: 50 }, "rejected"],
   ])("uses the workflow or project limit: %s", async (_name, limit, code, tests, gates, verdict) => {
     ci(workflow("node kj.js pr-size", { job: `    env:\n      LOC_LIMIT: "${limit}"\n` }));
@@ -88,6 +89,13 @@ describe("review staged CI commit size (HU-6256)", () => {
     expect(result.result.verdict).toBe(verdict);
     expect(reviewMock).toHaveBeenCalledTimes(verdict === "approved" ? 1 : 0);
     expect(result.exit).toBe(verdict === "approved" ? 0 : 1);
+  });
+
+  it("disables the explicit block when the project code limit is zero and there is no workflow", async () => {
+    stage({ "src/app.js": 10, "tests/app.test.js": 1 });
+    const result = await run({ staged: true }, { commit_size: "block", commit_size_max: 0 });
+    expect(result).toMatchObject({ exit: 0, result: { verdict: "approved" } });
+    expect(reviewMock).toHaveBeenCalledTimes(1);
   });
 
   it.each([

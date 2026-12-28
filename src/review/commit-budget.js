@@ -80,7 +80,8 @@ function codeLimit(workflow, inv, gates, legacy) {
  * is the workflow file, `policy [<id>]`, the method_gates key written or "default".
  * HU-6256: method_gates.commit_size (else pr_size) written decides whether it blocks; unwritten, the staged
  * commit's gate (`ci`) asks the project's known workflows (ci-size-limit.js), and one that names pr-size blocks.
- * @returns {{ideal: number, limit: number, testLimit: number, source: string, testSource: string, block: boolean, blockedBy: string|null, notice: string|null}}
+ * fromWorkflow: the code limit is the workflow's LOC_LIMIT, so a zero there is a real ceiling, not a disabled gate.
+ * @returns {{ideal: number, limit: number, testLimit: number, source: string, testSource: string, block: boolean, blockedBy: string|null, fromWorkflow: boolean, notice: string|null}}
  */
 export function commitSizeLimit({ projectDir, config, ci = false }) {
   const gates = config?.method_gates ?? {};
@@ -98,6 +99,7 @@ export function commitSizeLimit({ projectDir, config, ci = false }) {
     source: code.source,
     testSource: tests.source,
     ...blockingOf(written, workflow?.file ?? null),
+    fromWorkflow: workflow?.limit != null,
     notice: [migrationNotice(legacy), ...notes].filter(Boolean).join("\n") || null,
   };
 }
