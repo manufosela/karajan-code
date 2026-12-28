@@ -13,7 +13,7 @@
  * porque entran en su contexto en cada ejecucion.
  */
 import { describe, expect, it } from "vitest";
-import { budgetedAdded, budgetedNet, countsTowardBudget, movedLines, parseNumstat, showSpec, weighedNet } from "../../src/review/loc-budget.js";
+import { budgetedAdded, budgetedNet, countsTowardBudget, fileBudgets, movedLines, parseNumstat, showSpec, weighedNet } from "../../src/review/loc-budget.js";
 
 // KJC-BUG-0504: `git diff -M --numstat -z`: plain = "a\tr\tpath\0", rename = "a\tr\t\0old\0new\0".
 const move = (a, r, from, to) => `${a}\t${r}\t\0${from}\0${to}\0`;
@@ -202,5 +202,36 @@ describe("budgetedNet (KJC-BUG-0208)", () => {
 
   it("ignores binary files and blank lines instead of counting them as zero-line text", () => {
     expect(budgetedNet("-\t-\tlogo.png\n\n7\t2\tsrc/a.js")).toEqual({ net: 5, codeNet: 5, testNet: 0, exempt: 0 });
+  });
+});
+
+describe("fileBudgets (HU-6257)", () => {
+  it("reports net lines and language-weighed code and test budgets per counted file, with exempt files at 0", () => {
+    const numstat = [
+      "40\t10\tsrc/app.js",
+      "300\t0\tsrc/App.swift",
+      "150\t0\ttests/AppTest.kt",
+      "80\t0\tdocs/guide.md",
+      "50\t0\tsrc/generated.js",
+      "-\t-\tlogo.png",
+    ].join("\n");
+    expect(fileBudgets(numstat, undefined, new Set(["src/generated.js"]))).toMatchObject([
+      { file: "src/app.js", net: 30, code: 30, tests: 0 },
+      { file: "src/App.swift", net: 300, code: 150, tests: 0 },
+      { file: "tests/AppTest.kt", net: 150, code: 0, tests: 100 },
+      { file: "docs/guide.md", net: 0, code: 0, tests: 0 },
+      { file: "src/generated.js", net: 0, code: 0, tests: 0 },
+    ]);
+  });
+
+  it("accounts for renames out of exempt paths, between code and tests, and across languages", async () => {
+    const stat = `${move(0, 0, "dist/a.js", "src/a.js")}${move(1, 0, "tests/big.test.js", "src/big.js")}${move(0, 0, "src/helper.m", "tests/helper.c")}`;
+    const sizes = { "src/a.js": "x\n".repeat(40), "src/big.js": "x\n".repeat(301), "tests/helper.c": "x\n".repeat(300) };
+    const linesOf = await movedLines(stat, async (p) => sizes[p]);
+    expect(fileBudgets(stat, linesOf)).toMatchObject([
+      { file: "src/a.js", net: 40, code: 40, tests: 0 },
+      { file: "src/big.js", net: 1, code: 301, tests: -300 },
+      { file: "tests/helper.c", net: 0, code: -150, tests: 200 },
+    ]);
   });
 });
