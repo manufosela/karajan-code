@@ -107,6 +107,12 @@ function testerThreadsToCoder(projectDir, cardId) {
   return threads.length ? { extra: { threads, head: headOf(projectDir) } } : {};
 }
 
+/** HU-6262: whether review threads were handed over at the present HEAD, so no commit answered them yet: the coder's retry takes them. A hand-over a commit followed is no reason. */
+function handedAtHead(projectDir, cardId) {
+  const head = headOf(projectDir);
+  return [...handOvers(readCardEvents(projectDir, cardId)).values()].some((hand) => hand.head === head);
+}
+
 /** Where the tester's delivery goes: the coder while a rejection has findings left for it; with no code in the tree, the coder on a verified red, or the review on an add-tests card's green; else the review of the card's code. */
 async function afterTester({ projectDir, cardId, config, base, res }) {
   if (coderPending(projectDir, cardId)) return { next: "code_retry" }; // the tester's files stay unstaged: kj code --retry finds the rejection by the staged diff
@@ -115,7 +121,7 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
     if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, base, res }); // green is recorded by an add-tests card (its passing tests are the delivery), by a retry that only renames values (HU-6127) or by a card already met, in its first round or a retry after a rejection of its tests (HU-6237)
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
     const { legal } = await assertStep({ projectDir, cardId, step: "code", base, config });
-    return legal ? { next: "code" } : { next: "code_retry", ...testerThreadsToCoder(projectDir, cardId) }; // over code already delivered (a later round, an open PR) the card's table takes a retry
+    return legal && !handedAtHead(projectDir, cardId) ? { next: "code" } : { next: "code_retry", ...testerThreadsToCoder(projectDir, cardId) }; // threads handed over at this HEAD, or a table that refuses kj code (an open rejection), take the coder's retry
   }
   const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the repository's implementation changes (${code.join(", ")}) to ${cardId} nor launch their review: ${foreign}`) };

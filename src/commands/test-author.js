@@ -162,7 +162,8 @@ function readFirstNote(taskFile) { // HU-6006: no file, no note; an unreadable o
 }
 async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null }) { // HU-5466: the contract as kj recorded it, with the last rejected review's findings on its files or the --task-file text; HU-5916: --drop paths leave the contract
   const contract = readContract(projectDir, cardId);
-  if (!contract) return { error: `no tester contract for ${cardId}: run kj test --card ${cardId} first` };
+  if (!contract && !taskFile) return { error: `no tester contract for ${cardId}: run kj test --card ${cardId} first` };
+  if (!contract) return { contract: { card: cardId, files: [] }, drifted: [], findings: fs.readFileSync(taskFile, "utf8") }; // HU-6262: a committed card's next delivery starts from the task file
   const recorded = contract.files.map((f) => f.path);
   const unknown = drop.filter((p) => !recorded.includes(p));
   if (unknown.length) return { error: `--drop names files that are not in the tester's contract: ${unknown.join(", ")}` };
