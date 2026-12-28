@@ -43,7 +43,7 @@ beforeEach(() => {
   put(CONTRACT, JSON.stringify({ card: "HU-7", ranBy: "codex", red: "verified", files: [{ path: OLD, sha256: sha(CONTENT) }] }, null, 2));
   logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child() { return this; } };
   runTask = vi.fn(async () => ({ ok: true, provider: "claude", output: "done", exitCode: 0 }));
-  createAgent.mockReturnValue({ runTask });
+  createAgent.mockReturnValue({ runTask: (...args) => { put("src/coder-output.js", `export const out = ${runTask.mock.calls.length + 1};\n`); return runTask(...args); } });
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(() => { process.exitCode = exitBefore; vi.restoreAllMocks(); rmSync(repo, { recursive: true, force: true }); });

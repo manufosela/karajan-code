@@ -98,7 +98,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   resolveCardContext.mockResolvedValue(card);
   createAgent.mockReturnValue({
-    runTask: vi.fn(async ({ prompt }) => { coderPrompts.push(prompt); return { ok: true, output: "done", exitCode: 0, provider: "claude" }; }),
+    runTask: vi.fn(async ({ prompt }) => { coderPrompts.push(prompt); put("src/coder-output.js", `export const out = ${coderPrompts.length};\n`); return { ok: true, output: "done", exitCode: 0, provider: "claude" }; }),
   });
   git("init", "-q", "-b", "main");
   put(".gitignore", ".karajan/\n");

@@ -9,7 +9,7 @@ description: Coder-only — write the code, skip reviewer, sonar, and the iterat
 
 `kj code` takes a task (inline or `--task-file`) and invokes the coder role exactly once against your working tree. The coder reads the relevant code, makes the change, and writes it to disk. That's the whole pipeline — the deterministic guards still protect against catastrophic output (credential leaks, filesystem escapes), but there is no reviewer evaluating quality, no Sonar quality gate, and no loop that re-tries on rejection.
 
-Because there's no loop, there's no convergence behaviour: you get one attempt. If the result is wrong, you read it, adjust the task, and run again — *you* are the review loop. The output is the modified working tree; nothing is committed unless you do it yourself.
+Because there's no loop, there's no convergence behaviour: you get one attempt. If the result is wrong, you read it, adjust the task, and run again — *you* are the review loop. The output is the modified working tree; nothing is committed unless you do it yourself. If the coder changed no file (git ignores and `.karajan/` do not count), kj says so after the end of its answer, names the `kj code` to run again and exits 1; a card keeps its state.
 
 It's the same coder agent and the same prompt scaffolding `kj run` uses for its coder step — the difference is purely the absence of everything around it.
 
