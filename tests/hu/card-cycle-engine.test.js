@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 import { appendCardEvent, followCardEvents, readCardEvents } from "../../src/hu/card-events.js";
 import {
-  CYCLE_COMMANDS, changedSince, contractPaths, cycleHop, fewerAssertions, launchStep, stageByName, stepOrAnomaly, treeSnapshot,
+  CYCLE_COMMANDS, changedSince, contractPaths, cycleHop, fewerAssertions, launchStep, leftUnchanged, stageByName, stepOrAnomaly, treeMark, treeSnapshot,
 } from "../../src/hu/card-cycle.js";
 import { TEST_FILE } from "../../src/review/diff-facts.js";
 
@@ -379,5 +379,29 @@ describe("fewerAssertions assertion forms, parsing, subfolders, large HEAD files
 
     const sub = path.join(dir, "packages/subapp");
     expect(fewerAssertions(sub, ["tests/sub-only.test.js", "tests/same-name.test.js", "tests/contract.test.js", "tests/new.test.js"], "HU-SUB")).toEqual(["tests/sub-only.test.js"]);
+  });
+
+  it("treeMark and leftUnchanged compare tree and HEAD, handle unborn repos, and return null/false outside git", () => {
+    expect(treeMark(dir)).toBeNull();
+    expect(leftUnchanged(dir, null)).toBe(false);
+    expect(leftUnchanged(dir, { head: null, files: new Map() })).toBe(false);
+
+    git("init", "-q", "-b", "main");
+    const unborn = treeMark(dir);
+    expect(unborn).toEqual({ head: null, files: expect.any(Map) });
+    expect(leftUnchanged(dir, unborn)).toBe(true);
+    put("src/unborn.js", "export const MARKER_UNBORN = 1;\n");
+    expect(leftUnchanged(dir, unborn)).toBe(false);
+
+    initRepo();
+    const clean = treeMark(dir);
+    expect(clean?.head).toMatch(/^[0-9a-f]{40}$/);
+    put(".karajan/scratch.txt", "MARKER_KJ_ONLY\n");
+    expect(leftUnchanged(dir, clean)).toBe(true);
+    put("src/a.js", "export const MARKER_BASE = 2;\n");
+    expect(leftUnchanged(dir, clean)).toBe(false);
+    git("add", "src/a.js");
+    git("commit", "-qm", "move head");
+    expect(leftUnchanged(dir, clean)).toBe(false);
   });
 });

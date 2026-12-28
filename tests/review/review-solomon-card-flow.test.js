@@ -152,7 +152,7 @@ beforeEach(async () => {
   process.chdir(dir);
 
   solomonReview = vi.fn().mockResolvedValue({ ok: true, output: JSON.stringify({ ruling: "approve", reasoning: "MARKER_SOLOMON_APPROVED" }) });
-  coderRun = vi.fn(async () => ({ ok: true, output: "done", exitCode: 0, provider: "claude" }));
+  coderRun = vi.fn(async () => { put("src/coder-output.js", `export const out = ${coderRun.mock.calls.length};\n`); return { ok: true, output: "done", exitCode: 0, provider: "claude" }; });
   createAgent.mockImplementation((provider) => (provider === "gemini" ? { reviewTask: solomonReview } : { runTask: coderRun }));
   diffTestsMock.mockReset().mockResolvedValue({ rejection: null, note: null });
   reviewMock.mockReset().mockResolvedValue({ verdict: "approved", reviewer: "codex", diffHash: "abc123456789", branch: BRANCH, issues: [] });

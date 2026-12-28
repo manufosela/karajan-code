@@ -66,11 +66,21 @@ export function changedSince(projectDir, before) {
 }
 
 const git = (projectDir, ...args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
+export const headOf = (projectDir) => { try { return git(projectDir, "rev-parse", "--verify", "-q", "HEAD").trim(); } catch { return null; } };
+
+/** HU-6233: the tree and HEAD as a run finds them, or null when git cannot read them (outside a repository): kj cannot compare then. */
+export function treeMark(projectDir) {
+  try { return { head: headOf(projectDir), files: treeSnapshot(projectDir) }; } catch { return null; }
+}
+
+/** HU-6233: true only when both marks could be read and a run changed no path, left no other bytes or mode and moved no HEAD. */
+export function leftUnchanged(projectDir, before) {
+  if (!before) return false;
+  try { return before.head === headOf(projectDir) && !changedSince(projectDir, before.files).length; } catch { return false; }
+}
 /** The staged diff, the one a verdict is tied to. */
 export const stagedDiff = (projectDir) => git(projectDir, "diff", "--cached");
 const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.solomon())?.outcome ?? null;
-
-export const headOf = (projectDir) => { try { return git(projectDir, "rev-parse", "--verify", "-q", "HEAD").trim(); } catch { return null; } };
 
 /** The state a hop leaves: the tree, the index, the commit HEAD is at (a commit empties the first two, but is progress), Solomon's last ruling in the chain and the hop's own dispute (HU-5937), new input for the next step even over the same tree. */
 const fingerprintOf = (projectDir, hops, dispute = null) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops), dispute]));

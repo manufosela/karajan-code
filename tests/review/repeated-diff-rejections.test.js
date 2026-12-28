@@ -55,7 +55,7 @@ beforeEach(() => {
   seedRagLedger(dir, ["a.js"]); process.chdir(dir);
   reviewerTask = vi.fn().mockResolvedValue({ ok: true, output: approveJson("MARKER_DEFAULT_HU5501") });
   solomonTask = vi.fn().mockResolvedValue({ ok: true, output: JSON.stringify({ ruling: "approve", reasoning: "MARKER_SOLOMON_HU5501" }) });
-  coderTask = vi.fn(async () => ({ ok: true, output: "done", exitCode: 0 }));
+  let coderOut = 0; coderTask = vi.fn(async () => { fs.mkdirSync(path.join(dir, "src"), { recursive: true }); fs.writeFileSync(path.join(dir, "src/coder-output.js"), `export const out = ${++coderOut};\n`); return { ok: true, output: "done", exitCode: 0 }; });
   createAgent.mockImplementation((p) => (p === "codex" ? { reviewTask: reviewerTask } : p === "gemini" ? { reviewTask: solomonTask } : { runTask: coderTask }));
 });
 afterEach(() => { process.chdir(cwd0); process.exitCode = exit0; vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });

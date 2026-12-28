@@ -132,6 +132,9 @@ export async function cycleTest({ config, flags, deps = {}, run }) {
   } });
 }
 
+/** HU-6233: no path changed and no test was asked for: the coder committed its work itself or changed no file. In a cycle kj commit makes the commits after the review, so the way out sets the commit aside. */
+const noFileChanged = () => anomaly("the coder changed no file in the tree: it may have committed its work itself, and in a cycle kj commit makes the commits after the review. Undo that commit with git reset --soft to the commit there was before the run, then run the review");
+
 /** Where the coder's answer goes: Solomon on a dispute (an anomaly when it changed files), else its files are staged with the tester's for the review, or for the tester on an export gap (an anomaly while other code stays unstaged). */
 function afterCoder({ projectDir, cardId, agent, base, res, before }) {
   if (!res.ok) return { outcome: "failed", stop: anomaly(res.error) };
@@ -142,7 +145,7 @@ function afterCoder({ projectDir, cardId, agent, base, res, before }) {
   const asked = takeTestRequests({ projectDir, cardId, changed, output: res.output, dirty: new Set(before.keys()) }); // HU-6026: a test it had to change goes to the tester, never to the review
   if (asked?.failed) return { outcome: "failed", stop: anomaly(asked.failed) };
   if (asked?.dirty) return { outcome: "failed", stop: anomaly(`the coder edited tests that already had changes, and kj undid nothing: ${asked.dirty.join(", ")}. Commit or set aside their changes, then run the step again`) };
-  if (!changed.length && !asked) return { outcome: "no change", stop: anomaly("kj code left the card's state unchanged: the coder changed no file") };
+  if (!asked && !changed.length) return { outcome: "failed", stop: noFileChanged() };
   const kept = asked ? asked.kept : changed;
   const weakened = fewerAssertions(projectDir, kept, cardId);
   if (weakened.length) return { outcome: "failed", stop: anomaly(`the coder weakened existing tests, they lost assertions: ${weakened.join(", ")}`) };
