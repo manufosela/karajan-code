@@ -11,7 +11,7 @@ import { savePlan } from "../../src/plan/plan-store.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
 import { nextCommand } from "../../src/commands/next.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
-import { commitsAheadOf } from "../../src/hu/card-flow.js";
+import { branchPaths, cardState, commitsAheadOf } from "../../src/hu/card-flow.js";
 
 vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
 vi.mock("../../src/agents/availability.js", () => ({ assertAgentsAvailable: vi.fn() }));
@@ -53,13 +53,13 @@ describe("kj test green from start (HU-6235)", () => {
     return { exitCode: results.some((r) => r.status === "failed") ? 1 : 0, output: "" };
   };
 
-  const runTester = async ({ taskType = "sw", writes = { [TEST_A]: PASS_A, [TEST_B]: PASS_B }, outcomes = {}, runner, flags = {} } = {}) => {
+  const runTester = async ({ taskType = "sw", writes = { [TEST_A]: PASS_A, [TEST_B]: PASS_B }, outcomes = {}, runner, flags = {}, launch } = {}) => {
     await savePlan(dir, { planId: "p-6235", version: 2, hus: [{ id: "hu_6235", short_id: CARD, title: "MARKER_CARD", status: "running", task_type: taskType, acceptance_criteria: ["Given MARKER_AC"] }] });
     const deps = {
       resolveCardContext: vi.fn(async () => ({ huId: CARD, task_type: taskType, title: "MARKER_CARD", acceptanceTests: [{ type: "gherkin", content: "Given MARKER_AC" }] })),
       assertAgentsAvailable: vi.fn(), takeCard: vi.fn(), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})),
       createAgent: vi.fn(() => ({ runTask: vi.fn(async () => { Object.entries(writes).forEach(([f, body]) => put(f, body)); return { ok: true, provider: "agy" }; }) })),
-      runTestFiles: vi.fn(runner ?? vitestRunner(outcomes)),
+      runTestFiles: vi.fn(runner ?? vitestRunner(outcomes)), ...(launch ? { launch } : {}),
     };
     const result = await testAuthorCommand({ config: cfg(), logger, flags: { card: CARD, ...flags }, deps });
     return { result, contract: exists(CONTRACT_REL) ? JSON.parse(read(CONTRACT_REL)) : null, infos: logger.info.mock.calls.flat().map(String) };
@@ -167,6 +167,79 @@ describe("kj test green from start (HU-6235)", () => {
     expect(exists(TEST_B)).toBe(false);
     expect(read("src/app.js")).toBe("export const MARKER_APP = 2;\n");
     expect(contract.files).toEqual([{ path: TEST_A, sha256: sha(FAIL_B) }]);
+  });
+
+  const prepareGreenRetry = async () => {
+    await runTester();
+    git("add", TEST_A, TEST_B);
+    put(".karajan/findings.md", "MARKER_REVIEW_FINDING: strengthen assertions\n");
+    return { retry: true, base: "main", taskFile: path.join(dir, ".karajan/findings.md") };
+  };
+  const stronger = "import { expect, it } from 'vitest'; it('MARKER_STRONGER', () => expect(3).toBe(3));\n";
+
+  it("records a strictly green retry on a tests-only branch and leaves the card ready for review", async () => {
+    const flags = await prepareGreenRetry();
+    const { result, contract } = await runTester({ writes: { [TEST_B]: stronger }, flags });
+    expect(result).toMatchObject({ ok: true, red: "green", greenFromStart: true });
+    expect(contract).toMatchObject({ red: "green", greenFromStart: true });
+    expect(contract.files.find((f) => f.path === TEST_B).sha256).toBe(sha(stronger));
+    expect(await cardState({ projectDir: dir, cardId: CARD, base: "main" })).toBe("code_written");
+  });
+
+  it("records a failing retry as verified red and sends the card to code", async () => {
+    const flags = await prepareGreenRetry();
+    const { result, contract } = await runTester({ writes: { [TEST_B]: FAIL_B }, outcomes: { [TEST_B]: [{ status: "failed", failureMessages: ["AssertionError: MARKER_FAILURE"] }] }, flags });
+    expect(result).toMatchObject({ ok: true, red: "verified" });
+    expect(result).not.toHaveProperty("greenFromStart");
+    expect(contract).toMatchObject({ red: "verified" });
+    expect(contract).not.toHaveProperty("greenFromStart");
+    expect(await cardState({ projectDir: dir, cardId: CARD, base: "main" })).toBe("red_checked");
+  });
+
+  it.each(["skipped", "todo"])("refuses a green retry containing a %s test", async (status) => {
+    const flags = await prepareGreenRetry();
+    const { result, contract } = await runTester({ writes: { [TEST_B]: stronger }, outcomes: { [TEST_B]: [{ status: "passed" }, { status }] }, flags });
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/already pass|do not run/i);
+    expect(contract.files.find((f) => f.path === TEST_B).sha256).toBe(sha(PASS_B));
+  });
+
+  it("refuses a green retry when its runner cannot report each test", async () => {
+    git("checkout", "-q", "main");
+    put("composer.json", JSON.stringify({ "require-dev": { "phpunit/phpunit": "^10.5" } }));
+    git("add", "composer.json"); git("commit", "-qm", "phpunit"); git("checkout", "-qB", `feat/${CARD}`, "main");
+    const phpunit = ({ args, cwd }) => { fs.writeFileSync(args[2], `<testsuite><testcase name="t" file="${path.join(cwd, PHP_A)}"/></testsuite>`); return { exitCode: 0, output: "" }; };
+    put(PHP_A, "<?php // MARKER_INITIAL\n"); git("add", PHP_A);
+    put(CONTRACT_REL, JSON.stringify({ card: CARD, red: "green", greenFromStart: true, files: [{ path: PHP_A, sha256: sha(read(PHP_A)) }] }));
+    put(".karajan/findings.md", "MARKER_FINDING\n");
+    const { result } = await runTester({ writes: { [PHP_A]: "<?php // MARKER_STRONGER\n" }, runner: phpunit, flags: { retry: true, taskFile: path.join(dir, ".karajan/findings.md") } });
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/already pass|do not run/i);
+  });
+
+  it("refuses a green retry of a green-from-start contract when the branch contains code", async () => {
+    const flags = await prepareGreenRetry();
+    put("src/app.js", "export const MARKER_APP = 2;\n");
+    const { result, contract } = await runTester({ writes: { [TEST_B]: stronger }, flags });
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/already pass|do not run/i);
+    expect(contract.files.find((f) => f.path === TEST_B).sha256).toBe(sha(PASS_B));
+  });
+
+  it("launches staged review after a rejected review and a green retry in the cycle", async () => {
+    const flags = await prepareGreenRetry();
+    git("add", TEST_A, TEST_B);
+    await saveVerdict(dir, git("diff", "--cached"), { verdict: "rejected", reviewer: "codex", branch: `feat/${CARD}`, issues: [{ id: "T-1", severity: "high", category: "correctness", file: TEST_B, line: 1, description: "MARKER_WEAK_TEST" }] });
+    const launch = vi.fn(async () => ({ ok: true }));
+    const { result } = await runTester({ writes: { [TEST_B]: stronger }, flags: { ...flags, cycle: true }, launch });
+    expect(result).toMatchObject({ ok: true, red: "green", greenFromStart: true });
+    expect(launch.mock.calls.map(([call]) => typeof call === "string" ? call : call.command)).toEqual(["kj review --staged --cycle"]);
+  });
+
+  it("branchPaths includes committed and uncommitted card paths relative to the base", () => {
+    put(TEST_A, PASS_A); git("add", TEST_A); git("commit", "-qm", "test: initial");
+    put("src/app.js", "export const MARKER_APP = 2;\n");
+    expect(branchPaths(dir, "main").toSorted()).toEqual(["src/app.js", TEST_A].toSorted());
   });
 
   it("never presents a green-from-start contract as verified red in kj next or kj code", async () => {
