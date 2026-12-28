@@ -259,7 +259,12 @@ export function registerPipeline(program, { pkgVersion }) {
           const gateTask = task || flags.taskFile
             ? await resolveTaskInput({ task, taskFile: flags.taskFile, projectDir: config.projectDir, logger })
             : task;
-          await reviewGateCommand({ config, logger, flags: { ...flags, task: gateTask } });
+          const gate = await reviewGateCommand({ config, logger, flags: { ...flags, task: gateTask } });
+          // HU-6246: the install returns its lines; a gate no pre-commit hook runs exits 1, as before.
+          if (flags.installGate) {
+            for (const line of gate?.lines ?? []) console.log(line);
+            if (!gate?.enforced) process.exitCode = 1;
+          }
           return;
         }
         retire("review");
