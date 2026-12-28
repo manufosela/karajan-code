@@ -59,8 +59,9 @@ function readRecord(projectDir) {
 }
 
 /**
- * Records the seal-only files kj harden wrote in this run, at their bytes and executable bit on disk; an earlier entry
- * stays only while the file still holds what was recorded for it. Paths outside the seal-only set are never recorded.
+ * Records the seal-only files kj harden wrote in this run, or found copied into a lane from the main checkout (HU-6214),
+ * at their bytes and executable bit on disk; an earlier entry stays only while the file still holds what was recorded
+ * for it. Paths outside the seal-only set are never recorded.
  */
 export function recordPendingSeal(projectDir, written) {
   const withMode = tracksMode(projectDir);
