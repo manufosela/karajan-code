@@ -66,11 +66,24 @@ export function putBackRefused({ projectDir, found, cardId, logger }) {
 }
 /** HU-6236: what kj hu move --already-met reads and checks before the board takes the close, so that what can fail there fails first: the
  * card's folder, as putBack checks it, and each path as HEAD has it (null: none). Its `run`, once the board closed the card, keeps each path
- * under the folder (an earlier copy goes, as a refused run's does) and puts it as HEAD has it, or takes it away; it returns what putBack does. */
-export function prepareTakeAway(dir, cardId, paths) {
+ * under the folder (an earlier copy goes, as a refused run's does) and puts it as HEAD has it, or takes it away; each retired path, where the
+ * tester left nothing, it puts as HEAD has it. It returns what putBack does, with the retired paths put back (back). */
+export function prepareTakeAway(dir, cardId, paths, retired = []) {
   const folder = checkedFolder(dir, `.karajan/harness/refused-tests/${cardId}`);
-  const found = { base: "HEAD", files: new Map(paths.map((p) => [p, fromBase(dir, "HEAD", p)])) };
-  return { folder, run: () => (paths.length ? putBack(dir, found, paths, folder) : { taken: [], left: [] }) };
+  const found = { base: "HEAD", files: new Map([...paths, ...retired].map((p) => [p, fromBase(dir, "HEAD", p)])) };
+  const run = () => {
+    const { taken, left } = paths.length ? putBack(dir, found, paths, folder) : { taken: [], left: [] };
+    return { taken, back: retired.filter((p) => tried(left, p, () => putRetiredBack(dir, p, found.files.get(p)))), left };
+  };
+  return { folder, run };
+}
+function putRetiredBack(dir, p, target) { // a test the tester deleted, as HEAD has it: never through a link, never over an entry that came there since (create's EEXIST)
+  if (throughLink(dir, p)) return false;
+  if (target) {
+    fs.mkdirSync(dirname(join(dir, p)), { recursive: true });
+    create(join(dir, p), target);
+  }
+  return true;
 }
 function checkedFolder(dir, folder) { // the folder is removed whole: never one a card id could take out of kj's state, nor one behind a link
   if (!/^\.karajan\/harness\/refused-tests\/[\w-]+$/.test(folder)) throw new Error(`not a card id kj can name a folder after: ${folder}`);

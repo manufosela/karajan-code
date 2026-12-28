@@ -269,6 +269,52 @@ describe("card already met (HU-6236)", () => {
     expect([read(`${REFUSED_REL}/${TEST_A}`), read(`${REFUSED_REL}/${TEST_B}`)]).toEqual([PASS_A, PASS_B]);
   });
 
+  it("keeps JSON move output to one document and sends contract notices to stderr", async () => {
+    await seedCard("sw");
+    writeContract();
+    await move("done", { alreadyMet: "MARKER_REASON", json: true });
+    expect(() => JSON.parse(logs.join("\n"))).not.toThrow();
+    expect(JSON.parse(logs.join("\n"))).toMatchObject({ status: "done" });
+    expect([...errors, ...warns].join("\n")).toContain("contract is taken away");
+    expect([...errors, ...warns].join("\n")).toContain(REFUSED_REL);
+  });
+
+  it.each([false, true])("restores a retired base test deleted by the tester (staged: %s)", async (staged) => {
+    const retired = "tests/old.test.js";
+    await seedCard("sw");
+    put(retired, PASS_A);
+    git("add", retired);
+    git("commit", "-qm", "base-test");
+    git("branch", "-f", "main", "HEAD");
+    writeContract({ files: [] });
+    put(CONTRACT_REL, JSON.stringify({ ...JSON.parse(read(CONTRACT_REL)), retired: [retired] }));
+    fs.unlinkSync(path.join(repo, retired));
+    if (staged) git("add", retired);
+
+    await move("done", { alreadyMet: "MARKER_REASON" });
+    expect(exists(retired)).toBe(true);
+    expect(read(retired)).toBe(PASS_A);
+    expect(git("status", "--porcelain").trim()).toBe("");
+    expect(exists(CONTRACT_REL)).toBe(false);
+  });
+
+  it("keeps a replacement at a retired test path and warns about it", async () => {
+    const retired = "tests/old.test.js";
+    await seedCard("sw");
+    put(retired, PASS_A);
+    git("add", retired);
+    git("commit", "-qm", "base-test");
+    git("branch", "-f", "main", "HEAD");
+    writeContract({ files: [] });
+    put(CONTRACT_REL, JSON.stringify({ ...JSON.parse(read(CONTRACT_REL)), retired: [retired] }));
+    put(retired, DRIFT_A);
+
+    await move("done", { alreadyMet: "MARKER_REASON" });
+    expect(read(retired)).toBe(DRIFT_A);
+    expect(warns.join("\n")).toContain(retired);
+    expect(exists(CONTRACT_REL)).toBe(false);
+  });
+
   it("records the close in card events, returns the move result from huCommand and alreadyMetMove, and exposes next helpers", async () => {
     await seedCard("sw");
     writeContract({ red: "green", greenFromStart: true });
