@@ -228,9 +228,22 @@ export function weighedNet(numstat, linesOf, generated) {
   return { ...budgetedNet(numstat, linesOf, generated), codeBudget: codeUnits / BUDGET_UNITS, testBudget: testUnits / BUDGET_UNITS };
 }
 
+/**
+ * HU-6257: every file with its net lines and its budget lines by language, code and tests apart
+ * (exempt files at 0): the one reading both the biggest files and the split proposal take.
+ * A rename keeps its old path in `from`: taking it out of the index needs both paths.
+ * @returns {{file: string, from: string, net: number, code: number, tests: number}[]}
+ */
+export function fileBudgets(numstat, linesOf, generated) {
+  return rowsOf(numstat).map((row) => {
+    const units = rowUnits(row, linesOf, generated);
+    return { file: row.to, from: row.from, net: weigh(row, linesOf, generated).net, code: units.code / BUDGET_UNITS, tests: units.test / BUDGET_UNITS };
+  });
+}
+
 /** HU-6256: the files with the most net lines on the budget, biggest first. @returns {{file: string, net: number}[]} */
 export function biggestFiles(numstat, linesOf, generated, count = 3) {
-  const files = rowsOf(numstat).map((row) => ({ file: row.to, net: weigh(row, linesOf, generated).net }));
+  const files = fileBudgets(numstat, linesOf, generated).map(({ file, net }) => ({ file, net }));
   return files.filter((f) => f.net > 0).toSorted((a, b) => b.net - a.net).slice(0, count);
 }
 
