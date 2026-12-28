@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`kj stage` shows the notebook debate of a card**: its agents sit round a table with a mark per agent and round, and the ring turns green when they sign. A click opens the whole debate, with the signed contract and every turn (#6187, #6189, #6192).
 
 ### Changed
+- **The developer setup shows what it will install before it starts**: `start.md` lists each piece, what it touches and what is lost without it, asks once what to leave out and passes it to the opt-outs kj already had. `go.md` keeps its steps and tools, and opens with a short notice (#6156).
 - **The card cycle now opens and tends the pull request**: after the commit it runs `kj pr --card <id> --cycle`, which hands each open review thread to the coder or the tester (only their own threads reach each one), takes a disputed thread to Solomon, and stops for you on one that goes round twice. The review says which handed-over threads the diff solves. `kj next` names `kj pr --card <id>`. A review that arrives later: run `kj pr --card <id> --cycle` again (#5937).
 
 ### Fixed
