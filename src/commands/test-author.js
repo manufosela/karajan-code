@@ -202,16 +202,18 @@ async function retryRun({ projectDir, base, changed: byTester, contract, drifted
   const inPlace = treeChanges(projectDir, base).every((c) => testers.has(c.path)); // the original is the commit plus them: the red is checked in place; any other change, a test helper or fixture too, is not in the commit and sends it to the copy
   const met = !deps.allowGreen && alreadyMet({ projectDir, contract, round: [...testers], ...cardBase }); // HU-6237: a green-from-start card whose whole diff is tests is judged as its first round
   const held = met ? contract.files.map((f) => f.path).filter((p) => !changed.includes(p)) : []; // its tests the round left as recorded pass by design
-  const { failing, onlyValues } = withServedTests(projectDir, paths, mustFail({ projectDir, base, paths, changed, drifted, leaving: [...drop, ...retire], held }));
+  const { failing, onlyValues, served } = withServedTests(projectDir, paths, mustFail({ projectDir, base, paths, changed, drifted, leaving: [...drop, ...retire], held }));
   if (!worked) return { error: "the tester changed no test, nothing recorded" };
   if (!splitSupport(projectDir, paths).tests.length) return { error: `no test ran: every file of the tester's contract is a support file (never given to a runner), nothing recorded: ${paths.join(", ")}` }; // HU-6249: the first round's rule
-  const ran = await askRed({ projectDir, base, paths, failing, drifted, cardBase, drop: [...drop, ...retired], logger, deps: redDeps(deps, { met, onlyValues }), inHeadCopy: !inPlace });
+  const ran = await askRed({ projectDir, base, paths, failing, drifted, cardBase, drop: [...drop, ...retired], logger, deps: redDeps(deps, { met, onlyValues, served }), inHeadCopy: !inPlace });
   if (onlyValues && !met && ran.red === "green") logger.info("Recorded without a red: the tests only change values.");
   return ran.green ? { error: `${ran.error} (${failing.join(", ")})${lostNote(projectDir, base, failing)}` } : { ...ran, retired, ...(met && ran.red === "green" && { greenFromStart: true }) }; // a retry names the files it asked red of
 }
 // HU-6127: a change that only renames values may record green, if every test of its files ran; an add-tests card's green stays as it is.
 // HU-6237: a green-from-start card whose whole diff is tests keeps its green as its first round does, by the same strict proof.
-function redDeps(deps, { met, onlyValues }) {
+// HU-6249: when its round is support files alone, the tests they serve are judged file by file, as an add-tests card's, by that strict proof: one that fails is a red.
+function redDeps(deps, { met, onlyValues, served }) {
+  if (met && served) return { ...deps, allowGreen: true, strictGreen: true };
   if (met) return { ...deps, greenFromStart: true };
   return onlyValues && !deps.allowGreen ? { ...deps, allowGreen: true, strictGreen: true } : deps;
 }
@@ -273,7 +275,7 @@ function mustFail({ projectDir, base, paths, changed, drifted = [], leaving = []
 // HU-6249: a support file is never run, so a selection of support files alone asks red of the contract's runnable tests, the ones its support files are there for
 function withServedTests(projectDir, paths, selection) {
   if (splitSupport(projectDir, selection.failing).tests.length) return selection;
-  return { ...selection, failing: [...selection.failing, ...splitSupport(projectDir, paths).tests] };
+  return { ...selection, failing: [...selection.failing, ...splitSupport(projectDir, paths).tests], served: true };
 }
 function touchedError({ projectDir, paths, contract }) { // HU-5986: a contract file deleted without --drop is named apart, with the way to let it go
   const inContract = new Set(contract.files.map((f) => f.path));
