@@ -226,6 +226,12 @@ export function weighedNet(numstat, linesOf, generated) {
   return { ...budgetedNet(numstat, linesOf, generated), codeBudget: codeUnits / BUDGET_UNITS, testBudget: testUnits / BUDGET_UNITS };
 }
 
+/** HU-6256: the files with the most net lines on the budget, biggest first. @returns {{file: string, net: number}[]} */
+export function biggestFiles(numstat, linesOf, generated, count = 3) {
+  const files = rowsOf(numstat).map((row) => ({ file: row.to, net: weigh(row, linesOf, generated).net }));
+  return files.filter((f) => f.net > 0).toSorted((a, b) => b.net - a.net).slice(0, count);
+}
+
 /**
  * @param {string} numstat output of `git diff -M --numstat -z`
  * @param {(path: string) => number|undefined} [linesOf] see movedLines
