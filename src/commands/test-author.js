@@ -73,6 +73,11 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const invalid = unretirable(projectDir, retire, card.huId);
   if (invalid.length) return refuse(logger, `--retire names files that are not tests of the base commit, or lie outside the project: ${invalid.join(", ")}`);
   if (flags.cycle && flags.retry) retire.push(...requestedRetirements(projectDir, card.huId, retire, logger)); // a coder's request the tester decides may end in a deletion
+  // HU-6251: a retry refuses a branch of another card, or the base, before it moves the card's contract (the same refusal assertStep gives).
+  if (flags.retry) {
+    const branchGate = await assertStep({ projectDir, cardId: card.huId, step: "test_retry", base: flags.base, config, branchOnly: true });
+    if (!branchGate.legal) return refuse(logger, branchGate.reason);
+  }
   // HU-5985: a retry follows a pure rename of the contract's tests before the card's state is read; a dropped path is leaving it.
   if (flags.retry) followContractRenames(projectDir, card.huId, { leaving: drop, logger });
   if (flags.retry) followCopy({ projectDir, cardId: card.huId, merged: await followMergedContract(projectDir, card.huId, { base: flags.base, config, leaving: drop, logger }) }); // HU-6108; HU-6158: the copy keeps the merged content

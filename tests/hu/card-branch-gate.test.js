@@ -1,5 +1,6 @@
 // HU-6251: kj test, code, commit, pr and next refuse a card on another card's branch or the base branch.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,6 +10,8 @@ import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 import { cardEventsFile, readCardEvents } from "../../src/hu/card-events.js";
 import { plansDir, savePlan } from "../../src/plan/plan-store.js";
 import { cardRefInBranch, checkCardFirst } from "../../src/review/card-first.js";
+import { followContractRenames } from "../../src/test/contract.js";
+import { cycleCode } from "../../src/hu/card-cycle-steps.js";
 
 vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
 vi.mock("../../src/agents/availability.js", () => ({ assertAgentsAvailable: vi.fn() }));
@@ -245,6 +248,36 @@ describe("cardBranch (src/hu/card-branch.js)", () => {
 });
 
 describe("kj test, code, commit and pr --card refuse on another card's branch and the base branch", () => {
+  it.each([[OTHER_BRANCH, false], [OTHER_BRANCH, true], ["main", false], ["main", true]])("retry on %s with task file %s refuses before following a contract rename", async (branch, withTaskFile) => {
+    put(TEST_PATH, TEST_V1);
+    git("add", TEST_PATH);
+    git("commit", "-qm", "test: original contract file");
+    const original = git("rev-parse", "HEAD").trim();
+    if (branch !== "main") {
+      git("checkout", "-q", branch);
+      git("cherry-pick", original);
+    }
+    const renamed = "tests/renamed.test.js";
+    git("mv", TEST_PATH, renamed);
+    git("commit", "-qm", "test: rename contract file");
+    const contractPath = `.karajan/harness/test-contract/${CARD_ID}.json`;
+    const contract = JSON.stringify({ card: CARD_ID, red: "unverified", files: [{ path: TEST_PATH, sha256: createHash("sha256").update(TEST_V1).digest("hex") }] });
+    put(contractPath, contract);
+    expect(followContractRenames(repo, CARD_ID, { logger })).toEqual([{ from: TEST_PATH, to: renamed }]);
+    expect(JSON.parse(readFileSync(join(repo, contractPath), "utf8")).files[0].path).toBe(renamed);
+    put(contractPath, contract);
+    if (withTaskFile) put(".karajan/retry-note.txt", "MARKER_RETRY_NOTE\n");
+    const status = git("status", "--porcelain");
+    const tester = makeTesterDeps();
+    const out = await captureRefusal(() => testAuthorCommand({ config: cfg(), logger, flags: { card: CARD_ID, retry: true, ...(withTaskFile ? { taskFile: join(repo, ".karajan/retry-note.txt") } : {}) }, deps: { ...tester.deps, createAgent: tester.agentCreate } }));
+    expect(out.ok).toBe(false);
+    expect(out.text).toContain(branch);
+    expect(readFileSync(join(repo, contractPath), "utf8")).toBe(contract);
+    expect(tester.agentCreate).not.toHaveBeenCalled();
+    expect(createAgent).not.toHaveBeenCalled();
+    expect(git("status", "--porcelain")).toBe(status);
+  });
+
   it.each(["code", "test", "next"])("%s refuses the explicit base branch trunk", async (cmd) => {
     git("checkout", "-qb", "trunk");
     const tester = makeTesterDeps();
@@ -304,6 +337,16 @@ describe("kj test, code, commit and pr --card refuse on another card's branch an
 });
 
 describe("kj next --card, uncarded kj code, allowed branches and card-cycle", () => {
+  it("cycleCode refuses an external card on a live HU card's branch before calling the coder", async () => {
+    git("checkout", "-q", OTHER_BRANCH);
+    const run = vi.fn(async () => ({ ok: true }));
+    const result = await cycleCode({ config: cfg(), flags: { card: "ABC-123" }, run });
+    expect(run).not.toHaveBeenCalled();
+    expect(result.cycle).toMatchObject({ next: null, stop: "anomaly" });
+    expect(result.cycle.reason).toContain(OTHER_BRANCH);
+    expect(result.cycle.reason.replaceAll(OTHER_BRANCH, "")).toContain(OTHER_ID);
+  });
+
   it("kj next --card refuses on another card's and base branch with text and --json, and sets foreign_branch null on own branch", async () => {
     for (const [branch, owner] of [[OTHER_BRANCH, OTHER_ID], ["main", null]]) {
       git("checkout", "-q", branch);

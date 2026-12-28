@@ -79,10 +79,11 @@ async function rejectedCommittedRange(projectDir, { state, step, range }) {
  * step goes on and the result carries the warning, for the caller to print. Base: see gateBase; one not here refuses.
  * `range` is the committed range a retry works from (kj code --retry --range), null for none.
  */
-export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState, range = null }) {
+export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState, range = null, branchOnly = false }) {
   // HU-6251: before anything else, a step that works the card runs only in the card's own branch.
   const foreign = BRANCH_STEPS.has(step) ? await cardBranch({ projectDir, cardId, config: config ?? {}, base }) : null;
   if (foreign) return { legal: false, state: null, step, reason: `${cardId}: ${foreign.reason}`, foreignBranch: foreign };
+  if (branchOnly) return { legal: true, state: null, step }; // HU-6251: a caller that only needs the branch answer reads nothing else (no base, no PR, no state)
   const { ref: resolvedBase, name } = gateBase({ projectDir, base, config });
   if (!resolvedBase) return baseRefusal(cardId, step, name);
   const { pr, warning } = await prOf(projectDir, readPr);

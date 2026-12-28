@@ -15,6 +15,7 @@ import { handOvers } from "../review/pr-threads.js";
 import { readCardEvents } from "./card-events.js";
 import { assertStep, prOf } from "./step-gate.js";
 import { cardBranch } from "./card-branch.js";
+import { HU_BOARD_ID } from "./board-lookup.js";
 import { takeTestRequests } from "./card-cycle-test-requests.js";
 import { COMMITER_ROLE } from "./commit-writer.js";
 import { readPrState } from "./next-command.js";
@@ -81,7 +82,8 @@ async function foreignBranch({ projectDir, cardId, config, base }) {
   const refused = await cardBranch({ projectDir, cardId, config, base }); // HU-6251: another card's branch and the base branch, as kj test, code, commit, pr and next refuse them
   if (refused) return refused.reason;
   const { huId, reason, note } = await checkCardFirst({ config, projectDir, branch });
-  if (huId) return null; // a live card the branch names, and cardBranch took it as this one's
+  if (HU_BOARD_ID.test(cardId) ? huId : huId?.toLowerCase() === cardId.toLowerCase()) return null; // a live HU card the branch names, cardBranch took it as this one's; any other id: the branch must be its own
+  if (huId) return `the branch ${branch} is ${huId}'s, not ${cardId}'s. Go on from a branch named after ${cardId} that holds only its work`;
   return `the branch ${branch} has no card kj can follow (${reason ?? note}). Go on from a branch named after ${cardId} that holds only its work`;
 }
 
