@@ -2,7 +2,7 @@
 // workshop-info.js says which workshop and what.
 import * as THREE from 'three';
 import { groundAt, huOfLane, laneAtPoint, tipOf } from './workshop-info.js';
-import { rectOf, thingAt, thingBoxes, thingTip } from './hall-things.js';
+import { debateSeatOf, rectOf, thingAt, thingBoxes, thingTip } from './hall-things.js';
 import { mailboxSpot } from './layout.js';
 import { onScreen } from './screen.js';
 import { figureBoxes, figureTip, figuresOf } from './karajan-tips.js';
@@ -24,14 +24,16 @@ const legendLang = () => {
 const TIP_WIDTH = 340;
 /** The things a click opens large. */
 const OPENS = new Set(['wall', 'mailbox']);
+const opens = (thing) => OPENS.has(thing) || debateSeatOf(thing) !== null; // HU-6192: and every debate
 
 /**
  * Watches `canvas` over `scene`'s hall: `tip` is the tooltip element, `cardsOf()` the cards the
  * stage knows now. KJC-TSK-1621: `openHu(hu)` opens one; answers `tapAt(event)`, for a tap or a
  * click that did not drag. KJC-TSK-1625: `thingsOf()` what the hall's things hold now;
- * KJC-TSK-1627: `openWall(cards)` opens the task wall large; KJC-TSK-1638: `openMail(letters)` the mailbox's list.
+ * KJC-TSK-1627: `openWall(cards)` opens the task wall large; KJC-TSK-1638: `openMail(letters)` the mailbox's list;
+ * HU-6192: `openDebate(seat)` a debate whole.
  */
-export function watchWorkshops({ canvas, scene, tip, cardsOf, openHu, thingsOf, figuresOf: figuresOfCopies = () => [], openWall, openMail }) {
+export function watchWorkshops({ canvas, scene, tip, cardsOf, openHu, thingsOf, figuresOf: figuresOfCopies = () => [], openWall, openMail, openDebate }) {
   // The board's three.js has no Raycaster: the ray goes from the camera through the pointer.
   const laneUnder = ({ clientX, clientY }) => {
     const { camera, hall } = scene;
@@ -42,7 +44,8 @@ export function watchWorkshops({ canvas, scene, tip, cardsOf, openHu, thingsOf, 
   // KJC-TSK-1625: the release table, the finished stack and the task wall, before the workshops.
   // KJC-TSK-1638: and the mailbox, where the hall puts it.
   const thingUnder = ({ clientX, clientY }) => {
-    const rects = thingBoxes(thingsOf().stacked.length, mailboxSpot(scene.hall.count()), scene.hall.count()).map((b) => ({ id: b.id, rect: onScreenRect(b, scene.camera) }));
+    const { stacked, seats } = thingsOf();
+    const rects = thingBoxes(stacked.length, mailboxSpot(scene.hall.count()), scene.hall.count(), seats).map((b) => ({ id: b.id, rect: onScreenRect(b, scene.camera) }));
     return thingAt({ left: clientX, top: clientY }, rects);
   };
   // KJC-TSK-1836: a Karajan figure answers with its legend card; it is not clickable.
@@ -55,7 +58,7 @@ export function watchWorkshops({ canvas, scene, tip, cardsOf, openHu, thingsOf, 
     const figure = figureUnder(event);
     if (figure) return { lines: figureTip(figure, legendLang()), opens: false };
     const thing = thingUnder(event);
-    if (thing) return { lines: thingTip(thing, thingsOf()), opens: OPENS.has(thing) };
+    if (thing) return { lines: thingTip(thing, thingsOf()), opens: opens(thing) };
     const lane = laneUnder(event);
     if (!lane) return null;
     const hu = huOfLane(lane, cardsOf());
@@ -78,6 +81,8 @@ export function watchWorkshops({ canvas, scene, tip, cardsOf, openHu, thingsOf, 
     const thing = thingUnder(event);
     if (thing === 'wall') { hide(); openWall(thingsOf().cards); }
     if (thing === 'mailbox') { hide(); openMail(thingsOf().letters ?? []); }
+    const seat = thingsOf().seats?.[debateSeatOf(thing)];
+    if (seat) { hide(); openDebate(seat); }
     if (thing) return;
     const lane = laneUnder(event);
     const hu = lane && huOfLane(lane, cardsOf());

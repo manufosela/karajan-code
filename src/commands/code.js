@@ -25,13 +25,16 @@ import { sealPanel } from "../environment/panel.js";
 import { withCliRunLog } from "../utils/cli-run-log.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
+import { unsealedNotice } from "../harden/pending-seal.js";
 import { diffFacts, factLine } from "../review/diff-facts.js";
 import { contractDrift, contractSection, createdTestFiles, followContractRenames, readContract, workingTreeFiles } from "../test/contract.js";
 import { followMergedContract } from "../test/merged-contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
-import { cycleCode, DISPUTE_RULE, rulingNote } from "../hu/card-cycle-steps.js";
+import { cycleCode, DISPUTE_RULE, disputeIn, rulingNote } from "../hu/card-cycle-steps.js";
+import { leftUnchanged, treeMark } from "../hu/card-cycle.js";
+import { testRequestsIn } from "../hu/card-cycle-test-requests.js";
 import { forgetCardsClosedOnBoard, keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
 
 /** HU-5923 (ADR 0090): with --cycle (and --card) the step writes its hop and launches the next one by its outcome. */
@@ -66,6 +69,8 @@ async function runCode({ task, config, logger, flags }) {
     if (solomon) return failCoder({ logger, runLog, provider: coderRole.provider, card: null, message: solomon });
     if (gate && !gate.legal) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: gate.reason });
     if (gate?.warning) logger.warn(`${card.huId}: ${gate.warning}; going on, the step does not depend on the PR`);
+    const unsealed = unsealedNotice(projectDir); // HU-6213: said once; the files kj wrote are not the card's
+    if (unsealed) logger.info(unsealed);
     // KJC-TSK-1880 (ADR 0073): the card is in progress before the coder works it; a throw stops here.
     await takeCard({ config: { ...config, projectDir }, card, logger });
     if (card) startCardQueriesOrWarn(projectDir, card.huId, logger); // HU-6054: what is asked from here on is kept for the card
@@ -119,6 +124,7 @@ async function runCode({ task, config, logger, flags }) {
     // HU-5768: what the tree had already lost before the coder ran is not the coder's.
     const baseline = weakenedBaseline(projectDir, contract);
     const filesBefore = contract ? new Set(workingTreeFiles(projectDir)) : null; // HU-5949
+    const treeBefore = treeMark(projectDir); // HU-6233: null when git cannot read the tree: kj cannot compare
     // HU-6104: kj review judges its reviewer against each agent and model the card's coder ran on: a backup, a failed run too.
     // HU-6163 (codex on #6178): the model it passes on as it starts (a pin retired by then runs its default, null), so the hop and a dispute never claim the pin.
     const chain = recordedCoderChain({ projectDir, cardId: card && !card.external ? card.huId : null, logger,
@@ -136,7 +142,7 @@ async function runCode({ task, config, logger, flags }) {
       }));
       progress.finish(run.result?.ok && !run.violation ? "done" : "failed");
     } catch (err) { progress.finish("failed"); throw err; }
-    finally { if (card) keepCardQueriesOrWarn(projectDir, card.huId, logger); } // HU-6054: whatever the run's result
+    finally { if (card) keepCardQueriesOrWarn(projectDir, card.huId, logger, config); } // HU-6054: whatever the run's result
     const { result, violation } = run;
     const ranBy = result?.provider || coderRole.provider; // no result: the coder threw, and the violation tells its error
     const who = { ranBy, ranModel: result?.ranModel }; // HU-5923: the card's hop names who wrote, a backup with its own model
@@ -155,6 +161,10 @@ async function runCode({ task, config, logger, flags }) {
     if (result.exitCode === 0) {
       try { sealPanel({ projectDir, coder: coderRole.provider, host: ranBy, honoured: ranBy === coderRole.provider }); }
       catch (err) { logger.warn(`panel: no se pudo sellar quién escribió (${err.message}) — el trabajo del coder no se toca`); }
+    }
+    if (leftUnchanged(projectDir, treeBefore) && !answersWithoutFiles(result.output, flags.cycle && card && !card.external)) { // HU-6233: the work is not in the tree
+      const again = `kj code${card ? ` --card ${card.huId}` : ""}${flags.retry ? " --retry" : ""}`;
+      return failCoder({ logger, runLog, provider: coderRole.provider, card, message: `The coder changed no file, so the card's state stays unchanged. Run: ${again}`, extra: who });
     }
     // HU-6026: in a cycle afterCoder holds back every change to an existing test (it goes to the tester) and runs fewerAssertions on the rest.
     const weakened = flags.cycle ? [] : weakenedByCoder({ projectDir, logger, contract, baseline });
@@ -186,6 +196,9 @@ async function runCode({ task, config, logger, flags }) {
     return { ok: true, provider: coderRole.provider, ...who, card: card?.huId ?? null, route, ragSources: rag?.sources ?? [], output: result.output };
   });
 }
+
+/** HU-6233: in a card cycle a dispute (as DISPUTE_RULE asks it) and a request for tests are answers that change no file. */
+const answersWithoutFiles = (output, inCycle) => Boolean(inCycle && (disputeIn(output) || testRequestsIn(output).length));
 
 // HU-6158: kj test --retry is legal from tests_written, code_written and pr_open, and shows the tester what changed
 const DRIFT_WAY_OUT = (cardId) => `Run kj test --card ${cardId} --retry: the tester sees what changed and keeps it or puts it back, then kj code --card ${cardId} --retry`;

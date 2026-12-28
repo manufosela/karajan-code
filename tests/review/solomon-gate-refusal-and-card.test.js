@@ -54,7 +54,7 @@ beforeEach(async () => {
   seedRagLedger(dir, [SRC, TEST]); process.chdir(dir);
   vi.spyOn(console, "log").mockImplementation(() => {}); vi.spyOn(console, "error").mockImplementation(() => {});
   solomonReview = vi.fn().mockResolvedValue({ ok: true, output: JSON.stringify({ ruling: "approve", reasoning: "MARKER_REASON_HU5537" }) });
-  coderRun = vi.fn(async () => ({ ok: true, output: "done", exitCode: 0 }));
+  coderRun = vi.fn(async () => { fs.mkdirSync(path.join(dir, "src"), { recursive: true }); fs.writeFileSync(path.join(dir, "src/coder-output.js"), `export const out = ${coderRun.mock.calls.length};\n`); return { ok: true, output: "done", exitCode: 0 }; });
   createAgent.mockImplementation((provider) => (provider === "gemini" ? { reviewTask: solomonReview } : { runTask: coderRun }));
   diffTestsMock.mockResolvedValue({ rejection: null, note: null });
   reviewMock.mockResolvedValue({ verdict: "approved", reviewer: "codex", diffHash: "abc123456789", branch: BRANCH, issues: [] });

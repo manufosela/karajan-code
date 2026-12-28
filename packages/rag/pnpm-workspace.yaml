@@ -12,3 +12,11 @@ allowBuilds:
   onnxruntime-node: true
   protobufjs: true
   sharp: true
+
+# c8, test-exclude y eslint (solo desarrollo) aún piden glob 13 y minimatch 10:
+# esto fuerza las majors parcheadas, solo en la línea que sustituyen. Aquí
+# eslint es el 10, que pide minimatch 10 y funciona con el 11, y el lockfile no
+# tiene ningún minimatch 3. Quitarlo cuando no las pidan.
+overrides:
+  "glob@13": "^14.0.6"
+  "minimatch@10": "^11.0.8"

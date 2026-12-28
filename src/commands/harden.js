@@ -48,6 +48,7 @@ import { detectTestFramework } from "../utils/project-detect.js";
 import { ensureIdentity } from "../identity/bootstrap.js";
 import { commitContractReviewed, contractChanges } from "../environment/contract-commit.js";
 import { reviewContractCommit } from "../harden/contract-review.js";
+import { recordPendingSeal } from "../harden/pending-seal.js";
 
 // How each package manager runs a package.json script in a hook (`bun test` is bun's own runner, not the script).
 export const HOOK_RUNNERS = {
@@ -237,6 +238,7 @@ export async function hardenCommand({
   const rerere = enableRerere({ projectDir, dryRun });
   logRerere(rerere, logger);
   const out = { ok: true, ...result, rerere, ...(await installExtras({ projectDir, roots, profile, ...scope, mutation, dryRun, logger, baseBranch, pin })) };
+  if (!dryRun) recordPendingSeal(projectDir, writtenSealFiles(out)); // HU-6213: what only a person commits, as kj wrote it
   // KJC-BUG-0289 (#1984): what kj harden generates, kj commits (KJC-BUG-0273's
   // path): only that, never on the base branch. Left to the agent, 3.2k generated
   // lines exceeded its own PR size and stayed untracked. The seal (--commit, ADR
@@ -267,6 +269,14 @@ export async function hardenCommand({
   if (!dryRun) await printManualSteps({ projectDir, logger });
   return out;
 }
+
+// HU-6213: the hooks and workflows this run wrote; one left as it was (unchanged, the person's own, not written) is not.
+const HOOKS_KEPT = new Set(["unchanged", "kept-edited"]);
+const WORKFLOWS_KEPT = new Set(["unchanged", "skipped", "left", "deferred", "removed"]);
+const writtenSealFiles = (out) => [
+  ...out.hooks.filter((h) => !HOOKS_KEPT.has(h.action)).map((h) => `.karajan/hooks/${h.hook}`),
+  ...out.workflows.filter((w) => !WORKFLOWS_KEPT.has(w.action)).map((w) => w.file.split("\\").join("/")),
+];
 
 /** A harden that stops before writing anything: the reason, said once, and ok:false (exit 1). */
 function failHarden(error, { json, logger }) {

@@ -7,7 +7,8 @@
  * it, so the ledger is the lane's: queries and hits of every session of the
  * lane are joined. In the MAIN tree the state accumulates sessions of many
  * days and tasks, and joining them would let a new session ride on queries
- * made long ago, so it keeps the most recent session (`at`) alone.
+ * made long ago, so it keeps the most recent session (`at`) alone; HU-6215: a
+ * card's queries join it there too, the ones asked on its branch (rag-card-ledger).
  * `sessions` says how many were read, `sessionId` is the most recent one.
  * Said here and in the verdict, never assumed in silence.
  */
@@ -17,7 +18,7 @@ import { resolveSentinelRoot, verifySentinelScripts } from "../harden/sentinel-h
 import { isLane } from "../utils/is-lane.js";
 // HU-6054: one way only, so no import cycle: the card ledger never imports this module.
 import { joinSessions, readCardQueries } from "./rag-card-ledger.js";
-import { readRagState } from "./rag-cli-ledger.js";
+import { cliQueryPlace, readRagState } from "./rag-cli-ledger.js";
 
 /**
  * @param {string} projectDir
@@ -29,12 +30,13 @@ import { readRagState } from "./rag-cli-ledger.js";
  *   edited hook or one that predates the ledger all read as unverified, and
  *   the requirement fails closed until the human re-runs `kj harden`.
  *   HU-6054: with `cardId`, the queries kept for that card join the lane's; the harness check is the same either way.
+ *   HU-6215: `typedKept` says whether a `kj rag query` typed here is kept (cliQueryPlace, the base read from `config`).
  */
-export function readRagLedger(projectDir, { cardId } = {}) {
-  return withKept(readLiveLedger(projectDir), cardId ? readCardQueries(projectDir, cardId) : null);
+export function readRagLedger(projectDir, { cardId, config } = {}) {
+  return withKept(readLiveLedger(projectDir, config), cardId ? readCardQueries(projectDir, cardId, { config }) : null);
 }
 
-function readLiveLedger(projectDir) {
+function readLiveLedger(projectDir, config) {
   // KJC-BUG-0223: el harness vive en la RAIZ del proyecto. Este modulo miraba
   // el directorio recibido (en la practica, process.cwd()) mientras el
   // verificador resolvia el toplevel de git, asi que desde un subdirectorio los
@@ -47,7 +49,7 @@ function readLiveLedger(projectDir) {
   // quedado atras NO lo arregla `kj harden` (lo deja en paz a proposito), asi
   // que mandar ese comando para ese fichero es un bucle.
   // HU-5920: never installed is told apart from tampered, so the reason names kj sentinel install.
-  const base = { root, harness, verified: harness && check.ok === true, notInstalled: check.notInstalled === true, mismatched: check.mismatched || [], drift: check.drift || [], queries: [], hits: [] };
+  const base = { root, harness, verified: harness && check.ok === true, notInstalled: check.notInstalled === true, mismatched: check.mismatched || [], drift: check.drift || [], typedKept: Boolean(cliQueryPlace(root, config)), queries: [], hits: [] };
   // HU-3474: in a lane the state may live in the main tree; only this lane's sessions count.
   const state = readRagState(root);
   if (!state) {

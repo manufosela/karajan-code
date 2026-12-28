@@ -199,6 +199,8 @@ export function verifiedSupervisorFiles({ projectDir, trackedOnly = false, ref, 
   const complete = ok.size > 0 && entries.every((e) => typeof e?.file === "string" && judged(e));
   return {
     files: ok, complete, unjudgeable, signedAbsent, signed: signed.required,
+    // HU-6210: backed by recomputation alone, with no signature, so a published line never calls it signed.
+    ...(unsignedCritical ? { unsigned: true } : {}),
     ...(vouched ? { vouchedOlder: olderSeal } : {}),
     ...(stale ? { reason: `sellado con kj ${olderSeal} y este kj (${current}) no puede recomputar su plantilla, y sin firma del padrón nada más lo respalda: re-séllalo con kj harden --commit` } : {}),
   };

@@ -4,15 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>La Factory: qué enseña kj stage · Karajan Code</title>
-  <meta name="description" content="kj stage dibuja tu proyecto como una fábrica vista desde arriba. Cada robot y cada luz responden a un hecho real: un commit, un veredicto, un bloqueo. Mira una tarea real reproducida.">
+  <meta name="description" content="kj stage dibuja tu proyecto como una nave de fábrica en 3D. Cada figura y cada luz responden a un hecho real: un commit, un veredicto, un bloqueo. Mira una tarea real reproducida.">
   <link rel="icon" href="/img/logo-120.png">
   <link rel="alternate" hreflang="en" href="/factory/">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/css/menu.css?v=5.62.0">
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-    :root { --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; --mono: 'JetBrains Mono', 'SF Mono', monospace; }
+    :root { --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; --mono: 'JetBrains Mono', 'SF Mono', monospace; --gold-ink: var(--accent); --line: var(--border); }
     :root, [data-theme="dark"] { --bg: #0f1520; --bg-card: #1a2332; --border: #2a3a4e; --text: #e2e8f0; --text-muted: #a4aeb6; --accent: #e8b04b; color-scheme: dark; }
     @media (prefers-color-scheme: light) {
       :root:not([data-theme="dark"]) { --bg: #f4f7f9; --bg-card: #ffffff; --border: #d0dbe3; --text: #1a2a35; --text-muted: #424c52; --accent: #8a5f14; color-scheme: light; }
@@ -21,8 +22,6 @@
     body { font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.6; -webkit-font-smoothing: antialiased; }
     a { color: var(--accent); }
     .wrap { max-width: 820px; margin: 0 auto; padding: 0 1.5rem 4rem; }
-    .top { padding: 1.4rem 0; }
-    .top a { font-family: var(--mono); font-size: 0.82rem; color: var(--text-muted); text-decoration: none; }
     h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); letter-spacing: -0.02em; margin: 1rem 0 0.6rem; }
     h2 { font-size: 1.3rem; margin: 2.4rem 0 0.6rem; }
     h3 { font-size: 1.05rem; margin: 0 0 0.3rem; }
@@ -34,8 +33,14 @@
     figcaption { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem; }
     .play { display: inline-block; margin: 0.4rem 0 1rem; padding: 0.8rem 1.4rem; border-radius: 10px; background: var(--accent); color: var(--bg); font-weight: 700; text-decoration: none; }
     .play:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    h4 { font-size: 1rem; color: var(--text); margin: 0 0 0.3rem; }
+    .group { margin-top: 1.8rem; }
+    .group > h3 { font-size: 1.15rem; }
+    .group > p { margin-bottom: 0.9rem; }
     .pieces { list-style: none; display: grid; gap: 1rem; }
-    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; scroll-margin-top: 1rem; }
+    @media (min-width: 640px) { .pieces { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; }
+    .pieces [id] { scroll-margin-top: 5.5rem; }
     .story { padding-left: 1.2rem; display: grid; gap: 0.3rem; }
     pre { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1.1rem; overflow-x: auto; margin: 0.8rem 0; }
   </style>
@@ -45,43 +50,113 @@
   </script>
 </head>
 <body>
+<header class="top">
+  <a class="brand" href="/es/"><img src="/img/logo-320.webp" alt="" width="30" height="30"><span class="brand-name">Karajan Code</span></a>
+  <nav aria-label="Principal">
+    <a class="method-link" href="/es/method">El método</a>
+    <details>
+      <summary>Menú</summary>
+      <div class="menu-items">
+        <a href="/es/family.html">Familia</a>
+        <a href="/es/factory/" aria-current="page">Factory</a>
+        <a href="/docs/es/">Docs</a>
+        <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+        <a href="/factory/" lang="en" hreflang="en">EN</a>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Tema oscuro" aria-pressed="true">◐<span class="theme-name">Tema</span></button>
+      </div>
+    </details>
+  </nav>
+</header>
 <div class="wrap">
-  <nav class="top" aria-label="Migas"><a href="/es/">← Karajan Code</a> · <a href="/factory/" lang="en" hreflang="en">English</a></nav>
   <main>
     <h1>La Factory</h1>
-    <p><code>kj stage</code> dibuja tu proyecto como una fábrica vista desde arriba. Cada taller es una línea de trabajo, cada robot es un agente o una pieza del método Karajan, y nada se mueve sin un hecho real: un commit, un veredicto de revisión, un comando que el Sentinel ha parado. Al abrirse, cada pieza enseña su último estado real; a partir de ahí reproduce lo que va pasando.</p>
+    <p><code>kj stage</code> dibuja tu proyecto como una nave de fábrica en 3D, vista de frente. Cada taller es una línea de trabajo, cada figura es un agente, una pieza del método Karajan o alguien de la tripulación de la nave, y nada se mueve sin un hecho real: un commit, un veredicto de revisión, un comando que el Sentinel ha parado. Al abrirse, cada pieza enseña su último estado real; a partir de ahí reproduce lo que va pasando.</p>
     <figure>
-      <img src="/img/factory-hu-3870.jpg" width="1568" height="684" alt="La fábrica a las 11:05 UTC durante la HU-3870: los talleres main y kj-stage, las piezas del método en fila detrás, la pared de tareas y una lista de estado que dice que codex acaba de rechazar la revisión.">
-      <figcaption>La HU-3870 a las 11:05 UTC, unos segundos después de que codex rechazara el primer diff.</figcaption>
+      <img src="/img/factory-hu-6215.jpg" width="1568" height="684" alt="La fábrica durante la HU-6215: los talleres main y bugfix-queue, las piezas del método en fila detrás con las figuras de codex y agy en los puestos de revisión y de Solomon, la pared de tareas y una lista de estado que dice que codex acaba de rechazar la revisión.">
+      <figcaption>La HU-6215 en el taller bugfix-queue, unos segundos después de que codex rechazara un diff.</figcaption>
     </figure>
-    <a class="play" href="/factory/play/">Ver la HU-3870 reproducida, a pantalla completa</a>
+    <a class="play" href="/factory/play/">Ver la HU-6215 reproducida, a pantalla completa</a>
 
-    <h2>Una tarea real: la HU-3870</h2>
-    <p>La reproducción no es una maqueta. Es el rastro que escribió kj mientras Claude Code hacía la HU-3870 del propio Karajan Code, el 11 de noviembre de 2026, de 10:53 a 11:24 UTC. Las esperas de más de 2,5 segundos se recortan, así que media hora se ve en menos de dos minutos; el reloj enseña la hora real de cada hecho.</p>
+    <h2>Una tarea real: la HU-6215</h2>
+    <p>La reproducción no es una maqueta. Es el rastro que escribió kj mientras Claude Code hacía la HU-6215 del propio Karajan Code, el 27 de diciembre de 2026, de 17:52 a 20:07 UTC. Las esperas de más de 0,6 segundos se recortan (hasta 3 segundos tras un veredicto, un fallo de Solomon o un commit), así que más de dos horas se ven en unos dos minutos; el reloj enseña la hora real de cada hecho.</p>
     <ol class="story">
-      <li>Se crea la card y el agente empieza a editar en el taller <code>kj-stage</code>.</li>
-      <li>El Sentinel para dos comandos de shell que no puede verificar.</li>
-      <li>TDD, SonarQube y el Steward comprueban el diff y codex lo rechaza. El agente lo corrige y codex vuelve a rechazarlo.</li>
-      <li>En la tercera revisión codex lo aprueba; la puerta del commit lo deja pasar y el ledger lo sella.</li>
+      <li>La card pasa a en curso en el taller <code>bugfix-queue</code> y claude empieza a programar.</li>
+      <li>El Sentinel para las ediciones hechas antes de que el RAG respondiera sobre el fichero, y los comandos de shell que no puede verificar.</li>
+      <li>TDD, SonarQube y el Steward comprueban cada diff antes de que codex lo revise; codex rechaza los dos primeros y claude reintenta cada uno.</li>
+      <li>En el tercero arbitra Solomon, primero agy y luego opencode; el diff sigue rechazado, y también el cuarto.</li>
+      <li>codex aprueba el quinto diff; la puerta del commit lo deja pasar y el ledger lo sella. claude programa una vez más antes de que la card quede hecha.</li>
     </ol>
 
     <h2>Qué es cada pieza</h2>
-    <ul class="pieces">
-      <li id="workshops"><h3>Talleres</h3><p>Uno por carril: la copia principal y cada worktree en el que trabaja un agente. Cada uno tiene un suelo con el nombre del carril y un banco. Los worktrees nuevos aparecen al crearse. El agente anfitrión se sienta en su banco, abre un portátil y teclea; sus subagentes salen de él como robots pequeños y vuelven al terminar.</p></li>
-      <li id="sentinel"><h3>El Sentinel</h3><p>Está sobre un poste y se gira hacia el carril cuyo agente acaba de usar una herramienta. Cuando bloquea una, baja hasta ese agente, se queda un momento y vuelve a subir. La lista de estado nombra la herramienta que paró, nunca el comando.</p></li>
-      <li id="gates"><h3>Puertas de git y el ledger</h3><p>Cada taller tiene unas puertas en su esquina trasera. Un commit que pasa los hooks las enciende en verde; uno rechazado, en rojo, con la regla que lo rechazó. El ledger sella cada decisión en una cadena de hashes y va al carril para hacerlo.</p></li>
-      <li id="review"><h3>Revisión cruzada</h3><p>Cada diff lo revisa una IA distinta antes del commit. Cuando empieza la revisión, la pieza de revisión va al carril con el nombre del revisor; el veredicto sale sobre el taller, en verde si aprueba y en rojo si rechaza. Karajan, el director, mueve la batuta cuando el trabajo pasa y levanta la mano para pararlo cuando falla.</p></li>
-      <li id="checks"><h3>TDD, SonarQube y el Steward</h3><p>Antes de la revisión, kj comprueba los tests, el análisis estático y las garantías del proyecto. Cada comprobación enciende su pieza y la manda al taller que está comprobando.</p></li>
-      <li id="wall"><h3>La pared de tareas</h3><p>Tres columnas, To do, In progress y Done, con las cards del HU Board del proyecto. Al lado, la mesa de release apila las cards terminadas desde la última etiqueta de git.</p></li>
-      <li id="courier"><h3>El mensajero</h3><p>Un robot de recados, no un agente. Cuando una card empieza, la lleva de la pared al banco, donde se queda como una nota mientras dura el trabajo; cuando se termina, la devuelve.</p></li>
-      <li id="atril"><h3>atril y kaRAGan</h3><p>atril, el atril de partituras, pasa una página por cada skill con la que empieza un agente. kaRAGan lleva la respuesta del RAG del proyecto al agente que la pidió, y teclea en el carril mientras se reconstruye el índice.</p></li>
-      <li id="map"><h3>El mapa de fábricas</h3><p><code>kj stage</code> enseña un proyecto; si añades <code>?map=1</code> a su dirección, enseña una fábrica por cada proyecto de tu máquina, primero las que tienen trabajo, cada una con sus cards en curso y los encargos que te esperan.</p></li>
-    </ul>
+    <section class="group">
+      <h3>Quién trabaja</h3>
+      <p>Los carriles, las IA que trabajan en ellos y la puerta por la que llegan.</p>
+      <ul class="pieces">
+        <li id="workshops"><h4>Talleres</h4><p>Uno por carril, en fila al frente de la nave: la copia principal y cada worktree donde trabaja un agente. El anfitrión teclea en su mesa y sus subagentes forman a su lado hasta que terminan su encargo.</p></li>
+        <li id="agents"><h4>Los agentes</h4><p>Cada agente es una figura pintada entera del color de su IA, y la más grande es el anfitrión, tu propia sesión. Si levanta la mano bajo un «!» ámbar, te espera a ti; si enseña un reloj de arena azul, espera a un proceso.</p></li>
+        <li id="solomon"><h4>Solomon</h4><p>La tercera IA, con túnica y corona; solo la llama Karajan, con <code>kj solomon</code>. Entra por la cabina cuando el coder y el revisor agotan las iteraciones sin ponerse de acuerdo, dictamina y sale por el mismo sitio.</p></li>
+        <li id="booth"><h4>La cabina de teletransporte</h4><p>Está al principio de la fila de Karajan, y por ella entran y salen el coder, el revisor, Solomon, los fontaneros y el carrito de café. Quien llega o se va se estira, muy fino, dentro de un haz de luz vertical.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>El método vigila</h3>
+      <p>Las piezas del método que comprueban cada paso y las luces que enseñan lo que han visto.</p>
+      <ul class="pieces">
+        <li id="sentinel"><h4>El mirador: el Sentinel, el ledger y el Steward</h4><p>Tres piezas vigilan desde un mirador elevado, detrás de los talleres, y nunca se bajan de él. El rayo del Sentinel apunta al anfitrión cuya llamada revisa y se pone rojo si la bloquea; los del ledger y el Steward, al carril que sellan o verifican.</p></li>
+        <li id="checks"><h4>Luces de TDD y SonarQube</h4><p>Son luces, no robots, y cada taller tiene las suyas. El semáforo de TDD enseña los tests del carril y la luz de SonarQube su barrera de calidad: en verde si pasan, en rojo si fallan y apagadas en reposo.</p></li>
+        <li id="review"><h4>Revisión cruzada</h4><p>Cada diff lo revisa una IA distinta antes del commit. Karajan de juez sella el veredicto junto al revisor, y Karajan director mueve la batuta si el trabajo pasa o levanta la mano si no.</p></li>
+        <li id="gates"><h4>Puertas de git</h4><p>Karajan de portero con barrera: sin el veredicto de otra IA no entra ningún commit, y <code>main</code> solo avanza por pull request. La puerta se enciende en dorado al dejar pasar un commit y destella en rojo cuando lo rechaza.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>El trabajo se mueve</h3>
+      <p>Cómo viaja una card desde el tablero hasta un carril y cómo se va con una release.</p>
+      <ul class="pieces">
+        <li id="wall"><h4>El tablero de tareas</h4><p>Las cards del HU Board del proyecto en tres columnas, To do, In progress y Done, en la fila de Karajan. Un clic lo abre en grande, con todas las cards y las más nuevas primero.</p></li>
+        <li id="courier"><h4>El dron del tablero</h4><p>Un dron que descansa encima del tablero se encarga de todas las cards, un recado detrás de otro. La card que empieza vuela a su carril y espera en la mesa como una nota; la nueva o la terminada vuelve al tablero.</p></li>
+        <li id="release"><h4>La mesa de la release</h4><p>Aquí se apilan las cards hechas desde la última release, bajo un cartel que las cuenta. Al publicarse una release, un dron se lleva la pila volando y kaWATCHan pone la versión nueva en el contador.</p></li>
+        <li id="warehouse"><h4>El almacén</h4><p>El taller que lleva un rato vacío se va volando a la estantería de al lado y espera allí como una caja de madera con su nombre. Vuelve en cuanto un agente trabaja de nuevo en él o corre su pipeline; <code>main</code> nunca sale de la nave.</p></li>
+        <li id="debate"><h4>El debate del cuaderno</h4><p>Cuando los agentes planifican juntos una card en el cuaderno de pareja, se sientan en una mesa redonda junto al almacén y el que habla mueve los brazos. Un clic en la mesa abre el debate entero, ronda a ronda.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>Lo que pide atención</h3>
+      <p>Las señales de que algo espera: a ti o a un arreglo.</p>
+      <ul class="pieces">
+        <li id="mailbox"><h4>El buzón</h4><p>Al final de la fila de Karajan guarda lo que los agentes te han dejado por hacer (<code>kj handoff add</code>). Parpadea en ámbar mientras algo te espera; un clic lo lista con su carril y el comando que hay que teclear.</p></li>
+        <li id="plumbers"><h4>Los fontaneros y la cinta del pipeline</h4><p>Un carril con una pull request abierta tiene una cinta junto a sus mesas: azul mientras corre el pipeline, roja si falla, verde si pasa. Cuando falla, sale de la cabina un fontanero que trabaja en la cinta hasta que vuelve a correr.</p></li>
+        <li id="coffee"><h4>El carrito de café</h4><p>Cuando un anfitrión lleva dos minutos esperando, a ti o a un proceso, el carrito le lleva una taza, empezando por la espera más larga. Si ves una taza en una mesa, ese anfitrión ya ha vuelto al trabajo.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>Para orientarte</h3>
+      <p>Lo que te ayuda a moverte por la escena y a leerla.</p>
+      <ul class="pieces">
+        <li id="projects"><h4>El panel de proyectos</h4><p id="map">Un panel lateral lista tus proyectos con una sesión abierta, un agente en marcha o avisos para ti; un clic abre la fábrica de ese proyecto. Con <code>?map=1</code> en la dirección, la lista ocupa la página en lugar de la nave y hace de mapa de todos tus proyectos.</p></li>
+        <li id="legend"><h4>La leyenda del reparto</h4><p>El botón Cast abre una carta coleccionable por personaje, en inglés o en español. Cada carta cuenta qué hace el personaje, cuándo sale, quién lo llama y qué significan sus marcas.</p></li>
+        <li id="atril"><h4>atril y kaRAGan</h4><p>atril, el atril de partituras, guarda las skills, los comandos y los subagentes que pide una tarea, y el anfitrión lo lee antes de empezar una card. kaRAGan, la memoria del proyecto, lleva la respuesta de su índice RAG al carril que la pidió.</p></li>
+      </ul>
+    </section>
 
     <h2>Mira tu propia fábrica</h2>
     <pre><code>kj stage</code></pre>
     <p>Abre en tu navegador la página de la escena del HU Board. Todo corre en tu máquina: el board escucha en localhost, la escena lee los ficheros que kj escribe en <code>.karajan/</code> y no se envía nada a ningún sitio. Si has pedido al sistema que reduzca el movimiento, la fábrica enseña las luces y la lista de estado sin animar.</p>
   </main>
 </div>
+<script>
+  // The theme button is a toggle named "Tema oscuro": pressed while the dark theme is on.
+  const theme = document.getElementById('theme');
+  const isDark = () => getComputedStyle(document.documentElement).colorScheme === 'dark';
+  const showTheme = () => theme.setAttribute('aria-pressed', String(isDark()));
+  theme.addEventListener('click', () => {
+    const next = isDark() ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('theme', next);
+    localStorage.setItem('starlight-theme', next);
+    showTheme();
+  });
+  showTheme();
+</script>
+<script src="/js/menu.js?v=5.62.0" type="module"></script>
 </body>
 </html>

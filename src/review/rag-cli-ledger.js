@@ -4,8 +4,9 @@
  * lane keeps what it asked and the sources of this repo it returned, in the
  * harness folder (protected from agents, ignored by git as `.karajan/harness/*.json`),
  * and the review reads it as one more session of the lane. Claude Code (CLAUDECODE)
- * records through its hook and nothing is written here; the main tree has no session
- * to bound a query by. One file per query, so two queries at once never lose one:
+ * records through its hook and nothing is written here, but for what kj asks by itself
+ * (HU-6215), which no hook sees. The main checkout keeps them on the branch that bounds
+ * them (mainCheckoutBranch), and the card ledger reads them by branch. One file per query, so two queries at once never lose one:
  * reading joins the latest KEPT_QUERIES, writing removes the older ones. When the lane
  * takes another card, the outgoing one keeps its queries in its own file and the ones
  * asked before go: a reused lane never hands the new card what the previous one asked.
@@ -16,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { baseBranchSource } from "../config/base-branch.js";
 import { readLaneSentinelState } from "../harden/sentinel-lane-state.js";
 import { resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { checkedOutBranch } from "../utils/checked-out-branch.js";
@@ -79,13 +81,41 @@ export function forgetCliQueriesOffBranch(root, before, branch) {
   });
 }
 
-/** Keeps one answered CLI query of a lane that has a harness, with the branch it was asked on (none when detached); anywhere else it does nothing. */
-export function noteCliRagQuery({ projectDir, text, hits, env = process.env, now = Date.now() }) {
-  if (env.CLAUDECODE) return;
-  const root = resolveSentinelRoot(projectDir);
-  if (!isLane(root) || !existsSync(harnessOf(root))) return;
+/**
+ * HU-6215: the branch that bounds a query in the main checkout at `root`: the one checked out, or none on its base
+ * (config base_branch or the repo's default) or a detached HEAD, where a query is no card's.
+ */
+export function mainCheckoutBranch(root, config = null) {
   const branch = checkedOutBranch(root);
-  writeQuery(root, { ts: now, text: String(text).slice(0, 200), hits: insideRoot(root, hits), ...(branch ? { branch } : {}) });
+  return branch && branch !== baseBranchSource({ config, projectDir: root }).branch ? branch : null;
+}
+
+/**
+ * HU-6215: where a CLI query asked in `root` is kept, as `{branch}`: a lane with a harness (no branch when detached), or
+ * the main checkout's harness on the branch mainCheckoutBranch names. Null where it is not kept.
+ */
+export function cliQueryPlace(root, config = null) {
+  if (!existsSync(harnessOf(root))) return null;
+  if (isLane(root)) return { branch: checkedOutBranch(root) };
+  const branch = mainCheckoutBranch(root, config);
+  return branch ? { branch } : null;
+}
+
+/** HU-6215: the kept CLI queries asked on `branch`; none without one. */
+export function cliQueriesOn(root, branch) {
+  return branch ? keptQueries(root).filter((q) => q.branch === branch) : [];
+}
+
+/**
+ * Keeps one answered CLI query where cliQueryPlace says, with the branch it was asked on; anywhere else it does nothing.
+ * Under Claude Code its hook records a typed query; `askedByKj` (HU-6215), what kj asks by itself, is kept all the same.
+ */
+export function noteCliRagQuery({ projectDir, text, hits, config = null, askedByKj = false, env = process.env, now = Date.now() }) {
+  if (env.CLAUDECODE && !askedByKj) return;
+  const root = resolveSentinelRoot(projectDir);
+  const place = cliQueryPlace(root, config);
+  if (!place) return;
+  writeQuery(root, { ts: now, text: String(text).slice(0, 200), hits: insideRoot(root, hits), ...(place.branch ? { branch: place.branch } : {}) });
   forgetOlderQueries(root);
 }
 

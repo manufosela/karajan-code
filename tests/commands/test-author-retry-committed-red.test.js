@@ -10,7 +10,7 @@ import { testAuthorCommand } from "../../src/commands/test-author.js";
 let repo, exitBefore;
 const OLD = "tests/old.test.js", NEW = "tests/new.test.js", SOURCE = "src/app.js";
 const CONTRACT = ".karajan/harness/test-contract/HU-7.json";
-const PASS = "// MARKER_PASS\n", CHANGED = "// MARKER_CHANGED\n", FAIL = "// MARKER_FAIL\n";
+const PASS = "// MARKER_PASS\n", PASS_SKIP = "// MARKER_PASS\nit.skip('skipped', () => {});\n", CHANGED = "// MARKER_CHANGED\n", FAIL = "// MARKER_FAIL\n";
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const put = (path, text) => { mkdirSync(join(repo, path, ".."), { recursive: true }); writeFileSync(join(repo, path), text); };
 const read = (path, root = repo) => readFileSync(join(root, path), "utf8");
@@ -27,7 +27,11 @@ const run = (writes, retry = true) => {
       observations.push({ cwd, source: read(SOURCE, cwd), files });
       const results = files.map((path) => {
         const failed = read(path, cwd).includes("MARKER_FAIL");
-        return { name: join(cwd, path), status: failed ? "failed" : "passed", assertionResults: [{ status: failed ? "failed" : "passed", failureMessages: failed ? ["AssertionError: red"] : [] }] };
+        const skipped = !failed && read(path, cwd).includes("it.skip");
+        const assertionResults = failed
+          ? [{ status: "failed", failureMessages: ["AssertionError: red"] }]
+          : skipped ? [{ status: "passed" }, { status: "skipped" }] : [{ status: "passed" }];
+        return { name: join(cwd, path), status: failed ? "failed" : "passed", assertionResults };
       });
       writeFileSync(args.find((arg) => arg.startsWith("--outputFile=")).slice(13), JSON.stringify({ testResults: results }));
       return { exitCode: results.some((result) => result.status === "failed") ? 1 : 0, output: "" };
@@ -82,7 +86,7 @@ it("still refuses a passing contract file when neither test file is committed", 
 });
 it("still refuses a passing file on the first run", async () => {
   rmSync(join(repo, CONTRACT));
-  const { result } = await run([[NEW, PASS]], false);
+  const { result } = await run([[NEW, PASS_SKIP]], false);
   expect(result).toMatchObject({ ok: false, error: expect.stringContaining("already pass") });
   expect(existsSync(join(repo, CONTRACT))).toBe(false);
 });

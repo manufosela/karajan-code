@@ -33,6 +33,7 @@ import { removeCardNotebook } from "../notebook/close-notebook.js";
 import { replicaMcpOf, takeAction } from "../hu/take-card.js";
 import { CARD_REF_RE } from "../review/card-first.js";
 import { followCardEvents, formatCardEvent, readCardEvents } from "../hu/card-events.js";
+import { alreadyMetMove } from "../hu/already-met.js";
 
 // KJC-TSK-0661 (Jorge's friction): every HU records WHO created it — the
 // board must never show work nobody can trace. Host agent env → that agent;
@@ -220,7 +221,10 @@ async function moveOnTeamBoard({ projectDir, args, flags, deps, emit, who, key }
   if (!who || (key.name === "github" && who.includes("@"))) throw new Error(`the shared board reserves by ${key.service} login: declare it with kj identity set`);
   // Starting it, or releasing it, claims it; any other move of a HU someone else runs is refused.
   const warning = status === "running" || flags.release ? await claimToStart(manager, id, who, Boolean(flags.release)) : await manager.assertNotHeld(id, who);
-  await manager.write.move(id, status);
+  // HU-6236: the close reason goes where the manager keeps one; elsewhere it is said, never lost in silence.
+  const noted = Boolean(flags.doneReason) && manager.capabilities?.doneReason === true;
+  await manager.write.move(id, status, ...(noted ? [{ reason: flags.doneReason }] : []));
+  if (flags.doneReason && !noted) console.warn(`⚠ ${key.service} does not keep a close reason: ${id} is done there without it`);
   dropNotebookOnDone(projectDir, id, status);
   const moved = { id, status, claimed_by: status === "running" && !warning ? who : null };
   if (!warning) return emit(moved, `✓ ${id} → ${status}`);
@@ -465,6 +469,8 @@ export async function huCommand({ config = null, action, args = [], flags = {}, 
   const who = deps.who === undefined ? workerOf(projectDir) : deps.who;
   if (action === "adopt") return adoptAction({ projectDir, board, key, args, flags, deps, emit });
   if (action === "migrate") return migrateAction({ projectDir, board, flags, deps, emit, who });
+  // HU-6236: the card already met is closed on its board with its reason; then its contract goes.
+  if (action === "move" && flags.alreadyMet !== undefined) return alreadyMetMove({ config, projectDir, args, flags, say: console, run: (moveFlags) => huCommand({ config, action, args, flags: moveFlags, deps }) });
   // KJC-TSK-1165 (TEAM-GH-D): moves made without network go first, once the manager answers.
   if (shared) await applyQueuedMoves({ projectDir, key, deps });
   if (action === "list") await migrateLanePlansLoudly(projectDir);
@@ -711,6 +717,7 @@ async function moveLocal({ projectDir, args, flags, deps, emit }) {
   // A running card nobody reserved is reserved by who moves it there again, once kj knows who.
   const unclaimedRunning = status === "running" && !hu.claimed_by && who;
   updateHuStatus(plan, hu.id, status);
+  if (flags.doneReason) hu.done_reason = flags.doneReason; // HU-6236: why the card was closed as already met
   // Starting it, or releasing it to any status, rewrites the reservation: who did it, or nobody.
   if (starting || takenOver || unclaimedRunning) Object.assign(hu, { claimed_by: who ?? null, claimed_at: who ? new Date().toISOString() : null });
   if (starting && !who) console.warn(`⚠ ${label} is not reserved: kj cannot tell who works this clone — declare it with kj identity set`);

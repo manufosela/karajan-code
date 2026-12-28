@@ -4,15 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The Factory: what kj stage shows · Karajan Code</title>
-  <meta name="description" content="kj stage draws your project as a factory seen from above. Every robot and light answers a real event: a commit, a review verdict, a denial. Watch one real task replayed.">
+  <meta name="description" content="kj stage draws your project as a factory hall in 3D. Every figure and light answers a real event: a commit, a review verdict, a denial. Watch one real task replayed.">
   <link rel="icon" href="/img/logo-120.png">
   <link rel="alternate" hreflang="es" href="/es/factory/">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/css/menu.css?v=5.62.0">
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-    :root { --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; --mono: 'JetBrains Mono', 'SF Mono', monospace; }
+    :root { --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; --mono: 'JetBrains Mono', 'SF Mono', monospace; --gold-ink: var(--accent); --line: var(--border); }
     :root, [data-theme="dark"] { --bg: #0f1520; --bg-card: #1a2332; --border: #2a3a4e; --text: #e2e8f0; --text-muted: #a4aeb6; --accent: #e8b04b; color-scheme: dark; }
     @media (prefers-color-scheme: light) {
       :root:not([data-theme="dark"]) { --bg: #f4f7f9; --bg-card: #ffffff; --border: #d0dbe3; --text: #1a2a35; --text-muted: #424c52; --accent: #8a5f14; color-scheme: light; }
@@ -21,8 +22,6 @@
     body { font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.6; -webkit-font-smoothing: antialiased; }
     a { color: var(--accent); }
     .wrap { max-width: 820px; margin: 0 auto; padding: 0 1.5rem 4rem; }
-    .top { padding: 1.4rem 0; }
-    .top a { font-family: var(--mono); font-size: 0.82rem; color: var(--text-muted); text-decoration: none; }
     h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); letter-spacing: -0.02em; margin: 1rem 0 0.6rem; }
     h2 { font-size: 1.3rem; margin: 2.4rem 0 0.6rem; }
     h3 { font-size: 1.05rem; margin: 0 0 0.3rem; }
@@ -34,8 +33,14 @@
     figcaption { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem; }
     .play { display: inline-block; margin: 0.4rem 0 1rem; padding: 0.8rem 1.4rem; border-radius: 10px; background: var(--accent); color: var(--bg); font-weight: 700; text-decoration: none; }
     .play:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    h4 { font-size: 1rem; color: var(--text); margin: 0 0 0.3rem; }
+    .group { margin-top: 1.8rem; }
+    .group > h3 { font-size: 1.15rem; }
+    .group > p { margin-bottom: 0.9rem; }
     .pieces { list-style: none; display: grid; gap: 1rem; }
-    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; scroll-margin-top: 1rem; }
+    @media (min-width: 640px) { .pieces { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .pieces li { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.3rem; }
+    .pieces [id] { scroll-margin-top: 5.5rem; }
     .story { padding-left: 1.2rem; display: grid; gap: 0.3rem; }
     pre { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1.1rem; overflow-x: auto; margin: 0.8rem 0; }
   </style>
@@ -45,43 +50,113 @@
   </script>
 </head>
 <body>
+<header class="top">
+  <a class="brand" href="/"><img src="/img/logo-320.webp" alt="" width="30" height="30"><span class="brand-name">Karajan Code</span></a>
+  <nav aria-label="Main">
+    <a class="method-link" href="/method">The method</a>
+    <details>
+      <summary>Menu</summary>
+      <div class="menu-items">
+        <a href="/family.html">Family</a>
+        <a href="/factory/" aria-current="page">Factory</a>
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+        <a href="/es/factory/" lang="es" hreflang="es">ES</a>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐<span class="theme-name">Theme</span></button>
+      </div>
+    </details>
+  </nav>
+</header>
 <div class="wrap">
-  <nav class="top" aria-label="Breadcrumb"><a href="/">← Karajan Code</a> · <a href="/es/factory/" lang="es" hreflang="es">Español</a></nav>
   <main>
     <h1>The Factory</h1>
-    <p><code>kj stage</code> draws your project as a factory seen from above. Each workshop is a line of work, each robot is an agent or a piece of the Karajan method, and nothing moves without a real event: a commit, a review verdict, a command the Sentinel stopped. When it opens, every piece shows its last real state; from then on it plays what happens.</p>
+    <p><code>kj stage</code> draws your project as a factory hall in 3D, seen from the front. Each workshop is a line of work, each figure is an agent, a piece of the Karajan method or one of the hall's crew, and nothing moves without a real event: a commit, a review verdict, a command the Sentinel stopped. When it opens, every piece shows its last real state; from then on it plays what happens.</p>
     <figure>
-      <img src="/img/factory-hu-3870.jpg" width="1568" height="684" alt="The factory at 11:05 UTC during HU-3870: the main and kj-stage workshops, the method's pieces in a row behind them, the task wall, and a status list saying codex has just rejected the review.">
-      <figcaption>HU-3870 at 11:05 UTC, a few seconds after codex rejected the first diff.</figcaption>
+      <img src="/img/factory-hu-6215.jpg" width="1568" height="684" alt="The factory during HU-6215: the main and bugfix-queue workshops, the method's pieces in a row behind them with the codex and agy figures at the review and Solomon posts, the task wall, and a status list saying codex has just rejected the review.">
+      <figcaption>HU-6215 in the bugfix-queue workshop, a few seconds after codex rejected a diff.</figcaption>
     </figure>
-    <a class="play" href="/factory/play/">Watch HU-3870 replayed, full screen</a>
+    <a class="play" href="/factory/play/">Watch HU-6215 replayed, full screen</a>
 
-    <h2>One real task: HU-3870</h2>
-    <p>The replay is not a mock-up. It is the trace kj wrote while Claude Code built HU-3870 of Karajan Code itself, on 11 November 2026, from 10:53 to 11:24 UTC. Waits longer than 2.5 seconds are shortened, so half an hour plays in under two minutes; the clock shows the real time of each event.</p>
+    <h2>One real task: HU-6215</h2>
+    <p>The replay is not a mock-up. It is the trace kj wrote while Claude Code built HU-6215 of Karajan Code itself, on 27 December 2026, from 17:52 to 20:07 UTC. Waits longer than 0.6 seconds are shortened (up to 3 seconds after a verdict, a Solomon ruling or a commit), so over two hours play in about two minutes; the clock shows the real time of each event.</p>
     <ol class="story">
-      <li>The card is added and the agent starts editing in the <code>kj-stage</code> workshop.</li>
-      <li>The Sentinel stops two shell commands it cannot verify.</li>
-      <li>TDD, SonarQube and the Steward check the diff, then codex rejects it. The agent fixes it and codex rejects it again.</li>
-      <li>On the third review codex approves; the commit gate lets the commit through and the ledger seals it.</li>
+      <li>The card goes to in progress in the <code>bugfix-queue</code> workshop and claude starts coding.</li>
+      <li>The Sentinel stops the edits made before the RAG answered about the file, and the shell commands it cannot verify.</li>
+      <li>TDD, SonarQube and the Steward check each diff before codex reviews it; codex rejects the first two and claude retries each one.</li>
+      <li>On the third, Solomon arbitrates, first agy and then opencode; the diff is still rejected, and so is the fourth.</li>
+      <li>codex approves the fifth diff; the commit gate lets the commit through and the ledger seals it. claude codes once more before the card is done.</li>
     </ol>
 
     <h2>What each piece is</h2>
-    <ul class="pieces">
-      <li id="workshops"><h3>Workshops</h3><p>One per lane: the main checkout and each worktree an agent works in. Each has a floor with the lane's name and a bench. New worktrees appear as they are created. The host agent sits at its bench, opens a laptop and types; its subagents walk out of it as small robots and back when they finish.</p></li>
-      <li id="sentinel"><h3>The Sentinel</h3><p>It stands on a raised post and turns to the lane whose agent just started a tool call. When it denies one, it goes down to that agent, stays a moment and climbs back. The status list names the tool it stopped, never the command itself.</p></li>
-      <li id="gates"><h3>Git gates and the ledger</h3><p>Each workshop has gates at its back corner. A commit that passes the hooks lights them green; a refused one lights them red with the rule that refused it. The ledger seals each decision in a hash chain and walks to the lane to do it.</p></li>
-      <li id="review"><h3>Cross-AI review</h3><p>Every diff is reviewed by a different AI before it is committed. When the review starts, the review piece walks to the lane with the reviewer's name; the verdict shows over the workshop, green when approved and red when rejected. Karajan, the conductor, waves its baton when the work passes and raises a hand to stop it when it fails.</p></li>
-      <li id="checks"><h3>TDD, SonarQube and the Steward</h3><p>Before the review, kj checks the tests, the static analysis and the project's guarantees. Each check flashes its piece and sends it to the workshop it is checking.</p></li>
-      <li id="wall"><h3>The task wall</h3><p>Three columns, To do, In progress and Done, with the cards of the project's HU Board. Next to it, the release table piles the cards done since the last git tag.</p></li>
-      <li id="courier"><h3>The courier</h3><p>An errand robot, not an agent. When a card starts, it fetches it from the wall to the bench, where it stays as a note while the work goes on; when the card is done, it carries it back.</p></li>
-      <li id="atril"><h3>atril and kaRAGan</h3><p>atril, the music stand, turns a page for each skill an agent starts with. kaRAGan brings the answer of the project's RAG to the agent that asked, and types at the lane while the index is rebuilt.</p></li>
-      <li id="map"><h3>The map of factories</h3><p><code>kj stage</code> shows one project; adding <code>?map=1</code> to its address shows a factory for every project on your machine, the busy ones first, each with the cards in progress and the handoffs waiting for you.</p></li>
-    </ul>
+    <section class="group">
+      <h3>Who works</h3>
+      <p>The lanes, the AIs that work in them and the door they come in by.</p>
+      <ul class="pieces">
+        <li id="workshops"><h4>Workshops</h4><p>One per lane at the front of the hall: the main checkout and each worktree an agent works in. The host types at its desk, and its subagents stand in rows beside it until their job ends.</p></li>
+        <li id="agents"><h4>The agents</h4><p>Each agent is a figure painted whole in its AI's colour, and the biggest one is the host, your own session. A raised hand under an amber "!" means it waits for you; a blue hourglass, for a process.</p></li>
+        <li id="solomon"><h4>Solomon</h4><p>The third AI, in robe and crown, called only by Karajan with <code>kj solomon</code>. It comes in through the booth when the coder and the reviewer run out of iterations without agreeing, rules, and leaves the same way.</p></li>
+        <li id="booth"><h4>The teleport booth</h4><p>At the start of Karajan's row, the door for the coder, the reviewer, Solomon, the plumbers and the coffee cart. Whoever comes or goes stretches thin inside a vertical beam of light.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>The method watching</h3>
+      <p>The pieces of the method that check every step, and the lights that show what they found.</p>
+      <ul class="pieces">
+        <li id="sentinel"><h4>The lookout: the Sentinel, the ledger and the Steward</h4><p>Three pieces watch from a raised lookout behind the workshops and never leave it. The Sentinel's beam goes to the host whose tool call it checks and turns red on a denial; the ledger and the Steward beam to the lane they seal or re-verify.</p></li>
+        <li id="checks"><h4>TDD and SonarQube lights</h4><p>Lights, not robots, one pair in each workshop. TDD's traffic light shows the lane's tests and SonarQube's light its quality gate: green when they pass, red when they fail, off at rest.</p></li>
+        <li id="review"><h4>Cross-AI review</h4><p>Every diff is reviewed by a different AI before it is committed. Karajan as a judge stamps the verdict beside the reviewer, and Karajan the conductor waves its baton on a pass or raises a hand on a rejection.</p></li>
+        <li id="gates"><h4>Git gates</h4><p>Karajan as a doorman with a barrier: a commit gets in only with another AI's verdict, and <code>main</code> moves only by pull request. The gate lights gold when it lets a commit through and flashes red when it refuses.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>The work moving</h3>
+      <p>How a card travels from the wall to a lane and leaves with a release.</p>
+      <ul class="pieces">
+        <li id="wall"><h4>The task wall</h4><p>The project's HU Board cards in three columns, To do, In progress and Done, in Karajan's row. A click opens it large, with every card, the newest first.</p></li>
+        <li id="courier"><h4>The wall drone</h4><p>A drone resting on top of the wall carries every card, one errand at a time. A started card flies to its lane and waits on the bench as a note; a new or finished one flies back to the wall.</p></li>
+        <li id="release"><h4>The release table</h4><p>The cards done since the last release pile up here, under a sign that counts them. When a release is published, a drone flies the pile away and kaWATCHan sets the new version on the counter.</p></li>
+        <li id="warehouse"><h4>The warehouse</h4><p>A workshop idle for a while is flown to the rack beside the hall and waits there as a wooden crate with its name. It comes back as soon as an agent works in it again or its pipeline runs; <code>main</code> never leaves.</p></li>
+        <li id="debate"><h4>The notebook debate</h4><p>When the agents plan a card together in the pair notebook, they sit at a round table next to the warehouse, and the one speaking moves its arms. A click on the table opens the whole debate, round by round.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>What needs attention</h3>
+      <p>The signs that something waits: for you, or for a fix.</p>
+      <ul class="pieces">
+        <li id="mailbox"><h4>The mailbox</h4><p>At the end of Karajan's row, it holds what the agents left for you to do (<code>kj handoff add</code>). It blinks amber while something waits; a click lists each one with its lane and the command to type.</p></li>
+        <li id="plumbers"><h4>The plumbers and the pipeline belt</h4><p>A lane with an open pull request has a belt beside its desks: blue while its pipeline runs, red when it fails, green when it passes. On a failure a plumber comes out of the booth and works on the belt until it runs again.</p></li>
+        <li id="coffee"><h4>The coffee cart</h4><p>When a host has waited two minutes, for you or for a process, the cart brings it a cup, the longest wait first. A cup left on a desk means that host is back at work.</p></li>
+      </ul>
+    </section>
+    <section class="group">
+      <h3>Finding your way</h3>
+      <p>What helps you move around the scene and read it.</p>
+      <ul class="pieces">
+        <li id="projects"><h4>The projects panel</h4><p id="map">A side panel lists your projects with a session on, an agent at work or notices for you; a click opens that project's factory. With <code>?map=1</code> in the address, the list fills the page instead of the hall, a map of all your projects.</p></li>
+        <li id="legend"><h4>The cast legend</h4><p>The Cast button opens one collectable card per character, in English or Spanish. Each says what it does, when it comes out, who calls it and what its marks mean.</p></li>
+        <li id="atril"><h4>atril and kaRAGan</h4><p>atril, the music stand, holds the skills, commands and subagents a task needs, and a host reads at it before it starts a card. kaRAGan, the project's memory, carries its RAG answer to the lane that asked.</p></li>
+      </ul>
+    </section>
 
     <h2>See your own factory</h2>
     <pre><code>kj stage</code></pre>
     <p>It opens the HU Board's stage page in your browser. Everything runs on your machine: the board listens on localhost, the scene reads the files kj writes in <code>.karajan/</code>, and nothing is sent anywhere. If you asked your system for reduced motion, the factory shows the lights and the status list without animating.</p>
   </main>
 </div>
+<script>
+  // The theme button is a toggle named "Dark theme": pressed while the dark theme is on.
+  const theme = document.getElementById('theme');
+  const isDark = () => getComputedStyle(document.documentElement).colorScheme === 'dark';
+  const showTheme = () => theme.setAttribute('aria-pressed', String(isDark()));
+  theme.addEventListener('click', () => {
+    const next = isDark() ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('theme', next);
+    localStorage.setItem('starlight-theme', next);
+    showTheme();
+  });
+  showTheme();
+</script>
+<script src="/js/menu.js?v=5.62.0" type="module"></script>
 </body>
 </html>

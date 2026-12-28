@@ -1,6 +1,6 @@
 // HU-5967 (KJL-TSK-0184, ADR 0052 & ADR 0082): with the landing deployed, the factory
 // page's import map resolves `three` to the `three-stage.min.js` that copy-stage copies
-// from the board, and the factory scene builds and replays HU-3870 as before.
+// from the board, and the factory scene builds and replays HU-6215 completely.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -124,17 +124,18 @@ describe("factory page stage three bundle (HU-5967)", () => {
     expect(copiedThree.ACESFilmicToneMapping).toBeDefined();
   });
 
-  it("builds and replays the HU-3870 factory scene with three-stage.min.js as before", async () => {
+  it("builds and replays every event of HU-6215 with three-stage.min.js, showing coder, reviewer and Solomon", async () => {
     stubCanvasDocument();
     const to = fresh();
     const { dir } = copyStage({ board: BOARD, to });
     const from = (name) => import(pathToFileURL(join(to, dir, `${name}.js`)).href);
     const [factory, layout, live, rest] = await Promise.all(["factory", "layout", "live", "rest"].map(from));
 
-    const demo = JSON.parse(readFileSync(join(FACTORY, "demo-hu-3870.json"), "utf8"));
+    const demo = JSON.parse(readFileSync(join(FACTORY, "demo-hu-6215.json"), "utf8"));
     const renderer = { shadowMap: {} };
     const { scene, camera, target, floor } = factory.createFactory(renderer);
     const built = factory.buildFactory(scene, demo.lanes);
+    built.showRowAgents({ coder: "claude", reviewer: "codex", solomon: "agy" });
     const meshes = [];
     scene.traverse((obj) => { if (obj.isMesh) meshes.push(obj); });
 
@@ -147,9 +148,11 @@ describe("factory page stage three bundle (HU-5967)", () => {
     );
     const settled = controller.settle();
     const steps = timeline(demo.events);
-    for (let i = 0; i < Math.min(steps.length, 25); i += 1) {
+    let sawReviewFigure = false;
+    for (let i = 0; i < steps.length; i += 1) {
       controller.push(asNow(steps[i].event, Date.now()), i * 100);
       controller.frame(i * 100 + 16);
+      if (controller.reviewFigures().length > 0) sawReviewFigure = true;
     }
 
     expect(renderer.shadowMap).toEqual({ enabled: true, type: THREE.PCFShadowMap });
@@ -161,7 +164,10 @@ describe("factory page stage three bundle (HU-5967)", () => {
     expect(layout.hallWidth(built.hall.count())).toBeGreaterThan(0);
     expect(meshes.length).toBeGreaterThan(0);
     expect(settled.lines.length).toBeGreaterThan(0);
-    expect(statusLines.length).toBeGreaterThan(0);
+    expect(statusLines.length).toBeGreaterThanOrEqual(demo.events.length);
+    expect(built.rowPosts.review.group.children.length).toBeGreaterThan(0);
+    expect(built.rowPosts.solomon.group.children.length).toBeGreaterThan(0);
+    expect(sawReviewFigure).toBe(true);
 
     // The deployed page itself must point to that copied three-stage.min.js.
     const resolved = new URL(importMapOf().three, PLAY_ORIGIN);

@@ -34,7 +34,8 @@
     if (!reduced && !seen && !frozen) root.classList.add('film-pending');
   })();
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.11">
+<link rel="stylesheet" href="/css/landing.css?v=5.62.0">
+<link rel="stylesheet" href="/css/menu.css?v=5.62.0">
 <noscript><style>.reveal { opacity: 1; transform: none; }</style></noscript>
 </head>
 <body>
@@ -52,17 +53,21 @@
 </ol>
 <button class="skip" type="button" id="skip">Saltar intro<kbd>Esc</kbd></button>
 
-<header class="wrap top">
-  <a class="brand" href="/es/"><img src="/img/logo-320.webp" alt="" width="30" height="30">Karajan Code</a>
+<header class="top">
+  <a class="brand" href="/es/" aria-current="page"><img src="/img/logo-320.webp" alt="" width="30" height="30"><span class="brand-name">Karajan Code</span></a>
   <nav aria-label="Principal">
-    <a href="/es/method">Cómo funciona</a>
-    <a href="#family">Familia</a>
-    <a href="/es/factory/">Factory</a>
-    <a href="/docs/es/">Docs</a>
-    <a href="https://github.com/manufosela/karajan-code">GitHub</a>
-    <a class="keep" href="/" lang="en">EN</a>
-    <button class="ghost-btn" type="button" id="replay">Ver la intro</button>
-    <button class="ghost-btn" type="button" id="theme" aria-label="Tema oscuro" aria-pressed="true">◐</button>
+    <a class="method-link" href="/es/method">El método</a>
+    <details>
+      <summary>Menú</summary>
+      <div class="menu-items">
+        <a href="/es/family.html">Familia</a>
+        <a href="/es/factory/">Factory</a>
+        <a href="/docs/es/">Docs</a>
+        <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+        <a href="/" lang="en">EN</a>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Tema oscuro" aria-pressed="true">◐<span class="theme-name">Tema</span></button>
+      </div>
+    </details>
   </nav>
 </header>
 
@@ -90,10 +95,29 @@
           </ol>
         </div>
         <div class="hero-links">
+          <a class="method-btn" href="#method">Ver el método paso a paso</a>
           <a href="#refusal">Míralo rechazar un commit ↓</a>
           <a href="/docs/es/">Lee la documentación</a>
+          <button class="ghost-btn" type="button" id="replay">Ver la intro</button>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="band" id="method" aria-labelledby="method-title">
+    <div class="wrap">
+      <h2 id="method-title">El método, <em>paso a paso</em></h2>
+      <p class="sub">Desde los tests hasta la pull request abierta, kj lanza cada paso según el resultado del anterior.</p>
+      <ol class="method-steps">
+        <li><a href="/es/method#card"><span class="n">1</span> <b>La card</b> <span>Lo que pides se convierte en una card con sus criterios.</span></a></li>
+        <li><a href="/es/method#test"><span class="n">2</span> <b>El test</b> <span>Otro agente escribe un test que falla.</span></a></li>
+        <li><a href="/es/method#code"><span class="n">3</span> <b>El código</b> <span>El coder escribe hasta que el test pasa.</span></a></li>
+        <li><a href="/es/method#review"><span class="n">4</span> <b>La revisión</b> <span>Una IA distinta revisa el cambio exacto.</span></a></li>
+        <li><a href="/es/method#commit"><span class="n">5</span> <b>El commit</b> <span>Solo entra el cambio aprobado.</span></a></li>
+        <li><a href="/es/method#pr"><span class="n">6</span> <b>La pull request</b> <span>kj la abre y atiende los comentarios de revisión.</span></a></li>
+        <li><a href="/es/method#release"><span class="n">7</span> <b>La release</b> <span>La apruebas tú. Ningún agente puede.</span></a></li>
+      </ol>
+      <p class="method-more"><a href="/es/method">Leer el método completo</a></p>
     </div>
   </section>
 
@@ -194,23 +218,24 @@
 <script type="importmap">
 { "imports": {
   "three": "/lib/three.min.js?v=0.187.0",
-  "/film/timeline.js": "/film/timeline.js?v=5.0.11",
-  "/film/stage.js": "/film/stage.js?v=5.0.11",
-  "/film/stage-characters.js": "/film/stage-characters.js?v=5.0.11",
-  "/film/stage-fx.js": "/film/stage-fx.js?v=5.0.11",
-  "/film/robot.js": "/film/robot.js?v=5.0.11",
-  "/film/robot-head.js": "/film/robot-head.js?v=5.0.11",
-  "/film/props.js": "/film/props.js?v=5.0.11",
-  "/film/stand.js": "/film/stand.js?v=5.0.11",
-  "/film/parts.js": "/film/parts.js?v=5.0.11",
-  "/film/cast.js": "/film/cast.js?v=5.0.11",
-  "/film/score.js": "/film/score.js?v=5.0.11",
-  "/film/camera.js": "/film/camera.js?v=5.0.11",
-  "/film/framing.js": "/film/framing.js?v=5.0.11",
-  "/film/piece.js": "/film/piece.js?v=5.0.11"
+  "/film/timeline.js": "/film/timeline.js?v=5.62.0",
+  "/film/stage.js": "/film/stage.js?v=5.62.0",
+  "/film/stage-characters.js": "/film/stage-characters.js?v=5.62.0",
+  "/film/stage-fx.js": "/film/stage-fx.js?v=5.62.0",
+  "/film/robot.js": "/film/robot.js?v=5.62.0",
+  "/film/robot-head.js": "/film/robot-head.js?v=5.62.0",
+  "/film/props.js": "/film/props.js?v=5.62.0",
+  "/film/stand.js": "/film/stand.js?v=5.62.0",
+  "/film/parts.js": "/film/parts.js?v=5.62.0",
+  "/film/cast.js": "/film/cast.js?v=5.62.0",
+  "/film/score.js": "/film/score.js?v=5.62.0",
+  "/film/camera.js": "/film/camera.js?v=5.62.0",
+  "/film/framing.js": "/film/framing.js?v=5.62.0",
+  "/film/piece.js": "/film/piece.js?v=5.62.0"
 } }
 </script>
-<script type="module" src="/film/main.js?v=5.0.11"></script>
-<script type="module" src="/js/page.js?v=5.0.11"></script>
+<script type="module" src="/film/main.js?v=5.62.0"></script>
+<script type="module" src="/js/page.js?v=5.62.0"></script>
+<script type="module" src="/js/menu.js?v=5.62.0"></script>
 </body>
 </html>

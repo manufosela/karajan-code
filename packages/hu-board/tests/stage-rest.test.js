@@ -98,3 +98,88 @@ describe('the governance panel', () => {
     expect(restState({ panel }, NOW).lines).toEqual([]);
   });
 });
+
+describe('notebook debates in restState and withEvent (HU-6187)', () => {
+  const panel = [
+    { role: 'tester', agent: 'claude', model: null },
+    { role: 'reviewer', agent: 'codex', model: null },
+    { role: 'coder', agent: 'agy', model: null },
+  ];
+  const full = () => panel.map(({ role }) => ({ role, agree: false, items: [] }));
+  const debate = (overrides = {}) => ({
+    card: 'HU-2',
+    panel,
+    rounds: [full(), [{ role: 'tester', agree: true, items: [] }]],
+    contract: [],
+    ended: null,
+    state: 'debating',
+    turn: 'reviewer',
+    ...overrides,
+  });
+
+  it('stores, updates and clears a lane debate without altering the rest of the state', () => {
+    const verdict = { verdict: 'approved', reviewer: 'agy', at: '2026-11-03T09:50:00Z' };
+    const existing = { lane: 'main', checks: { tdd: { outcome: 'pass', at: '2026-11-03T09:55:00Z' } } };
+    const state = { verdict, lanes: [existing] };
+    const d1 = debate();
+
+    const setMain = withEvent(state, { type: 'debate', lane: 'main', debate: d1 });
+    expect(setMain.verdict).toBe(verdict);
+    expect(setMain.lanes).toEqual([{ ...existing, debate: d1 }]);
+    expect(state.lanes).toEqual([existing]);
+
+    const added = withEvent(setMain, { type: 'debate', lane: 'feat-x', debate: d1 });
+    expect(added.lanes).toEqual([{ ...existing, debate: d1 }, { lane: 'feat-x', debate: d1 }]);
+
+    const cleared = withEvent(added, { type: 'debate', lane: 'main', debate: null });
+    expect(cleared.lanes).toEqual([{ ...existing, debate: null }, { lane: 'feat-x', debate: d1 }]);
+
+    const created = withEvent({ verdict }, { type: 'debate', lane: 'feat-y', debate: d1 });
+    expect(created).toEqual({ verdict, lanes: [{ lane: 'feat-y', debate: d1 }] });
+  });
+
+  it('reports debating, signed, no agreement and stopped lines with their tones', () => {
+    const cards = [{ id: 'HU-2', title: 'MARKER_CARD', status: 'running', lane: 'feat', at: '2026-11-03T09:00:00Z' }];
+    const live = restState({ cards, lanes: [{ lane: 'feat', debate: debate() }] }, NOW);
+    expect(live.lines).toContain('Debate of HU-2: round 2 of 3, codex speaks as reviewer');
+    expect(live.ordered.find((e) => e.text === 'Debate of HU-2: round 2 of 3, codex speaks as reviewer')?.tone).toBe('live');
+
+    const signed = restState({ cards, lanes: [{ lane: 'feat', debate: debate({ state: 'signed', ended: 'signed', turn: null }) }] }, NOW);
+    expect(signed.lines).toContain('Debate of HU-2: signed');
+    expect(signed.ordered.find((e) => e.text === 'Debate of HU-2: signed')?.tone).toBe('pass');
+
+    const noAgreement = restState({ cards, lanes: [{ lane: 'feat', debate: debate({ state: 'stopped', ended: 'stopped', turn: null, rounds: [full(), full(), full()] }) }] }, NOW);
+    expect(noAgreement.lines).toContain('Debate of HU-2: no agreement');
+    expect(noAgreement.ordered.find((e) => e.text === 'Debate of HU-2: no agreement')?.tone).toBe('info');
+
+    const stopped = restState({ cards, lanes: [{ lane: 'feat', debate: debate({ state: 'stopped', ended: 'stopped', turn: null, rounds: [full()] }) }] }, NOW);
+    expect(stopped.lines).toContain('Debate of HU-2: stopped');
+    expect(stopped.ordered.find((e) => e.text === 'Debate of HU-2: stopped')?.tone).toBe('info');
+
+    const two = restState({
+      cards: [...cards, { id: 'HU-3', title: 'MARKER_OTHER', status: 'running', lane: 'other', at: '2026-11-03T09:05:00Z' }],
+      lanes: [
+        { lane: 'feat', debate: debate() },
+        { lane: 'other', debate: debate({ card: 'HU-3', state: 'signed', ended: 'signed', turn: null }) },
+      ],
+    }, NOW);
+    expect(two.lines.filter((line) => line.startsWith('Debate of '))).toEqual([
+      'Debate of HU-2: round 2 of 3, codex speaks as reviewer',
+      'Debate of HU-3: signed',
+    ]);
+  });
+
+  it('hides ended debates whose card is not in progress and leaves states without debates unchanged', () => {
+    const base = {
+      verdict: { verdict: 'approved', reviewer: 'agy', at: '2026-11-03T09:50:00Z' },
+      cards: [{ id: 'HU-2', title: 'MARKER_DONE', status: 'done', lane: 'feat', at: '2026-11-03T09:00:00Z' }],
+    };
+    const withoutDebates = restState(base, NOW);
+    const withEndedDone = restState({
+      ...base,
+      lanes: [{ lane: 'feat', debate: debate({ state: 'signed', ended: 'signed', turn: null }) }],
+    }, NOW);
+    expect(withEndedDone.lines).toEqual(withoutDebates.lines);
+    expect(withEndedDone.ordered).toEqual(withoutDebates.ordered);
+  });
+});

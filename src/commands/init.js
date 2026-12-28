@@ -11,7 +11,7 @@ import { ensureContractBlockPresent, ensureGateTrackable, excludeLocalArtifacts,
 import { getKarajanHome } from "../utils/paths.js";
 import { getTemplatesRoot } from "../utils/templates-root.js";
 import { detectAvailableAgents, detectHostAgent } from "../utils/agent-detect.js";
-import { applySingleAgent, askBackups, clearSingleAgent, panelLines, panelRoles, proposePanel } from "./init-panel.js";
+import { applyDefaultPanel, applySingleAgent, askBackups, clearSingleAgent, panelLines, panelRoles, proposePanel, warnRefusedTester } from "./init-panel.js";
 import { createWizard, isTTY } from "../utils/wizard.js";
 import { detectRulesync } from "../utils/rulesync.js";
 import { offerRulesyncAdoption } from "../utils/rulesync-adopt.js";
@@ -29,6 +29,7 @@ import { setupAiTrash } from "../utils/ai-trash.js";
 import { detectQmd } from "../utils/qmd-detect.js";
 import { installQmd } from "../utils/qmd-install.js";
 import { registerQmdCollections } from "../utils/qmd-collection.js";
+import { linkWhenProvisioned } from "../utils/provisioned-wrappers.js";
 import { isGitRepo } from "../harden/harden-engine.js";
 import { assertNothingTracked } from "../harden/personal-mode.js";
 import { isPhoneEnrolled } from "../harden/phone-sign.js";
@@ -43,7 +44,7 @@ import { detectProjectStack } from "../utils/stack-detect.js";
 import { defaultBranchProblem } from "../checks/repo-state.js";
 import { rulesAtClose } from "../gates/summary.js";
 import { bootstrapSonarToken } from "../sonar/token-bootstrap.js";
-import { secretAdvice } from "../config/secrets.js";
+import { configSecrets, secretAdvice } from "../config/secrets.js";
 
 /**
  * Roles asked individually after coder/reviewer. Each entry:
@@ -507,10 +508,27 @@ async function handleConfigSetup({ config, configExists, interactive, configPath
     const updated = await runWizard(config, logger);
     await writeInitConfig(configPath, updated);
     logger.info(`Created ${configPath}`);
-  } else if (!configExists) {
+  } else {
+    // HU-6240: the panel is worked out only for a user with no config at all, neither at this scope nor the global one
+    const hasConfig = configExists || (await exists(getConfigPath()));
+    if (hasConfig) warnRefusedTester(config, logger);
+    else await setNonInteractivePanel(config, logger);
+    if (configExists) return;
     await writeInitConfig(configPath, config);
     logger.info(`Created ${configPath}`);
   }
+}
+
+/** HU-6240: no terminal, so the panel the wizard proposes is saved; with no agent installed the defaults stay and the installs are named. */
+async function setNonInteractivePanel(config, logger) {
+  const agents = await detectAvailableAgents();
+  const available = agents.filter((a) => a.available);
+  if (available.length === 0) {
+    logger.warn("No AI agents detected. Install at least one:");
+    for (const agent of agents) logger.warn(`  ${agent.name}: ${agent.install}`);
+    return;
+  }
+  await applyDefaultPanel(config, available, detectHostAgent(), logger);
 }
 
 async function ensureReviewRules(reviewRulesPath, logger) {
@@ -851,6 +869,8 @@ export async function initCommand({ logger, flags = {} }) {
   // scope path — not when the global cascade has one. Picking local scope in a
   // fresh dir must not report the unrelated global config as "already exists".
   const configExists = await exists(configPath);
+  // HU-6240: without a terminal a config that exists is left byte for byte, unless it holds a secret the write strips
+  const keepConfig = !interactive && configExists && configSecrets(await fs.readFile(configPath, "utf8")).length === 0;
 
   // Auto-detect language from OS locale for non-interactive mode
   if (!teamRepo && !interactive && !configExists) applyOsLocale(config);
@@ -887,7 +907,7 @@ export async function initCommand({ logger, flags = {} }) {
       config.development.methodology = config.development.methodology || "tdd";
     }
 
-    if (!teamRepo) await writeInitConfig(configPath, config); // HU-5410: in a team repo it carries the team and local layers, which never go to the personal file
+    if (!teamRepo && !keepConfig) await writeInitConfig(configPath, config); // HU-5410: in a team repo it carries the team and local layers, which never go to the personal file
   } else {
     logger.info("No project stack detected — using default configuration.");
   }
@@ -924,6 +944,8 @@ export async function initCommand({ logger, flags = {} }) {
         logger.warn(`  Manual install: ${getInstallCommand("squeezr")}`);
       }
     }
+    // HU-6191: on the Node install.sh provisioned, npm leaves squeezr off the PATH.
+    linkWhenProvisioned(["squeezr"], { logger });
   }
 
   // Check QMD availability — auto-install if missing and register project
@@ -942,6 +964,7 @@ export async function initCommand({ logger, flags = {} }) {
         logger.warn(`  Manual install: ${getInstallCommand("qmd")}`);
       }
     }
+    linkWhenProvisioned(["qmd"], { logger });
     const recheck = await detectQmd();
     if (recheck.available) {
       await registerQmdCollections(process.cwd(), logger, { onNoOp: noOps?.note });
@@ -986,7 +1009,7 @@ export async function initCommand({ logger, flags = {} }) {
   // Use writeInitConfig so the deprecated `sonarqube.enabled` key —
   // which setupSonarQube still mutates as an in-memory hint — never
   // reaches the YAML file.
-  const written = teamRepo ? null : await writeInitConfig(configPath, config);
+  const written = teamRepo || keepConfig ? null : await writeInitConfig(configPath, config);
   // KJC-BUG-0253: said out loud, so nobody looks for the token where it was not written.
   if (written?.strippedSecrets?.length) {
     logger.info([`Kept out of ${configPath}:`, ...secretAdvice(written.strippedSecrets)].join("\n"));

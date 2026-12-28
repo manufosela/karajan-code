@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap">
+  <link rel="stylesheet" href="/css/menu.css?v=5.62.0">
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
     :root {
@@ -16,7 +17,7 @@
       --mono: 'JetBrains Mono', 'SF Mono', monospace;
       --serif: 'Instrument Serif', Georgia, serif;
       --baton-gold: #e8b04b; --baton-gold-deep: #8a5f14;
-      --brand-steel: #6b8fa3; --brand-steel-light: #8cb4c9;
+      --brand-steel: #6b8fa3; --brand-steel-light: #8cb4c9; --line: var(--border);
     }
     :root, [data-theme="dark"] {
       --bg: #0f1520; --bg-card: #1a2332; --border: #2a3a4e;
@@ -39,11 +40,6 @@
     img { max-width: 100%; }
     a { color: var(--accent); }
     .wrap { max-width: 940px; margin: 0 auto; padding: 0 1.5rem; }
-    .top { display: flex; align-items: center; justify-content: space-between; padding: 1.4rem 0; }
-    .top a.home { font-family: var(--mono); font-size: 0.82rem; color: var(--text-dim); text-decoration: none; }
-    .top a.home:hover { color: var(--accent); }
-    .theme-toggle { background: none; border: 1px solid var(--border); border-radius: 8px; color: var(--text-dim); width: 40px; height: 34px; cursor: pointer; font-size: 1rem; }
-    .theme-toggle:hover { border-color: var(--accent); color: var(--accent); }
     .head { text-align: center; padding: 2rem 0 1rem; }
     .head .eyebrow { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.28em; color: var(--gold-ink); text-transform: uppercase; }
     .head h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); font-weight: 700; letter-spacing: -0.02em; margin: 0.6rem 0; }
@@ -83,11 +79,24 @@
   </script>
 </head>
 <body>
+  <header class="top">
+    <a class="brand" href="/"><img src="/img/logo-320.webp" alt="" width="30" height="30"><span class="brand-name">Karajan Code</span></a>
+    <nav aria-label="Main">
+      <a class="method-link" href="/method">The method</a>
+      <details>
+        <summary>Menu</summary>
+        <div class="menu-items">
+          <a href="/family.html" aria-current="page">Family</a>
+          <a href="/factory/">Factory</a>
+          <a href="/docs/">Docs</a>
+          <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+          <a href="/es/family.html" lang="es">ES</a>
+          <button class="ghost-btn" type="button" id="theme" aria-label="Dark theme" aria-pressed="true">◐<span class="theme-name">Theme</span></button>
+        </div>
+      </details>
+    </nav>
+  </header>
   <div class="wrap">
-    <div class="top">
-      <a class="home" href="/">&larr; karajancode.com</a>
-      <button type="button" class="theme-toggle" id="theme" aria-label="Dark theme" aria-pressed="true">&#9789;</button>
-    </div>
 
     <header class="head">
       <p class="eyebrow">The family</p>
@@ -209,5 +218,6 @@
     });
     showTheme();
   </script>
+  <script src="/js/menu.js?v=5.62.0" type="module"></script>
 </body>
 </html>

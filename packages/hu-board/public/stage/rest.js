@@ -1,6 +1,7 @@
 // KJC-TSK-1398 (ADR 0046): the stage at rest shows the last real state of each
 // piece (from /api/stage/state): its light, and a line a screen reader can read.
 import { boardLine, mergeCards, withCard } from './cards.js';
+import { debateLook, shownDebates } from './debate.js';
 import { WAITS } from './idle-waits.js';
 import { launchedLabel } from './models.js';
 import { tddLamp } from './traffic-light.js';
@@ -89,8 +90,10 @@ export function withEvent(state, event) {
     // KJC-TSK-1868: and on its own lane, whose workshop light shows it.
     case 'method-check': {
       const check = { outcome: event.outcome, at: event.at };
-      return { ...state, checks: { ...state.checks, [event.piece]: check }, lanes: withLaneCheck(state.lanes ?? [], event.lane ?? 'main', event.piece, check) };
+      return { ...state, checks: { ...state.checks, [event.piece]: check }, lanes: withLane(state.lanes ?? [], event.lane ?? 'main', (entry) => ({ ...entry, checks: { ...entry.checks, [event.piece]: check } })) };
     }
+    // HU-6187: a lane's notebook debate, or none (null) once it is cleared.
+    case 'debate': return { ...state, lanes: withLane(state.lanes ?? [], event.lane ?? 'main', (entry) => ({ ...entry, debate: event.debate })) };
     // KJC-TSK-1458 (ADR 0050): a card pinned or moved; a queued move changes nothing yet.
     case 'card': {
       const cards = withCard(state.cards ?? [], event);
@@ -100,10 +103,10 @@ export function withEvent(state, event) {
   }
 }
 
-/** KJC-TSK-1868: `lanes` with `check` set on `lane`'s entry (a new one if it has none); the others untouched. */
-function withLaneCheck(lanes, lane, piece, check) {
-  if (!lanes.some((entry) => entry.lane === lane)) return [...lanes, { lane, checks: { [piece]: check } }];
-  return lanes.map((entry) => (entry.lane === lane ? { ...entry, checks: { ...entry.checks, [piece]: check } } : entry));
+/** KJC-TSK-1868, HU-6187: `lanes` with `lane`'s entry (a new one if it has none) changed by `change`; the others untouched. */
+function withLane(lanes, lane, change) {
+  if (!lanes.some((entry) => entry.lane === lane)) return [...lanes, change({ lane })];
+  return lanes.map((entry) => (entry.lane === lane ? change(entry) : entry));
 }
 
 const DOING = { coder: 'coding', reviewer: 'reviewing', solomon: 'arbitrating' };
@@ -127,6 +130,17 @@ function reindexLine({ phase, lane, at }, now) {
   return phase === 'start' ? `kaRAGan: reindexing${where}, since ${ago(at, now)}` : `kaRAGan: reindexed${where}, ${ago(at, now)}`;
 }
 
+
+/** HU-6187: one line per notebook debate shown. */
+function debateEntries(state) {
+  const tones = { debating: 'live', signed: 'pass', stopped: 'info' };
+  return shownDebates(state.lanes, state.cards).map(({ debate }) => {
+    const look = debateLook(debate);
+    const agent = debate.panel.find((seat) => seat.role === look.turn)?.agent;
+    const told = look.turn ? `${look.title}, ${agent} speaks as ${look.turn}` : look.title;
+    return entry(`Debate of ${debate.card}: ${told}`, null, tones[look.tone]);
+  });
+}
 
 // KJC-TSK-1524: kj review's checks, in the order of the pieces' row.
 const CHECKED = [['tdd', 'TDD'], ['sonar', 'SonarQube'], ['steward', 'Steward']];
@@ -230,6 +244,7 @@ export function restState(state, now) {
   if (reindex) entries.push(entry(reindexLine(reindex, now), reindex.at, 'info'));
   const board = boardLine(state.cards ?? []); // KJC-TSK-1458: the factory's task board, counted
   if (board) entries.push(entry(board, null, 'info'));
+  entries.push(...debateEntries(state));
   if (working.length) entries.push(workingEntry(working));
   return { lights: { ...checked.lights, ...pieces.lights }, lines: entries.map((e) => e.text), ordered: statusOrder(entries) };
 }

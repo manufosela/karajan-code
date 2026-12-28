@@ -1,0 +1,41 @@
+/* The top menu the eight landing pages share (HU-6207): flat colours, no effects. */
+.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.5rem;
+  padding: 0.5rem clamp(1.25rem, 4vw, 2.5rem); background: var(--bg); border-bottom: 1px solid var(--line); color: var(--text); font-family: var(--font); }
+/* Anchors land below the sticky bar. */
+[id] { scroll-margin-top: 5.5rem; }
+.top .brand { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-size: 1rem; font-weight: 600; color: var(--text); text-decoration: none; }
+.top .brand img { width: 30px; height: 30px; object-fit: contain; }
+.top nav { display: flex; align-items: center; gap: 0.25rem; }
+.top nav a, .top summary, .top .ghost-btn { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.85rem; border-radius: 8px;
+  font: inherit; font-size: 1rem; font-weight: 500; color: var(--text); text-decoration: none; }
+.top nav a:hover, .top summary:hover { text-decoration: underline; text-underline-offset: 6px; }
+.top [aria-current="page"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+/* The method leads: the one filled link of the bar. */
+.top .method-link { color: var(--bg); background: var(--gold-ink); font-weight: 600; }
+.top details { position: relative; }
+.top summary { cursor: pointer; list-style: none; border: 1px solid var(--line); }
+.top summary::-webkit-details-marker { display: none; }
+.menu-items { display: flex; align-items: center; gap: 0.25rem; }
+.top .ghost-btn { gap: 0.5rem; background: none; border: 1px solid var(--line); cursor: pointer; }
+.top .ghost-btn:hover { border-color: var(--text); }
+.top :focus-visible { outline: 2px solid var(--gold-ink); outline-offset: 3px; }
+/* On a wide screen every link sits in the bar and Menu has nothing to fold. */
+@media (min-width: 881px) {
+  .top summary { display: none; }
+  /* The bar shows the theme symbol alone; the folded menu adds its name. */
+  .top .theme-name { display: none; }
+  /* Browsers that know this pseudo-element show the links before the script opens the details: no shift. */
+  .top details::details-content { content-visibility: visible; display: block; }
+}
+@media (max-width: 880px) {
+  .top { padding-inline: 1rem; }
+  /* The open menu ends above the screen's bottom (the 4.5rem bar plus a gap) and scrolls on a short landscape phone. */
+  .menu-items { position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 6; flex-direction: column; align-items: stretch; min-width: 12rem;
+    max-height: calc(100dvh - 5rem); overflow-y: auto; overscroll-behavior: contain;
+    padding: 0.5rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  .menu-items a, .menu-items .ghost-btn { justify-content: flex-start; width: 100%; }
+}
+/* On the narrowest phones the logo stays and its name is read, not shown, so the method link keeps its room. */
+@media (max-width: 430px) {
+  .top .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

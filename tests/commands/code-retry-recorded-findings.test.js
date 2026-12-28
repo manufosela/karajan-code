@@ -202,7 +202,7 @@ beforeEach(() => {
   process.env.PATH = `${fakeBin}${delimiter}${savedPath}`;
   process.env.KJ_TEST_GH_FIXTURE = fixturePath;
   logger = createNoopLoggerWithContext();
-  runTask = vi.fn(async () => ({ ok: true, output: "done", exitCode: 0 }));
+  runTask = vi.fn(async () => { put("src/coder-output.js", `export const out = ${runTask.mock.calls.length};\n`); return { ok: true, output: "done", exitCode: 0 }; });
   createAgent.mockReturnValue({ runTask });
   resolveCardContext.mockImplementation(async ({ ref }) => (ref ? card : null));
   vi.spyOn(console, "log").mockImplementation(() => {});

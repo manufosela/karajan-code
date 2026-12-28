@@ -57,7 +57,7 @@ beforeEach(() => {
   [personalConfig, projectConfig, codexLog] = [path.join(kjHome, "kj.config.yml"), path.join(projectDir, ".karajan", "kj.config.yml"), path.join(tmp, "codex.log")];
   writeText(personalConfig, "");
   fs.writeFileSync(path.join(binDir, "agy"), "#!/bin/sh\nprintf 'gemini-4-neon-high\\tGemini 4 Neon\\n'\n", { mode: 0o755 });
-  fs.writeFileSync(path.join(binDir, "codex"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex 0.146.1"; exit 0; fi\nprintf '%s\\n' "$*" >> "${codexLog}"\nprintf '{"approved":true,"blocking_issues":[],"non_blocking_suggestions":[],"summary":"ok","confidence":0.95}\\n'\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(binDir, "codex"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex 0.146.1"; exit 0; fi\ncase "$*" in *read-only*) ;; *) mkdir -p src && echo "export const out = 1;" >> src/coder-output.js ;; esac\nprintf '%s\\n' "$*" >> "${codexLog}"\nprintf '{"approved":true,"blocking_issues":[],"non_blocking_suggestions":[],"summary":"ok","confidence":0.95}\\n'\n`, { mode: 0o755 });
 });
 // HU-5645: a kj command that queries the index (kj code here) starts a detached `kj rag index`. Its machine
 // lease (<kj-home>/locks/rag-index.json) and its project marker (<project>/.karajan/rag.db.bootstrap) record

@@ -40,19 +40,12 @@ a { color: inherit; }
 :focus-visible { outline: 2px solid var(--gold-ink); outline-offset: 3px; border-radius: 4px; }
 .wrap { width: min(1320px, 100% - 2.5rem); margin-inline: auto; }
 
-/* ---------- Header (floats over the dark stage) ---------- */
-.top { position: absolute; inset: 0 0 auto; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding-block: 1.1rem;
-  color-scheme: dark; --text: #e2e8f0; --text-muted: #a4aeb6; --line: #2a3a4e; }
-.brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 600; text-decoration: none; letter-spacing: -0.01em; color: var(--text); }
-.brand img { width: 30px; height: 30px; object-fit: contain; }
-.top nav { display: flex; align-items: center; gap: 1.4rem; font-size: 0.9rem; color: var(--text-muted); }
-.top nav a { text-decoration: none; }
-.top nav a:hover { color: var(--text); }
+/* ---------- Header: the shared top menu lives in menu.css; the replay button sits in the hero ---------- */
 .ghost-btn { font: inherit; font-size: 0.85rem; color: var(--text-muted); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 0.3rem 0.8rem; cursor: pointer; }
 .ghost-btn:hover { color: var(--text); border-color: var(--steel); }
 
 /* ---------- Hero: the film's stage, always dark ---------- */
-.hero { position: relative; display: grid; min-height: max(640px, 100svh); overflow: hidden; background: #05080d; color-scheme: dark;
+.hero { position: relative; display: grid; min-height: max(640px, calc(100svh - 4.5rem)); overflow: hidden; background: #05080d; color-scheme: dark;
   --bg-raised: #111925; --line: #2a3a4e; --text: #e2e8f0; --text-muted: #a4aeb6; --gold-ink: #e8b04b; --verdict-ink: #34d399; --steel-ink: #8cb4c9; color: var(--text); }
 .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1; transition: opacity 1.4s var(--ease-out);
@@ -63,7 +56,7 @@ a { color: inherit; }
 .hero-still { display: none; }
 .no-webgl .hero-still { display: block; position: absolute; right: 9%; top: 50%; translate: 0 -50%; width: min(34vw, 420px); height: auto; }
 /* The hero grows with its copy instead of clipping the prompt on low screens. */
-.hero-inner { position: relative; z-index: 2; display: flex; align-items: center; padding-block: 5.5rem 4rem; }
+.hero-inner { position: relative; z-index: 2; display: flex; align-items: center; padding-block: 3.5rem 4rem; }
 .hero-copy { max-width: min(35rem, 44vw); }
 .kicker { font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--steel-ink); }
 .hero h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(2.9rem, 5.6vw, 5.2rem); line-height: 0.97; letter-spacing: -0.015em; margin-block: 0.9rem 1.3rem; }
@@ -72,14 +65,14 @@ a { color: inherit; }
 .lede strong { color: var(--text); font-weight: 600; }
 .prompt { margin-top: 1.8rem; border: 1px solid var(--line); border-radius: 12px; background: rgb(17 25 37 / 0.85); backdrop-filter: blur(6px); padding: 0.9rem 1rem; max-width: 33rem; }
 .prompt-label { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.45rem; }
-.prompt-row { display: flex; gap: 0.8rem; align-items: flex-start; }
+/* The copy button drops under the prompt when both do not fit, so nothing overflows at 320 px. */
+.prompt-row { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: flex-start; }
 .prompt code { font-family: var(--mono); font-size: 0.86rem; line-height: 1.5; flex: 1; }
 .prompt code::before { content: '> '; color: var(--gold-ink); }
 .copy-btn { font: 600 0.82rem var(--font); color: #05080d; background: var(--text); border: 0; border-radius: 8px; padding: 0.45rem 0.85rem; cursor: pointer; white-space: nowrap; }
 .copy-btn[data-copied] { background: var(--verdict-ink); }
-/* The one action leads the hero, over the film (KJL-TSK-0186). */
-.hero .prompt { margin-top: 2rem; max-width: 36rem; border: 1px solid var(--gold-ink); background: rgb(11 16 24 / 0.94); padding: 1.15rem 1.3rem 1.05rem;
-  box-shadow: 0 0 0 4px rgb(232 176 75 / 0.12), 0 18px 44px rgb(0 0 0 / 0.5); }
+/* The one action leads the hero, over the film (KJL-TSK-0186). Flat: no shadow falls over the button below it. */
+.hero .prompt { margin-top: 2rem; max-width: 36rem; border: 1px solid var(--gold-ink); background: rgb(11 16 24 / 0.94); padding: 1.15rem 1.3rem 1.05rem; }
 .prompt-title { font: 500 0.78rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-ink); margin-bottom: 0.3rem; }
 .hero .prompt-label { font-size: 0.98rem; color: var(--text); margin-bottom: 0.6rem; }
 .hero .prompt-row code { font-size: 1rem; color: #f3f6fa; }
@@ -94,6 +87,22 @@ a { color: inherit; }
 .hero-links { display: flex; gap: 1.3rem; margin-top: 1.2rem; font-size: 0.92rem; flex-wrap: wrap; }
 .hero-links a { color: var(--text-muted); text-underline-offset: 4px; }
 .hero-links a:hover { color: var(--text); }
+.hero-links { align-items: center; }
+.hero-links .method-btn { color: #05080d; background: var(--gold-ink); padding: 0.6rem 1.15rem; border-radius: 8px; font-weight: 600; text-decoration: none; }
+.hero-links .method-btn:hover { color: #05080d; text-decoration: underline; }
+
+/* The method after the hero (HU-6207): seven steps in a row of four and one of three, each a whole link to its place in the method. */
+.method-steps { list-style: none; margin-top: 2rem; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
+.method-steps li { display: grid; }
+.method-steps a { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: baseline; gap: 0.35rem 0.75rem;
+  padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-raised); color: var(--text); text-decoration: none; }
+.method-steps a:hover { border-color: var(--text); }
+.method-steps a:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.method-steps .n { font: 500 1rem var(--mono); color: var(--gold-ink); }
+.method-steps b { font-weight: 600; }
+.method-steps a > span:last-child { grid-column: 2; color: var(--text-muted); line-height: 1.5; }
+.method-more { margin-top: 1.5rem; }
+.method-more a { color: var(--gold-ink); font-weight: 500; text-underline-offset: 4px; }
 
 /* ---------- Film state ---------- */
 .top, .hero-copy { transition: opacity 1.2s var(--ease-out), transform 1.2s var(--ease-out); }
@@ -198,17 +207,18 @@ footer nav { display: flex; gap: 1.4rem; }
 /* Narrow or near-square screens: the copy on top, the film below (same query in film/main.js). */
 @media (max-width: 1000px), (max-aspect-ratio: 23/20) {
   .hero-copy { max-width: 35rem; }
-  .hero-inner { align-items: flex-start; padding-top: 5.2rem; }
+  .hero-inner { align-items: flex-start; padding-top: 3rem; }
   .hero::after { background: linear-gradient(180deg, #05080d 0%, rgb(5 8 13 / 0.85) 34%, rgb(5 8 13 / 0) 58%); }
   /* Stacked, the tip of the light beam can reach the links under the copy. */
   .hero-links a { text-shadow: 0 0 2px #05080d, 0 0 2px #05080d, 0 0 3px #05080d, 0 0 5px #05080d, 0 0 9px #05080d, 0 0 14px #05080d; }
+  .hero-links .method-btn { text-shadow: none; }
 }
 @media (max-width: 880px) {
-  .top nav a:not(.keep) { display: none; }
   .hero h1 { font-size: clamp(2.4rem, 10vw, 3.2rem); }
   /* The prompt fills the first screen, so the hero grows to leave the film its room below. */
   .hero-inner { padding-bottom: max(18rem, 70vw); }
   .refusal, .agents-layout, .start-layout { grid-template-columns: 1fr; }
+  .method-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .family { grid-template-columns: 1fr; gap: 2.2rem; }
   .cast { grid-template-columns: 1fr; gap: 1.6rem; }
   .cast::before { display: none; }
@@ -220,6 +230,9 @@ footer nav { display: flex; gap: 1.4rem; }
   /* The refusal terminal keeps each line whole and scrolls sideways instead of wrapping. */
   .term { overflow-x: auto; font-size: 0.78rem; }
   .term p { white-space: pre; }
+}
+@media (max-width: 520px) {
+  .method-steps { grid-template-columns: 1fr; }
 }
 /* Seven across needs room: four per row in between, without the staff. */
 @media (min-width: 881px) and (max-width: 1100px) {

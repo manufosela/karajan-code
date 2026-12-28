@@ -1,6 +1,6 @@
 {
-  "kj_version": "5.61.0",
-  "generated_at": "2026-12-26T13:33:10.502Z",
+  "kj_version": "5.62.0",
+  "generated_at": "2026-12-27T15:21:13.579Z",
   "generation": {
     "profile": "standard",
     "cmds": {
@@ -11,17 +11,11 @@
     "baseBranch": "main",
     "commitConvention": "project",
     "bodySha256": {
-      "pre-commit": "5e85d994e7ae2221624b130d15100ff0f705eeb27758019b46d48ad78ededb1a",
+      "pre-commit": "c84f23de87b2fcbfa0121493cc6451e8340c232c53b95b6f2ae61a81881d3f4b",
       "prepare-commit-msg": "512e318ea978f08b0affcc141a852f995aadc86403983fc18e7cb82cabd8201b",
-      "commit-msg": "f31a1cbe7bf9ab1d25a192638f6989405aec391af7bb9775c271136172bda655",
-      "pre-push": "a3b915312b313212bce03591222d382700794c983fdd6f401aeaf8c58729f967",
-      "post-merge": "505929256173f50ec6c73c32a95ddb29afb936889978b859371f4cc6de013f4d"
-    },
-    "previousTemplate": {
-      "pre-commit": "5.54.0",
-      "commit-msg": "5.61.0",
-      "pre-push": "5.41.0",
-      "post-merge": "5.61.0"
+      "commit-msg": "65a386f353cc4fcbebfe3b46411e0ad359350207bf9d802b884fada16ffc09fe",
+      "pre-push": "537828f356c2032e1443ea42a20187240c65fd263e48a48c1d98b554c42d4c2c",
+      "post-merge": "57cca1dbcf33914b5df08640d3da6838b0a4bb6f022d56906fbfbe4a604a43e4"
     }
   },
   "who": {
@@ -64,7 +58,7 @@
     },
     {
       "file": ".github/workflows/kj-policy.yml",
-      "sha256": "70ee19e6425646c0b7f010390643a1d6d8632913f9442fdb88b0546e3d9e9233"
+      "sha256": "1aa0b7938dc06a69c6986d1c6411d30df85559d917b1a4950f0d241d621f910b"
     },
     {
       "file": ".github/workflows/kj-quality.yml",
@@ -72,11 +66,11 @@
     },
     {
       "file": ".github/workflows/kj-secrets.yml",
-      "sha256": "ea79fd4fcd5be3160a03a0dd7262e1db8a9193a927dd2a76174073bc5fdb0e3e"
+      "sha256": "1f11cfa3350f9cfed9a7ec09c1d3fa8dff7f28192c17a1d8261f558082c1f7ec"
     },
     {
       "file": ".github/workflows/kj-verdicts.yml",
-      "sha256": "5fb9ed34541d5de9968c23394b8fe21a39f6769ab504f1a1f3f2cce814c16142"
+      "sha256": "656655ae44a6d0d4872c5744c406b2837665c0bc9bf1edb17df26738471f5f4f"
     },
     {
       "file": ".github/workflows/nightly.yml",
@@ -120,19 +114,19 @@
     },
     {
       "file": ".karajan/hooks/commit-msg",
-      "sha256": "3d6038a5a391a010584b5d412ca48318937eaf99092667206b46cd05ab3a77ba"
+      "sha256": "74a7e414723f9b39b9ccc00e22f4bcbf7615940e85cdcc831c9ef770803662e3"
     },
     {
       "file": ".karajan/hooks/post-merge",
-      "sha256": "419b4def5af5aa82c392320d00f085ab3f0b92f2b31451671c7b204e57907d48"
+      "sha256": "2d7962bff9be5d505bb3b6a5fbabe1935ff80226941c286503974f5dda9bd98e"
     },
     {
       "file": ".karajan/hooks/pre-commit",
-      "sha256": "b03913b79a5e00b91f39334e3623f8f91f64502b9af812494632d5db75ca34fb"
+      "sha256": "b363b5b245d2e12c9da60abc603aec46f5b284603a947aa6940988acc1fdbf59"
     },
     {
       "file": ".karajan/hooks/pre-push",
-      "sha256": "863ef382a6c967d35c0d6c9bb3b6f42f970bb59b6428d24ee7f5740145c4d6ab"
+      "sha256": "1ab0e8cd86282437f34208d3ca4a7296b7387678bc642bb1ce10210b8dac671d"
     },
     {
       "file": ".karajan/hooks/prepare-commit-msg",
@@ -194,20 +188,5 @@
       "file": ".karajan/harness/stop.mjs",
       "deleted": true
     }
-  ],
-  "signature": {
-    "cid": "8482c64f70d5bb2cce9236b4b685d590",
-    "nonce": "91923c4aad0a8f0e8760dcb99358c1bf",
-    "project": "manufosela/karajan-code",
-    "filesHash": "0349e5b85b6c7237e7b66489cd330e22294b1808051552f11d298669c2b1f071",
-    "v": 2,
-    "kjVersion": "5.61.0",
-    "issuedMs": 1798291951299,
-    "expiresMs": 1798292101299,
-    "type": "webauthn",
-    "credentialId": "xWJyPFF0_V2TTKDp65cesw",
-    "authenticatorData": "rXNnteqvZsxVFoAzmjFmd-OrJ0TSokRWHcqrVw7x-rQdAAAAAA",
-    "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiallKb2xCZ29XdWtmc0NhUzJ4bjlVZzhfWVgyM2dUT3ZBaEJxYXJfdkVfMCIsIm9yaWdpbiI6Imh0dHBzOi8va2FyYWphbmNvZGUuY29tIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
-    "signature": "MEYCIQDfMxYjqYfF6evBcmmFn1GbrNATviGQY2Mn8IH6VAwYHAIhAO6epG5kgPfPy91Pz2Hd895qtu9wXJ95v_l1XIgsjvjh"
-  }
+  ]
 }

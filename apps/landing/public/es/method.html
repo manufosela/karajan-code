@@ -15,21 +15,27 @@
   const savedTheme = localStorage.getItem('theme') ?? localStorage.getItem('starlight-theme');
   if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
 </script>
-<link rel="stylesheet" href="/css/landing.css?v=5.0.11">
-<link rel="stylesheet" href="/css/how.css?v=5.0.11">
+<link rel="stylesheet" href="/css/landing.css?v=5.62.0">
+<link rel="stylesheet" href="/css/menu.css?v=5.62.0">
+<link rel="stylesheet" href="/css/how.css?v=5.62.0">
 </head>
 <body class="page">
 <a class="skip-link" href="#main">Saltar al contenido</a>
-<header class="wrap top">
-  <a class="brand" href="/es/"><img src="/img/logo-320.webp" alt="" width="30" height="30">Karajan Code</a>
+<header class="top">
+  <a class="brand" href="/es/"><img src="/img/logo-320.webp" alt="" width="30" height="30"><span class="brand-name">Karajan Code</span></a>
   <nav aria-label="Principal">
-    <a href="/es/method" aria-current="page">Cómo funciona</a>
-    <a href="/es/#family">Familia</a>
-    <a href="/es/factory/">Factory</a>
-    <a href="/docs/es/">Docs</a>
-    <a href="https://github.com/manufosela/karajan-code">GitHub</a>
-    <a class="keep" href="/method" lang="en">EN</a>
-    <button class="ghost-btn" type="button" id="theme" aria-label="Tema oscuro" aria-pressed="true">◐</button>
+    <a class="method-link" href="/es/method" aria-current="page">El método</a>
+    <details>
+      <summary>Menú</summary>
+      <div class="menu-items">
+        <a href="/es/family.html">Familia</a>
+        <a href="/es/factory/">Factory</a>
+        <a href="/docs/es/">Docs</a>
+        <a href="https://github.com/manufosela/karajan-code">GitHub</a>
+        <a href="/method" lang="en">EN</a>
+        <button class="ghost-btn" type="button" id="theme" aria-label="Tema oscuro" aria-pressed="true">◐<span class="theme-name">Tema</span></button>
+      </div>
+    </details>
   </nav>
 </header>
 
@@ -38,16 +44,44 @@
     <p class="kicker">Cómo funciona</p>
     <h1>La vida de una card, <em>de la idea al merge.</em></h1>
     <p class="lede">Tu agente sigue haciendo el trabajo. Karajan está en cada puerta por la que tiene que pasar, y cada puerta dice claro lo que hace: unas son guardas que rechazan, otras son consejos que solo avisan.</p>
+    <p class="lede">Desde los tests hasta la pull request abierta, kj lanza cada paso según el resultado del anterior: <code>kj test --card HU-412 --cycle</code> arranca la cadena, y <code>kj hu events --card HU-412 --follow</code> la muestra en vivo.</p>
+    <p class="lede">La card, el cuaderno, los actos humanos y la release quedan fuera de esa cadena: cada uno se lanza con su propio comando.</p>
     <p class="legend"><span><b class="tag gate">Guarda</b> rechaza hasta que se cumple</span><span><b class="tag hint">Consejo</b> avisa, decides tú</span><span><b class="tag soon">En camino</b> se está construyendo</span></p>
   </header>
 
   <ol class="life">
+    <li class="step" id="next">
+      <h2>El camino de una card</h2>
+      <div>
+        <p class="what">kj calcula el estado de cada card con lo que ya registra: los tests del tester, los veredictos, git y la pull request. <code>kj next --card HU-412</code> muestra ese estado y el siguiente comando; no rechaza nada ni lanza ningún agente.</p>
+        <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
+        <figure class="states">
+          <figcaption class="visually-hidden">Los estados de una card</figcaption>
+          <ol class="states-row">
+            <li><a href="#card">nueva</a></li><li><a href="#test">tests escritos</a></li><li><a href="#test">rojo comprobado</a></li><li><a href="#code">código escrito</a></li>
+            <li><a href="#review">aprobada</a></li><li><a href="#commit">commiteada</a></li><li><a href="#pr">pull request abierta</a></li><li>mergeada</li>
+          </ol>
+          <p class="states-from">Desde código escrito:</p>
+          <ol class="states-row states-detour">
+            <li><a href="#review">rechazada 1</a></li><li><a href="#review">rechazada 2</a></li><li><a href="#review">rechazada 3</a></li><li><a href="#solomon">resuelta por Solomon</a></li><li><a href="#commit">commiteada</a></li>
+          </ol>
+        </figure>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Un paso fuera de orden se rechaza antes de lanzar ningún agente, y se dice cuál toca: kj test, kj code, kj commit y kj pr lo comprueban primero.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Tras el tercer rechazo, el único paso que queda es Solomon.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Un diff que Solomon resuelve no se vuelve a revisar: su decisión se mantiene y lo siguiente es el commit.</span></li>
+        <li><b class="tag soon">En camino</b><span>Un paso que el camino no contempla solo se abre con una excepción que firma el usuario en su propia terminal, para ese paso una vez, con su motivo en el log.</span></li>
+      </ul>
+    </li>
+
     <li class="step" id="card">
       <span class="n">01</span>
       <h2>Primero, la card</h2>
       <div>
         <p class="what">Todo trabajo es una card en el board, con sus criterios de aceptación y un nivel: trivial, estándar o profundo. Al empezarla se abre un carril propio, un worktree aparte, para que dos tareas nunca compartan árbol. El board es local, GitHub o Linear: con Linear cada card es una issue de tu equipo, y cada persona entra una sola vez con <code>kj login linear</code>.</p>
-        <p class="cmd"><span class="ps">$</span> kj hu add "Rechazar tokens caducados" --tier standard
+        <p class="what">La card no la escribes tú: con <code>kj hu add --from peticion.md</code>, un rol escribe la card a partir de lo que pides, con su título, historia y criterios, el nivel y una estimación de hasta 13. Por encima de 13 propone dividirla.</p>
+        <p class="cmd"><span class="ps">$</span> kj hu add --from rechazar-tokens-caducados.md
 <span class="ps">$</span> kj hu start HU-412</p>
         <a class="more" href="/docs/es/pieces/board/">El board &rarr;</a>
       </div>
@@ -78,15 +112,15 @@
       <span class="n">03</span>
       <h2>Un test que falla, escrito por otro</h2>
       <div>
-        <p class="what">Un tester, nunca el coder, convierte los criterios de aceptación en tests que fallan. Karajan sella esos ficheros con su hash: el contrato que el código tendrá que cumplir.</p>
+        <p class="what">Un tester, nunca el coder, convierte los criterios de aceptación en tests que fallan. kj los ejecuta con el runner del propio proyecto, que puede ser vitest, jest, mocha, node:test, pytest, PHPUnit, Maven, Gradle, Dart, Flutter, Swift, Go, rspec o .NET, y comprueba que fallan. Sella esos ficheros con su hash: el contrato que el código tendrá que cumplir.</p>
         <p class="cmd"><span class="ps">$</span> kj test --card HU-412</p>
         <a class="more" href="/docs/es/pieces/quality/">Calidad &rarr;</a>
       </div>
       <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span><code>kj code --card</code> rechaza una card hasta que el tester ha escrito sus tests y kj los ha visto fallar.</span></li>
         <li><b class="tag gate">Guarda</b><span>Si el coder toca los tests sellados, la ejecución falla.</span></li>
         <li><b class="tag gate">Guarda</b><span>La revisión ejecuta los tests que toca el diff: uno en rojo lo rechaza.</span></li>
         <li><b class="tag hint">Consejo</b><span>Código que no cambia ningún test solo avisa, salvo que el proyecto lo haga bloquear.</span></li>
-        <li><b class="tag hint">Consejo</b><span>Escribir antes los tests es lo recomendado: Karajan comprueba el rojo solo con vitest.</span></li>
       </ul>
     </li>
 
@@ -139,22 +173,36 @@
 
     <li class="step" id="commit">
       <span class="n">07</span>
-      <h2>El commit y la pull request</h2>
+      <h2>El commit</h2>
       <div>
-        <p class="what">Los hooks de git comprueban lo que la sesión no puede falsear: el veredicto, el mensaje, quién firma. La CI vuelve a comprobar que cada commit de la pull request tiene su veredicto, así que un hook saltado se caza igual.</p>
-        <p class="cmd"><span class="ps">$</span> git commit -m "fix(auth): rechazar tokens caducados (HU-412)"</p>
+        <p class="what"><code>kj commit --card HU-412</code> escribe el mensaje y commitea solo los ficheros revisados. Los hooks de git comprueban lo que la sesión no puede falsear: el veredicto, el mensaje, quién firma. Una tarea es una pull request con tantos commits como necesite, cada uno pequeño.</p>
+        <p class="cmd"><span class="ps">$</span> kj commit --card HU-412</p>
         <a class="more" href="/docs/es/v4/gates/">Las guardas &rarr;</a>
       </div>
       <ul class="rules">
         <li><b class="tag gate">Guarda</b><span>No hay commit en la rama base. Sin atribución a IA.</span></li>
         <li><b class="tag gate">Guarda</b><span>Cabecera convencional de 100 caracteres como máximo.</span></li>
         <li><b class="tag gate">Guarda</b><span>Los hallazgos de seguridad no los anula nadie.</span></li>
-        <li><b class="tag hint">Consejo</b><span>Unas 150 líneas de código por commit, 200 como máximo, y 400 de tests; la pull request entera tiene su propio techo de 2000 y 4000. Un proyecto puede hacerlos obligatorios.</span></li>
+        <li><b class="tag hint">Consejo</b><span>Unas 150 líneas de código por commit, 200 como máximo, y 400 de tests. Un proyecto puede hacerlos obligatorios.</span></li>
+      </ul>
+    </li>
+
+    <li class="step" id="pr">
+      <span class="n">08</span>
+      <h2>La pull request</h2>
+      <div>
+        <p class="what"><code>kj pr --card HU-412</code> abre la pull request, escribe su texto y publica los veredictos. Con <code>--cycle</code>, que es como lo lanza la cadena tras el commit, además pasa cada hilo de revisión abierto al coder o al tester, y el que kj no puede resolver queda para una persona. Nunca mergea. El CI vuelve a comprobar que cada commit de la pull request tiene su veredicto, así que un hook saltado se detecta igual.</p>
+        <p class="cmd"><span class="ps">$</span> kj pr --card HU-412 --cycle</p>
+        <a class="more" href="/docs/es/v4/gates/">Las guardas &rarr;</a>
+      </div>
+      <ul class="rules">
+        <li><b class="tag gate">Guarda</b><span>Un commit sin su veredicto hace fallar el CI de la pull request.</span></li>
+        <li><b class="tag gate">Guarda</b><span>Desde el 11 de enero de 2027 un repo gobernado necesita kj para commitear y una revisión de kj para mergear.</span></li>
       </ul>
     </li>
 
     <li class="step" id="sentinel">
-      <span class="n">08</span>
+      <span class="n">09</span>
       <h2>El Sentinel vigila todo el rato</h2>
       <div>
         <p class="what">Dentro de la sesión del agente, el Sentinel lee cada comando antes de que se ejecute y bloquea el prohibido en el momento, con un enlace a la regla. Al final de un turno no deja que el agente se pare con el método en rojo.</p>
@@ -167,7 +215,7 @@
     </li>
 
     <li class="step" id="record">
-      <span class="n">09</span>
+      <span class="n">10</span>
       <h2>Todo lo decidido deja rastro</h2>
       <div>
         <p class="what">Cada decisión de política se escribe en un registro donde cada entrada lleva el hash de la anterior, así que un pasado reescrito se nota. Y la confianza caduca: el Steward vuelve a comprobar las garantías del proyecto, porque la evidencia envejece.</p>
@@ -180,7 +228,7 @@
     </li>
 
     <li class="step" id="human">
-      <span class="n">10</span>
+      <span class="n">11</span>
       <h2>Lo que solo puede hacer una persona</h2>
       <div>
         <p class="what">Algunos actos son de una persona: sellar las reglas, aprobar una release, dar de alta el móvil que firma. Karajan los rechaza cuando los lanza un agente, lo intente como lo intente.</p>
@@ -194,10 +242,10 @@
     </li>
 
     <li class="step" id="release">
-      <span class="n">11</span>
+      <span class="n">12</span>
       <h2>La release</h2>
       <div>
-        <p class="what">Un agente propone la release en una issue, los contribuidores responden y, pasadas cuatro horas, el silencio cuenta como que no hay objeción. Una persona la aprueba, lo que crea el tag, y la CI verifica ese tag antes de publicar nada.</p>
+        <p class="what">Un agente propone la release en una issue, los contribuidores responden y, pasadas cuatro horas, el silencio cuenta como que no hay objeción. Una persona la aprueba, lo que crea el tag, y el CI verifica ese tag antes de publicar nada.</p>
         <p class="cmd"><span class="ps">$</span> kj release propose 5.51.0</p>
         <a class="more" href="/docs/es/guides/coordinated-release/">Release coordinada &rarr;</a>
       </div>
@@ -207,29 +255,16 @@
       </ul>
     </li>
 
-    <li class="step next" id="next">
+    <li class="step next" id="coming">
       <span class="n">+</span>
-      <h2>En camino: <em>cada card, un camino.</em></h2>
+      <h2>En camino: <em>lo que se está construyendo.</em></h2>
       <div>
-        <p class="what">En construcción (ADR 0087): cada card es una máquina de estados. kj calcula su estado con lo que ya registra, los tests del tester, los veredictos, git y la pull request: nueva, tests escritos, rojo comprobado, código escrito, rechazada hasta tres veces, resuelta por Solomon, aprobada, commiteada, pull request abierta, mergeada. Tu agente sigue lanzando cada paso, y kj solo acepta el que es legal desde ese estado.</p>
-        <p class="cmd"><span class="ps">$</span> kj next --card HU-412</p>
-        <figure class="states">
-          <figcaption class="visually-hidden">Los estados de una card</figcaption>
-          <ol class="states-row">
-            <li>nueva</li><li>tests escritos</li><li>rojo comprobado</li><li>código escrito</li>
-            <li>aprobada</li><li>commiteada</li><li>pull request abierta</li><li>mergeada</li>
-          </ol>
-          <p class="states-from">Desde código escrito:</p>
-          <ol class="states-row states-detour">
-            <li>rechazada 1</li><li>rechazada 2</li><li>rechazada 3</li><li>resuelta por Solomon</li><li>commiteada</li>
-          </ol>
-        </figure>
+        <p class="what">kj todavía no hace estas tres cosas.</p>
       </div>
       <ul class="rules">
-        <li><b class="tag soon">En camino</b><span><code>kj next --card</code> muestra el estado de la card y el único comando que toca, sin lanzar ningún agente.</span></li>
-        <li><b class="tag soon">En camino</b><span>Un paso fuera de orden se rechaza antes de lanzar ningún agente, y se dice cuál toca.</span></li>
-        <li><b class="tag soon">En camino</b><span>Cuando Solomon resuelve un diff, una nueva revisión de ese diff se rechaza: su decisión se mantiene y lo siguiente es el commit.</span></li>
-        <li><b class="tag soon">En camino</b><span>Un paso que la tabla no contempla solo se abre con una excepción que firma el usuario en su propia terminal, para ese paso una vez, con su motivo en el log.</span></li>
+        <li><b class="tag soon">En camino</b><span>kj mergea la pull request y cierra la card.</span></li>
+        <li><b class="tag soon">En camino</b><span>El cuaderno pasa a ser obligatorio en las cards standard y deep.</span></li>
+        <li><b class="tag soon">En camino</b><span>La excepción firmada: un paso que el camino de la card no contempla se abre con una excepción que firma el usuario.</span></li>
       </ul>
     </li>
   </ol>
@@ -254,5 +289,6 @@
     });
     showTheme();
   </script>
+  <script src="/js/menu.js?v=5.62.0" type="module"></script>
 </body>
 </html>

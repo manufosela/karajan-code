@@ -1,5 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { STATUS, STRATEGY } from "../src/checks/types.js";
+import { runChecks } from "../src/checks/runner.js";
+import { getSystemChecks } from "../src/checks/system.js";
+import { getBinaryChecks } from "../src/checks/binaries.js";
 import { __test } from "../src/commands/doctor.js";
 
 // KJC-TSK-0599 — the binary bundles no toolchain, so `kj doctor` prints a
@@ -7,7 +13,7 @@ import { __test } from "../src/commands/doctor.js";
 // (git + at least one agent CLI) from what is optional. The verdict is
 // derived from the checks already collected, not re-probed.
 
-const { printPrerequisites } = __test;
+const { printHuman, printPrerequisites, buildChecks } = __test;
 
 function makeReport(checks) {
   return { checks, overrides: {}, summary: {}, totalMs: 1 };
@@ -43,5 +49,38 @@ describe("printPrerequisites", () => {
     const out = logs.join("\n");
     expect(out).toContain("git MISSING");
     expect(out).toContain("agent CLI MISSING — install Claude Code, Codex or Antigravity (agy)");
+  });
+
+  // HU-5780: outside a git repository, the repo check must not shadow the git binary check.
+  it("reports Required: git OK outside a git repository while Git repository still fails", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "kj-doctor-prereq-"));
+    const prevCwd = process.cwd();
+    try {
+      process.chdir(dir);
+      const checks = [
+        ...getSystemChecks().filter((c) => c.label === "Git repository"),
+        ...getBinaryChecks().filter((c) => c.name === "git"),
+      ];
+      const report = await runChecks(checks, { config: {} }, { mode: "check-only" });
+      printHuman(report, { verbose: false });
+      const out = logs.join("\n");
+      const repoCheck = report.checks.find((c) => c.label === "Git repository");
+      const gitCheck = report.checks.find((c) => c.name === "git" && c.label === "git");
+      expect(repoCheck.status).toBe(STATUS.FAIL);
+      expect(repoCheck.detail).toBe("Not a git repository");
+      expect(gitCheck.status).toBe(STATUS.OK);
+      expect(gitCheck.detail).toMatch(/\d+\.\d+/);
+      expect(out).toContain("Required: git OK");
+    } finally {
+      process.chdir(prevCwd);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives every check in the doctor list a unique name", () => {
+    const names = buildChecks({}).map((c) => c.name);
+    const seen = new Set();
+    const duplicates = names.filter((n) => (seen.has(n) ? true : (seen.add(n), false)));
+    expect(duplicates).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@
 // wall. Each is a box in the factory's frame; the box under the pointer on screen is the one.
 // Pure: workshop-pointer.js projects the boxes and shows the tooltip.
 import { columnOf } from './cards.js';
+import { DEBATE, debateAt, debateLook } from './debate.js';
 import { releaseAt, wallAt } from './layout.js';
 import { mailTip } from './mail-tip.js';
 import { readyToRelease } from './release.js';
@@ -14,11 +15,28 @@ const half = STACK.size / 2;
 /** KJC-TSK-1638: the mailbox's box where the hall puts it (layout.js mailboxSpot; mailbox.js its size). */
 const mailboxBox = ({ x, z, scale }) => box('mailbox', [x - 0.8 * scale, 0, z - scale], [x + 0.8 * scale, 3.3 * scale, z + scale]);
 
+/** HU-6192: a shown debate's box, `debate-<seat>`: its rug and the sign over it. */
+const debateBox = (i) => {
+  const { x, z } = debateAt(i);
+  const r = DEBATE.radius;
+  return box(`debate-${i}`, [x - r, 0, z - r], [x + r, 3.3, z + r]);
+};
+
+/** HU-6192: the boxes of the `seats` that hold a debate, before every other thing. */
+const debateBoxes = (seats) => seats.flatMap((seat, i) => (seat ? [debateBox(i)] : []));
+
+/** HU-6192: the seat a `debate-<seat>` box stands for; null for any other thing. */
+export const debateSeatOf = (id) => (id?.startsWith('debate-') ? Number(id.slice('debate-'.length)) : null);
+
 /**
  * The boxes of the things, the stack first while it has `stacked` blocks (it stands before the
- * table); the mailbox last, when `mailbox` says where it stands.
+ * table); the mailbox last, when `mailbox` says where it stands. HU-6192: the debates of `seats` first of all.
  */
-export function thingBoxes(stacked, mailbox = null, n = 1) {
+export function thingBoxes(stacked, mailbox = null, n = 1, seats = []) {
+  return [...debateBoxes(seats), ...hallBoxes(stacked, mailbox, n)];
+}
+
+function hallBoxes(stacked, mailbox, n) {
   const t = releaseAt(n);
   const wall = wallAt(n);
   const things = [
@@ -47,8 +65,10 @@ export const thingAt = (pointer, rects) => rects.find(({ rect }) => pointer.left
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** What a thing says: its name, what it holds now and how it goes. */
-export function thingTip(id, { cards, release, stacked, letters = [], now = Date.now() }) {
+export function thingTip(id, { cards, release, stacked, letters = [], seats = [], now = Date.now() }) {
   if (id === 'mailbox') return mailTip(letters, now);
+  const seat = seats[debateSeatOf(id)];
+  if (seat) return [`Debate of ${seat.debate.card}`, `${debateLook(seat.debate).title} · ${seat.lane}`, 'Click to read the whole debate'];
   if (id === 'release') {
     const ready = readyToRelease(cards, release);
     const ids = ready.length ? `: ${ready.map((c) => c.id).join(', ')}` : '';
