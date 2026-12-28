@@ -20,10 +20,12 @@ import { join } from "node:path";
 import { ensureGitRepo } from "./init.js";
 import { initCommand } from "./init.js";
 import { envInstallCommand } from "./env.js";
-import { commitContract, contractChanges } from "../environment/contract-commit.js";
+import { commitContractReviewed, contractChanges } from "../environment/contract-commit.js";
+import { reviewContractCommit } from "../harden/contract-review.js";
 import { runStartScript, START_SCRIPT_CONTRACT } from "../start/project-script.js";
 import { isPersonalMode } from "../harden/personal-mode.js";
 import { baseBranchFrom } from "../config/base-branch.js";
+import { projectPrepared } from "../environment/env-pending.js";
 
 const STEP_LABEL = {
   git: "repositorio",
@@ -71,9 +73,9 @@ export async function bootstrapCommand({ config = {}, logger = console, flags = 
   }
 
   // 3. The method itself: harness, verdict gate, playbook and RAG index. This
-  //    is the step that turns an installed kj into an enforced one.
-  const hasGate = existsSync(join(projectDir, ".karajan", "review-gate"));
-  if (hasGate) say("method", "already", "ya estaba activo");
+  //    is the step that turns an installed kj into an enforced one. HU-6246: kj init (step 2)
+  //    writes the gate marker too, so the marker alone does not say env install ran.
+  if (projectPrepared(projectDir)) say("method", "already", "ya estaba activo");
   else {
     const env = await (deps.env ?? envInstallCommand)({ config, logger, flags: { yes: true } });
     if (env?.exitCode) return stop("method", "queda algo que solo puedes hacer tú, lo tienes arriba");
@@ -81,19 +83,21 @@ export async function bootstrapCommand({ config = {}, logger = console, flags = 
   }
 
   // 4. The contract commit. project-new.md asked the USER for it, and it was
-  //    the commit their own freshly installed gates rejected: the review gate
-  //    (KJC-BUG-0165) and the branch guard (KJC-BUG-0186) both exempt it now,
-  //    so kj makes it itself (src/environment/contract-commit.js). Only what
+  //    the commit their own freshly installed gates rejected: the branch guard (KJC-BUG-0186)
+  //    exempts it, and kj reviews it first as kj harden does, since kj init commits the gate's
+  //    marker (HU-6246, KJC-BUG-0165): kj makes it itself (src/environment/contract-commit.js). Only what
   //    kj generated, never the person's own code, never on the base branch
   //    once there is history (KJC-BUG-0273). This is NOT the supervisor seal,
   //    which stays a human act with its own four layers (ADR 0009).
   const personal = await isPersonalMode(projectDir);
-  const contract = commitContract({ projectDir, before, baseBranch: baseBranchFrom({ config, projectDir, label: "kj bootstrap" }), personal });
+  const reviewStaged = ({ indexFile }) => reviewContractCommit({ projectDir, indexFile, say: (line) => logger.info?.(line) });
+  const contract = await commitContractReviewed({ projectDir, before, baseBranch: baseBranchFrom({ config, projectDir, label: "kj bootstrap" }), personal, reviewStaged });
   if (contract.committed) say("contract", "done", `${contract.files.length} ruta(s) del contrato`);
   else if (personal) say("contract", "already", contract.reason);
   else if (contract.reason.startsWith("nothing")) say("contract", "already", "no hay contrato que commitear");
-  // Lo más probable: la identidad del clon (KJC-BUG-0188) o la rama base.
+  // Lo más probable: la identidad del clon (KJC-BUG-0188), la rama base o la revisión que lo rechazó.
   else return stop("contract", contract.reason);
+  if (contract.review?.command) logger.info?.(`  el commit del contrato aún no tiene veredicto; revísalo luego: ${contract.review.command}`);
 
   // 5. Does the project actually run? kj verified the method; nobody verified
   //    the application (BOOT-C, KJC-TSK-0862). It REPORTS, never blocks: a
