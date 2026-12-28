@@ -22,6 +22,8 @@ let repo, extraDir, logger, exitBefore;
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const put = (p, text) => { mkdirSync(join(repo, p, ".."), { recursive: true }); writeFileSync(join(repo, p), text); };
 const read = (p) => readFileSync(join(repo, p), "utf8");
+const existsRefused = (p) => existsSync(join(repo, p));
+const linkExists = (p) => lstatSync(p, { throwIfNoEntry: false }) !== undefined;
 const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8" });
 const warns = () => logger.warn.mock.calls.flat().join("\n");
 
@@ -101,7 +103,9 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     expect(existsSync(join(repo, "tests/created.test.js"))).toBe(false);
     expect(read("tests/gone.test.js")).toBe(OLD_GONE);
     expect([read("src/app.js"), read("src/coder-new.js"), read(CONTRACT_REL)]).toEqual([CODER_MOD, CODER_NEW, contractBefore]);
-    expect([read(`${REFUSED_REL}/tests/a.test.js`), read(`${REFUSED_REL}/tests/created.test.js`)]).toEqual([NEW_A, CREATED]);
+    expect(existsRefused(`${REFUSED_REL}/tests/a.test.js.refused`)).toBe(true);
+    expect(existsRefused(`${REFUSED_REL}/tests/created.test.js.refused`)).toBe(true);
+    expect([read(`${REFUSED_REL}/tests/a.test.js.refused`), read(`${REFUSED_REL}/tests/created.test.js.refused`)]).toEqual([NEW_A, CREATED]);
     expect(warns()).toContain(REFUSED_REL);
 
     const goodDeps = makeDeps(async () => { put("tests/a.test.js", GOOD_A); return { ok: true, provider: "agy" }; }, reportRunner("fail"));
@@ -116,15 +120,18 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     const res1 = await runKjTest(d1, { retry: true, taskFile });
     expect(res1.ok).toBe(false);
     expect(res1.error).toMatch(/^the tester's tests do not run: .*tests\/a\.test\.js is not in the report$/);
-    expect(read(`${REFUSED_REL}/tests/first-bad.test.js`)).toBe(CREATED);
+    expect(existsRefused(`${REFUSED_REL}/tests/first-bad.test.js.refused`)).toBe(true);
+    expect(read(`${REFUSED_REL}/tests/first-bad.test.js.refused`)).toBe(CREATED);
 
     const d2 = makeDeps(async () => { put("tests/a.test.js", BAD_2); put("tests/second-bad.test.js", CREATED); return { ok: true, provider: "agy" }; }, reportRunner("missing"));
     const res2 = await runKjTest(d2, { retry: true, taskFile });
     expect(res2.ok).toBe(false);
     expect(res2.error).toMatch(/^the tester's tests do not run: .*tests\/a\.test\.js is not in the report$/);
     expect([read("tests/a.test.js"), existsSync(join(repo, "tests/second-bad.test.js")), read("src/app.js")]).toEqual([OLD_A, false, CODER_MOD]);
-    expect(existsSync(join(repo, REFUSED_REL, "tests/first-bad.test.js"))).toBe(false);
-    expect([read(`${REFUSED_REL}/tests/second-bad.test.js`), read(`${REFUSED_REL}/tests/a.test.js`)]).toEqual([CREATED, BAD_2]);
+    expect(existsSync(join(repo, REFUSED_REL, "tests/first-bad.test.js.refused"))).toBe(false);
+    expect(existsRefused(`${REFUSED_REL}/tests/second-bad.test.js.refused`)).toBe(true);
+    expect(existsRefused(`${REFUSED_REL}/tests/a.test.js.refused`)).toBe(true);
+    expect([read(`${REFUSED_REL}/tests/second-bad.test.js.refused`), read(`${REFUSED_REL}/tests/a.test.js.refused`)]).toEqual([CREATED, BAD_2]);
   });
 
   it("restores a clean tree and allows a second kj test after a refused first run (touched source or missing report)", async () => {
@@ -132,7 +139,9 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     expect([resSrc.ok, resSrc.error]).toEqual([false, "the tester touched non-test files, nothing recorded: src/app.js"]);
     expect(git("status", "--porcelain", "--untracked-files=all")).toBe("");
     expect([read("src/app.js"), existsSync(join(repo, CONTRACT_REL))]).toEqual([APP_HEAD, false]);
-    expect([read(`${REFUSED_REL}/tests/s.test.js`), read(`${REFUSED_REL}/src/app.js`)]).toEqual([TEST_BASE, APP_BAD]);
+    expect(existsRefused(`${REFUSED_REL}/tests/s.test.js.refused`)).toBe(true);
+    expect(existsRefused(`${REFUSED_REL}/src/app.js.refused`)).toBe(true);
+    expect([read(`${REFUSED_REL}/tests/s.test.js.refused`), read(`${REFUSED_REL}/src/app.js.refused`)]).toEqual([TEST_BASE, APP_BAD]);
     expect(warns()).toContain(REFUSED_REL);
 
     const resMiss = await runKjTest(makeDeps(async () => { put("tests/s.test.js", TEST_BASE); return { ok: true, provider: "agy" }; }, reportRunner("missing")));
@@ -153,7 +162,9 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     expect([res.ok, res.error]).toEqual([false, "MARKER_AGENT_FAIL"]);
     expect(git("status", "--porcelain", "--untracked-files=all")).toBe("");
     expect(read("src/app.js")).toBe(APP_HEAD);
-    expect([read(`${REFUSED_REL}/tests/s.test.js`), read(`${REFUSED_REL}/src/app.js`)]).toEqual([TEST_BASE, APP_BAD]);
+    expect(existsRefused(`${REFUSED_REL}/tests/s.test.js.refused`)).toBe(true);
+    expect(existsRefused(`${REFUSED_REL}/src/app.js.refused`)).toBe(true);
+    expect([read(`${REFUSED_REL}/tests/s.test.js.refused`), read(`${REFUSED_REL}/src/app.js.refused`)]).toEqual([TEST_BASE, APP_BAD]);
     expect(warns()).toContain(REFUSED_REL);
   });
 
@@ -204,7 +215,8 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     expect(readFileSync(join(outsideSrc, "app.js"), "utf8")).toBe(APP_BAD);
     expect(lstatSync(join(repo, "src")).isDirectory()).toBe(true);
     expect(read("src/app.js")).toBe(APP_HEAD);
-    expect(readlinkSync(join(repo, REFUSED_REL, "src"))).toBe(outsideSrc);
+    expect(linkExists(join(repo, REFUSED_REL, "src.refused"))).toBe(true);
+    expect(readlinkSync(join(repo, REFUSED_REL, "src.refused"))).toBe(outsideSrc);
   });
 
   it("restores an uncommitted executable file's mode and an uncommitted file replaced by a symlink on a refused retry", async () => {
@@ -221,7 +233,9 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     expect(res.ok).toBe(false);
     expect([lstatSync(join(repo, "src/coder-new.js")).mode & 0o777, read("src/coder-new.js")]).toEqual([0o755, CODER_NEW]);
     expect([lstatSync(join(repo, "src/app.js")).isFile(), read("src/app.js")]).toEqual([true, CODER_MOD]);
-    expect([lstatSync(join(repo, REFUSED_REL, "src/app.js")).isSymbolicLink(), readlinkSync(join(repo, REFUSED_REL, "src/app.js"))]).toEqual([true, linkTarget]);
+    expect(linkExists(join(repo, REFUSED_REL, "src/app.js.refused"))).toBe(true);
+    expect(linkExists(join(repo, REFUSED_REL, "src/app.js.refused"))).toBe(true);
+    expect([lstatSync(join(repo, REFUSED_REL, "src/app.js.refused")).isSymbolicLink(), readlinkSync(join(repo, REFUSED_REL, "src/app.js.refused"))]).toEqual([true, linkTarget]);
   });
 
   it("puts back written files and rethrows the same error when the tester throws", async () => {
@@ -233,7 +247,8 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     });
     await expect(runKjTest(throwingDeps)).rejects.toBe(boom);
     expect(git("status", "--porcelain", "--untracked-files=all")).toBe("");
-    expect([read("src/app.js"), read(`${REFUSED_REL}/tests/s.test.js`)]).toEqual([APP_HEAD, TEST_BASE]);
+    expect(existsRefused(`${REFUSED_REL}/tests/s.test.js.refused`)).toBe(true);
+    expect([read("src/app.js"), read(`${REFUSED_REL}/tests/s.test.js.refused`)]).toEqual([APP_HEAD, TEST_BASE]);
   });
 
   it("changedFrom reports changed paths and index moves, and putBackRefused restores the tree directly", () => {
@@ -261,7 +276,8 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     }));
     expect([res.ok, res.error]).toEqual([false, "MARKER_NESTED_FAIL"]);
     expect([read("tests/fixtures/input"), git("status", "--porcelain", "--untracked-files=all")]).toEqual([OLD_A, ""]);
-    expect(read(`${REFUSED_REL}/tests/fixtures/input/nested/deep/data`)).toBe(NEW_A);
+    expect(existsRefused(`${REFUSED_REL}/tests/fixtures/input/nested/deep/data.refused`)).toBe(true);
+    expect(read(`${REFUSED_REL}/tests/fixtures/input/nested/deep/data.refused`)).toBe(NEW_A);
   });
 
   it("leaves an uncommitted file as the tester left it when its replacement directory also holds a gitignored file", async () => {
@@ -277,7 +293,8 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
     }, reportRunner("pass")), { retry: true, taskFile });
     expect(res.ok).toBe(false);
     expect([read("src/coder-new.js/skip.ignored"), lstatSync(join(repo, "src/coder-new.js")).isDirectory()]).toEqual([CREATED, true]);
-    expect(read(`${REFUSED_REL}/src/coder-new.js/nested/deep/data`)).toBe(NEW_A);
+    expect(existsRefused(`${REFUSED_REL}/src/coder-new.js/nested/deep/data.refused`)).toBe(true);
+    expect(read(`${REFUSED_REL}/src/coder-new.js/nested/deep/data.refused`)).toBe(NEW_A);
     expect(logger.warn.mock.calls.flat().some((line) => line.includes("src/coder-new.js"))).toBe(true);
   });
 });

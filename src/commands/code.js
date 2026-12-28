@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { renameOldRefused } from "../test/refused-run.js";
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
@@ -27,7 +28,7 @@ import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
 import { unsealedNotice } from "../harden/pending-seal.js";
 import { diffFacts, factLine } from "../review/diff-facts.js";
-import { contractDrift, contractSection, createdTestFiles, followContractRenames, readContract, workingTreeFiles } from "../test/contract.js";
+import { contractDrift, contractFilesChangedSinceHead, contractSection, roundSection, createdTestFiles, followContractRenames, readContract, workingTreeFiles } from "../test/contract.js";
 import { followMergedContract } from "../test/merged-contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
@@ -50,6 +51,7 @@ export async function codeCommand({ task, config, logger, flags = {}, deps = {} 
 async function runCode({ task, config, logger, flags }) {
   // KJC-BUG-0512: a config without projectDir is the project kj runs in, as for every other command.
   const projectDir = config?.projectDir || process.cwd();
+  renameOldRefused(projectDir, logger); // HU-6264
   // HU-6251: another card's branch or the base branch refuses before the run log, an agent or the board is touched.
   const foreign = flags.card ? await cardBranch({ projectDir, cardId: flags.card.trim(), config, base: flags.base }) : null;
   if (foreign) {
@@ -118,7 +120,7 @@ async function runCode({ task, config, logger, flags }) {
     // declared coder got a weaker prompt from the session than from `kj run`.
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the coder runs
     const prompt = await buildCoderPrompt({
-      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, guard.section, mail, ...cycle]),
+      task: composeTask(effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, contract && gate?.state === "red_again" ? roundSection(card.huId, contractFilesChangedSinceHead(projectDir, contract)) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, guard.section, mail, ...cycle]),
       coderRules,
       methodology: config.development?.methodology || "tdd",
       projectDir,

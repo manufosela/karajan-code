@@ -6,6 +6,7 @@
  * work in the HU Board without the subprocess pipeline.
  */
 import { addHu, updateHuStatus } from "../plan/plan-hu-ops.js";
+import { renameOldRefused } from "../test/refused-run.js";
 import { generatePlanId } from "../plan/plan-id.js";
 import { savePlan, listPlans, loadPlan } from "../plan/plan-store.js";
 import { migrateLanePlans } from "../plan/lane-plans.js";
@@ -451,6 +452,7 @@ const emitterOf = (flags) => (obj, human) => {
 export async function huCommand({ config = null, action, args = [], flags = {}, deps = {} }) {
   const projectDir = config?.projectDir || process.cwd();
   const emit = emitterOf(flags);
+  if (action === "move") renameOldRefused(projectDir, { warn: (m) => console.error(m) }); // HU-6264: stderr, so --json keeps stdout to its document
 
   // KJC-TSK-1163/1164 (ADR 0025): the repo's board; with the shared one on, add/list/move go to GitHub.
   // The repo turns its board on once; the file travels in a PR. Before reading it: it may be what is fixed.
