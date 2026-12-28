@@ -111,7 +111,7 @@ describe("collectSonarFindings (KJC-TSK-0361)", () => {
       const r = await collectSonarFindings(baseConfig, noopLogger);
       expect(r.available).toBe(false);
       expect(r.reason).toMatch(/not applicable/);
-      expect(r.reason).toMatch(/no git remote/);
+      expect(r.reason).toMatch(/not a git repository/);
       // The whole point: don't call the Sonar API and don't warn.
       expect(getOpenIssues).not.toHaveBeenCalled();
       expect(noopLogger.warn).not.toHaveBeenCalled();

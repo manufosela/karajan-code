@@ -92,6 +92,24 @@ export async function resolveSonarProjectKey(config, options = {}) {
   return resolveSonarqubeProjectKey(config, options);
 }
 
+// HU-6231: with no cwd, git runs where the process does and is launched as always, with no options argument.
+const runGit = (cwd, args) => (cwd ? runCommand("git", args, { cwd }) : runCommand("git", args));
+
+// HU-6231: the real common git dir of the clone (its lanes share it), or null outside git. Only an absolute
+// path that exists counts: anything else git answers, or a probe that throws, is "outside git".
+async function commonGitDir(cwd) {
+  try {
+    const probe = await runGit(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    const gitDir = probe?.exitCode === 0 ? String(probe.stdout || "").trim() : "";
+    return path.isAbsolute(gitDir) ? fs.realpathSync(gitDir) : null;
+  } catch {
+    return null;
+  }
+}
+
+// HU-6231: kj-local-<12 hex of sha256 of the real common git dir>: stable across lanes, no path text, nothing stored.
+const localKeyOf = (gitDir) => `kj-local-${crypto.createHash("sha256").update(gitDir).digest("hex").slice(0, 12)}`;
+
 // HU-5656: SonarQube's key alone, whatever sonarcloud says: scanner.js, api.js, the audit and `kj sonar open` send it to its host.
 export async function resolveSonarqubeProjectKey(config, options = {}) {
   const explicit = String(
@@ -110,19 +128,16 @@ export async function resolveSonarqubeProjectKey(config, options = {}) {
     if (declared) return normalizeProjectKey(declared);
   }
 
-  const remote = await runCommand("git", ["config", "--get", "remote.origin.url"]);
-  const remoteUrl = String(remote.stdout || "").trim();
-  if (remote.exitCode !== 0 || !remoteUrl) {
-    throw new Error(
-      "Missing git remote.origin.url. Configure remote origin or set sonarqube.project_key explicitly."
-    );
-  }
-
+  const remote = await runGit(options.cwd, ["config", "--get", "remote.origin.url"]);
+  const remoteUrl = remote?.exitCode === 0 ? String(remote.stdout || "").trim() : "";
   const repoId = canonicalRepoId(remoteUrl);
   if (!repoId) {
-    throw new Error(
-      "Unable to parse git remote.origin.url. Use a valid SSH/HTTPS remote or set sonarqube.project_key explicitly."
-    );
+    // HU-6231: no origin, or one that is not SSH/HTTPS, keys the project by its clone; outside git, the errors as always.
+    const gitDir = await commonGitDir(options.cwd);
+    if (gitDir) return localKeyOf(gitDir);
+    throw new Error(remoteUrl
+      ? "Unable to parse git remote.origin.url. Use a valid SSH/HTTPS remote or set sonarqube.project_key explicitly."
+      : "Missing git remote.origin.url. Configure remote origin or set sonarqube.project_key explicitly.");
   }
 
   const repo = slug(repoId.split("/").pop());
@@ -133,37 +148,28 @@ export async function resolveSonarqubeProjectKey(config, options = {}) {
  * Non-throwing predicate: can a SonarQube project key be resolved for `config`?
  *
  * Used by callers (audit collector, run-loop SonarStage) that want to skip
- * the Sonar work cleanly instead of letting `resolveSonarqubeProjectKey` throw
- * "Missing git remote.origin.url" deep inside the scanner. The scanner's
- * thrown error is fine for an explicit `kj sonar` call (the user asked
- * for it), but for implicit pipeline gates it produces a noisy "Sonar
- * scan failed" loop in fresh /tmp/... repos.
+ * the Sonar work cleanly outside a git repository, where no key can be derived.
  *
- * Returns true when EITHER:
- *   - an explicit `project_key` is set (env var, config, or per-call option),
- *   - OR `git config --get remote.origin.url` succeeds with a non-empty value.
+ * True exactly when resolveSonarqubeProjectKey resolves: a declared or
+ * configured key, an SSH/HTTPS origin remote, or (HU-6231) any git repository,
+ * which with no usable origin gets its own local `kj-local-` key. A git that
+ * cannot run (no binary) is false too.
  *
- * Side-effect-free apart from the git probe.
+ * Side-effect-free apart from the git probes.
  *
  * @param {object} config
  * @param {object} [options]
  * @param {string} [options.projectKey]
+ * @param {string} [options.cwd]
  * @returns {Promise<boolean>}
  */
 export async function canResolveSonarqubeProjectKey(config, options = {}) {
-  const explicit = String(
-    options.projectKey || process.env.KJ_SONAR_PROJECT_KEY || config?.sonarqube?.project_key || ""
-  ).trim();
-  if (explicit) return true;
-  // try/catch (instead of `.catch(...)`) tolerates two legitimate test
-  // realities: a runCommand mock that returns undefined, and a real
-  // promise rejection from a missing git binary. Either way we treat
-  // it as "no remote available" and let the caller skip Sonar cleanly.
-  let remote;
-  try { remote = await runCommand("git", ["config", "--get", "remote.origin.url"]); }
-  catch { return false; }
-  if (!remote) return false;
-  return remote.exitCode === 0 && String(remote.stdout || "").trim().length > 0;
+  try {
+    await resolveSonarqubeProjectKey(config, options);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** HU-5656: resolveSonarProjectKey's preflight: SonarCloud's key as written, else canResolveSonarqubeProjectKey's answer. */
