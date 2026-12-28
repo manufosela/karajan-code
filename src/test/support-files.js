@@ -2,6 +2,8 @@
 // A file is a test when its runner's convention names it one or its code declares one; every other file is support, one of a kind kj does not know included.
 import fs from "node:fs";
 import { join } from "node:path";
+import { parse } from "@babel/parser";
+import { plugins as scriptPlugins, walk } from "../audit/member-reachability.js";
 
 const SCRIPT = /\.(?:[cm]?[jt]sx?)$/;
 const TEST_PARTS = [".test.", ".spec.", "_test.", "_spec."];
@@ -28,47 +30,81 @@ const inert = (...kinds) => new RegExp([...kinds, LITERALS].join("|"), "g");
 const C_LIKE = inert(SLASHED);
 // What declares a JUnit test method: JUnit 5's @Test, @ParameterizedTest, @RepeatedTest, @TestFactory and @TestTemplate, JUnit 4's @Test and @Theory, TestNG's and kotlin.test's @Test
 const JUNIT = /@(?:[\w.]+\.)?(?:(?:Parameterized|Repeated)?Test|TestFactory|TestTemplate|Theory)\b/;
-// A script's test functions are it, test, describe and suite, and the names its imports of a test module give them: an alias (import { test as check }),
-// or the module itself by a namespace, a default import or a require (import * as t from "node:test"; t.test(…)); node:test's default is its test function
-const TEST_CALLS = new Set(["it", "test", "describe", "suite"]);
+// A script's test functions are it, specify, test, describe, context and suite (Mocha's specify and context are it and describe by another name), and the names
+// its imports of a test module give them: an alias (import { test as check }), or the module itself by a namespace, a default import, a require or the await
+// of its import() (import * as t from "node:test"; t.test(…)); node:test's default is its test function
+const TEST_CALLS = new Set(["it", "specify", "test", "describe", "context", "suite"]);
 const TEST_MODULES = new Set(["node:test", "vitest", "@jest/globals", "mocha"]);
-const keepTestModule = (match) => (/^["'`]/.test(match) && TEST_MODULES.has(match.slice(1, -1)) ? match : " "); // the one literal a script keeps: the test module it imports
-const IMPORTS = [ // import … from a test module, and const … = require(it) or the await of its import(); the only literal still there names a test module
-  /\bimport\b(?<clause>(?:(?!\bimport\b)[\w$\s{},*])+?)\bfrom\s*["'`](?<module>[^"'`\n]+)/g,
-  /\b(?:const|let|var)\b\s*(?<clause>[\w$]+|\{[^}]*\})\s*=\s*(?:await\s+import|require)\(["'`](?<module>[^"'`\n]+)/g,
-];
-const WHOLE = /^([\w$]+)\s*(?:,|$)/; // import t from, import t, { … } from, const t = require(…)
-const NAMESPACE = /\*\s*as\s+([\w$]+)/; // import * as t from
-const NAMED = /\{([^}]*)\}/; // import { test as check } from, const { test: check } = require(…)
-const ENTRY = /^([\w$]+)(?:\s*(?:\bas\s+|:\s*)([\w$]+))?/;
-// A name, its members and a call: never a member itself (regex.test(s)) nor a definition (function test(x)); the lookahead runs that lookbehind only where a name starts, so a run of spaces is read once
-const CALL = /(?<![\w.$])(?=[\w$])(?<!\bfunction\s+)([\w$]+)((?:\.[\w$]+)*)\s*\(/g;
+// A script is read by its parser, as a module or a script, whichever it is, past the errors the parser recovers from: with the plugins its extension needs, else with Flow's
+const PARSE = { sourceType: "unambiguous", errorRecovery: true, allowReturnOutsideFunction: true };
+const FLOW = ["jsx", "flow"];
+const WHOLE_MODULE = { ImportDefaultSpecifier: "default", ImportNamespaceSpecifier: "*" };
+const nameOf = (node) => (node?.type === "StringLiteral" ? node.value : node?.name); // import { "test" as check }, const { "it": check } = require(…)
 
-/** Adds the names an import of a test module gives its test functions to `calls`, and those it gives the module, whose it, test, describe and suite are its test functions, to `spaces`. */
-function bindImport({ clause, module }, { calls, spaces }) {
-  const whole = WHOLE.exec(clause.trim())?.[1];
-  if (whole) spaces.add(whole);
-  if (whole && module === "node:test") calls.add(whole);
-  const space = NAMESPACE.exec(clause)?.[1];
-  if (space) spaces.add(space);
-  for (const entry of NAMED.exec(clause)?.[1].split(",") ?? []) {
-    const [, name, alias = name] = ENTRY.exec(entry.trim()) ?? [];
-    if (TEST_CALLS.has(name)) calls.add(alias);
+/** The module a declarator's value requires or awaits the import of (const t = require("node:test"), await import("vitest")), or undefined. */
+function loadedModule(init) {
+  const call = init?.type === "AwaitExpression" ? init.argument : init;
+  const loads = call?.type === "CallExpression" && (call.callee.type === "Import" || nameOf(call.callee) === "require");
+  return loads && call.arguments[0]?.type === "StringLiteral" ? call.arguments[0].value : undefined;
+}
+
+/** What an import or a require binds of the module it loads, [module, [imported, local]…]: a name by its own, the module itself as "default" or, by a namespace, "*"; null for any other node. */
+function bindingsOf(node) {
+  if (node.type === "ImportDeclaration") return [node.source.value, node.specifiers.map((s) => [WHOLE_MODULE[s.type] ?? nameOf(s.imported), s.local.name])];
+  const module = node.type === "VariableDeclarator" ? loadedModule(node.init) : undefined;
+  if (module === undefined) return null;
+  if (node.id.type === "Identifier") return [module, [["default", node.id.name]]];
+  return [module, (node.id.properties ?? []).filter((p) => !p.computed && p.value?.type === "Identifier").map((p) => [nameOf(p.key), p.value.name])];
+}
+
+/** Adds the names an import or a require of a test module gives its test functions to `calls`, and those it gives the module, whose it, test, describe… are its test functions, to `spaces`. */
+function bindTestModule(node, { calls, spaces }) {
+  const [module, bindings] = bindingsOf(node) ?? [];
+  if (!TEST_MODULES.has(module)) return;
+  for (const [imported, local] of bindings) {
+    if (TEST_CALLS.has(imported) || (imported === "default" && module === "node:test")) calls.add(local);
+    if (imported === "default" || imported === "*") spaces.add(local);
   }
 }
 
-/** Whether a script calls one of its test functions (.only, .skip, .each… too), by any name it has; never through .extend, which makes a test function and declares no test. */
-function declaresScriptTest(code) {
-  const bound = { calls: new Set(TEST_CALLS), spaces: new Set() };
-  IMPORTS.flatMap((imports) => [...code.matchAll(imports)]).forEach(({ groups }) => bindImport(groups, bound));
-  return code.matchAll(CALL).some(([, head, chain]) => {
-    const members = chain.split(".").slice(1);
-    return !members.includes("extend") && (bound.calls.has(head) || (bound.spaces.has(head) && TEST_CALLS.has(members[0])));
-  });
+/** The names a callee is made of, from the one it starts with (test.only.each: test, only, each); null when it starts with no name (/x/.test, f()(), this.test). */
+function calleeChain(node) {
+  if (node.type === "Identifier") return [node.name];
+  if (node.type !== "MemberExpression" || node.computed) return null;
+  const chain = calleeChain(node.object);
+  return chain && [...chain, node.property.name];
 }
-// Per language, what its code empties (into a space, or what a script keeps) and what then declares a test; a language not here is a test by its name alone (Go: its toolchain only runs *_test.go)
+
+/** Whether a script's tree calls one of its test functions (.only, .skip, .each… too, test.each`…` as well), by any name it has; never through .extend, which makes a test function and declares no test. */
+function callsTest(program) {
+  const bound = { calls: new Set(TEST_CALLS), spaces: new Set() };
+  const chains = [];
+  walk(program, (node) => {
+    bindTestModule(node, bound);
+    if (node.type === "CallExpression" || node.type === "TaggedTemplateExpression") chains.push(calleeChain(node.callee ?? node.tag));
+  });
+  return chains.some((chain) => chain !== null && !chain.includes("extend")
+    && (bound.calls.has(chain[0]) || (bound.spaces.has(chain[0]) && TEST_CALLS.has(chain[1]))));
+}
+
+/** A script's syntax tree, or null when no parser option reads it; a comment left open runs to the end of the file, so the tree is then that of the code before it. */
+function treeOf(code, path) {
+  for (const plugins of [scriptPlugins(path), FLOW]) {
+    try { return parse(code, { ...PARSE, plugins }); } catch (error) {
+      if (error.reasonCode === "UnterminatedComment") return treeOf(code.slice(0, error.pos), path);
+    }
+  }
+  return null;
+}
+
+/** Whether a script declares a test; one no parser option reads does, as it is not certain that it declares none: a helper given to the runner is seen in its report, a test left out is not. */
+function declaresScriptTest(code, path) {
+  const tree = treeOf(code, path);
+  return tree === null || callsTest(tree.program);
+}
+// Per language, what its code empties and what then declares a test; a language not here is a test by its name alone (Go: its toolchain only runs *_test.go)
 const DECLARES = {
-  js: [C_LIKE, { test: declaresScriptTest }, keepTestModule], // a script's test is no single pattern: its test functions are the names its imports give them
+  js: [null, { test: declaresScriptTest }], // a script empties nothing: its parser reads comments, literals and regular expressions as what they are
   // pytest's default python_functions and python_classes; a def right under an @pytest.fixture line is a fixture, never a test
   py: [inert("#.*", String.raw`(?<![^\n])[ \t]*@(?:\w+\.)?fixture\b[^\n]*\n[ \t]*(?:async[ \t]+)?def\b`), /^[ \t]*(?:async[ \t]+)?def[ \t]+test|^[ \t]*class[ \t]+Test/m],
   java: [C_LIKE, JUNIT],
@@ -81,11 +117,13 @@ const DECLARES = {
   rb: [inert("#.*"), /\bRSpec\.describe\b|^describe\b.*(?:\bdo\b|\{)/m], // an example group, RSpec.describe or a top-level describe with a block: an it or a nested describe may sit in shared_examples
 };
 
-/** Whether a file's code declares a test of its language; an unreadable file, or one of a language not listed, declares none. */
+/** Whether a file's code declares a test of its language; a file that cannot be opened, or one of a language not listed, declares none. */
 function declaresTest(projectDir, path, ext) {
-  const [inertCode, declares, kept = " "] = DECLARES[ext] ?? [];
+  const [inertCode, declares] = DECLARES[ext] ?? [];
   if (!declares) return false;
-  try { return declares.test(fs.readFileSync(join(projectDir, path), "utf8").replaceAll(ESCAPED, " ").replaceAll(inertCode, kept)); } catch { return false; }
+  let code;
+  try { code = fs.readFileSync(join(projectDir, path), "utf8"); } catch { return false; }
+  return declares.test(inertCode ? code.replaceAll(ESCAPED, " ").replaceAll(inertCode, " ") : code, path);
 }
 
 /** Whether a file is named as a test: a script by its test part, a pytest file by python_files, else a file of a language whose runner takes a test by its file name. */

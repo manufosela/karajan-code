@@ -44,6 +44,13 @@ describe("isRunnableTest", () => {
     ["test/module.cjs", "const t = require('node:test');\nt.test('total', () => {});"],
     ["test/awaited.mjs", "const { test: check } = await import('node:test');\ncheck('total', () => {});"],
     ["test/group.ts", "import { describe as group } from 'vitest';\ngroup('cart', () => {});"],
+    ["test/regex.mjs", "const slashOrStar = /[/*]/;\nit('total', () => {});"],
+    ["test/quote-regex.js", "const quote = /[\"'`]/;\nit('total', () => {});"],
+    ["test/specify.js", "specify('total', function () {});"],
+    ["test/context.js", "context('cart', function () { specify('total', function () {}); });"],
+    ["test/imported-specify.mjs", "import { specify as check } from 'mocha';\ncheck('total', () => {});"],
+    ["test/typed.ts", "const identity = <T>(value: T): T => value;\nit('total', () => { identity<number>(1); });"],
+    ["test/view.jsx", "const view = <div>cart</div>;\nit('total', () => {});"],
     ["Shop.Tests/CartTrait.cs", "class CartTrait { [Trait(\"Category\", \"Unit\"), Fact] void Total() {} }"],
     ["Shop.Tests/CartQualified.cs", "class CartQualified { [Xunit.Fact] void Total() {} }"],
     ["Shop.Tests/CartSuffix.cs", "class CartSuffix { [NUnit.Framework.TestAttribute] void Total() {} }"],
@@ -71,6 +78,8 @@ describe("isRunnableTest", () => {
     ["tests/other-module.js", "import * as t from './cart.js';\nt.test('total');"],
     ["tests/commented-import.js", "// import { test as check } from 'node:test'\nimport { check } from './check.js';\ncheck('total');"],
     ["tests/extended.js", "import { test as base } from 'vitest';\nexport const cartTest = base.extend({});"],
+    ["tests/context-helper.js", "export const context = { value: 1 };"],
+    ["tests/method.js", "export const cart = { it(value) { return value; }, test() { return 1; } };"],
     ["Shop.Tests/CartSetup.cs", "[TestFixtureSource] class CartSetup { [SetUp] void Up() {} }"],
   ])("keeps %s as support despite its contents", (path, body) => {
     put(path, body);
