@@ -68,7 +68,7 @@ describe("kj test red check of a workspace package test that imports a module th
     put("packages/a/package.json", JSON.stringify({ name: "a", type: "module" }));
     put("packages/a/vitest.config.js", "export default { test: {} };\n");
     put("packages/b/package.json", JSON.stringify({ name: "b", type: "module" }));
-    git("add", "-A"); git("commit", "-qm", "init");
+    git("add", "-A"); git("commit", "-qm", "init"); git("checkout", "-qb", "work");
   });
   afterEach(() => { process.exitCode = exitBefore; rmSync(repo, { recursive: true, force: true }); });
 

@@ -67,7 +67,7 @@ beforeEach(() => {
   logger = createNoopLoggerWithContext();
   vi.spyOn(console, "log").mockImplementation(() => {});
   buildCoderPrompt.mockImplementation(async ({ task }) => task);
-  git("init", "-q"); put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } })); put(SRC_A, HEAD_A); put(".gitignore", ".karajan/\n"); git("add", "-A"); git("commit", "-qm", "init");
+  git("init", "-q"); put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } })); put(SRC_A, HEAD_A); put(".gitignore", ".karajan/\n"); git("add", "-A"); git("commit", "-qm", "init"); git("checkout", "-qb", "work");
   put(TEST_A, OLD_TEST); put(TEST_B, KEPT_TEST); put(SRC_A, CODER_A); git("add", TEST_A, TEST_B, SRC_A);
   put(`.karajan/harness/test-contract/${CARD_ID}.json`, JSON.stringify({ card: CARD_ID, tester: { provider: "agy", model: "gemini-3-pro", source: "solomon" }, ranBy: "agy", files: [{ path: TEST_A, sha256: sha(OLD_TEST) }, { path: TEST_B, sha256: sha(KEPT_TEST) }], red: "verified", at: "2026-01-01T00:00:00.000Z" }));
 });

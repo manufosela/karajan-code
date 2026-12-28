@@ -46,7 +46,7 @@ beforeEach(() => {
   put(".gitignore", ".karajan/\n");
   for (const path of [KEEP, MOVE]) put(path, BODY[path]); // both tester files committed: the commit the tester starts from has the dropped one
   git("add", "-A");
-  git("commit", "-qm", "init");
+  git("commit", "-qm", "init"); git("checkout", "-qb", "work");
   put("src/a.js", "export const a = 2;\n"); // the coder's change: the card's code is written, so a retry is legal
 });
 
