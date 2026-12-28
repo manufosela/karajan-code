@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { isAbsolute, join, normalize, relative } from "node:path";
+import { isConventionalTest, isTestName, prefixesOf, testDirsAbove } from "./test-paths.js";
 
 export const contractFile = (projectDir, cardId) => join(projectDir, ".karajan", "harness", "test-contract", `${cardId}.json`);
 /** A contract path kj can trust: a non-empty relative path that stays inside the project. */
@@ -20,16 +21,6 @@ export const bytesAt = (projectDir, rev, path) => {
     return null;
   }
 };
-
-const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
-const TEST_DIRS = new Set(["test", "tests", "Tests", "spec"]);
-// Directories that only ever hold tests, wherever they are: Jest's __tests__, Android's androidTest*, a .NET *.Tests project.
-const isTestOnlyDir = (dir) => dir === "__tests__" || dir.startsWith("androidTest") || /\.Tests?$/.test(dir);
-const JVM_TEST_SOURCES = /(?:^|\/)src\/test\/(?:java|kotlin|scala|groovy|resources)\//;
-const dirsOf = (path) => path.split("/").slice(0, -1);
-// Every directory above a path, as a prefix: src/tests/fixtures/x.json gives src, src/tests and src/tests/fixtures.
-const prefixesOf = (path) => dirsOf(path).map((_, i, dirs) => dirs.slice(0, i + 1).join("/"));
-const testDirsAbove = (path) => prefixesOf(path).filter((prefix) => TEST_DIRS.has(prefix.split("/").at(-1)));
 
 /** HU-5935: every path git lists, tracked or new and not ignored, on disk or not (a dangling symlink is one). */
 export function gitListedFiles(projectDir) {
@@ -49,8 +40,7 @@ const evidenceTestDirs = (files, contract) => {
   return new Set([...named, ...recorded].flatMap(testDirsAbove));
 };
 
-const isCreatedTest = (path, evidence) => isTestName(path.split("/").at(-1)) || dirsOf(path).some(isTestOnlyDir)
-  || JVM_TEST_SOURCES.test(path) || TEST_DIRS.has(dirsOf(path)[0]) || prefixesOf(path).some((prefix) => evidence.has(prefix));
+const isCreatedTest = (path, evidence) => isConventionalTest(path) || prefixesOf(path).some((prefix) => evidence.has(prefix));
 
 /** HU-5953: which of the tree's files are test files, by the same rule as the created ones. */
 export function testFiles(files, contract) {

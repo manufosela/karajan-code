@@ -283,6 +283,10 @@ function refuseFindingAtGate(findingId, loop) {
 function disputedFindings(verdict, findingId) {
   const all = verdict.issues || [];
   const disputed = findingId ? all.filter((issue) => issue.id === findingId) : all;
+  if (disputed.length > 1 && findingId) {
+    const where = disputed.map((i) => `- ${i.file ?? "no file"}${i.line ? `:${i.line}` : ""}`).join("\n");
+    throw new Error(`"${findingId}" names more than one finding of the rejected verdict (an older kj numbered them); no finding can be disputed by it:\n${where}`);
+  }
   if (findingId && disputed.length === 0) {
     throw new Error(`no finding "${findingId}" in the rejected verdict; its findings are: ${all.map((i) => i.id).join(", ") || "none"}`);
   }
