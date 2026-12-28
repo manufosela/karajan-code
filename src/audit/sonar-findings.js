@@ -44,14 +44,12 @@ export async function collectSonarFindings(config, logger = null) {
     return { available: false, reason: `sonar host ${host} not reachable` };
   }
 
-  // No git remote and no explicit project_key → silent skip. This is the
-  // typical `kj run` in a fresh /tmp/... folder. Reporting it as a
-  // warning treats it like an error (which it isn't — sonar simply
-  // doesn't apply to a remoteless repo).
+  // Outside a git repository and with no explicit project_key → silent skip
+  // (a git repo with no usable remote gets its own kj-local- key, HU-6231).
   if (!(await canResolveSonarqubeProjectKey(config))) {
     return {
       available: false,
-      reason: "not applicable: no git remote and no sonarqube.project_key configured",
+      reason: "not applicable: not a git repository and no sonarqube.project_key configured",
     };
   }
 
