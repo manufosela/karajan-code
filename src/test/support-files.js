@@ -20,13 +20,25 @@ const CLASS_BASED = new Set(["php", "java", "kt", "kts", "scala", "cs", "fs", "s
 const TEST_CLASS = /.(?:Tests?|TestCase|Specs?)$/; // a class under test before the suffix: TestHelper is a helper, and TestCase alone a base class (Laravel's tests/TestCase.php)
 // What declares nothing, emptied before the search: first each escaped character that is no letter, digit or _, so an escaped quote never closes a literal
 // (a backslash before a name escapes nothing a literal ends with: PHP's namespace separator, \PHPUnit\Framework\Attributes\Test, stays);
-// then comments (an unclosed one runs to the end) and literals ('…' and "…" end with their line; """…""", '''…''' and `…` with their close)
+// then comments and literals ('…' and "…" end with their line; """…""", '''…''' and `…` with their close)
 const ESCAPED = /\\\W/g;
 const LITERALS = String.raw`"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|(["']).*?\1|` + "`[^`]*`";
-const SLASHED = String.raw`\/\/.*|\/\*[\s\S]*?(?:\*\/|$)`;
+const BLOCK = String.raw`\/\*[\s\S]*?(?:\*\/|$)`; // one that never closes runs to the end of the file: read once, never again from each /* after it
+const SLASHED = [String.raw`\/\/.*`, BLOCK];
 // Built only from the fixed fragments of this module, at load: no file's text nor any input is live regex
 // eslint-disable-next-line security/detect-non-literal-regexp
-const inert = (...kinds) => new RegExp([...kinds, LITERALS].join("|"), "g");
+const inertOf = (kinds) => new RegExp([...kinds, LITERALS].join("|"), "g");
+
+/** What empties a language's kinds of code and its literals, a block comment that closes into what `keep` makes of it. One that never closes empties its opener alone,
+ * as a text read is not certain it is one (Swift's /[/*]/ is a regular expression): what follows it still counts, read without block comments, as none closes after it. */
+function inert(kinds, keep = () => " ") {
+  const [all, open] = [inertOf(kinds), inertOf(kinds.filter((kind) => kind !== BLOCK))];
+  const empty = (match) => {
+    if (!match.startsWith("/*")) return " ";
+    return match.length > 3 && match.endsWith("*/") ? keep(match) : ` ${match.slice(2).replaceAll(open, " ")}`; // /*/ closes nothing
+  };
+  return (code) => code.replaceAll(all, empty);
+}
 const C_LIKE = inert(SLASHED);
 // What declares a JUnit test method: JUnit 5's @Test, @ParameterizedTest, @RepeatedTest, @TestFactory and @TestTemplate, JUnit 4's @Test and @Theory, TestNG's and kotlin.test's @Test
 const JUNIT = /@(?:[\w.]+\.)?(?:(?:Parameterized|Repeated)?Test|TestFactory|TestTemplate|Theory)\b/;
@@ -102,28 +114,32 @@ function declaresScriptTest(code, path) {
   const tree = treeOf(code, path);
   return tree === null || callsTest(tree.program);
 }
+// A docblock's @test, PHPUnit's annotation where it starts one of the docblock's lines, reads as the #[Test] attribute that replaced it; a @test inside a sentence is text
+const DOC_TEST = /^\/\*\*(?:[\s\S]*\n)?[ \t]*(?:\*[ \t]*)?@test\b/;
+const asAttribute = (comment) => (DOC_TEST.test(comment) ? " #[Test] " : " ");
 // Per language, what its code empties and what then declares a test; a language not here is a test by its name alone (Go: its toolchain only runs *_test.go)
 const DECLARES = {
   js: [null, { test: declaresScriptTest }], // a script empties nothing: its parser reads comments, literals and regular expressions as what they are
   // pytest's default python_functions and python_classes; a def right under an @pytest.fixture line is a fixture, never a test
-  py: [inert("#.*", String.raw`(?<![^\n])[ \t]*@(?:\w+\.)?fixture\b[^\n]*\n[ \t]*(?:async[ \t]+)?def\b`), /^[ \t]*(?:async[ \t]+)?def[ \t]+test|^[ \t]*class[ \t]+Test/m],
+  py: [inert(["#.*", String.raw`(?<![^\n])[ \t]*@(?:\w+\.)?fixture\b[^\n]*\n[ \t]*(?:async[ \t]+)?def\b`]), /^[ \t]*(?:async[ \t]+)?def[ \t]+test|^[ \t]*class[ \t]+Test/m],
   java: [C_LIKE, JUNIT],
   kt: [C_LIKE, JUNIT],
   // xUnit, NUnit, MSTest: anywhere in its attribute list, qualified or with its Attribute suffix ([Trait(…), Fact], [Xunit.Fact], [NUnit.Framework.TestAttribute])
   cs: [C_LIKE, /\[(?:[^\][]*?,)?\s*(?:[\w:.]+\.)?(?:Fact|Theory|Test|TestCase|TestCaseSource|TestMethod|DataTestMethod)(?:Attribute)?\s*[\](,]/],
   swift: [C_LIKE, /@Test\b|\bfunc\s+test\w*\s*\(\s*\)\s*(?:async\s+)?(?:throws\s*)?\{/], // Swift Testing; an XCTest test method takes and returns nothing
-  // a # opens a comment unless it opens an attribute; PHPUnit's #[Test] anywhere in its attribute list, bare or qualified (#[\PHPUnit\Framework\Attributes\Test], #[DataProvider('cases'), Test])
-  php: [inert(SLASHED, String.raw`#(?!\[).*`), /\bfunction\s+test|#\[(?:[^\][]*?,)?\s*\\?(?:\w+\\)*Test\s*[\](,]/],
-  rb: [inert("#.*"), /\bRSpec\.describe\b|^describe\b.*(?:\bdo\b|\{)/m], // an example group, RSpec.describe or a top-level describe with a block: an it or a nested describe may sit in shared_examples
+  // a # opens a comment unless it opens an attribute; PHPUnit's #[Test] anywhere in its attribute list, bare or qualified (#[\PHPUnit\Framework\Attributes\Test], #[DataProvider('cases'), Test]), a docblock's @test as well
+  php: [inert([...SLASHED, String.raw`#(?!\[).*`], asAttribute), /\bfunction\s+test|#\[(?:[^\][]*?,)?\s*\\?(?:\w+\\)*Test\s*[\](,]/],
+  // an example group, RSpec's describe, context or example_group, or a top-level describe or context with a block: an it or a nested describe may sit in shared_examples
+  rb: [inert(["#.*"]), /\bRSpec\.(?:describe|context|example_group)\b|^(?:describe|context)\b.*(?:\bdo\b|\{)/m],
 };
 
 /** Whether a file's code declares a test of its language; a file that cannot be opened, or one of a language not listed, declares none. */
 function declaresTest(projectDir, path, ext) {
-  const [inertCode, declares] = DECLARES[ext] ?? [];
+  const [empty, declares] = DECLARES[ext] ?? [];
   if (!declares) return false;
   let code;
   try { code = fs.readFileSync(join(projectDir, path), "utf8"); } catch { return false; }
-  return declares.test(inertCode ? code.replaceAll(ESCAPED, " ").replaceAll(inertCode, " ") : code, path);
+  return declares.test(empty ? empty(code.replaceAll(ESCAPED, " ")) : code, path);
 }
 
 /** Whether a file is named as a test: a script by its test part, a pytest file by python_files, else a file of a language whose runner takes a test by its file name. */
