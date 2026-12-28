@@ -355,6 +355,13 @@ export function registerMeta(program, { pkgVersion }) {
         await worktreeCommand({ config, action: "done", args: [slug], flags });
       });
     });
+  wt.command("hooks")
+    .description("Give the lane you are in the git hooks of the main checkout when they are not committed (git ignores the copies)")
+    .action(async (flags) => {
+      await withConfig(pkgVersion, "worktree", flags, async ({ config }) => {
+        await worktreeCommand({ config, action: "hooks", flags });
+      });
+    });
   wt.command("prune")
     .option("--dry-run", "List what would be retired and why, touching nothing")
     .description("Retire kj lanes that are provably abandoned (clean, no own commits, no live process); the rest are listed with their reason")

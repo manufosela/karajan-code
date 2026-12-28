@@ -22,6 +22,9 @@ import { stopBootstrap } from "../rag/bootstrap-index.js";
 import { catchUpLine } from "../rag/lane-catchup.js";
 import { recordGateDecision } from "../policy/decisions.js";
 import { mainCheckout } from "../utils/main-checkout.js";
+import { isLane } from "../utils/is-lane.js";
+import { resolveSentinelRoot } from "../harden/sentinel-hooks.js";
+import { giveLaneHooks, laneWithoutHooks } from "../hu/lane-hooks.js";
 import { cardsOfLane, parseLanes, prsByBranch } from "../hu/lanes.js";
 import { listBoardCards, planCards } from "../hu/board-lookup.js";
 
@@ -126,8 +129,19 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     say(await catchUpLine({ laneDir: wtPath, seed, git, start: deps.startDeltaIndex }));
     say(`✓ lane ready: ${branch} (from ${from})`);
     say(`  cd ${wtPath}`);
-    say("  The gates travel with the repo — kj review --staged works there. When merged: kj worktree done " + slug);
+    // HU-6214: only a lane that runs the hooks carries the gates; one without them was warned in setup, with its fix.
+    if (!laneWithoutHooks(wtPath)) say("  The gates travel with the repo — kj review --staged works there. When merged: kj worktree done " + slug);
     return { path: wtPath, branch, from, bootstrap: boot, setup };
+  }
+
+  // HU-6214: the main checkout's untracked hooks, given to the lane the command runs in.
+  if (action === "hooks") {
+    const top = resolveSentinelRoot(projectDir);
+    if (!isLane(top)) throw new Error("kj worktree hooks runs inside a lane: cd into one (kj worktree list)");
+    const res = giveLaneHooks({ mainDir: mainCheckout(top), lanePath: top });
+    if (res.missing) throw new Error("the main checkout has no hooks in .karajan/hooks to give: run kj harden there first");
+    console.log(`✓ ${res.given.length} hook(s) given to the lane ${path.basename(top)} (git ignores them)`);
+    return res;
   }
 
   // KJC-TSK-1541 (issue 3853): what a lane waits for, as kj stage shows it.
@@ -249,5 +263,5 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     return { removed: abandoned, kept, branchesRemoved: branches, branchesKept, mergedBranchesRemoved: merged };
   }
 
-  throw new Error(`unknown action "${action}" — use: start | list | done | prune`);
+  throw new Error(`unknown action "${action}" — use: start | list | done | prune | hooks`);
 }

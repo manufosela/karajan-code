@@ -177,6 +177,44 @@ describe("kj test green from start (HU-6235)", () => {
   };
   const stronger = "import { expect, it } from 'vitest'; it('MARKER_STRONGER', () => expect(3).toBe(3));\n";
 
+  it("keeps a green retry that only adds support alongside both recorded tests", async () => {
+    const flags = await prepareGreenRetry();
+    const support = "tests/fixtures/data.json", body = '{"value":"MARKER_DATA"}\n';
+    const runner = vi.fn(vitestRunner());
+    const { result, contract } = await runTester({ writes: { [support]: body }, runner, flags });
+    const args = runner.mock.calls.flatMap(([call]) => call.args);
+    expect(args.filter((arg) => [TEST_A, TEST_B, support].includes(arg)).toSorted()).toEqual([TEST_A, TEST_B]);
+    expect(result).toMatchObject({ ok: true, red: "green", greenFromStart: true });
+    expect(contract).toMatchObject({ red: "green", greenFromStart: true });
+    expect(contract.files).toEqual(expect.arrayContaining([{ path: TEST_A, sha256: sha(PASS_A) }, { path: TEST_B, sha256: sha(PASS_B) }, { path: support, sha256: sha(body) }]));
+  });
+
+  it("records a failing served test as red when a retry only adds support", async () => {
+    const flags = await prepareGreenRetry();
+    const support = "tests/fixtures/data.json", body = '{"value":"MARKER_DATA"}\n';
+    const runner = vi.fn(vitestRunner({ [TEST_B]: [{ status: "failed", failureMessages: ["AssertionError: MARKER_FAILURE"] }] }));
+    const { result, contract } = await runTester({ writes: { [support]: body }, runner, flags });
+    const args = runner.mock.calls.flatMap(([call]) => call.args);
+    expect(args.filter((arg) => [TEST_A, TEST_B, support].includes(arg)).toSorted()).toEqual([TEST_A, TEST_B]);
+    expect(result).toMatchObject({ ok: true, red: "verified" });
+    expect(result).not.toHaveProperty("greenFromStart");
+    expect(contract.red).toBe("verified");
+    expect(contract).not.toHaveProperty("greenFromStart");
+    expect(contract.files).toEqual(expect.arrayContaining([{ path: TEST_A, sha256: sha(PASS_A) }, { path: TEST_B, sha256: sha(PASS_B) }, { path: support, sha256: sha(body) }]));
+  });
+
+  it("runs only the stronger test when a green retry also adds support", async () => {
+    const flags = await prepareGreenRetry();
+    const support = "tests/fixtures/data.json", body = '{"value":"MARKER_DATA"}\n';
+    const runner = vi.fn(vitestRunner());
+    const { result, contract } = await runTester({ writes: { [TEST_B]: stronger, [support]: body }, runner, flags });
+    const args = runner.mock.calls.flatMap(([call]) => call.args);
+    expect(args.filter((arg) => [TEST_A, TEST_B, support].includes(arg))).toEqual([TEST_B]);
+    expect(result).toMatchObject({ ok: true, red: "green", greenFromStart: true });
+    expect(contract).toMatchObject({ red: "green", greenFromStart: true });
+    expect(contract.files).toEqual(expect.arrayContaining([{ path: TEST_A, sha256: sha(PASS_A) }, { path: TEST_B, sha256: sha(stronger) }, { path: support, sha256: sha(body) }]));
+  });
+
   it("records a strictly green retry on a tests-only branch and leaves the card ready for review", async () => {
     const flags = await prepareGreenRetry();
     const { result, contract } = await runTester({ writes: { [TEST_B]: stronger }, flags });

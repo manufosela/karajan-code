@@ -18,6 +18,7 @@ import { spawnSync } from "node:child_process";
 import { installSentinelHooks } from "../harden/sentinel-hooks.js";
 import { installHarnessHooks } from "../harden/harness-hooks.js";
 import { mainCheckout } from "../utils/main-checkout.js";
+import { giveLaneHooks, isLaneHooksCopy, noHooksLine } from "./lane-hooks.js";
 
 const IDENTITY = path.join(".karajan", "identity.local.yml");
 const LOCAL_CONFIG = path.join(".karajan", "kj.config.yml");
@@ -35,8 +36,8 @@ function inheritedCopy(lanePath, rel) {
   return fs.existsSync(source) && fs.readFileSync(path.join(lanePath, rel)).equals(fs.readFileSync(source));
 }
 
-/** A file setupLane left in the lane; the local config and rules only as inherited copies, which git ignores. */
-export const isLaneSetupFile = (lanePath, rel, ignored) => isLaneSetupPath(rel) || (ignored && INHERITED.includes(rel) && Boolean(lanePath) && inheritedCopy(lanePath, rel));
+/** A file setupLane left in the lane; the local config, rules and hooks (HU-6214) only as copies git ignores. */
+export const isLaneSetupFile = (lanePath, rel, ignored) => isLaneSetupPath(rel) || (ignored && Boolean(lanePath) && ((INHERITED.includes(rel) && inheritedCopy(lanePath, rel)) || isLaneHooksCopy(lanePath, rel)));
 
 /** A folder git lists whole (an ignored `.claude/`) is setup only when every file in it is. */
 function onlySetup(lanePath, dir, ignored) {
@@ -98,6 +99,14 @@ function linkLocalFile(mainDir, lanePath, rel) {
   return true;
 }
 
+/** HU-6214: the main checkout's untracked hooks; a lane kj cannot give them to is said, with its fix. */
+function laneHooks(mainDir, lanePath, logger) {
+  let hooks;
+  try { hooks = giveLaneHooks({ mainDir, lanePath }); } catch (err) { hooks = { given: [], missing: true, error: err.message }; }
+  if (hooks.given.length > 0) logger.info?.(`  hooks: ${hooks.given.length} copied from the main checkout (git ignores them)`);
+  if (hooks.missing) logger.warn?.(`! ${noHooksLine(lanePath)}${hooks.error ? ` (${hooks.error})` : ""}`);
+}
+
 /** @returns {Promise<{ identity: boolean, config: boolean, rules: boolean, wired: boolean }>} */
 export async function setupLane({ mainDir, lanePath, logger = console, install = INSTALLERS }) {
   const source = path.join(mainDir, IDENTITY);
@@ -128,5 +137,6 @@ export async function setupLane({ mainDir, lanePath, logger = console, install =
     }
   });
   logger.info?.("  Sentinel: hooks wired in the lane");
+  laneHooks(mainDir, lanePath, logger);
   return { identity, config, rules, wired: true };
 }
