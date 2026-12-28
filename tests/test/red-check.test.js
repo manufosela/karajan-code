@@ -78,6 +78,7 @@ describe("classify pytest (HU-5340)", () => {
   const judged = (report, exitCode = 1) => classify({ runner: "pytest", exitCode, report, files: ["tests/test_a.py"], root: "/p" });
   it.each([
     ["an assertion", xml(failure("AssertionError"), tc()), { verdict: "red", reason: "1 test(s) failed" }],
+    ["an assertion beside a TypeError", xml(failure("AssertionError"), failure("TypeError")), { verdict: "red", reason: "1 test(s) failed" }],
     ["pytest.fail", xml(failure("Failed")), { verdict: "red" }],
     ["a NameError", xml(failure("NameError")), { verdict: "unverified" }],
     ["a setup error", xml(failure("AssertionError"), tc('<error message="failed on setup with x">E</error>')), { verdict: "error" }],
