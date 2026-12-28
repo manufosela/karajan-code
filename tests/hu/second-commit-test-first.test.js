@@ -125,7 +125,9 @@ describe("HU-6262: test-first for the next commit", () => {
   });
 
   it("runs the retry and hands its failing test and task file to the coder before review", async () => {
-    commitFirst();
+    const unchanged = "tests/existing.test.js";
+    put(unchanged, GREEN); git("add", unchanged); commitFirst();
+    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", files: [{ path: unchanged, sha256: hash(GREEN) }] }));
     const taskFile = path.join(plans, "task.md"); fs.writeFileSync(taskFile, "MARKER_TASK_CONTENT\n");
     const deps = testerDeps();
     const tested = await testAuthorCommand({ config: cfg(), logger, flags: { card: CARD, retry: true, taskFile }, deps });
@@ -138,9 +140,25 @@ describe("HU-6262: test-first for the next commit", () => {
     expect(afterTest.result.command).toBe(`kj code --card ${CARD}`);
     expect(coded.ok).toBe(true);
     expect(prompts.join("\n")).toContain(TEST);
+    expect(prompts.join("\n")).toContain(unchanged);
+    const round = prompts.join("\n").split("## This round's tests")[1]?.split("\n## ")[0] ?? "";
+    expect(round).toContain(TEST);
+    expect(round).not.toContain(unchanged);
+    expect(round).toContain("already has a commit");
+    expect(round).toContain("criteria");
     expect(prompts.join("\n")).toContain("MARKER_TASK_CONTENT");
     expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("code_written");
     expect((await next()).result.command).toBe("kj review --staged");
+  });
+
+  it("does not give a first-round coder the committed-round instruction", async () => {
+    contract();
+    const prompts = [];
+    createAgent.mockReturnValue({ runTask: vi.fn(async ({ prompt }) => { prompts.push(prompt); put(SRC, "export const MARKER_APP = 2;\n"); return { ok: true, output: "done", exitCode: 0, provider: "claude" }; }) });
+    const coded = await codeCommand({ task: "MARKER_TASK_CONTENT", config: cfg(), logger, flags: { card: CARD } });
+    expect(coded.ok).toBe(true);
+    expect(prompts.join("\n")).toContain(TEST);
+    expect(prompts.join("\n")).not.toContain("## This round's tests");
   });
 
   it("says to run an unverified red before the coder, including the JSON command", async () => {

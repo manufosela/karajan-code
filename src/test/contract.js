@@ -126,6 +126,24 @@ export function followContractRenames(projectDir, cardId, { leaving = [], logger
   return followed;
 }
 
+/** HU-6262: the contract's files that are new or differ from HEAD (the bytes on disk against the committed ones). */
+export function contractFilesChangedSinceHead(projectDir, contract) {
+  return contract.files.map((f) => String(f.path)).filter((path) => {
+    if (!insideProject(path)) return false;
+    const file = join(projectDir, path);
+    if (!fs.existsSync(file)) return false;
+    const committed = bytesAt(projectDir, "HEAD", path);
+    return committed === null || createHash("sha256").update(committed).digest("hex") !== sha256Of(file);
+  });
+}
+
+/** HU-6262: the coder's section for a card that already has a commit and whose new tests fail: making them pass is this round's work. */
+export function roundSection(cardId, changedFiles) {
+  if (!changedFiles.length) return null;
+  const listed = changedFiles.map((path) => `- ${path}`).join("\n");
+  return `## This round's tests\nCard ${cardId} already has a commit. These test files are new or changed since it and fail now:\n${listed}\nMaking them pass is the work of this round, also when the card's criteria do not name what they ask for.`;
+}
+
 /** The coder prompt's section naming the tests it must make pass and never touch. */
 export function contractSection(contract) {
   const provider = contract.ranBy ?? contract.tester?.provider ?? "unknown";
