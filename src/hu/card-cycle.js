@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { treeChanges } from "../usage/tree-lines.js";
+import { treeChanges, treeStamp } from "../usage/tree-lines.js";
 import { readContract } from "../test/contract.js";
 import { TEST_FILE } from "../review/diff-facts.js";
 import { parseLoose, walk } from "../steward/phantom-coverage.js";
@@ -46,12 +46,19 @@ function endOf({ ok, error, exitCode, signal } = {}) {
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 
-/** A path's entry: a symbolic link by its target, a regular file by its executable bit and the hash of its bytes, any other (a directory, a pipe: opening it could block) by its type; null when gone or unreadable. */
+/** HU-6233: a directory (a submodule, a nested repository) by its treeStamp, recursively; one git cannot read says its type only. */
+function directoryEntry(dir, type) {
+  try { return `directory ${sha(treeStamp(dir))}`; } catch { return `type ${type}`; }
+}
+
+/** A path's entry: a symbolic link by its target, a regular file by its executable bit and the hash of its bytes, a directory by its treeStamp, any other (a pipe: opening it could block) by its type; null when gone or unreadable. */
 export function entryOf(file) {
   try {
     const stat = fs.lstatSync(file);
+    const type = (stat.mode & fs.constants.S_IFMT).toString(8);
     if (stat.isSymbolicLink()) return `link ${fs.readlinkSync(file)}`;
-    if (!stat.isFile()) return `type ${(stat.mode & fs.constants.S_IFMT).toString(8)}`;
+    if (stat.isDirectory()) return directoryEntry(file, type);
+    if (!stat.isFile()) return `type ${type}`;
     return `${stat.mode & 0o100 ? "executable" : "file"} ${sha(fs.readFileSync(file))}`;
   } catch { return null; }
 }

@@ -404,4 +404,25 @@ describe("fewerAssertions assertion forms, parsing, subfolders, large HEAD files
     git("commit", "-qm", "move head");
     expect(leftUnchanged(dir, clean)).toBe(false);
   });
+
+  it("sees a second edit inside an already-dirty submodule in leftUnchanged and changedSince", () => {
+    const origin = fs.mkdtempSync(path.join(os.tmpdir(), "kj-sub-origin-"));
+    try {
+      const subGit = (...args) => execFileSync("git", ["-C", origin, "-c", "user.name=tester", "-c", "user.email=tester@example.com", ...args], { env: isolatedGitEnv(), encoding: "utf8" });
+      subGit("init", "-q", "-b", "main");
+      fs.writeFileSync(path.join(origin, "a.js"), "export const MARKER_SUB_A = 1;\n");
+      fs.writeFileSync(path.join(origin, "b.js"), "export const MARKER_SUB_B = 1;\n");
+      subGit("add", "-A");
+      subGit("commit", "-qm", "sub base");
+      initRepo();
+      git("-c", "protocol.file.allow=always", "submodule", "add", "-q", origin, "sub");
+      git("commit", "-qm", "add sub");
+      put("sub/a.js", "export const MARKER_SUB_A = 2;\n");
+      const mark = treeMark(dir);
+      expect(leftUnchanged(dir, mark)).toBe(true);
+      put("sub/b.js", "export const MARKER_SUB_B = 2;\n");
+      expect(leftUnchanged(dir, mark)).toBe(false);
+      expect(changedSince(dir, mark.files)).toContain("sub");
+    } finally { fs.rmSync(origin, { recursive: true, force: true }); }
+  });
 });
