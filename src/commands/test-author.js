@@ -41,6 +41,7 @@ import { cycleTest, disputeIn, rulingNote } from "../hu/card-cycle-steps.js";
 import { sideFindings } from "../review/retry-brief.js";
 import { requestNote } from "../hu/card-cycle-test-requests.js";
 import { knownTaskType, taskTypeOf } from "../hu/card-task-type.js";
+import { assertLaneHooks } from "../hu/lane-hooks.js";
 import { forgetCardsClosedOnBoard, keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-card-ledger.js";
 
 const runTestFiles = ({ command, args, cwd, env }) => { // argv, no shell: a file name is never interpolated
@@ -57,6 +58,7 @@ const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test",
 
 /** HU-5923 (ADR 0090): with --cycle the step writes its hop and launches the next one by its outcome. */
 export async function testAuthorCommand(args) {
+  assertLaneHooks(args.config?.projectDir || process.cwd()); // HU-6214: no tests are written in a lane its hooks do not guard
   return args.flags?.cycle ? cycleTest({ ...args, run: () => runTestAuthor(args) }) : runTestAuthor(args);
 }
 async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {

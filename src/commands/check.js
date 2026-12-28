@@ -16,6 +16,7 @@ import { loadConfig } from "../config.js";
 import { branchCooldownLines } from "../checks/supply-chain-check.js";
 import { auditCycle } from "../checks/audit-cycle.js";
 import { eventPolicyNotice } from "../checks/event-policy.js";
+import { laneWithoutHooks } from "../hu/lane-hooks.js";
 
 export async function checkCommand({ projectDir = process.cwd(), profile = "standard", json = false, logger = console, eventPolicyDeps = {} } = {}) {
   const result = await checkHarden({ projectDir, profile });
@@ -38,13 +39,15 @@ export async function checkCommand({ projectDir = process.cwd(), profile = "stan
   const eventPolicy = await eventPolicyNotice({ projectDir, ...eventPolicyDeps })
     .catch((err) => ({ status: "unverified", lines: [`  ⚠ event policy not checked: ${err.message}`] }));
 
-  const ok = result.ok && ragCoverage.ok;
+  const laneHooks = laneWithoutHooks(projectDir); // HU-6214: a lane that runs no hooks is red
+  const ok = result.ok && ragCoverage.ok && !laneHooks;
   if (json) {
-    logger.info?.(JSON.stringify({ ...result, ok, method, ragCoverage, aiSurface, depCooldown, auditCycle: audit, eventPolicy }));
+    logger.info?.(JSON.stringify({ ...result, ok, method, ragCoverage, laneHooks, aiSurface, depCooldown, auditCycle: audit, eventPolicy }));
     return ok ? 0 : 1;
   }
 
   printReport({ profile, result, method, ragCoverage, aiSurface, depCooldown, audit, eventPolicy, config, ok, logger });
+  if (laneHooks) logger.info?.(`  ✗ lane-hooks: ${laneHooks}`);
   return ok ? 0 : 1;
 }
 
