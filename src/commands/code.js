@@ -28,7 +28,7 @@ import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
 import { unsealedNotice } from "../harden/pending-seal.js";
 import { diffFacts, factLine } from "../review/diff-facts.js";
-import { contractDrift, contractSection, createdTestFiles, followContractRenames, readContract, workingTreeFiles } from "../test/contract.js";
+import { contractDrift, contractFilesChangedSinceHead, contractSection, roundSection, createdTestFiles, followContractRenames, readContract, workingTreeFiles } from "../test/contract.js";
 import { followMergedContract } from "../test/merged-contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
@@ -123,7 +123,7 @@ async function runCode({ task, config, logger, flags, deps = {} }) {
     // declared coder got a weaker prompt from the session than from `kj run`.
     const guard = packageManagerGuard(projectDir); // HU-5983: taken before the coder runs
     const prompt = await buildCoderPrompt({
-      task: composeTask(flags.skeleton ? skeletonTask(contract) : effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, guard.section, mail, ...cycle]),
+      task: composeTask(flags.skeleton ? skeletonTask(contract) : effectiveTask, [card?.section, notebook, contract ? contractSection(contract) : null, contract && gate?.state === "red_again" ? roundSection(card.huId, contractFilesChangedSinceHead(projectDir, contract)) : null, review?.section, brief?.pr.section, brief?.noteSection, rag?.section, guard.section, mail, ...cycle]),
       coderRules,
       methodology: config.development?.methodology || "tdd",
       projectDir,

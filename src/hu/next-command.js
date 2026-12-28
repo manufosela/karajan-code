@@ -54,11 +54,17 @@ function testRetry(cardId, { drifted, findings }) {
   return findings > 0 ? { command: retry } : withTask("write in <file> why the red check could not be verified, for the tester");
 }
 
+/** HU-6262: the coder takes the new tests of a committed card; a red kj could not verify is shown failing first. Null in any other state. */
+const redAgainStep = (state, cardId, unverified) => (state !== "red_again" ? null : {
+  command: `kj code --card ${cardId}`,
+  ...(unverified && { before: "run the tester's new tests and see them fail: kj could not verify their red" }),
+});
+
 /**
  * The next step from a state with its command. When the user has a turn pending: the turn and no command. When the
  * step rests on a PR whose state could not be read (prUnknown): no step and no command, the PR could be open or merged.
  */
-export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [], alreadyMet = false } = {}) {
+export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [], alreadyMet = false, redUnverified = false } = {}) {
   // tests_written with a tester contract (its red unverified or its tests drifted): kj test --retry works on that contract.
   const retrying = state === "tests_written" && tester !== null;
   // HU-6134: a red unverified as the tester's files do not build is made verifiable by the skeleton, not by the tester.
@@ -69,7 +75,7 @@ export function describeNext(state, cardId, { pr = null, user = null, prUnknown 
   if (prUnknown && PR_STEPS.has(step)) return { state, step: null, actor: null, command: null, user: null, prUnknown: true };
   const build = STEP_COMMANDS[step];
   if (!build) throw new Error(`no command is defined for the step ${step}`);
-  const built = retrying && !skeleton ? testRetry(cardId, tester) : { command: build(cardId, pr, base), ...STEP_NOTES[step], ...stageNote(step, outside) };
+  const built = retrying && !skeleton ? testRetry(cardId, tester) : redAgainStep(state, cardId, redUnverified) ?? { command: build(cardId, pr, base), ...STEP_NOTES[step], ...stageNote(step, outside) };
   return { state, step, actor: "agent", user: null, ...built, ...(alreadyMet && { alternative: alreadyMetCommand(cardId) }) };
 }
 

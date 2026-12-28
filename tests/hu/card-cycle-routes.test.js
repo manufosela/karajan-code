@@ -169,7 +169,7 @@ describe("kj test --retry routing to kj code vs kj code --retry and staging guar
     await testAuthorCommand({ config: cfg(), logger, flags: { card: CARD_ID, retry: true, cycle: true }, deps: testerDeps(writeV3, lRetry) });
 
     expect(firstCmd(lFresh)).toBe(`kj code --card ${CARD_ID} --brief --cycle`);
-    expect(firstCmd(lRetry)).toBe(`kj code --card ${CARD_ID} --brief --retry --cycle`);
+    expect(firstCmd(lRetry)).toBe(`kj code --card ${CARD_ID} --brief --cycle`); // HU-6262: a committed card's new red is red_again: kj code, no thread handed over
   });
 
   it("gives kj test --retry --cycle the --task-file text over a ruling note in the last event, and uses the ruling when --task-file is absent", async () => {
