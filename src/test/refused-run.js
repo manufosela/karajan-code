@@ -8,6 +8,9 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { treeChanges } from "../usage/tree-lines.js";
 
+/** HU-6264: the one extension of a copy kj keeps, so that no test runner collects it. */
+export const REFUSED_EXT = ".refused";
+const REFUSED_ROOT = ".karajan/harness/refused-tests";
 const git = (dir, args, env = process.env) => execFileSync("git", args, { cwd: dir, env, maxBuffer: Infinity, stdio: "pipe" }); // a git that fails throws
 function lstatOf(file) { // the entry at file, a link never followed; no entry either when one of its directories is now a file (ENOTDIR)
   try {
@@ -57,9 +60,11 @@ export function putBackRefused({ projectDir, found, cardId, logger }) {
     const changed = pathsFrom(projectDir, found.base, found);
     if (!changed.length) return;
     const folder = `.karajan/harness/refused-tests/${cardId}`;
-    const { left } = putBack(projectDir, found, changed, folder);
+    const { left, kept } = putBack(projectDir, found, changed, folder);
+    const copies = kept.filter((p) => lstatOf(join(projectDir, `${folder}/${p}${REFUSED_EXT}`))).map((p) => `${p}${REFUSED_EXT}`); // only those a copy was written for
+    const named = copies.length ? `, each file with the ${REFUSED_EXT} extension: ${copies.join(", ")}` : "";
     const why = left.length ? `; left as the tester left them, as kj cannot put them back safely: ${left.join(", ")}` : "";
-    logger.warn(`${cardId}: kj recorded nothing, so it put the tree back as the run found it; what the tester left is kept in ${folder}${why}.`);
+    logger.warn(`${cardId}: kj recorded nothing, so it put the tree back as the run found it; what the tester left is kept in ${folder}${named}${why}.`);
   } catch (err) {
     logger.warn(`${cardId}: kj could not put the tree back after the refusal: ${err.message}`);
   }
@@ -98,7 +103,7 @@ function putBack(dir, found, paths, folder) { // every copy first, then each pat
   const back = (p) => restore(dir, p, found.files.has(p) ? found.files.get(p) : fromBase(dir, found.base, p));
   const again = kept.filter((p) => !tried([], p, () => back(p))); // a folder in a path's way holds only empty folders once the paths in it are put back
   const failed = new Set(again.filter((p) => !tried(left, p, () => back(p))));
-  return { taken: kept.filter((p) => !failed.has(p)), left };
+  return { taken: kept.filter((p) => !failed.has(p)), kept, left };
 }
 function tried(left, path, step) { // true when step did it; else the path is left, named with why
   try {
@@ -112,13 +117,36 @@ function tried(left, path, step) { // true when step did it; else the path is le
 function keep(dir, p, folder) { // what the tester left at p, under folder: a file with its mode, a link as a link; a directory's files are paths of their own
   const left = onDisk(dir, p); // behind a link the tester made: nothing of the project's to copy; the link is a path of its own
   if (!left || left.dir) return true;
-  const copy = `${folder}/${p}`;
+  const copy = `${folder}/${p}${REFUSED_EXT}`;
   if (throughLink(dir, copy)) return false;
   fs.mkdirSync(dirname(join(dir, copy)), { recursive: true });
   create(join(dir, copy), left);
   return true;
 }
 export { keep as keepRefused }; // HU-6236: kj hu move --already-met keeps the tester's files the same way
+function oldCopies(dir, rel, out = []) { // the entries under rel without the extension, a link never followed
+  for (const entry of fs.readdirSync(join(dir, rel), { withFileTypes: true })) {
+    const path = `${rel}/${entry.name}`;
+    if (entry.isDirectory()) oldCopies(dir, path, out);
+    else if (!entry.name.endsWith(REFUSED_EXT)) out.push(path);
+  }
+  return out;
+}
+/** HU-6264: renames the copies an older kj left under refused-tests without the extension; never through a link, a name taken stays and is said, once how many were renamed. */
+export function renameOldRefused(projectDir, logger) {
+  try {
+    if (throughLink(projectDir, `${REFUSED_ROOT}/.`) || !lstatOf(join(projectDir, REFUSED_ROOT))?.isDirectory()) return; // throughLink checks every directory up to the last segment, so the root itself counts
+    let renamed = 0;
+    for (const old of oldCopies(projectDir, REFUSED_ROOT)) {
+      const next = `${old}${REFUSED_EXT}`;
+      if (lstatOf(join(projectDir, next))) logger.warn(`${old} stays as it is: ${next} already exists`);
+      else { fs.renameSync(join(projectDir, old), join(projectDir, next)); renamed += 1; }
+    }
+    if (renamed) logger.warn(`kj renamed ${renamed} copies under ${REFUSED_ROOT} to end in ${REFUSED_EXT}, so no test runner collects them.`);
+  } catch (err) {
+    logger.warn(`kj could not rename the copies under ${REFUSED_ROOT}: ${err.message}`);
+  }
+}
 function restore(dir, p, target) { // p as target has it, never through a link: what is there goes (a directory only when it holds nothing but empty directories), then target comes; a target behind a link is none, its link a path of its own
   const now = onDisk(dir, p);
   if (now === BEHIND_LINK) return false;
