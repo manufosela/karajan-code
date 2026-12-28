@@ -17,6 +17,7 @@ import { predates } from "./critical-seal.js";
 import { bodyDigest, handEditDetector, recordWrittenHooks } from "./hand-edit.js";
 import { hookBody, PROFILE_HOOKS, SHEBANG, TEMPLATE_HISTORY } from "./hook-templates.js";
 import { chainTeamHooks } from "./team-hooks.js";
+import { dropLaneHooksCopies } from "../hu/lane-hooks.js";
 
 const BLOCK_VERSION = 1;
 const HOOKS_DIR = join(".karajan", "hooks");
@@ -103,6 +104,7 @@ export async function installHooks({
   // HU-5032 (ADR 0069), HU-5296: a hook whose template is newer than the base's judges is written with the
   // template they render and the current settings; the generation names the release that template predates.
   const previousTemplate = Object.fromEntries(hooks.map((hook) => [hook, predatedRelease(judgeVersion, hook)]).filter(([, release]) => release));
+  if (!dryRun) dropLaneHooksCopies(projectDir); // HU-6214: in a lane, git must see the hooks
   for (const hook of hooks) {
     const target = join(absHooksDir, hook);
     const release = previousTemplate[hook] ?? null;
