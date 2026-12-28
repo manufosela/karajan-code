@@ -43,7 +43,7 @@ beforeEach(() => {
   mkdirSync(join(repo, "tests"));
   writeFileSync(join(repo, "tests/sum.test.js"), "it(\"adds\", () => {\n  expect(sum(1, 2)).toBe(3);\n  done();\n});\n");
   git("add", ".");
-  git("commit", "-q", "-m", "init");
+  git("commit", "-q", "-m", "init"); git("checkout", "-qb", "work");
 });
 afterEach(() => { process.exitCode = exitBefore; vi.restoreAllMocks(); rmSync(repo, { recursive: true, force: true }); });
 

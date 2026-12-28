@@ -38,7 +38,7 @@ const run = (command, extraFlags = {}) => command === "code"
 beforeEach(() => {
   exitBefore = process.exitCode; process.exitCode = undefined;
   repo = mkdtempSync(join(tmpdir(), "kj-contract-rename-"));
-  put(".gitignore", ".karajan/\n"); put(OLD, BASE); git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+  put(".gitignore", ".karajan/\n"); put(OLD, BASE); git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base"); git("checkout", "-qb", "work");
   put(".karajan/findings.md", "MARKER_FINDING\n"); record(); contractsBeforeTester = [];
   logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child() { return this; } };
   runTask = vi.fn(async () => ({ ok: true, provider: "claude", output: "done", exitCode: 0 }));

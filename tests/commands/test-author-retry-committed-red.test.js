@@ -45,7 +45,7 @@ beforeEach(() => {
   put(".gitignore", ".karajan/\nnode_modules/\n");
   put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } }));
   put(SOURCE, "// MARKER_BASE\n"); put(OLD, PASS);
-  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base"); git("checkout", "-qb", "work");
   put(".karajan/findings.md", "MARKER_FINDING\n"); contract([[OLD, PASS]]);
 });
 afterEach(() => { process.exitCode = exitBefore; rmSync(repo, { recursive: true, force: true }); });

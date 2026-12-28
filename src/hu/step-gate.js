@@ -9,6 +9,10 @@ import { describeNext, readPrState, testerContract } from "./next-command.js";
 import { CYCLE_COMMANDS } from "./card-cycle.js";
 import { readCardEvents } from "./card-events.js";
 import { rangeVerdict } from "../review/retry-findings.js";
+import { cardBranch } from "./card-branch.js";
+
+// The steps that write the card's work: the review and Solomon judge the branch's own card, whatever the branch.
+const BRANCH_STEPS = new Set(["test", "test_retry", "code", "code_retry", "commit", "pr"]);
 
 const git = (projectDir, args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const tryGit = (projectDir, args) => { try { return git(projectDir, args); } catch { return null; } };
@@ -75,6 +79,9 @@ async function rejectedCommittedRange(projectDir, { state, step, range }) {
  * `range` is the committed range a retry works from (kj code --retry --range), null for none.
  */
 export async function assertStep({ projectDir, cardId, step, base, config = null, readPr = readPrState, range = null }) {
+  // HU-6251: before anything else, a step that works the card runs only in the card's own branch.
+  const foreign = BRANCH_STEPS.has(step) ? await cardBranch({ projectDir, cardId, config: config ?? {}, base }) : null;
+  if (foreign) return { legal: false, state: null, step, reason: `${cardId}: ${foreign.reason}`, foreignBranch: foreign };
   const { ref: resolvedBase, name } = gateBase({ projectDir, base, config });
   if (!resolvedBase) return baseRefusal(cardId, step, name);
   const { pr, warning } = await prOf(projectDir, readPr);

@@ -79,17 +79,19 @@ describe("kj next on a real tree", () => {
 
   // Counted from feat/x the card has no commit: its tester contract decides the step.
   it("a contract whose tests drifted from it: runs kj test --card <id> --retry directly, no task file or restore needed", async () => {
+    git("branch", "base-x", "feat/x");
     writeContract("verified", "0".repeat(64));
-    expect(await kjNext(NO_PR, false, "feat/x"))
+    expect(await kjNext(NO_PR, false, "base-x"))
       .toBe("HU-7: tests_written\nnext: kj test --card HU-7 --retry");
   });
 
   it("an unverified red with no rejected review: the retry with a task file saying why, and nothing changes", async () => {
+    git("branch", "base-x", "feat/x");
     fs.mkdirSync(path.join(dir, "tests"));
     fs.writeFileSync(path.join(dir, "tests", "a.test.js"), "MARKER_TEST\n");
     writeContract("unverified", createHash("sha256").update("MARKER_TEST\n").digest("hex"));
     const before = snapshot();
-    expect(await kjNext(NO_PR, false, "feat/x"))
+    expect(await kjNext(NO_PR, false, "base-x"))
       .toBe(`HU-7: tests_written\nfirst: write in <file> why the red check could not be verified, for the tester\n${TASK_RETRY}`);
     expect(snapshot()).toEqual(before);
   });

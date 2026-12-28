@@ -14,6 +14,7 @@ import { withoutPendingSeal } from "../harden/pending-seal.js";
 import { handOvers } from "../review/pr-threads.js";
 import { readCardEvents } from "./card-events.js";
 import { assertStep, prOf } from "./step-gate.js";
+import { cardBranch } from "./card-branch.js";
 import { takeTestRequests } from "./card-cycle-test-requests.js";
 import { COMMITER_ROLE } from "./commit-writer.js";
 import { readPrState } from "./next-command.js";
@@ -75,12 +76,13 @@ const unlessUnstaged = (cardId, next, unstaged, base) => (unstaged.length
   : { next });
 
 /** Why the branch is not the card's own (one per card, resolved as kj review --staged does) and what to do, or null when it is. */
-async function foreignBranch({ projectDir, cardId, config }) {
+async function foreignBranch({ projectDir, cardId, config, base }) {
   const branch = (await branchOf(projectDir)) ?? "HEAD";
+  const refused = await cardBranch({ projectDir, cardId, config, base }); // HU-6251: another card's branch and the base branch, as kj test, code, commit, pr and next refuse them
+  if (refused) return refused.reason;
   const { huId, reason, note } = await checkCardFirst({ config, projectDir, branch });
-  if (huId?.toLowerCase() === cardId.toLowerCase()) return null;
-  const whose = huId ? `is ${huId}'s` : `has no card kj can follow (${reason ?? note})`;
-  return `the branch ${branch} ${whose}. Go on from a branch named after ${cardId} that holds only its work`;
+  if (huId) return null; // a live card the branch names, and cardBranch took it as this one's
+  return `the branch ${branch} has no card kj can follow (${reason ?? note}). Go on from a branch named after ${cardId} that holds only its work`;
 }
 
 /** Whether a rejection has findings left for the coder: the last hop that routed one recorded the staged diff they are on (null: none left), and the coder's delivery changes that diff. */
@@ -90,8 +92,8 @@ function coderPending(projectDir, cardId) {
 }
 
 /** An add-tests delivery that passes, with no code in the tree: on the card's own branch the tester's files are staged by name and go to the review. */
-async function addTestsToReview({ projectDir, cardId, config, res }) {
-  const foreign = await foreignBranch({ projectDir, cardId, config });
+async function addTestsToReview({ projectDir, cardId, config, base, res }) {
+  const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the tester's passing tests to ${cardId} nor launch their review: ${foreign}`) };
   stageByName(projectDir, [...res.files.map((f) => f.path), ...(res.retired ?? [])]);
   return { next: "review" };
@@ -108,12 +110,12 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
   if (coderPending(projectDir, cardId)) return { next: "code_retry" }; // the tester's files stay unstaged: kj code --retry finds the rejection by the staged diff
   const { code, unstaged } = codeIn(projectDir, cardId);
   if (!code.length) {
-    if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, res }); // green is recorded by an add-tests card (its passing tests are the delivery) or by a retry that only renames values (HU-6127)
+    if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, base, res }); // green is recorded by an add-tests card (its passing tests are the delivery) or by a retry that only renames values (HU-6127)
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
     const { legal } = await assertStep({ projectDir, cardId, step: "code", base, config });
     return legal ? { next: "code" } : { next: "code_retry", ...testerThreadsToCoder(projectDir, cardId) }; // over code already delivered (a later round, an open PR) the card's table takes a retry
   }
-  const foreign = await foreignBranch({ projectDir, cardId, config });
+  const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the repository's implementation changes (${code.join(", ")}) to ${cardId} nor launch their review: ${foreign}`) };
   stageByName(projectDir, [...res.files.map((f) => f.path), ...(res.retired ?? [])]); // kj recorded them as the card's: staged even when unstaged code stops the chain
   return unlessUnstaged(cardId, "review", unstaged);
@@ -161,7 +163,7 @@ export async function cycleCode({ config, flags, deps = {}, run }) {
   const { provider: agent, model } = resolveRole(config, "coder");
   const hop = { command: CYCLE_COMMANDS[flags.retry ? "code_retry" : "code"](cardId), agent, model, base: flags.base ?? null };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
-    const foreign = await foreignBranch({ projectDir, cardId, config });
+    const foreign = await foreignBranch({ projectDir, cardId, config, base: flags.base });
     const before = treeSnapshot(projectDir);
     const res = foreign ? { ok: false, error: `kj did not run ${cardId}'s coder: ${foreign}` } : await run();
     const { outcome, ...route } = afterCoder({ projectDir, cardId, agent, base: flags.base, res, before });

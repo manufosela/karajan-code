@@ -104,8 +104,9 @@ describe("branch-card guards for kj test and kj code", () => {
       return testAuthorCommand({ config: cfg(), logger, flags: { card: CARD_ID, retry: true, cycle: true }, deps: testerDeps(agent, launch) });
     };
     const [lNoImpl, lOther, lNoCard, lLower, lOwn] = Array.from({ length: 5 }, mkLaunch);
-    git("checkout", "-qb", otherBranch);
+    git("checkout", "-qb", "feat/no-card-first");
     const rNoImpl = await runRetry("MARKER_NO_IMPL", lNoImpl);
+    git("checkout", "-qb", otherBranch);
     put(SRC, "export const MARKER_VAL = 'STAGED_CODE';\n");
     git("add", SRC);
     const rOther = await runRetry("MARKER_OTHER_BRANCH", lOther);

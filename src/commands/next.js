@@ -3,15 +3,29 @@
  * (card-flow.js) and the PR of the branch (gh pr view) and starts no agent; it writes only a merged card's boards (HU-5834).
  */
 import { baseBranchFrom } from "../config/base-branch.js";
+import { cardBranch } from "../hu/card-branch.js";
 import { cardState } from "../hu/card-flow.js";
 import { syncMerged } from "../hu/board-sync.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
 import { unsealedNotice, withoutPendingSeal } from "../harden/pending-seal.js";
 import { describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../hu/next-command.js";
 
+/** The refusal as kj next prints it: the text, or --json with state, step and command null and foreign_branch holding the branch, its owner and the way on. */
+function refuseForeign({ foreign, flags, log }) {
+  const { branch, owner, wayOn, reason } = foreign;
+  const next = { card: flags.card, state: null, step: null, command: null, foreignBranch: foreign };
+  log(flags.json
+    ? JSON.stringify({ card: flags.card, state: null, next: null, command: null, foreign_branch: { branch, owner, way_on: wayOn } })
+    : `${flags.card}: ${reason}`);
+  return next;
+}
+
 /** `runGh` runs gh with the given args and resolves its stdout; left out, the real gh in projectDir. */
 export async function nextCommand({ config, flags = {}, log = console.log, runGh } = {}) {
   const projectDir = config?.projectDir || process.cwd();
+  // HU-6251: another card's branch or the base branch has no state of this card: the refusal comes in its place, and nothing is read or written.
+  const foreign = await cardBranch({ projectDir, cardId: flags.card, config: config ?? {}, base: flags.base });
+  if (foreign) return refuseForeign({ foreign, flags, log });
   const base = flags.base || baseBranchFrom({ config, projectDir });
   // A warning from the lookup means the PR is unknown: the steps that rest on it get no command.
   const { pr, warning } = await readPrState(projectDir, runGh);
@@ -26,6 +40,6 @@ export async function nextCommand({ config, flags = {}, log = console.log, runGh
   const next = { card: flags.card, ...described, pendingHandoffs, warning: warnings.length ? warnings.join("; ") : null };
   // HU-6213: an installation not sealed yet is said once: a field of the JSON, a line of the text.
   const unsealed = unsealedNotice(projectDir);
-  log(flags.json ? JSON.stringify({ ...nextJson(next), unsealed }) : [formatNext(next), unsealed].filter(Boolean).join("\n"));
+  log(flags.json ? JSON.stringify({ ...nextJson(next), foreign_branch: null, unsealed }) : [formatNext(next), unsealed].filter(Boolean).join("\n"));
   return next;
 }
