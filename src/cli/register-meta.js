@@ -405,6 +405,7 @@ export function registerMeta(program, { pkgVersion }) {
     .description(`Move a card; <status> is one of: ${HU_STATUSES.join(", ")}`)
     .option("--json", "Machine-readable output")
     .option("--release", "Take over a running card reserved by someone else (the explicit act)")
+    .option("--already-met <reason>", "With done: close a card whose tests passed on the code from the start, recording the reason")
     .action(async (id, status, flags) => {
       await withConfig(pkgVersion, "hu", flags, async ({ config }) => {
         await huCommand({ config, action: "move", args: [id, status], flags });
