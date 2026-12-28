@@ -16,16 +16,18 @@ const PYTEST_SUPPORT = new Set(["conftest.py", "__init__.py"]);
 const NAMED_BY_FILE = new Set(["go", "rb", "rs", "php", "java", "kt", "kts", "scala", "cs", "fs", "swift", "dart", "ex", "exs", "groovy", "c", "cc", "cpp", "cxx", "m", "mm"]);
 const CLASS_BASED = new Set(["php", "java", "kt", "kts", "scala", "cs", "fs", "swift", "dart", "groovy"]);
 const TEST_CLASS = /.(?:Tests?|TestCase|Specs?)$/; // a class under test before the suffix: TestHelper is a helper, and TestCase alone a base class (Laravel's tests/TestCase.php)
-// What declares nothing, emptied before the search: first each escaped character, so an escaped quote never closes a literal;
+// What declares nothing, emptied before the search: first each escaped character that is no letter, digit or _, so an escaped quote never closes a literal
+// (a backslash before a name escapes nothing a literal ends with: PHP's namespace separator, \PHPUnit\Framework\Attributes\Test, stays);
 // then comments (an unclosed one runs to the end) and literals ('…' and "…" end with their line; """…""", '''…''' and `…` with their close)
-const ESCAPED = /\\[\s\S]/g;
+const ESCAPED = /\\\W/g;
 const LITERALS = String.raw`"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|(["']).*?\1|` + "`[^`]*`";
 const SLASHED = String.raw`\/\/.*|\/\*[\s\S]*?(?:\*\/|$)`;
 // Built only from the fixed fragments of this module, at load: no file's text nor any input is live regex
 // eslint-disable-next-line security/detect-non-literal-regexp
 const inert = (...kinds) => new RegExp([...kinds, LITERALS].join("|"), "g");
 const C_LIKE = inert(SLASHED);
-const JUNIT = /@(?:[\w.]+\.)?(?:Parameterized|Repeated)?Test\b/; // JUnit 4 and 5, TestNG, kotlin.test
+// What declares a JUnit test method: JUnit 5's @Test, @ParameterizedTest, @RepeatedTest, @TestFactory and @TestTemplate, JUnit 4's @Test and @Theory, TestNG's and kotlin.test's @Test
+const JUNIT = /@(?:[\w.]+\.)?(?:(?:Parameterized|Repeated)?Test|TestFactory|TestTemplate|Theory)\b/;
 // A script's test functions are it, test, describe and suite, and the names its imports of a test module give them: an alias (import { test as check }),
 // or the module itself by a namespace, a default import or a require (import * as t from "node:test"; t.test(…)); node:test's default is its test function
 const TEST_CALLS = new Set(["it", "test", "describe", "suite"]);
@@ -74,7 +76,8 @@ const DECLARES = {
   // xUnit, NUnit, MSTest: anywhere in its attribute list, qualified or with its Attribute suffix ([Trait(…), Fact], [Xunit.Fact], [NUnit.Framework.TestAttribute])
   cs: [C_LIKE, /\[(?:[^\][]*?,)?\s*(?:[\w:.]+\.)?(?:Fact|Theory|Test|TestCase|TestCaseSource|TestMethod|DataTestMethod)(?:Attribute)?\s*[\](,]/],
   swift: [C_LIKE, /@Test\b|\bfunc\s+test\w*\s*\(\s*\)\s*(?:async\s+)?(?:throws\s*)?\{/], // Swift Testing; an XCTest test method takes and returns nothing
-  php: [inert(SLASHED, String.raw`#(?!\[).*`), /\bfunction\s+test|#\[\s*Test\b/], // a # opens a comment unless it opens an attribute
+  // a # opens a comment unless it opens an attribute; PHPUnit's #[Test] anywhere in its attribute list, bare or qualified (#[\PHPUnit\Framework\Attributes\Test], #[DataProvider('cases'), Test])
+  php: [inert(SLASHED, String.raw`#(?!\[).*`), /\bfunction\s+test|#\[(?:[^\][]*?,)?\s*\\?(?:\w+\\)*Test\s*[\](,]/],
   rb: [inert("#.*"), /\bRSpec\.describe\b|^describe\b.*(?:\bdo\b|\{)/m], // an example group, RSpec.describe or a top-level describe with a block: an it or a nested describe may sit in shared_examples
 };
 

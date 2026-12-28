@@ -135,9 +135,24 @@ it("runs a pre-support-file contract without giving the fixture to the runner", 
 
 it("refuses a coder that changes a recorded support file", async () => {
   put(TEST, BODY); put(SUPPORT, DATA); git("add", "-A"); git("commit", "-qm", "tests");
+  git("checkout", "-qb", "work");
   put(CONTRACT, JSON.stringify({ card: "HU-7", ranBy: "agy", red: "verified", files: [{ path: TEST, sha256: hash(BODY) }, { path: SUPPORT, sha256: hash(DATA) }] }));
   vi.mocked(resolveCardContext).mockResolvedValueOnce({ huId: "HU-7", title: "cart" });
   vi.mocked(createAgent).mockReturnValueOnce({ runTask: vi.fn(async () => { put(SUPPORT, "MARKER_CODER_CHANGE\n"); return { ok: true, output: "done", exitCode: 0 }; }) });
   const result = await codeCommand({ task: "cart", config: { ...config(), coder: "claude", development: { methodology: "tdd" } }, logger, flags: { card: "HU-7" } });
   expect(result).toEqual(expect.objectContaining({ ok: false, contractDrift: [SUPPORT] }));
+});
+
+it("retries a strengthened committed test with a new helper and runs only the test", async () => {
+  put(TEST, BODY); git("add", "-A"); git("commit", "-qm", "tests"); git("checkout", "-qb", "work");
+  put(CONTRACT, JSON.stringify({ card: "HU-7", ranBy: "agy", red: "verified", files: [{ path: TEST, sha256: hash(BODY) }] }));
+  put(".karajan/findings.md", "MARKER_FINDING\n");
+  const strengthened = `${BODY}it('MARKER_EXTRA', () => expect(2).toBe(3));\n`;
+  const helper = "tests/cart-helper.js", data = "export const MARKER_HELPER = 1;\n";
+  const d = deps({ [TEST]: strengthened, [helper]: data });
+  const result = await run(d, { retry: true, taskFile: join(repo, ".karajan/findings.md") });
+  expect(result).toMatchObject({ ok: true, red: "verified" });
+  expect(d.runTestFiles.mock.calls[0][0].args).toContain(TEST);
+  expect(d.runTestFiles.mock.calls[0][0].args).not.toContain(helper);
+  expect(manifest().files).toEqual(expect.arrayContaining([expect.objectContaining({ path: TEST, sha256: hash(strengthened) }), expect.objectContaining({ path: helper, sha256: hash(data) })]));
 });
