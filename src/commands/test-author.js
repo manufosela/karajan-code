@@ -9,7 +9,7 @@ import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { takeCard } from "../hu/take-card.js";
 import { assertStep, gateBase } from "../hu/step-gate.js";
-import { commitsAheadOf, countingRef } from "../hu/card-flow.js";
+import { commitsAheadOf, countingRef, onlyTestsAlreadyMet } from "../hu/card-flow.js";
 import { syncStep } from "../hu/board-sync.js";
 import { ragQueryText, resolveRagContext } from "../prompts/session-context.js";
 import { buildTesterPrompt } from "../prompts/tester.js";
@@ -199,12 +199,19 @@ async function retryRun({ projectDir, base, changed: byTester, contract, drifted
   const worked = changed.length > 0 || drop.length > 0; // a validated drop is work: its files are gone, already checked, also when they were before the tester ran
   const testers = new Set([...paths, ...drop, ...retired]); // HU-6024: the contract's files, the ones the tester changed and the validated drops
   const inPlace = treeChanges(projectDir, base).every((c) => testers.has(c.path)); // the original is the commit plus them: the red is checked in place; any other change, a test helper or fixture too, is not in the commit and sends it to the copy
-  const { failing, onlyValues } = mustFail({ projectDir, base, paths, changed, drifted, leaving: [...drop, ...retire] });
+  const met = !deps.allowGreen && alreadyMet({ projectDir, contract, round: [...testers], ...cardBase }); // HU-6237: a green-from-start card whose whole diff is tests is judged as its first round
+  const held = met ? contract.files.map((f) => f.path).filter((p) => !changed.includes(p)) : []; // its tests the round left as recorded pass by design
+  const { failing, onlyValues } = mustFail({ projectDir, base, paths, changed, drifted, leaving: [...drop, ...retire], held });
   if (!worked) return { error: "the tester changed no test, nothing recorded" };
-  const run = onlyValues && !deps.allowGreen ? { ...deps, allowGreen: true, strictGreen: true } : deps; // HU-6127: a change that only renames values may record green, if every test of its files ran; an add-tests card's green stays as it is
-  const ran = await askRed({ projectDir, base, paths, failing, drifted, cardBase, drop: [...drop, ...retired], logger, deps: run, inHeadCopy: !inPlace });
-  if (onlyValues && ran.red === "green") logger.info("Recorded without a red: the tests only change values.");
-  return ran.green ? { error: `${ran.error} (${failing.join(", ")})${lostNote(projectDir, base, failing)}` } : { ...ran, retired }; // a retry names the files it asked red of
+  const ran = await askRed({ projectDir, base, paths, failing, drifted, cardBase, drop: [...drop, ...retired], logger, deps: redDeps(deps, { met, onlyValues }), inHeadCopy: !inPlace });
+  if (onlyValues && !met && ran.red === "green") logger.info("Recorded without a red: the tests only change values.");
+  return ran.green ? { error: `${ran.error} (${failing.join(", ")})${lostNote(projectDir, base, failing)}` } : { ...ran, retired, ...(met && ran.red === "green" && { greenFromStart: true }) }; // a retry names the files it asked red of
+}
+// HU-6127: a change that only renames values may record green, if every test of its files ran; an add-tests card's green stays as it is.
+// HU-6237: a green-from-start card whose whole diff is tests keeps its green as its first round does, by the same strict proof.
+function redDeps(deps, { met, onlyValues }) {
+  if (met) return { ...deps, greenFromStart: true };
+  return onlyValues && !deps.allowGreen ? { ...deps, allowGreen: true, strictGreen: true } : deps;
 }
 // HU-6158: a drifted test that stays is asked red in a copy of the commit where the card's branch left its base, the code without the card's:
 // with that code committed, the commit the tester started from holds it and a right test would be refused for passing. That run asks the
@@ -232,6 +239,10 @@ function noOwnCommits({ projectDir, branch, config }) { // HU-6235: the card's b
   const { ref } = gateBase({ projectDir, base: branch, config });
   try { return Boolean(ref) && commitsAheadOf(projectDir, ref) === 0; } catch { return false; }
 }
+function alreadyMet({ projectDir, contract, round, branch, config }) { // HU-6237: the tests-only diff kj pr reads, from the base the card's state counts from (the step gate refused one that is not here)
+  const { ref } = gateBase({ projectDir, base: branch, config });
+  return Boolean(ref) && onlyTestsAlreadyMet(projectDir, contract, ref, round);
+}
 function committed(projectDir, base, p) { // the file as the commit has it, null when the commit lacks it
   const r = spawnSync("git", ["show", `${base}:./${p}`], { cwd: projectDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
@@ -248,8 +259,8 @@ function lostNote(projectDir, base, files) {
   const lost = files.flatMap((p) => lostIn(projectDir, base, p));
   return lost.length ? `; the change lost these lines: ${lost.join(" | ")}` : "";
 }
-function mustFail({ projectDir, base, paths, changed, drifted = [], leaving = [] }) { // HU-6041: a test the commit already has passes by design, so a retry asks red of the files the commit lacks, else of the ones the tester changed, else (a --drop alone) of all; HU-6127: leaving, the tests a --drop or a --retire takes out
-  const missing = paths.filter((p) => spawnSync("git", ["cat-file", "-e", `${base}:./${p}`], { cwd: projectDir }).status !== 0); // ./: git reads the path from projectDir, which may sit inside the repository, not from its root
+function mustFail({ projectDir, base, paths, changed, drifted = [], leaving = [], held = [] }) { // HU-6041: a test the commit already has passes by design, so a retry asks red of the files the commit lacks, else of the ones the tester changed, else (a --drop alone) of all; HU-6127: leaving, the tests a --drop or a --retire takes out; HU-6237: held, the ones a green from the start proved, pass by design too
+  const missing = paths.filter((p) => !held.includes(p) && spawnSync("git", ["cat-file", "-e", `${base}:./${p}`], { cwd: projectDir }).status !== 0); // ./: git reads the path from projectDir, which may sit inside the repository, not from its root
   if (missing.length) return { failing: paths.filter((p) => missing.includes(p) || drifted.includes(p)) }; // HU-6158: each drifted test that stays is asked red too, the commit's copy of it says nothing
   const touched = paths.filter((p) => changed.includes(p));
   const real = touched.filter((p) => drifted.includes(p) || !renamedOnly(projectDir, base, p)); // HU-6127: red is asked of what is not a rename; HU-6158: base already holds a drifted test's change, the wrong base to call it one

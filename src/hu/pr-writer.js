@@ -88,16 +88,25 @@ function checkedPr(pr, options) {
   return repaired;
 }
 
+/** HU-6237: a line kj requires in the body, added as the last line when the role did not write it; the text that ships passes the same checks. */
+function withLine(pr, line, options) {
+  if (!line || pr.body.includes(line)) return pr;
+  const added = { ...pr, body: `${pr.body.trimEnd()}\n\n${line}` };
+  const left = prProblems(added, options);
+  if (left.length > 0) throw new Error(`the line kj adds fails the pull request checks: ${left.join("; ")}`);
+  return added;
+}
+
 /**
  * Runs the pr-writer role, and once more with every problem when its text does not pass.
  * runRole returns { output, provider, model }: writtenBy names the agent that wrote it, a backup included.
  * A second failing text throws; an agent that fails, or a card reference that fails the checks, throws at once.
  */
-export async function writePrText({ card, commits = [], stat = "", template = "", convention, reference, note = "", runRole, scan, instructions }) {
+export async function writePrText({ card, commits = [], stat = "", template = "", convention, reference, note = "", runRole, scan, instructions, line = "" }) {
   const prompt = prPrompt({ instructions, card, commits, stat, template, convention, note });
   const attempt = async (text) => {
     const { output, provider = null, model = null } = await runRole({ role: PR_WRITER_ROLE, prompt: text });
-    const pr = checkedPr(readPrText(output), { convention, reference, scan });
+    const pr = withLine(checkedPr(readPrText(output), { convention, reference, scan }), line, { convention, reference, scan });
     return { ...pr, writtenBy: { role: PR_WRITER_ROLE, agent: provider, model } };
   };
   return answerWithOneRetry(prompt, attempt, PREFIX);
