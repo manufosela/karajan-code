@@ -100,7 +100,7 @@ The board reads the session files in `~/.karajan/sessions/` and the plan files i
 A team can work on one board: its HUs live as GitHub Issues of the repo (label `kj:hu`) and everyone sees the same ones.
 
 - **Turn it on**: `kj hu backend github` writes `.karajan/board.yml` with the repo of `origin`. That file goes in a PR; whoever pulls inherits it.
-- **Work with it**: `kj hu list` reads it, `kj hu move <HU> <status>` changes an HU. Each HU is assigned to whoever has it in progress.
+- **Work with it**: `kj hu list` reads it, `kj hu move <HU> <status>` changes an HU. Each HU is assigned to whoever has it in progress. A card whose tests passed on the code from the start (`kj next` says so) can be closed with `kj hu move <HU> done --already-met "<reason>"`: the reason is recorded on the card, the contract goes and the tester's untouched files move to `.karajan/harness/refused-tests/<HU>` (a test the branch already had goes back to its version in HEAD).
 - **See it in the board**: the project shows a `github` plan with those HUs and a notice explaining it is the shared board, with a link to its issues. It is read-only from the web: the issues are the truth, and `kj hu move` changes them.
 
 ## MCP Tool

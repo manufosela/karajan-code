@@ -82,6 +82,9 @@ function addTestsState({ contract, driftedFiles, codeChanged }) {
   return contract.red === "green" && !driftedFiles.length ? "code_written" : contractState(contract, driftedFiles);
 }
 
+// HU-6236: a card whose contract holds greenFromStart (its tests pass on the code from the start) is judged as an add-tests card is.
+const judgedOnContract = (contract, taskType) => taskType === "add-tests" || contract?.greenFromStart === true;
+
 function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], unreviewedFiles, verdict, rejections, commitsAhead, taskType }) {
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
   if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
@@ -90,7 +93,7 @@ function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamed
   const renamed = new Set(renamedPaths);
   const isCode = (file) => !tests.has(file) && !renamed.has(file);
   // HU-6014: code the card's commits already made counts too, so a later test-only commit cannot skip the red it needs.
-  const addTests = taskType === "add-tests" ? addTestsState({ contract, driftedFiles, codeChanged: (branchFiles ?? changedFiles).some(isCode) }) : null;
+  const addTests = judgedOnContract(contract, taskType) ? addTestsState({ contract, driftedFiles, codeChanged: (branchFiles ?? changedFiles).some(isCode) }) : null;
   return addTests ?? (changedFiles.some(isCode) || commitsAhead > 0 || !contract ? "code_written" : contractState(contract, driftedFiles));
 }
 
@@ -134,9 +137,17 @@ export function commitsAheadOf(projectDir, base) {
 }
 
 // HU-6014: the files of the card's whole diff, from where its branch left base to the tree (kj's own state aside).
-function branchPaths(projectDir, base) {
+export function branchPaths(projectDir, base) {
   const from = git(projectDir, ["merge-base", countingRef(projectDir, base), "HEAD"]).trim();
   return withoutPendingSeal(projectDir, treeChanges(projectDir, from).map((c) => c.path));
+}
+
+/** HU-6237: whether the contract holds greenFromStart and the card's whole diff since base is only its tests, or those of `round` (a retry's). */
+export function onlyTestsAlreadyMet(projectDir, contract, base, round = []) {
+  if (contract?.greenFromStart !== true) return false;
+  const tests = new Set([...(contract.files ?? []).map((f) => f.path), ...(contract.retired ?? []), ...round]);
+  const paths = branchPaths(projectDir, base);
+  return paths.length > 0 && paths.every((path) => tests.has(path));
 }
 
 // HU-6014: the old path of a pure rename (same bytes) is no code when it is a test file itself and the contract path holding
@@ -229,12 +240,13 @@ export async function cardState({ projectDir, cardId, base = "main", pr = null }
   const commitsAhead = commitsAheadOf(projectDir, base);
   // The task type only judges a changed tree with a tester contract: the board is read for that alone.
   const taskType = contract && changedFiles.length ? await taskTypeOf(projectDir, cardId) : null;
-  const renamedPaths = taskType === "add-tests" ? renamedAwayPaths(projectDir, base, contract) : [];
+  const judged = judgedOnContract(contract, taskType);
+  const renamedPaths = judged ? renamedAwayPaths(projectDir, base, contract) : [];
   return deriveCardState({
     contract,
     driftedFiles,
     changedFiles,
-    branchFiles: taskType === "add-tests" && commitsAhead > 0 ? branchPaths(projectDir, base) : changedFiles,
+    branchFiles: judged && commitsAhead > 0 ? branchPaths(projectDir, base) : changedFiles,
     renamedPaths,
     unreviewedFiles: unreviewedPaths(projectDir, contract, driftedFiles),
     verdict: await stagedVerdict(projectDir),

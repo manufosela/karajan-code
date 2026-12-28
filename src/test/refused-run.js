@@ -57,24 +57,48 @@ export function putBackRefused({ projectDir, found, cardId, logger }) {
     const changed = pathsFrom(projectDir, found.base, found);
     if (!changed.length) return;
     const folder = `.karajan/harness/refused-tests/${cardId}`;
-    const left = putBack(projectDir, found, changed, folder);
+    const { left } = putBack(projectDir, found, changed, folder);
     const why = left.length ? `; left as the tester left them, as kj cannot put them back safely: ${left.join(", ")}` : "";
     logger.warn(`${cardId}: kj recorded nothing, so it put the tree back as the run found it; what the tester left is kept in ${folder}${why}.`);
   } catch (err) {
     logger.warn(`${cardId}: kj could not put the tree back after the refusal: ${err.message}`);
   }
 }
-function putBack(dir, found, paths, folder) { // every copy first, then each path as found had it, else as base has it, else gone; returns the paths left, with why
-  if (!/^\.karajan\/harness\/refused-tests\/[\w-]+$/.test(folder)) throw new Error(`not a card id kj can name a folder after: ${folder}`); // the folder is removed whole: never one a card id could take out of kj's state
+/** HU-6236: what kj hu move --already-met reads and checks before the board takes the close, so that what can fail there fails first: the
+ * card's folder, as putBack checks it, and each path as HEAD has it (null: none). Its `run`, once the board closed the card, keeps each path
+ * under the folder (an earlier copy goes, as a refused run's does) and puts it as HEAD has it, or takes it away; each retired path, where the
+ * tester left nothing, it puts as HEAD has it. It returns what putBack does, with the retired paths put back (back). */
+export function prepareTakeAway(dir, cardId, paths, retired = []) {
+  const folder = checkedFolder(dir, `.karajan/harness/refused-tests/${cardId}`);
+  const found = { base: "HEAD", files: new Map([...paths, ...retired].map((p) => [p, fromBase(dir, "HEAD", p)])) };
+  const run = () => {
+    const { taken, left } = paths.length ? putBack(dir, found, paths, folder) : { taken: [], left: [] };
+    return { taken, back: retired.filter((p) => tried(left, p, () => putRetiredBack(dir, p, found.files.get(p)))), left };
+  };
+  return { folder, run };
+}
+function putRetiredBack(dir, p, target) { // a test the tester deleted, as HEAD has it: never through a link, never over an entry that came there since (create's EEXIST)
+  if (throughLink(dir, p)) return false;
+  if (target) {
+    fs.mkdirSync(dirname(join(dir, p)), { recursive: true });
+    create(join(dir, p), target);
+  }
+  return true;
+}
+function checkedFolder(dir, folder) { // the folder is removed whole: never one a card id could take out of kj's state, nor one behind a link
+  if (!/^\.karajan\/harness\/refused-tests\/[\w-]+$/.test(folder)) throw new Error(`not a card id kj can name a folder after: ${folder}`);
   if (throughLink(dir, folder)) throw new Error(`${folder} is behind a link, so kj keeps no copy and puts nothing back`);
-  fs.rmSync(join(dir, folder), { recursive: true, force: true }); // the previous refused run's copy goes, a link in it never followed
+  return folder;
+}
+function putBack(dir, found, paths, folder) { // every copy first, then each path as found had it, else as base has it, else gone; returns the paths put back (taken) and those left, with why
+  fs.rmSync(join(dir, checkedFolder(dir, folder)), { recursive: true, force: true }); // the previous refused run's copy goes, a link in it never followed
   fs.mkdirSync(join(dir, folder), { recursive: true });
   const left = [];
   const kept = paths.filter((p) => tried(left, p, () => keep(dir, p, folder))); // a path whose copy failed is never put back
   const back = (p) => restore(dir, p, found.files.has(p) ? found.files.get(p) : fromBase(dir, found.base, p));
   const again = kept.filter((p) => !tried([], p, () => back(p))); // a folder in a path's way holds only empty folders once the paths in it are put back
-  for (const p of again) tried(left, p, () => back(p));
-  return left;
+  const failed = new Set(again.filter((p) => !tried(left, p, () => back(p))));
+  return { taken: kept.filter((p) => !failed.has(p)), left };
 }
 function tried(left, path, step) { // true when step did it; else the path is left, named with why
   try {
@@ -94,6 +118,7 @@ function keep(dir, p, folder) { // what the tester left at p, under folder: a fi
   create(join(dir, copy), left);
   return true;
 }
+export { keep as keepRefused }; // HU-6236: kj hu move --already-met keeps the tester's files the same way
 function restore(dir, p, target) { // p as target has it, never through a link: what is there goes (a directory only when it holds nothing but empty directories), then target comes; a target behind a link is none, its link a path of its own
   const now = onDisk(dir, p);
   if (now === BEHIND_LINK) return false;

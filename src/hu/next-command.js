@@ -57,7 +57,7 @@ function testRetry(cardId, { drifted, findings }) {
  * The next step from a state with its command. When the user has a turn pending: the turn and no command. When the
  * step rests on a PR whose state could not be read (prUnknown): no step and no command, the PR could be open or merged.
  */
-export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [] } = {}) {
+export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [], alreadyMet = false } = {}) {
   // tests_written with a tester contract (its red unverified or its tests drifted): kj test --retry works on that contract.
   const retrying = state === "tests_written" && tester !== null;
   const step = retrying ? "test_retry" : nextStep(state);
@@ -67,8 +67,13 @@ export function describeNext(state, cardId, { pr = null, user = null, prUnknown 
   const build = STEP_COMMANDS[step];
   if (!build) throw new Error(`no command is defined for the step ${step}`);
   const built = retrying ? testRetry(cardId, tester) : { command: build(cardId, pr, base), ...STEP_NOTES[step], ...stageNote(step, outside) };
-  return { state, step, actor: "agent", user: null, ...built };
+  return { state, step, actor: "agent", user: null, ...built, ...(alreadyMet && { alternative: alreadyMetCommand(cardId) }) };
 }
+
+/** HU-6236: the second way out of a card whose tests pass on the code from the start: close it as already done, with its reason. */
+export const alreadyMetCommand = (cardId) => `kj hu move ${cardId} done --already-met "<reason>"`;
+export const alternativeNote = (alternative) => `or, as the code already meets the card's criteria: ${alternative}`;
+export const alreadyMetOf = (projectDir, cardId, state, read = readContract) => state === "code_written" && read(projectDir, cardId)?.greenFromStart === true;
 
 /**
  * What kj test --retry finds in the card's tester contract: null with none; else the files that drifted from it and,
@@ -131,10 +136,11 @@ function nextLine({ actor, command, user, when, prUnknown }) {
 }
 
 /** The terminal text: the state, what comes next, the handoffs that wait apart and a warning when there is one. */
-export function formatNext({ card, state, before, after, pendingHandoffs = [], warning = null, ...next }) {
+export function formatNext({ card, state, before, after, alternative = null, pendingHandoffs = [], warning = null, ...next }) {
   const lines = [`${card}: ${state}`];
   if (before) lines.push(`first: ${before}`);
   lines.push(`next: ${nextLine(next)}`);
+  if (alternative) lines.push(alternativeNote(alternative));
   if (after) lines.push(`then: ${after}`);
   if (pendingHandoffs.length) lines.push(`pending for you: ${pendingHandoffs.map((h) => h.command).join("; ")}`);
   if (warning) lines.push(`warning: ${warning}`);

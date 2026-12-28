@@ -8,7 +8,7 @@ import { cardState } from "../hu/card-flow.js";
 import { syncMerged } from "../hu/board-sync.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
 import { unsealedNotice, withoutPendingSeal } from "../harden/pending-seal.js";
-import { describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../hu/next-command.js";
+import { alreadyMetOf, describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../hu/next-command.js";
 
 /** The refusal as kj next prints it: the text, or --json with state, step and command null and foreign_branch holding the branch, its owner and the way on. */
 function refuseForeign({ foreign, flags, log }) {
@@ -34,12 +34,13 @@ export async function nextCommand({ config, flags = {}, log = console.log, runGh
   // Only a tests_written card is retried on its tester contract: what the retry needs is read for it alone.
   const tester = state === "tests_written" ? await testerContract(projectDir, flags.card) : null;
   const outside = state === "code_written" ? withoutPendingSeal(projectDir, unstagedPaths(projectDir)) : []; // HU-6213
-  const described = describeNext(state, flags.card, { pr, user, prUnknown: warning !== null, base, tester, outside });
+  const alreadyMet = alreadyMetOf(projectDir, flags.card, state); // HU-6236
+  const described = describeNext(state, flags.card, { pr, user, prUnknown: warning !== null, base, tester, outside, alreadyMet });
   // HU-5834: a merged card is done on its boards with its commits and PR; what a board did not take is one more warning.
   const warnings = [warning, ...(state === "merged" ? await syncMerged({ projectDir, cardId: flags.card, base, pr, config, runGh }) : [])].filter(Boolean);
   const next = { card: flags.card, ...described, pendingHandoffs, warning: warnings.length ? warnings.join("; ") : null };
   // HU-6213: an installation not sealed yet is said once: a field of the JSON, a line of the text.
   const unsealed = unsealedNotice(projectDir);
-  log(flags.json ? JSON.stringify({ ...nextJson(next), foreign_branch: null, unsealed }) : [formatNext(next), unsealed].filter(Boolean).join("\n"));
+  log(flags.json ? JSON.stringify({ ...nextJson(next), alternative: next.alternative ?? null, foreign_branch: null, unsealed }) /* HU-6236, HU-6251 */ : [formatNext(next), unsealed].filter(Boolean).join("\n"));
   return next;
 }
