@@ -28,6 +28,7 @@ import { changedFrom, putBackRefused, stateOf } from "../test/refused-run.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { isRename, lostLines } from "../test/same-behaviour.js";
+import { isConventionalTest, testDirsAbove } from "../test/test-paths.js";
 import { followMergedContract } from "../test/merged-contract.js";
 import { splitSupport } from "../test/support-files.js";
 import { driftSection, followCopy, writeContractCopy } from "../test/contract-copy.js";
@@ -53,8 +54,8 @@ const DEFAULT_DEPS = { resolveCardContext, assertAgentsAvailable, createAgent, r
 // HU-6213: the tree's changes that can be the tester's: the seal-only files kj harden wrote and nobody committed left out.
 // The fingerprint keeps them (allTreeChanges), so a run that touches one of them is still seen.
 const treeChanges = (dir, base) => withoutPendingSeal(dir, allTreeChanges(dir, base));
-const isTestName = (name) => [".test.", ".spec.", "_test.", "_spec."].some((part) => name.includes(part)) || (name.startsWith("test_") && name.endsWith(".py"));
-const isTestFile = (path) => path.split("/").slice(0, -1).some((dir) => ["test", "tests", "Tests", "__tests__", "spec"].includes(dir) || dir.startsWith("androidTest") || /\.Tests?$/.test(dir)) || isTestName(path.split("/").at(-1));
+// HU-6267: the tester may touch a conventional test or anything under a test directory, by the shared classifier.
+const isTestFile = (path) => isConventionalTest(path) || testDirsAbove(path).length > 0;
 
 /** HU-5923 (ADR 0090): with --cycle the step writes its hop and launches the next one by its outcome. */
 export async function testAuthorCommand(args) {
