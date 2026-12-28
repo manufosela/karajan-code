@@ -36,13 +36,14 @@ describe("add-tests red check across files and runners", () => {
     const deps = {
       resolveCardContext: vi.fn(async () => ({ huId: CARD, task_type: taskType, title: "MARKER_CARD", acceptanceTests: [{ type: "gherkin", content: "Given MARKER_AC" }] })),
       assertAgentsAvailable: vi.fn(), takeCard: vi.fn(), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})),
-      createAgent: vi.fn(() => ({ runTask: vi.fn(async () => { files.forEach((file) => put(file, BODY)); return { ok: true, provider: "agy" }; }) })),
+      createAgent: vi.fn(() => ({ runTask: vi.fn(async () => { files.forEach((file) => put(file, outcomes[file] === "skipped" ? `${BODY}it.skip('MARKER_SKIP', () => {});\n` : BODY)); return { ok: true, provider: "agy" }; }) })),
       runTestFiles: vi.fn(({ args, cwd }) => {
         const selected = files.filter((file) => path.join(dir, file).startsWith(`${cwd}/`));
         const report = args.find((arg) => arg.startsWith("--outputFile=")).slice("--outputFile=".length);
         const entries = selected.filter((file) => outcomes[file] !== "missing").map((file) => {
           const failed = outcomes[file] === "failed";
-          return { name: path.join(dir, file), status: failed ? "failed" : "passed", assertionResults: [failed ? { status: "failed", failureMessages: ["AssertionError: expected 1 to be 2"] } : { status: "passed" }] };
+          const assertions = failed ? [{ status: "failed", failureMessages: ["AssertionError: expected 1 to be 2"] }] : outcomes[file] === "skipped" ? [{ status: "passed" }, { status: "skipped" }] : [{ status: "passed" }];
+          return { name: path.join(dir, file), status: failed ? "failed" : "passed", assertionResults: assertions };
         });
         if (!selected.some((file) => outcomes[file] === "no-report")) fs.writeFileSync(report, JSON.stringify({ testResults: entries }));
         return { exitCode: selected.some((file) => ["failed", "runner-failed"].includes(outcomes[file])) ? 1 : 0, output: "" };
@@ -66,7 +67,7 @@ describe("add-tests red check across files and runners", () => {
     else { expect(result.ok).toBe(true); expect(red).toBe(expected); }
   });
   it("refuses passing tests on an sw card", async () => {
-    const { result } = await run("sw", [a, b], {});
+    const { result } = await run("sw", [a, b], { [a]: "skipped" });
     expect(result.ok).toBe(false);
     expect(JSON.stringify(result) + JSON.stringify(logger)).toContain("already pass");
   });
