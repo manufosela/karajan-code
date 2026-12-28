@@ -66,7 +66,7 @@ describe("kj code and a weakened test (HU-4872)", () => {
       writeFileSync(join(repo, ".karajan/harness/test-contract/HU-9.json"), JSON.stringify({ card: "HU-9", ranBy: "codex", red, files: [{ path: "tests/sum.test.js", sha256 }] }));
     };
     const run = () => { resolveCardContext.mockResolvedValueOnce({ huId: "HU-9", title: "sum" }); return codeCommand({ task: "t", config: config(), logger, flags: { card: "HU-9" } }); };
-    const keeps = () => { const runTask = vi.fn(async () => ({ ok: true, output: "done", exitCode: 0 })); createAgent.mockReturnValue({ runTask }); return runTask; };
+    const keeps = () => { const runTask = vi.fn(async () => { mkdirSync(join(repo, "src"), { recursive: true }); writeFileSync(join(repo, "src/coder-output.js"), `export const out = ${runTask.mock.calls.length};\n`); return { ok: true, output: "done", exitCode: 0 }; }); createAgent.mockReturnValue({ runTask }); return runTask; };
 
     it("fails before the coder runs when a contract test changed since kj test", async () => {
       recordContract("stale");

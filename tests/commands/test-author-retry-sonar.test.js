@@ -114,7 +114,7 @@ describe("kj test --retry with sonar findings (HU-5484)", () => {
     await rejectSonar(ALL_SONAR_ISSUES);
     const sonarReview = await rejectedReview({ projectDir: repo });
     const coderPrompts = [];
-    createAgent.mockReturnValue({ runTask: vi.fn(async ({ prompt }) => { coderPrompts.push(prompt); return { ok: true, output: "done", exitCode: 0 }; }) });
+    createAgent.mockReturnValue({ runTask: vi.fn(async ({ prompt }) => { coderPrompts.push(prompt); put("src/coder-output.js", `export const out = ${coderPrompts.length};\n`); return { ok: true, output: "done", exitCode: 0 }; }) });
     resolveCardContext.mockResolvedValueOnce(card);
     const r1 = await codeCommand({ task: "fix findings", config: config(), logger, flags: { card: CARD_ID, retry: true } });
     expect(sonarReview).toMatchObject({ reviewer: "sonar", count: 6 });

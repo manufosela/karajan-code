@@ -52,7 +52,12 @@ export const treeDiff = (projectDir) => {
 const gitFields = (projectDir, args, opts = {}) => git(projectDir, [...args, "-z", ...NOT_KJ_STATE], opts).split("\0").filter(Boolean);
 export const treeIsClean = (projectDir) => !gitFields(projectDir, ["status", "--porcelain", "--untracked-files=all"]).length;
 export const headCommit = (projectDir) => git(projectDir, ["rev-parse", "HEAD"]).trim();
-const nameStatus = (projectDir, against) => gitFields(projectDir, ["diff", "--relative", "--name-status", "--no-renames", ...against]).flatMap((status, i, all) => (i % 2 ? [] : [{ status, path: all[i + 1] }]));
+// HU-6233: in a repository with no commit yet HEAD names nothing: the tree is judged against git's empty tree.
+const baseOf = (projectDir, ref) => {
+  if (ref !== "HEAD") return ref;
+  try { git(projectDir, ["rev-parse", "--verify", "-q", "HEAD"]); return ref; } catch { return git(projectDir, ["hash-object", "-t", "tree", "--stdin"], { input: "", stdio: "pipe" }).trim(); }
+};
+const nameStatus = (projectDir, against) => gitFields(projectDir, ["diff", "--relative", "--name-status", "--no-renames", ...against.map((ref) => baseOf(projectDir, ref))]).flatMap((status, i, all) => (i % 2 ? [] : [{ status, path: all[i + 1] }]));
 export const treeChanges = (projectDir, base) => [...nameStatus(projectDir, [base]), ...nameStatus(projectDir, ["--cached", "HEAD"]), ...gitFields(projectDir, ["ls-files", "--others", "--exclude-standard"]).map((file) => ({ status: "A", path: file }))]
   .filter((c, i, all) => all.findIndex((o) => o.path === c.path) === i).map((c) => (fs.existsSync(path.join(projectDir, c.path)) ? c : { ...c, status: "D" }));
 // HU-5828: the paths the tree holds apart from the index (an edit left unstaged, an untracked file), and the ones the index stages against HEAD.

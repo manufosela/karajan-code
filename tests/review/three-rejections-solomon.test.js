@@ -80,7 +80,7 @@ beforeEach(() => {
   git("init", "-q", "-b", BRANCH); fs.writeFileSync(path.join(dir, "a.js"), "export const a = 0;\n"); git("add", "a.js"); git("commit", "-qm", "base");
   seedRagLedger(dir, ["a.js"]); process.chdir(dir);
   reviewMock.mockResolvedValue({ verdict: "approved", reviewer: "codex", diffHash: "abc123456789", branch: BRANCH, issues: [] });
-  createAgent.mockReturnValue({ runTask: vi.fn(async () => ({ ok: true, output: "done", exitCode: 0 })) });
+  let coderOut = 0; createAgent.mockReturnValue({ runTask: vi.fn(async () => { fs.mkdirSync(path.join(dir, "src"), { recursive: true }); fs.writeFileSync(path.join(dir, "src/coder-output.js"), `export const out = ${++coderOut};\n`); return { ok: true, output: "done", exitCode: 0 }; }) });
 });
 afterEach(() => { process.chdir(cwd0); process.exitCode = exit0; vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
 

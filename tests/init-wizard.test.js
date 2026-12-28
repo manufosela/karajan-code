@@ -112,6 +112,12 @@ describe("initCommand", () => {
     ({ createWizard, isTTY } = await import("../src/utils/wizard.js"));
     ({ initCommand } = await import("../src/commands/init.js"));
 
+    // Re-set agent detection mock after resetAllMocks clears it (HU-6240)
+    detectAvailableAgents.mockResolvedValue([
+      { name: "claude", available: true, version: "2.0.0", install: "" },
+      { name: "codex", available: true, version: "1.0.0", install: "" }
+    ]);
+
     // Re-set RTK mocks after resetAllMocks clears them
     const { detectRtk } = await import("../src/utils/rtk-detect.js");
     detectRtk.mockResolvedValue({ available: true, version: "rtk 0.31.0" });

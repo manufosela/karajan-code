@@ -60,7 +60,7 @@ beforeEach(async () => {
   vi.stubEnv("KARAJAN_HOME", home); vi.stubEnv("ATRIL_USER_ROOT", path.join(root, "no-atril")); vi.stubGlobal("fetch", vi.fn(FETCH_OK));
   logger = createNoopLoggerWithContext();
   resolveCardContext.mockResolvedValue(CARD);
-  createAgent.mockReturnValue({ runTask: vi.fn(async () => ({ ok: true, output: "done", exitCode: 0, provider: "claude" })) });
+  createAgent.mockReturnValue({ runTask: vi.fn(async () => { fs.mkdirSync(path.join(dir, "src"), { recursive: true }); fs.writeFileSync(path.join(dir, "src/coder-output.js"), "export const out = 1;\n"); return { ok: true, output: "done", exitCode: 0, provider: "claude" }; }) });
   git("init", "-q", "-b", "main");
   git("config", "user.name", "tester"); git("config", "user.email", "tester@example.com");
   fs.writeFileSync(path.join(dir, "package.json"), '{"name":"hu6213-cmd","private":true,"devDependencies":{"vitest":"^4"},"scripts":{"test":"vitest run"}}\n');
