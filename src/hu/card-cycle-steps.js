@@ -108,7 +108,7 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
   if (coderPending(projectDir, cardId)) return { next: "code_retry" }; // the tester's files stay unstaged: kj code --retry finds the rejection by the staged diff
   const { code, unstaged } = codeIn(projectDir, cardId);
   if (!code.length) {
-    if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, res }); // green is recorded by an add-tests card (its passing tests are the delivery) or by a retry that only renames values (HU-6127)
+    if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, res }); // green is recorded by an add-tests card (its passing tests are the delivery), by a retry that only renames values (HU-6127) or by a card already met, in its first round or a retry after a rejection of its tests (HU-6237)
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
     const { legal } = await assertStep({ projectDir, cardId, step: "code", base, config });
     return legal ? { next: "code" } : { next: "code_retry", ...testerThreadsToCoder(projectDir, cardId) }; // over code already delivered (a later round, an open PR) the card's table takes a retry
@@ -127,7 +127,8 @@ export async function cycleTest({ config, flags, deps = {}, run }) {
     const res = await run();
     const disputed = res.ok && res.dispute ? disputeRoute(projectDir, cardId, res.dispute, res.ranBy ?? agent, res.ranModel) : null; // HU-5937: the tester disputes a thread as the coder does
     const { outcome: said, ...route } = disputed ?? (res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res }) : { stop: anomaly(res.error) });
-    const outcome = said ?? (res.ok ? `tests written, red ${res.red}` : "failed");
+    const written = res.greenFromStart ? "tests written, they pass from the start: the code already meets the card" : `tests written, red ${res.red}`; // HU-6237
+    const outcome = said ?? (res.ok ? written : "failed");
     return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
   } });
 }
