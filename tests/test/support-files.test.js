@@ -31,6 +31,16 @@ describe("isRunnableTest", () => {
     ["tests/CartAttribute.php", "<?php class CartAttribute { #[Test] public function total() {} }"],
     ["spec/cart.rb", "RSpec.describe Cart do\n it 'total' do\n end\nend"],
     ["spec/order.rb", "describe Order do\n it 'total' do\n end\nend"],
+    ["test/alias.js", "import fs from 'node:fs';\nimport { test as check } from 'node:test';\ncheck('total', () => {});"],
+    ["test/namespace.js", "import * as t from 'node:test';\nt.test('total', () => {});"],
+    ["test/default.js", "import t from 'node:test';\nt('total', () => {});"],
+    ["test/required.cjs", "const { it: check } = require('node:test');\ncheck.skip('total', () => {});"],
+    ["test/module.cjs", "const t = require('node:test');\nt.test('total', () => {});"],
+    ["test/awaited.mjs", "const { test: check } = await import('node:test');\ncheck('total', () => {});"],
+    ["test/group.ts", "import { describe as group } from 'vitest';\ngroup('cart', () => {});"],
+    ["Shop.Tests/CartTrait.cs", "class CartTrait { [Trait(\"Category\", \"Unit\"), Fact] void Total() {} }"],
+    ["Shop.Tests/CartQualified.cs", "class CartQualified { [Xunit.Fact] void Total() {} }"],
+    ["Shop.Tests/CartSuffix.cs", "class CartSuffix { [NUnit.Framework.TestAttribute] void Total() {} }"],
   ])("recognizes a test declared in %s", (path, body) => {
     put(path, body);
     expect(isRunnableTest(dir, path)).toBe(true);
@@ -51,6 +61,11 @@ describe("isRunnableTest", () => {
     ["tests/__snapshots__/CartIT.java", "class CartIT { @Test void total() {} }"],
     ["tests/__mocks__/cart.rb", "describe Cart do\nend"],
     ["tests/testdata/Cart.php", "<?php #[Test] function total() {}"],
+    ["tests/mocks.js", "import { mock } from 'node:test';\nexport const fake = () => mock.fn();"],
+    ["tests/other-module.js", "import * as t from './cart.js';\nt.test('total');"],
+    ["tests/commented-import.js", "// import { test as check } from 'node:test'\nimport { check } from './check.js';\ncheck('total');"],
+    ["tests/extended.js", "import { test as base } from 'vitest';\nexport const cartTest = base.extend({});"],
+    ["Shop.Tests/CartSetup.cs", "[TestFixtureSource] class CartSetup { [SetUp] void Up() {} }"],
   ])("keeps %s as support despite its contents", (path, body) => {
     put(path, body);
     expect(isRunnableTest(dir, path)).toBe(false);
