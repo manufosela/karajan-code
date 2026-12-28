@@ -38,7 +38,7 @@ beforeEach(() => {
   put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } }));
   put("src/a.js", "export const a = 1;\n");
   put(".gitignore", ".karajan/\n");
-  git("add", "-A"); git("commit", "-qm", "init");
+  git("add", "-A"); git("commit", "-qm", "init"); git("checkout", "-qb", "work");
   put("src/a.js", "export const a = 2;\n");
   put(OLD, OLD_BODY);
   put(CONTRACT, JSON.stringify({ card: "HU-7", tester: { provider: "agy", model: "gemini-3-pro", source: "solomon" }, ranBy: "agy", files: [{ path: OLD, sha256: sha(OLD_BODY) }], red: "verified", at: "2026-01-01T00:00:00.000Z" }));

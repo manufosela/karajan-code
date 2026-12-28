@@ -32,6 +32,7 @@ import { followMergedContract } from "../test/merged-contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { recordGap } from "./export-gap.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
+import { cardBranch } from "../hu/card-branch.js";
 import { cycleCode, DISPUTE_RULE, disputeIn, rulingNote } from "../hu/card-cycle-steps.js";
 import { leftUnchanged, treeMark } from "../hu/card-cycle.js";
 import { testRequestsIn } from "../hu/card-cycle-test-requests.js";
@@ -47,6 +48,13 @@ export async function codeCommand({ task, config, logger, flags = {}, deps = {} 
 async function runCode({ task, config, logger, flags }) {
   // KJC-BUG-0512: a config without projectDir is the project kj runs in, as for every other command.
   const projectDir = config?.projectDir || process.cwd();
+  // HU-6251: another card's branch or the base branch refuses before the run log, an agent or the board is touched.
+  const foreign = flags.card ? await cardBranch({ projectDir, cardId: flags.card.trim(), config, base: flags.base }) : null;
+  if (foreign) {
+    logger.error(`${flags.card}: ${foreign.reason}`);
+    process.exitCode = 1;
+    return { ok: false, provider: null, card: flags.card, error: foreign.reason };
+  }
   return withCliRunLog("code", { projectDir, logger }, async ({ runLog }) => {
     const coderRole = resolveRole(config, "coder");
     // KJC-TSK-0864: no quota, not authenticated or simply absent? This THROWS

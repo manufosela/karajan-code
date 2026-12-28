@@ -62,7 +62,7 @@ beforeEach(() => {
   put(`${PKG_DIR}/vitest.config.js`, PKG_CONFIG);
   put(`${PKG_DIR}/src/throws.js`, 'throw new Error("MARKER_PKG_IMPORT_BOOM");\n');
   git("add", "-A");
-  git("commit", "-qm", "init monorepo");
+  git("commit", "-qm", "init monorepo"); git("checkout", "-qb", "work");
 });
 afterEach(() => { process.exitCode = exitBefore; rmSync(repo, { recursive: true, force: true }); rmSync(extraDir, { recursive: true, force: true }); });
 
@@ -89,7 +89,7 @@ describe("kj test red check in workspace packages with own vitest (HU-5620)", ()
   it("runs a workspace package that declares its own vitest.config.js without a package test script or local vitest dep", async () => {
     put("packages/atril/package.json", JSON.stringify({ name: "@karajan-family/atril", type: "module" }));
     put("packages/atril/vitest.config.js", PKG_CONFIG);
-    git("add", "-A"); git("commit", "-qm", "add atril");
+    git("add", "-A"); git("commit", "-qm", "add atril"); git("branch", "-f", "main", "HEAD");
     const testPath = "packages/atril/tests/catalog.test.js";
     const d = makeDeps({ [testPath]: FAILING_ASSERT });
     const res = await runKjTest(d);
@@ -157,7 +157,7 @@ describe("kj test red check in workspace packages with own vitest (HU-5620)", ()
 
   it("runs kj test --retry for a workspace package test from the temporary HEAD copy's package directory, not the coder's tree", async () => {
     put(`${PKG_DIR}/src/credentials.js`, 'export const readCredentials = () => "MARKER_HEAD_OLD";\n');
-    git("add", "-A"); git("commit", "-qm", "head credentials");
+    git("add", "-A"); git("commit", "-qm", "head credentials"); git("branch", "-f", "main", "HEAD");
     const testV1 = 'import { expect, it } from "vitest"; import { readCredentials } from "../src/credentials.js"; it("reads", () => { expect(readCredentials()).toBe("MARKER_CODER_NEW"); });\n';
     const testV2 = 'import { expect, it } from "vitest"; import { readCredentials } from "../src/credentials.js"; it("reads v2", () => { expect(readCredentials()).toBe("MARKER_CODER_NEW"); });\n';
     put(`${PKG_DIR}/src/credentials.js`, 'export const readCredentials = () => "MARKER_CODER_NEW";\n');
@@ -188,7 +188,7 @@ describe("kj test red check with workspace node:test (HU-6060)", () => {
     put(`${NODE_DIR}/package.json`, JSON.stringify({ name: "node-runner", type: "module", scripts: { test: "node --test" } }));
     put(`${FALLBACK_DIR}/package.json`, JSON.stringify({ name: "root-runner", type: "module" }));
     git("add", "-A");
-    git("commit", "-qm", "add workspace packages");
+    git("commit", "-qm", "add workspace packages"); git("branch", "-f", "main", "HEAD");
   });
 
   it("runs a node:test package from its own directory even when the root uses vitest", async () => {
@@ -215,7 +215,7 @@ describe("kj test red check with workspace node:test (HU-6060)", () => {
   it("keeps the root runner for a package without its own runner", async () => {
     put("vitest.config.js", 'export default { test: { env: { MARKER_SUITE_ORIGIN: "MARKER_ROOT_CONFIG" } } };\n');
     git("add", "-A");
-    git("commit", "-qm", "include fallback package in root config");
+    git("commit", "-qm", "include fallback package in root config"); git("branch", "-f", "main", "HEAD");
     const d = makeDeps({ [FALLBACK_TEST]: FAILING_ASSERT });
     const res = await runKjTest(d);
     expect(res).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });

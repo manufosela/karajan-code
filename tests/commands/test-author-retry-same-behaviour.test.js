@@ -75,7 +75,7 @@ beforeEach(() => {
   put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } }));
   put(SOURCE, "// MARKER_BASE\n");
   put(FIRST, FIRST_BASE);
-  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base"); git("checkout", "-qb", "work");
   contract([[FIRST, FIRST_BASE]]);
 });
 afterEach(() => { process.exitCode = exitBefore; rmSync(repo, { recursive: true, force: true }); });
@@ -88,7 +88,7 @@ it("records a passing pure value rename in a committed contract test with red gr
 });
 
 it("asks red only of the file with a new failing case when another file only renames a value", async () => {
-  put(SECOND, SECOND_BASE); git("add", SECOND); git("commit", "-qm", "second");
+  put(SECOND, SECOND_BASE); git("add", SECOND); git("commit", "-qm", "second"); git("branch", "-f", "main", "HEAD");
   contract([[FIRST, FIRST_BASE], [SECOND, SECOND_BASE]]);
   const renamed = FIRST_BASE.replaceAll("MARKER_OLD", "MARKER_NEW");
   const failing = `${SECOND_BASE}it("rejects an empty label", () => {\n  expect(parseLabel("")).toBe("MARKER_FAIL");\n});\n`;
@@ -144,7 +144,7 @@ it("refuses as today when a value is renamed in one place and kept in another", 
 });
 
 it("refuses with already pass when a retry with --retire deletes a committed test and only renames a value", async () => {
-  put(SECOND, SECOND_BASE); git("add", SECOND); git("commit", "-qm", "second");
+  put(SECOND, SECOND_BASE); git("add", SECOND); git("commit", "-qm", "second"); git("branch", "-f", "main", "HEAD");
   const before = read(CONTRACT);
   const { result } = await run([[SECOND, null], [FIRST, FIRST_BASE.replaceAll("MARKER_OLD", "MARKER_NEW")]], "Retire second and rename MARKER_OLD to MARKER_NEW\n", { retire: [SECOND] });
   expect(result).toMatchObject({ ok: false, error: expect.stringContaining("already pass") });

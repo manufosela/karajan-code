@@ -74,7 +74,7 @@ beforeEach(() => {
   put(".gitignore", "node_modules/\n.karajan/\n");
   put("src/app.js", APP_HEAD);
   git("add", "-A");
-  git("commit", "-qm", "init");
+  git("commit", "-qm", "init"); git("checkout", "-qb", "work");
 });
 
 afterEach(() => {
@@ -253,7 +253,7 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
   it("puts back a committed file replaced by a directory with nested files and keeps the nested copy", async () => {
     put("tests/fixtures/input", OLD_A);
     git("add", "tests/fixtures/input");
-    git("commit", "-qm", "fixture");
+    git("commit", "-qm", "fixture"); git("branch", "-f", "main", "HEAD");
     const res = await runKjTest(makeDeps(async () => {
       rmSync(join(repo, "tests/fixtures/input"));
       put("tests/fixtures/input/nested/deep/data", NEW_A);
@@ -267,7 +267,7 @@ describe("kj test and kj test --retry refused run cleanup (HU-6122)", () => {
   it("leaves an uncommitted file as the tester left it when its replacement directory also holds a gitignored file", async () => {
     put(".gitignore", "node_modules/\n.karajan/\n*.ignored\n");
     git("add", ".gitignore");
-    git("commit", "-qm", "ignore");
+    git("commit", "-qm", "ignore"); git("branch", "-f", "main", "HEAD");
     const taskFile = setupDirtyRetry({ "tests/a.test.js": OLD_A });
     const res = await runKjTest(makeDeps(async () => {
       rmSync(join(repo, "src/coder-new.js"));

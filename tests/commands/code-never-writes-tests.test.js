@@ -167,11 +167,13 @@ describe("kj code with a tester contract: coder never writes tests (HU-5949)", (
 
     it("kj test keeps accepting test assets under src/ test directories as on main", async () => {
       const assets = ["src/tests/fixtures/input.json", "src/spec/helpers.js", "src/test/fixtures/sample.json"];
-      const agent = { runTask: vi.fn(async () => { assets.forEach((p) => put(p, "// MARKER_TEST_ASSET_HU5949\n")); return { ok: true, output: "done", exitCode: 0, provider: "agy" }; }) };
+      const testFile = "src/tests/sample.test.js";
+      const all = [testFile, ...assets];
+      const agent = { runTask: vi.fn(async () => { put(testFile, SUM_TEST); assets.forEach((p) => put(p, "// MARKER_TEST_ASSET_HU5949\n")); return { ok: true, output: "done", exitCode: 0, provider: "agy" }; }) };
       const d = { resolveCardContext: vi.fn(async () => CARD), assertAgentsAvailable: vi.fn(), createAgent: vi.fn(() => agent), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({ test: "pinned" })), runTestFiles: vi.fn(), takeCard: vi.fn() };
       const result = await testAuthorCommand({ config: config(), logger, flags: { card: CARD_ID }, deps: d });
       expect(result.ok).toBe(true);
-      expect(result.files.map((f) => f.path).toSorted()).toEqual(assets.toSorted());
+      expect(result.files.map((f) => f.path).toSorted()).toEqual(all.toSorted());
     });
 
     it("without a tester contract, still lets the coder create a test file", async () => {

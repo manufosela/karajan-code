@@ -38,7 +38,7 @@ beforeEach(() => {
   exitBefore = process.exitCode; process.exitCode = undefined;
   repo = mkdtempSync(join(tmpdir(), "kj-contract-step-gate-"));
   put(".gitignore", ".karajan/\n"); put(OLD, BASE); put("src/app.js", "// MARKER_BASE_CODE\n");
-  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base"); git("checkout", "-qb", "work");
   put(".karajan/findings.md", "MARKER_FINDING\n");
   put(CONTRACT, JSON.stringify({ card: "HU-7", ranBy: "codex", red: "verified", files: [{ path: OLD, sha256: sha(CONTENT) }] }, null, 2));
   logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child() { return this; } };
