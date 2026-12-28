@@ -171,6 +171,8 @@ export async function runOneShotReview({
   coders = null,
   // HU-6153: a bound range whose net diff is empty is reviewed on the own diff of its start commit(s), which the task carries.
   ownDiffShown = false,
+  // HU-6269: "kj-contract" when card-first let kj's own contract review through; its --check reads it.
+  cardFirst = null,
 }) {
   if ((!diff || !diff.trim()) && !(ownDiffShown && range)) {
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
@@ -260,6 +262,7 @@ export async function runOneShotReview({
   const solved = parsed.approved && Array.isArray(parsed.solvedThreads) ? [...new Set(parsed.solvedThreads)].filter((id) => shownThreads.includes(id)) : [];
   if (solved.length) record.solvedThreads = solved; // any id the prompt did not show is dropped
   if (sameAi) record.same_ai = sameAi;
+  if (cardFirst) record.cardFirst = cardFirst;
   // HU-6104: an agent of a family nobody knows proves no other AI; the verdict says so, as same_ai says a repeated one.
   if (!reviewerOverride && unknownFamily) record.family_unknown = `kj cannot tell the model family of ${unknownFamily}`;
   if (!parsed.approved) {
@@ -325,24 +328,63 @@ const minConfidence = (values) => {
 const batchReviewersOf = (results) => [...new Map(results
   .map(({ activeReviewer: reviewer, activeModel: model }) => [JSON.stringify([reviewer, model]), { reviewer, model }])).values()];
 
+/** HU-6263: the ids of a batch (whole words) become the new ones in its prose; an id that is no finding of the batch stays. */
+function reword(text, ids) {
+  if (typeof text !== "string" || ids.size === 0) return text;
+  const names = [...ids.keys()].map((id) => id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`));
+  return text.replaceAll(new RegExp(`(?<![\\w-])(?:${names.join("|")})(?![\\w-])`, "g"), (id) => ids.get(id));
+}
+
+const relabel = (finding, ids, id) => ({ ...finding, id, description: reword(finding.description, ids), suggested_fix: reword(finding.suggested_fix, ids) });
+
+/** HU-6263: every finding of the joined verdict gets its own id: blocking in batch order, the files left out, then the unanchored. */
+function renumberBatches(results, unreviewed) {
+  if (results.length < 2) { // nothing is joined: the reviewer's own ids stand
+    const [only] = results;
+    return {
+      summaries: results.map((r) => r.parsed.summary || r.parsed.raw_summary || ""),
+      blockingIssues: [...(only?.parsed.blocking_issues ?? []), ...unreviewed],
+      split: { blocking: [...(only?.split.blocking ?? []), ...unreviewed], unanchored: only?.split.unanchored ?? [] },
+    };
+  }
+  let count = 0;
+  const maps = results.map(() => new Map());
+  const take = (i, finding) => {
+    const id = `R-${++count}`;
+    if (finding.id != null && !maps[i].has(String(finding.id))) maps[i].set(String(finding.id), id);
+    return id;
+  };
+  const blockingIds = results.map((r, i) => r.split.blocking.map((f) => take(i, f)));
+  const leftOut = unreviewed.map((f) => relabel(f, new Map(), `R-${++count}`));
+  const unanchoredIds = results.map((r, i) => r.split.unanchored.map((f) => take(i, f)));
+  const each = (list, ids, i) => list.map((f, k) => relabel(f, maps[i], ids[k]));
+  const raw = (v, i) => (v.blocking_issues ?? []).map((f) => relabel(f, maps[i], maps[i].get(String(f.id)) ?? f.id));
+  return {
+    summaries: results.map((r, i) => reword(r.parsed.summary || r.parsed.raw_summary || "", maps[i])),
+    blockingIssues: [...results.flatMap((r, i) => raw(r.parsed, i)), ...leftOut],
+    split: {
+      // The files no prompt could hold are blocking as they are: they anchor to no hunk by design.
+      blocking: [...results.flatMap((r, i) => each(r.split.blocking, blockingIds[i], i)), ...leftOut],
+      unanchored: results.flatMap((r, i) => each(r.split.unanchored, unanchoredIds[i], i)),
+    },
+  };
+}
+
 /** One verdict from every batch: approved only when each batch is and no file was left out. */
 function mergeBatches(results, coverage, reviewer) {
   const unreviewed = coverage.unreviewed.map((file, n) => unreviewedIssue(file, n, coverage.unreviewedReasons[file]));
   const verdicts = results.map((r) => r.parsed);
+  const renumbered = renumberBatches(results, unreviewed);
   const parsed = {
     approved: verdicts.every((v) => v.approved) && !coverage.truncated,
-    blocking_issues: [...verdicts.flatMap((v) => v.blocking_issues ?? []), ...unreviewed],
+    blocking_issues: renumbered.blockingIssues,
     non_blocking_suggestions: verdicts.flatMap((v) => v.non_blocking_suggestions ?? []),
-    summary: verdicts.map((v) => v.summary || v.raw_summary || "").filter(Boolean).join("\n"),
+    summary: renumbered.summaries.filter(Boolean).join("\n"),
     confidence: minConfidence(verdicts.map((v) => v.confidence)),
     // Each batch sees only its own files: the union of what they name; a batch with no array adds nothing.
     solvedThreads: [...new Set(verdicts.flatMap((v) => (Array.isArray(v.solvedThreads) ? v.solvedThreads : [])))],
   };
-  const split = {
-    // The files no prompt could hold are blocking as they are: they anchor to no hunk by design.
-    blocking: [...results.flatMap((r) => r.split.blocking), ...unreviewed],
-    unanchored: results.flatMap((r) => r.split.unanchored),
-  };
+  const { split } = renumbered;
   const unknownFamily = results.find((r) => r.unknownFamily)?.unknownFamily ?? null;
   const last = results.at(-1);
   return { activeReviewer: last?.activeReviewer ?? reviewer, activeModel: last?.activeModel, batchReviewers: batchReviewersOf(results), sameAi: results.find((r) => r.sameAi)?.sameAi ?? null, unknownFamily, parsed, split };
@@ -362,7 +404,9 @@ async function parseVerdictAnswer(result, { config, projectDir, diff, reviewer, 
   const problems = verdictProblems(parsed, { config, contract });
   if (problems.length > 0) {
     const saved = await reportUnparseableVerdict({ projectDir, reviewer, output: result.output, hash: diffHash(diff) });
-    throw new Error(`reviewer ${reviewer} answered a verdict that breaks its schema:\n- ${problems.join("\n- ")}\n${saved}`);
+    // HU-6269: the reviewer's own words travel with the refusal, so kj's contract commit can say why.
+    const words = { summary: parsed.summary, issues: Array.isArray(parsed.blocking_issues) ? parsed.blocking_issues : [] };
+    throw Object.assign(new Error(`reviewer ${reviewer} answered a verdict that breaks its schema:\n- ${problems.join("\n- ")}\n${saved}`), { schemaRefusal: words });
   }
   return parsed;
 }

@@ -95,6 +95,8 @@ export async function bootstrapCommand({ config = {}, logger = console, flags = 
   if (contract.committed) say("contract", "done", `${contract.files.length} ruta(s) del contrato`);
   else if (personal) say("contract", "already", contract.reason);
   else if (contract.reason.startsWith("nothing")) say("contract", "already", "no hay contrato que commitear");
+  // HU-6269: kj init made the first commit with the gate's marker; on the base branch the rest waits for a branch, named here.
+  else if (contract.onBase && contract.gateOn) say("contract", "already", contract.reason);
   // Lo más probable: la identidad del clon (KJC-BUG-0188), la rama base o la revisión que lo rechazó.
   else return stop("contract", contract.reason);
   if (contract.review?.command) logger.info?.(`  el commit del contrato aún no tiene veredicto; revísalo luego: ${contract.review.command}`);

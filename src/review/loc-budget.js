@@ -20,6 +20,7 @@
  */
 
 import { BUDGET_UNITS, unitsPerLine } from "./language-budget.js";
+import { isConventionalTest, testDirsAbove } from "../test/test-paths.js";
 
 // Generated or vendored: nobody typed it. KJC-BUG-0347: also what the review and
 // Solomon prompts summarize instead of pasting whole.
@@ -71,9 +72,10 @@ export function countsTowardBudget(file, generated) {
   return !EXEMPT.some((re) => re.test(file));
 }
 
-// HU-5525: the one rule for what is a test file.
+// HU-5525, HU-6267: what the budget counts as a test, by the shared classifier. A test directory anywhere counts,
+// except a src/test/ (kj's own holds production code): there only a test name or a JVM source set makes a test.
 export function isTestFile(file) {
-  return /\/tests?\/|__tests__\/|\.test\.|\.spec\./.test(`/${file}`);
+  return isConventionalTest(file) || testDirsAbove(file).some((dir) => !/(^|\/)src\/test$/.test(dir));
 }
 
 const toRow = (a, r, from, to) => ({ added: Number(a), removed: Number(r), from, to });

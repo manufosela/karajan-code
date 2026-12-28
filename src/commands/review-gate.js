@@ -24,6 +24,7 @@ import { keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-car
 import { runMutationPregate, formatSurvivor } from "../review/mutation-pregate.js";
 import { diffTestsGate } from "../review/diff-tests-gate.js";
 import { checkCardFirst, takeIfPending } from "../review/card-first.js";
+import { contractCardFirstExemption, KJ_CONTRACT } from "../review/contract-card-first.js";
 import { checkReleaseBump } from "../review/release-bump.js";
 import { liftSealedSupervisorViolations } from "../policy/supervisor-verify.js";
 import { sealBase } from "../harden/critical-seal.js";
@@ -87,7 +88,13 @@ async function syncBranchCard({ config, logger, projectDir, resolved = null }) {
 // (before spending sonar/reviewer effort) AND on --check — the pre-commit
 // hook already calls --check, so existing projects gain the gate with a
 // simple package update, no hook regeneration.
-async function enforceCardFirst({ config, projectDir }) {
+async function enforceCardFirst({ config, projectDir, flags = {}, diff = "" }) {
+  // HU-6269: kj's setup commit (the marker's, or the contract kj just generated) holds no card's code.
+  const contract = await contractCardFirstExemption({ projectDir, flags, diff });
+  if (contract) {
+    console.log(`ℹ card-first: skipped, ${contract.reason}`);
+    return contract;
+  }
   const checked = await branchCard({ config, projectDir });
   // KJC-TSK-1885 (ADR 0073): a pending card is taken here, or the gate blocks.
   const card = await takeIfPending({ config: { ...config, projectDir }, card: checked });
@@ -1256,7 +1263,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
 
   const diff = await rawDiff(flags.range);
 
-  const card = await enforceCardFirst({ config, projectDir });
+  const card = await enforceCardFirst({ config, projectDir, flags, diff });
   if (!card.ok) return { verdict: "rejected", reviewer: "card-first", issues: [{ severity: "high", description: card.reason }] };
 
   // HU-6057: a merge of the base in progress is judged by its resolution (null: the whole staged diff).
@@ -1363,7 +1370,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const threads = flags.staged && !flags.range && card.huId ? await threadsShown(projectDir, card.huId) : []; // HU-5937: shown in every review while unsettled
   const shownThreads = threads.map((thread) => thread.id);
   const coders = coderRuns(projectDir, card.huId); // HU-6104: what kj code ran the card's coder on; a record kj cannot read stops the review
-  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0, coders });
+  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0, coders, cardFirst: card.contractCommit ? KJ_CONTRACT : null });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

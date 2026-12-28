@@ -52,6 +52,8 @@ const isContract = (file) =>
   CONTRACT_PATHS.some((p) => (p.endsWith("/") || p.endsWith("-") ? file.startsWith(p) : file === p)) || GENERATED_CONFIG_FILES.has(basename(file));
 /** The supervisor's files: the hooks and their provenance, sealed by the human (ADR 0009). */
 const isSupervisor = (file) => file.startsWith(".karajan/hooks/") || file === ".karajan/supervisor-provenance.json";
+/** HU-6269: a contract file a reviewed commit carries; the supervisor's and the sealed configs wait for the seal. */
+export const isUnsealedContract = (file, declared = []) => isContract(file) && !isSupervisor(file) && !isSealedConfig(file, declared);
 
 /** The contract files git sees as changed, with their porcelain code (`??` untracked). */
 function contractStatus(git) {
@@ -86,6 +88,7 @@ export function commitFailureReason(err) {
 }
 
 const hasCommits = (git) => { try { git(["rev-parse", "--verify", "HEAD"]); return true; } catch { return false; } };
+const gateMarkerInHead = (git) => { try { git(["cat-file", "-e", "HEAD:.karajan/review-gate"]); return true; } catch { return false; } };
 const branchOf = (git) => { try { return git(["symbolic-ref", "--short", "HEAD"]).trim(); } catch { return ""; } };
 
 /** Git's own first line of an error: what failed, before its advice. */
@@ -124,7 +127,8 @@ function planContract({ git, before, baseBranch, projectDir }) {
   if (history && branchOf(git) === baseBranch) {
     // kj never commits on the base branch, and will not switch the person's branch
     // for them: the files are named so the commit can be made where it belongs.
-    return { result: { committed: false, files, reason: `on the base branch '${baseBranch}', where kj never commits: create a branch and commit these generated files there (git checkout -b chore/kj-contract && git add -- ${files.join(" ")} && git commit -m "chore(kj): el contrato del método")` } };
+    // HU-6269: gateOn, the review gate's marker in HEAD already, so the method holds while these files wait.
+    return { result: { committed: false, onBase: true, gateOn: gateMarkerInHead(git), files, reason: `on the base branch '${baseBranch}', where kj never commits: create a branch and commit these generated files there (git checkout -b chore/kj-contract && git add -- ${files.join(" ")} && git commit -m "chore(kj): el contrato del método")` } };
   }
   return { files, fresh, history, message: history ? REGEN_MESSAGE : FRESH_MESSAGE };
 }
@@ -202,6 +206,8 @@ async function reviewContractAlone({ projectDir, env, git, plan, reviewStaged })
     return { status: "unindexed", error: firstLine(err) };
   }
   try {
+    // HU-6269: with no commit yet no HEAD holds the marker and no gate asks for a verdict: the first commit is the contract.
+    if (!plan.history) return { status: "skipped" };
     return await reviewStaged({ indexFile });
   } catch (err) {
     return { status: "unavailable", error: firstLine(err) };
