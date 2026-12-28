@@ -6,6 +6,7 @@
  */
 import { DEFAULTS } from "../config/defaults.js";
 import { loadPolicy } from "../policy/engine.js";
+import { ciSizeLimit } from "./ci-size-limit.js";
 
 export const COMMIT_SIZE_MAX = 200;
 export const COMMIT_TEST_SIZE_MAX = 400;
@@ -42,23 +43,63 @@ function migrationNotice(legacy) {
 }
 
 /**
- * The commit budget: code limit, test limit, the ideal, where the code limit comes from, whether
- * an oversized commit blocks and the migration notice to say (null when there is none to say).
- * Precedence for code: policy net_lines_added max, commit_size_max, legacy pr_size_max, 200;
- * for tests: commit_test_size_max, legacy pr_test_size_max, 400.
- * @returns {{ideal: number, limit: number, testLimit: number, source: string, block: boolean, notice: string|null}}
+ * HU-6256: the commit size gate the config writes, method_gates.commit_size, else the old pr_size, or null when
+ * neither is written. The defaults carry neither key, so the merged config holds one only when somebody wrote it.
  */
-export function commitSizeLimit({ projectDir, config }) {
+function writtenGate(gates) {
+  const key = ["commit_size", "pr_size"].find((k) => gates[k] != null);
+  return key ? { key, value: gates[key] } : null;
+}
+
+/** HU-6256: whether an oversized commit blocks, and why: the gate the config writes, else a workflow that limits the size. */
+function blockingOf(written, ciFile) {
+  if (written) return { block: written.value === "block", blockedBy: `method_gates.${written.key}: block` };
+  if (!ciFile) return { block: false, blockedBy: null };
+  return { block: true, blockedBy: `${ciFile} limits the size of a commit (a project whose CI only measures sets method_gates.commit_size: warn)` };
+}
+
+/** HU-6256: a limit of the config and its source: the key it writes (the new one, else the old one it relies on), else the default. */
+function configLimit(gates, legacy, [to, from], fallback) {
+  if (gates[to] != null) return { value: gates[to], source: `method_gates.${to}` };
+  if (legacy.some((k) => k.from === from)) return { value: gates[from], source: `method_gates.${from}` };
+  return { value: fallback, source: "default" };
+}
+
+/** HU-6256: the code limit and its source: the workflow's LOC_LIMIT, the policy's net_lines_added max, else the config's. */
+function codeLimit(workflow, inv, gates, legacy) {
+  if (workflow?.limit != null) return { value: workflow.limit, source: workflow.file };
+  if (inv?.max != null) return { value: inv.max, source: `policy [${inv.id}]` };
+  return configLimit(gates, legacy, ["commit_size_max", "pr_size_max"], COMMIT_SIZE_MAX);
+}
+
+/**
+ * The commit budget: code limit, test limit, the ideal, where each limit comes from, whether an oversized
+ * commit blocks and why, and the notice to say (null when there is none to say).
+ * Precedence for code: the workflow's LOC_LIMIT, policy net_lines_added max, commit_size_max, legacy pr_size_max,
+ * 200; for tests, always the project's own: commit_test_size_max, legacy pr_test_size_max, 400. The source of each
+ * is the workflow file, `policy [<id>]`, the method_gates key written or "default".
+ * HU-6256: method_gates.commit_size (else pr_size) written decides whether it blocks; unwritten, the staged
+ * commit's gate (`ci`) asks the project's known workflows (ci-size-limit.js), and one that names pr-size blocks.
+ * fromWorkflow: the code limit is the workflow's LOC_LIMIT, so a zero there is a real ceiling, not a disabled gate.
+ * @returns {{ideal: number, limit: number, testLimit: number, source: string, testSource: string, block: boolean, blockedBy: string|null, fromWorkflow: boolean, notice: string|null}}
+ */
+export function commitSizeLimit({ projectDir, config, ci = false }) {
   const gates = config?.method_gates ?? {};
   const inv = policyBudget(projectDir);
   const legacy = legacyBudgetKeys(gates).filter(({ from }) => !(inv && from === "pr_size_max"));
-  const pick = (to, from, fallback) => gates[to] ?? (legacy.some((k) => k.from === from) ? gates[from] : fallback);
+  const written = writtenGate(gates);
+  const notes = [];
+  const workflow = ci && !written ? ciSizeLimit(projectDir, (note) => notes.push(note)) : null;
+  const code = codeLimit(workflow, inv, gates, legacy);
+  const tests = configLimit(gates, legacy, ["commit_test_size_max", "pr_test_size_max"], COMMIT_TEST_SIZE_MAX);
   return {
     ideal: gates.pr_size_warn ?? 150,
-    limit: inv?.max ?? pick("commit_size_max", "pr_size_max", COMMIT_SIZE_MAX),
-    testLimit: pick("commit_test_size_max", "pr_test_size_max", COMMIT_TEST_SIZE_MAX),
-    source: inv ? `policy [${inv.id}]` : "method_gates",
-    block: (gates.commit_size ?? gates.pr_size ?? "warn") === "block",
-    notice: migrationNotice(legacy),
+    limit: code.value,
+    testLimit: tests.value,
+    source: code.source,
+    testSource: tests.source,
+    ...blockingOf(written, workflow?.file ?? null),
+    fromWorkflow: workflow?.limit != null,
+    notice: [migrationNotice(legacy), ...notes].filter(Boolean).join("\n") || null,
   };
 }

@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { renameOldRefused } from "../test/refused-run.js";
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
@@ -52,6 +53,7 @@ export async function codeCommand({ task, config, logger, flags = {}, deps = {} 
 async function runCode({ task, config, logger, flags, deps = {} }) {
   // KJC-BUG-0512: a config without projectDir is the project kj runs in, as for every other command.
   const projectDir = config?.projectDir || process.cwd();
+  renameOldRefused(projectDir, logger); // HU-6264
   // HU-6251: another card's branch or the base branch refuses before the run log, an agent or the board is touched.
   const foreign = flags.card ? await cardBranch({ projectDir, cardId: flags.card.trim(), config, base: flags.base }) : null;
   if (foreign) {

@@ -36,7 +36,8 @@ import { loadPrivacyList, scanText } from "../privacy/scan.js";
 import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
 import { rangeBlocks, withholdBlocked } from "./privacy.js";
 import { annotateBudgetViolations, budgetNote } from "../review/language-budget.js";
-import { weighedNet, movedLines, showSpec } from "../review/loc-budget.js";
+import { weighedNet, movedLines, showSpec, biggestFiles } from "../review/loc-budget.js";
+import { printable } from "../trust/sensitive.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
 import { commitSizeLimit } from "../review/commit-budget.js";
 import { mergeBinding, mergeBindingHolds, parentsInRemoteBase } from "../review/merge-scope.js";
@@ -385,21 +386,20 @@ async function installGateAction(projectDir) {
   const fs = await import("node:fs/promises");
   const marker = join(projectDir, ".karajan", "review-gate");
   await fs.mkdir(join(projectDir, ".karajan"), { recursive: true });
-  await fs.writeFile(marker, "# Cross-AI review gate enabled (ENV-C1). Commit this file so the whole team inherits the gate.\n");
+  // HU-6246: an existing marker is the team's: kept byte for byte, so running this again changes no file.
+  await fs.writeFile(marker, "# Cross-AI review gate enabled (ENV-C1). Commit this file so the whole team inherits the gate.\n", { flag: "wx" })
+    .catch((err) => { if (err.code !== "EEXIST") throw err; });
   // KJC-BUG-0447 (#2655): the marker declares the gate; only a pre-commit that runs it enforces it.
+  // HU-6246: the lines go back to the caller, which prints them (kj init says the gate once, at its close).
   const hook = gateHookStatus(projectDir);
-  if (hook.enforced) console.log("✓ review gate enabled — commits now require an approved cross-AI verdict (kj review --staged)");
-  else {
-    console.log(`✗ review gate declared (.karajan/review-gate) but NOT enforced: ${hook.reason} — run \`kj harden\` so the pre-commit hook runs it`);
-    process.exitCode = 1;
-  }
+  const lines = [hook.enforced
+    ? "✓ review gate enabled — commits now require an approved cross-AI verdict (kj review --staged)"
+    : `✗ review gate declared (.karajan/review-gate) but NOT enforced: ${hook.reason} — run \`kj harden\` so the pre-commit hook runs it`];
   // KJC-TSK-0646: a `.karajan/` dir-exclude would silently keep the
   // contract out of git: rewrite it so the team inherits it (HU-5202: not in personal mode).
   const gi = (await isPersonalMode(projectDir)) ? { changed: false } : await ensureGateTrackable(projectDir);
-  if (gi.changed) {
-    console.log("✓ .gitignore adjusted: the gate contract (.karajan/review-gate, hooks) is now trackable — commit it");
-  }
-  return { installed: true, enforced: hook.enforced };
+  if (gi.changed) lines.push("✓ .gitignore adjusted: the gate contract (.karajan/review-gate, hooks) is now trackable — commit it");
+  return { installed: true, enforced: hook.enforced, lines };
 }
 
 // KJC-BUG-0173: manual GC of the verdict store. Opportunistic pruning runs
@@ -591,22 +591,24 @@ function refuseReview({ reviewer, reason }) {
  * 200) is allowed without asking; above the limit, partition. KJC-TSK-1076: one
  * source, shared with the third-party PR checks. HU-5749 (ADR 0083): the budget binds each COMMIT
  * (method_gates.commit_size_max / commit_test_size_max, commit_size: block), see commit-budget.js;
- * a range is judged commit by commit (budgetedCommits).
+ * a range is judged commit by commit (budgetedCommits). HU-6256: with `ci` (the staged diff) and no
+ * commit_size written, a workflow that limits the size makes an oversized commit block.
  * @returns {Promise<object|null>} the rejection, or null to go on
  */
-async function prSizeGate({ projectDir, config, range, attrBase, generated, read }) {
-  const budget = commitSizeLimit({ projectDir, config });
+async function prSizeGate({ projectDir, config, range, attrBase, generated, read, ci = false }) {
+  const budget = commitSizeLimit({ projectDir, config, ci });
   if (budget.notice) console.log(budget.notice);
-  if (budget.limit <= 0) return null;
+  if (budget.limit <= 0 && !budget.fromWorkflow) return null;
   const over = [];
   for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit)));
-  return over.length ? judgeOversize(budget.block, over) : null;
+  return over.length ? judgeOversize(budget, over) : null;
 }
 
 /** One commit's net lines, raw and weighed by language (HU-5655): the reading both the size gate and the policy judge. */
 async function weighedLines({ range, generated, read }) {
   const numstat = await read(["-M", "--numstat", "-z"]);
-  return weighedNet(numstat, await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated), generated);
+  const linesOf = await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated);
+  return { ...weighedNet(numstat, linesOf, generated), files: biggestFiles(numstat, linesOf, generated) };
 }
 
 /**
@@ -624,7 +626,7 @@ async function largestCommitLines({ projectDir, range, attrBase, generated, read
 }
 
 /** One commit's diff against the budget: what it says on the way and the limits it crosses, named by its label. */
-async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource }, { range, generated, read, label }) {
+async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource, testSource }, { range, generated, read, label }) {
   // KJC-BUG-0205: the budget caps CODE growth, so generated output and human
   // documentation are exempt — the same rule CI applies. Counting everything
   // here warned 234 lines on a doc-only PR that CI counted at 104, and two
@@ -632,7 +634,11 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   // KJC-BUG-0434: measured NET, as CI and the policy's net_lines_added do — a rewrite in place is not growth.
   // HU-5525: code and tests apart, each against its own limit.
   // HU-5655: the limits judge the lines weighed by language; the message names both.
-  const { codeNet, testNet, codeBudget, testBudget, exempt } = await weighedLines({ range, generated, read });
+  const { codeNet, testNet, codeBudget, testBudget, exempt, files } = await weighedLines({ range, generated, read });
+  // HU-6256: a refusal names both figures, both limits with their source and the biggest files, their control characters escaped.
+  const biggest = files.map((f) => `${printable(f.file)} (${f.net})`).join(", ");
+  const both = `${codeNet} net lines of code (limit ${sizeWarn}, source: ${sizeSource}) and ${testNet} net lines of tests (limit ${testLimit}, source: ${testSource})`;
+  const sizes = `${label}${both}; biggest files: ${biggest}`;
   const code = `${label}${codeNet} net lines of code${budgetNote(codeNet, codeBudget)}`;
   // Said out loud: an exemption nobody sees is indistinguishable from a gate
   // that is not looking.
@@ -642,21 +648,21 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   }
   return [
     codeBudget > sizeWarn && {
-      what: code, limit: `${sizeWarn}-line limit`,
-      block: `${sizeSource}; method_gates.commit_size: block`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`,
+      what: code, limit: `${sizeWarn}-line limit`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`, sizes,
     },
     testBudget > testLimit && {
       what: `${label}${testNet} net lines of tests${budgetNote(testNet, testBudget)}`, limit: `${testLimit}-line test limit`,
-      block: "method_gates.commit_test_size_max; method_gates.commit_size: block", warn: "method_gates.commit_test_size_max",
+      warn: `source: ${testSource}`, sizes,
     },
   ].filter(Boolean);
 }
 
 /** ADR 0015: no env escape. ADR 0083: an oversized commit is partitioned. */
-function judgeOversize(block, over) {
+function judgeOversize({ block, blockedBy }, over) {
   if (block) {
-    const crossed = over.map((o) => `${o.what} is over the ${o.limit} (${o.block})`).join("; ");
-    const reason = `${crossed} — partition the commit (ADR 0083: the line budget binds each commit)`;
+    const crossed = over.map((o) => `${o.what} is over the ${o.limit}`).join("; ");
+    const sizes = [...new Set(over.map((o) => o.sizes))].join("; ");
+    const reason = `${crossed}; ${sizes}; it blocks because ${blockedBy} — partition the commit (ADR 0083: the line budget binds each commit)`;
     console.log(`✗ pr-size gate: ${reason}`);
     return rejected("pr-size", [{ severity: "high", description: reason }]);
   }
@@ -1274,7 +1280,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const own = flags.check ? [] : await ownCommits(binding);
   if (!flags.check) await assertOwnDiffToReview({ diff, own, binding });
   // KJC-TSK-1257: the pre-gates in their order; the first rejection ends the review.
-  const preRejection = await prSizeGate({ projectDir, config, range: flags.range, attrBase, generated, read })
+  const preRejection = await prSizeGate({ projectDir, config, range: flags.range, attrBase, generated, read, ci: !flags.range })
     ?? privacyGate({ diff: rendered, config })
     ?? await ownDiffPrivacyGate({ projectDir, binding, own, config })
     ?? await testsWithCodeGate({ config, projectDir, range: scopeRange, changedFiles, generated, read });
