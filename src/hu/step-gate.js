@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { baseBranchSource } from "../config/base-branch.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
 import { withoutPendingSeal } from "../harden/pending-seal.js";
+import { readContract } from "../test/contract.js";
 import { cardState, checkTransition, countingRef } from "./card-flow.js";
 import { alreadyMetOf, alternativeNote, describeNext, readPrState, testerContract } from "./next-command.js";
 import { CYCLE_COMMANDS } from "./card-cycle.js";
@@ -51,7 +52,8 @@ export async function nextOf(projectDir, cardId, state, { pr, base, warning }) {
   const tester = state === "tests_written" ? await testerContract(projectDir, cardId) : null;
   const outside = state === "code_written" ? withoutPendingSeal(projectDir, unstagedPaths(projectDir)) : []; // HU-6213
   const alreadyMet = alreadyMetOf(projectDir, cardId, state); // HU-6236
-  const { command, before, when, alternative } = describeNext(state, cardId, { pr, base, tester, outside, alreadyMet, prUnknown: Boolean(warning) });
+  const redUnverified = state === "red_again" && readContract(projectDir, cardId)?.red === "unverified"; // HU-6262
+  const { command, before, when, alternative } = describeNext(state, cardId, { pr, base, tester, outside, alreadyMet, redUnverified, prUnknown: Boolean(warning) });
   const run = command && (when ? `${command} (${when})` : command);
   return [before && `first: ${before}`, run && `next: ${run}`, alternative && alternativeNote(alternative), warning && `warning: ${warning}`].filter(Boolean);
 }
@@ -67,7 +69,7 @@ function cycleLaunchedTestRetry(projectDir, cardId) {
   return base !== "" && !/\s/.test(base);
 }
 
-// HU-5937 (ADR 0090): on a committed card, whose table has no retry, the rejection kj pr's review of a committed range recorded allows one.
+// HU-5937 (ADR 0090): on a committed card, whose table has no code retry, the rejection kj pr's review of a committed range recorded allows one.
 async function rejectedCommittedRange(projectDir, { state, step, range }) {
   if (state !== "committed" || step !== "code_retry" || range === null) return false;
   return (await rangeVerdict({ projectDir, range })).verdict?.verdict === "rejected";
