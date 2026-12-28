@@ -22,9 +22,11 @@ import { reviewGateCommand } from "./review-gate.js";
 import { join } from "node:path";
 import { openProjectStore, projectDbPath } from "../rag/project-store.js";
 import { maybeRulesyncGenerate } from "../utils/rulesync.js";
-import { commitContract, contractChanges } from "../environment/contract-commit.js";
+import { commitContractReviewed, contractChanges } from "../environment/contract-commit.js";
+import { reviewContractCommit } from "../harden/contract-review.js";
 import { migrationLine } from "../environment/agents-md.js";
 import { isPersonalMode, PERSONAL_ENV_NOTICE } from "../harden/personal-mode.js";
+import { clearEnvPending } from "../environment/env-pending.js";
 
 function hasRagIndex(config, projectDir) {
   // KJC-BUG-0128: probing must never CREATE the store — openVecStore runs
@@ -132,6 +134,7 @@ async function enforcementBlocked(result, config, projectDir) {
       return true;
     }
     const gate = await reviewGateCommand({ config, flags: { installGate: true } });
+    for (const line of gate?.lines ?? []) console.log(line); // HU-6246: the install's own lines, as before
     // KJC-BUG-0447: a gate no hook runs is decorative; never call it active.
     if (!gate?.enforced) throw new Error("the review gate is declared but no pre-commit hook runs it");
     console.log("✓ enforcement active: git hooks + cross-AI verdict gate — a commit outside the method is rejected, not narrated");
@@ -249,11 +252,11 @@ async function completeInstall({ result, config, projectDir, logger, flags, dirt
   if (boardBlocked(result, config, projectDir)) return;
   if (flags.enforce !== false && await enforcementBlocked(result, config, projectDir)) return;
   if (flags.rag !== false) await ensureRagIndex({ result, config, projectDir, logger });
-  if (result.exitCode !== PENDING_EXIT_CODE) await finishInstall({ config, projectDir, dirtyBefore, personal });
+  if (result.exitCode !== PENDING_EXIT_CODE) await finishInstall({ result, config, projectDir, dirtyBefore, personal });
 }
 
 /** Privacy onboarding, the contract commit and the method printed into the running session. */
-async function finishInstall({ config, projectDir, dirtyBefore, personal }) {
+async function finishInstall({ result, config, projectDir, dirtyBefore, personal }) {
   // KJC-TSK-0707 (PV-D) — privacy onboarding rides the install: kj asks,
   // kj writes the denylist. Best-effort (stubbed in the SEA binary).
   try {
@@ -264,12 +267,20 @@ async function finishInstall({ config, projectDir, dirtyBefore, personal }) {
   console.log("  The host agent now follows the method: RAG first, TDD, cross-AI review before commit.");
   // KJC-BUG-0273: the contract is kj's to commit. Left to the agent, its own
   // PR-size rules forbid a 1200-line commit of generated files and it stops.
-  const contract = commitContract({ projectDir, before: dirtyBefore, baseBranch: baseBranchFrom({ config, projectDir, label: "kj env" }), personal });
+  // HU-6246: reviewed before its commit, as kj harden's: the hook gates it once kj init committed the marker.
+  const reviewStaged = ({ indexFile }) => reviewContractCommit({ projectDir, indexFile, say: (line) => console.log(line) });
+  const contract = await commitContractReviewed({ projectDir, before: dirtyBefore, baseBranch: baseBranchFrom({ config, projectDir, label: "kj env" }), personal, reviewStaged });
   if (contract.committed) console.log(`✓ contract committed by kj: ${contract.files.length} generated file(s), nothing for the agent to commit`);
-  else if (!personal && !contract.reason.startsWith("nothing")) console.log(`⚠ the contract kj generated is NOT committed (${contract.reason}): run \`kj env install\` again once that is fixed`);
+  // The reason names the commit to make by hand: kj env install again would not commit these files (KJC-BUG-0273).
+  else if (!personal && !contract.reason.startsWith("nothing")) {
+    console.log(`⚠ the contract kj generated is NOT committed (${contract.reason})`);
+    result.exitCode = PENDING_EXIT_CODE; // HU-6246: not a success, so kj bootstrap stops at its step 3
+  }
+  if (contract.review?.command) console.log(`  the contract commit has no verdict yet. Run later: ${contract.review.command}`);
   // KJC-BUG-0133 (part 2): a mid-session install lands the playbook in
   // CLAUDE.md, but the running session loaded its context BEFORE — nobody
   // re-reads it. Print the method so it enters THIS conversation now.
   console.log("\n— The Karajan method below is IN EFFECT from this very message. If your session started before this install, apply it from now on:\n");
   console.log(renderPlaybook({ stateBackend: config?.state_backend || "hu-board", boardName: config?.board?.name || null, config }));
+  clearEnvPending(projectDir); // HU-6246: kj go and kj bootstrap now read the project as prepared
 }

@@ -16,6 +16,7 @@ import { installAiTrashHook } from "../utils/ai-trash.js";
 import { createCliAskQuestion } from "../utils/cli-ask-question.js";
 import { bootstrapCommand } from "./bootstrap.js";
 import { boardCommand } from "./board.js";
+import { projectPrepared } from "../environment/env-pending.js";
 // The interactive launchers a muggle can live inside (v1: the two the epic
 // names). Auth heuristics are the same cheap file checks reviewer-fallback
 // uses: menu signal, never a spawned process.
@@ -148,7 +149,8 @@ function wireTeamHooks(projectDir, logger) {
 // Prepare ONCE: decisions already taken are never re-asked. Resolves false
 // when something is left for the person's hands (already said above).
 async function prepareOnce({ projectDir, config, logger, flags, deps }) {
-  if (existsSync(path.join(projectDir, ".karajan", "review-gate"))) {
+  // HU-6246: the marker alone is no proof: kj init writes it too, and leaves kj env install pending.
+  if (projectPrepared(projectDir)) {
     wireTeamHooks(projectDir, logger);
     return true;
   }
