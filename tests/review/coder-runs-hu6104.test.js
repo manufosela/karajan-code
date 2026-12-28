@@ -42,7 +42,7 @@ const initRepo = () => {
   git("init", "-q");
   fs.writeFileSync(path.join(dir, "app.js"), "export const v = 1;\n");
   git("add", "app.js");
-  git("commit", "-qm", "init");
+  git("commit", "-qm", "init"); git("checkout", "-qb", "work");
 };
 
 beforeEach(() => {

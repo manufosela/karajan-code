@@ -38,31 +38,40 @@ function issueNumberInBranch(number, branchLower) {
   return refInBranch(`GH-${number}`, branchLower) || new RegExp(`^[a-z]+/${number}([^a-z0-9]|$)`).test(branchLower);
 }
 
+/** HU-6251: the reference by which the branch (lowercased) names the card, or null: its short or canonical id, a part of its external_ref, an adopted issue's number. */
+export function cardRefInBranch(hu, branchLower) {
+  // KJC-BUG-0353: an HU is also named by the id of its replica in an external tracker.
+  // KJC-BUG-0443: a shared-board HU carries "repo#n · ref"; each part names it.
+  return [hu.short_id, hu.id, ...String(hu.external_ref ?? "").split(" · ")].find((ref) => {
+    const issue = /^[^\s#]+\/[^\s#]+#(\d+)$/.exec(ref ?? "")?.[1];
+    return ref && (refInBranch(ref, branchLower) || (issue && issueNumberInBranch(issue, branchLower)));
+  }) ?? null;
+}
+
 async function findLiveCardInBranch(projectDir, branch) {
   const needle = branch.toLowerCase();
   // Scan EVERY match before deciding: any live reference satisfies the
   // gate; a closed one is only reported when no live match exists
   // (reviewer catch — first-match could reject a branch that also
   // references a live card, depending on plan iteration order).
-  let closedHit = null;
+  let [closedHit, liveHit] = [null, null];
+  const liveIds = [];
   for (const meta of await listPlans(projectDir)) {
     const plan = await loadPlan(projectDir, meta.planId);
     for (const h of plan.hus || []) {
-      // KJC-BUG-0353: an HU is also named by the id of its replica in an external tracker.
-      // KJC-BUG-0443: a shared-board HU carries "repo#n · ref"; each part names it.
-      for (const ref of [h.short_id, h.id, ...String(h.external_ref ?? "").split(" · ")]) {
-        const issue = /^[^\s#]+\/[^\s#]+#(\d+)$/.exec(ref ?? "")?.[1];
-        if (ref && (refInBranch(ref, needle) || (issue && issueNumberInBranch(issue, needle)))) {
-          // KJC-TSK-1885 (ADR 0073): the canonical id, which kj hu take resolves alone (a short id can repeat between plans).
-          // HU-5414: the matched HU's tier (null: none); the board lookup cannot resolve an external ref.
-          // HU-5708: huId, the HU's own id as kj notebook names its notebook (resolveCardContext), whichever alias the branch used.
-          if (LIVE_STATUSES.has(h.status)) return { ref, id: h.id, huId: h.short_id || h.id, live: true, status: h.status, tier: tierOfHu(h) };
-          closedHit = { ref, id: h.id, live: false, status: h.status };
-        }
-      }
+      const ref = cardRefInBranch(h, needle);
+      if (!ref) continue;
+      // KJC-TSK-1885 (ADR 0073): the canonical id, which kj hu take resolves alone (a short id can repeat between plans).
+      // HU-5414: the matched HU's tier (null: none); the board lookup cannot resolve an external ref.
+      // HU-5708: huId, the HU's own id as kj notebook names its notebook (resolveCardContext), whichever alias the branch used.
+      // HU-6251: every live card the branch names goes in liveIds, with both of its ids; the first is still the one callers get.
+      if (LIVE_STATUSES.has(h.status)) {
+        liveIds.push(h.short_id || h.id, h.id);
+        liveHit ??= { ref, id: h.id, huId: h.short_id || h.id, live: true, status: h.status, tier: tierOfHu(h) };
+      } else closedHit = { ref, id: h.id, live: false, status: h.status };
     }
   }
-  return closedHit;
+  return liveHit ? { ...liveHit, liveIds } : closedHit;
 }
 
 // A failed check under the effective policy: blocks, or passes with a warning.
@@ -83,9 +92,9 @@ function exemption(config, branch, projectDir) {
   return null;
 }
 
-async function huBoardCheck({ projectDir, branch, policy }) {
+async function huBoardCheck({ projectDir, branch, policy, all }) {
   const hit = await findLiveCardInBranch(projectDir, branch);
-  if (hit?.live) return { ok: true, mode: "pass", ref: hit.ref, id: hit.id, huId: hit.huId, status: hit.status, tier: hit.tier };
+  if (hit?.live) return { ok: true, mode: "pass", ref: hit.ref, id: hit.id, huId: hit.huId, status: hit.status, tier: hit.tier, ...(all ? { huIds: hit.liveIds } : {}) };
   const reason = hit
     ? `branch references ${hit.ref} but its card is "${hit.status}" — card-first needs a live card (reopen it or create one: kj hu add)`
     : `no live card referenced in branch "${branch}" — create it first (kj hu add "…" --id <REF>) and name the branch after it`;
@@ -121,25 +130,27 @@ async function trackerRefCheck({ config, projectDir, branch, deps, boardName, ef
 // the real tracker when board.verify_cmd declares an adapter
 // (KJC-TSK-0732, issue #1371). Unverifiable degrades honestly — the
 // result names its level so nobody mistakes branch-ref for tracker.
-async function externalBoardCheck({ config, projectDir, branch, deps, backend, policy }) {
+async function externalBoardCheck({ config, projectDir, branch, deps, backend, policy, all }) {
   const boardName = config.board?.name || backend;
   const effective = policy === "auto" ? "warn" : policy;
   // KJC-BUG-0353: the HU Board is always kj's board (KJC-BUG-0305) — a live HU
   // the branch names, or whose replica it names, is checked here, not guessed.
   const huHit = await findLiveCardInBranch(projectDir, branch);
-  if (huHit?.live) return { ok: true, mode: "pass", ref: huHit.ref, id: huHit.id, huId: huHit.huId, status: huHit.status, level: "hu-board", tier: huHit.tier };
+  if (huHit?.live) return { ok: true, mode: "pass", ref: huHit.ref, id: huHit.id, huId: huHit.huId, status: huHit.status, level: "hu-board", tier: huHit.tier, ...(all ? { huIds: huHit.liveIds } : {}) };
   if (CARD_REF_RE.test(branch)) return trackerRefCheck({ config, projectDir, branch, deps, boardName, effective });
   const reason = `no card reference in branch "${branch}" — card-first on ${boardName}: create the card there and name the branch after it (e.g. feat/ABC-123-summary)`;
   return failedCheck(effective, reason);
 }
 
-export async function checkCardFirst({ config = {}, projectDir = process.cwd(), branch, deps = {} }) {
-  const exempt = exemption(config, branch, projectDir);
+// HU-6251: with `all`, a pass by a live HU also carries huIds, every live card the branch names (huId stays the first).
+// `exemptions: false` asks whose the branch is, which the review gate's exemptions (release prefixes, the base branch) do not change.
+export async function checkCardFirst({ config = {}, projectDir = process.cwd(), branch, deps = {}, all = false, exemptions = true }) {
+  const exempt = exemptions ? exemption(config, branch, projectDir) : null;
   if (exempt) return exempt;
   const backend = config.state_backend || "hu-board";
   const policy = config.method_gates?.card_first || "auto";
-  if (backend === "hu-board") return huBoardCheck({ projectDir, branch, policy });
-  return externalBoardCheck({ config, projectDir, branch, deps, backend, policy });
+  if (backend === "hu-board") return huBoardCheck({ projectDir, branch, policy, all });
+  return externalBoardCheck({ config, projectDir, branch, deps, backend, policy, all });
 }
 
 /**

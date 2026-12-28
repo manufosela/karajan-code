@@ -23,7 +23,7 @@ describe("assertStep resolves the card's base", () => {
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   it("a repo without origin whose branch is master takes master as the base", async () => {
-    repoOn("master");
+    repoOn("master"); git("checkout", "-qb", "work");
     expect(await step()).toMatchObject({ legal: true, step: "test" });
   });
   it("counts the card's commits against master, so a committed card refuses kj test", async () => {
@@ -35,7 +35,7 @@ describe("assertStep resolves the card's base", () => {
     expect(gate.state).toBe("committed");
   });
   it("takes the --base it is given", async () => {
-    repoOn("trunk");
+    repoOn("trunk"); git("checkout", "-qb", "work");
     expect(await step({ base: "trunk" })).toMatchObject({ legal: true });
   });
   describe("refuses naming", () => {
@@ -44,7 +44,7 @@ describe("assertStep resolves the card's base", () => {
       ["a base_branch main somebody set that is not here, it never counts from master", "master", { config: { base_branch: "main", [BASE_EXPLICIT]: true } }, /HU-9: cannot tell whether test is legal, base branch main not found/],
       ["a --base that does not exist", "master", { base: "MARKER_NO_SUCH_BRANCH" }, /base branch MARKER_NO_SUCH_BRANCH not found/],
     ])("%s", async (_what, branch, extra, reason) => {
-      repoOn(branch);
+      repoOn(branch); git("checkout", "-qb", "work");
       const gate = await step(extra);
       expect(gate.legal).toBe(false);
       expect(gate.reason).toMatch(reason);
@@ -60,7 +60,7 @@ describe("assertStep resolves the card's base", () => {
     });
   });
   it("reads the PR first: merged refuses over a verified contract; an unread PR warns in red_checked, refuses when committed", async () => {
-    repoOn("main"); git("remote", "add", "origin", "https://example.invalid/r.git");
+    repoOn("main"); git("checkout", "-qb", "work"); git("remote", "add", "origin", "https://example.invalid/r.git");
     fs.mkdirSync(path.join(dir, ".karajan/harness/test-contract"), { recursive: true });
     fs.writeFileSync(path.join(dir, ".karajan/harness/test-contract/HU-9.json"), '{"files":[],"red":"verified"}');
     const code = (pr, warning = null) => step({ step: "code", readPr: async () => ({ pr, warning }) });

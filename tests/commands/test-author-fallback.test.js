@@ -86,7 +86,7 @@ beforeEach(() => {
   put("src/a.js", "export const a = 1;\n");
   put(".gitignore", ".karajan/\n");
   git("add", "-A");
-  git("commit", "-qm", "init");
+  git("commit", "-qm", "init"); git("checkout", "-qb", "work");
 });
 
 afterEach(() => {

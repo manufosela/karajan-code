@@ -36,7 +36,7 @@ const retry = (d, extra = {}) => testAuthorCommand({ config: config(), logger, f
 
 beforeEach(() => {
   [repo, extraDir, logger] = [mkdtempSync(join(tmpdir(), "kj-test-retry-")), mkdtempSync(join(tmpdir(), "kj-test-retry-tf-")), createNoopLoggerWithContext()];
-  git("init", "-q"); put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } })); put("src/a.js", HEAD_A); put("src/b.js", HEAD_B); put(".gitignore", ".karajan/\n"); git("add", "-A"); git("commit", "-qm", "init");
+  git("init", "-q"); put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } })); put("src/a.js", HEAD_A); put("src/b.js", HEAD_B); put(".gitignore", ".karajan/\n"); git("add", "-A"); git("commit", "-qm", "init"); git("checkout", "-qb", "work");
 });
 afterEach(() => { process.exitCode = undefined; rmSync(repo, { recursive: true, force: true }); rmSync(extraDir, { recursive: true, force: true }); });
 

@@ -16,7 +16,7 @@ const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.e
 const deps = (text, commits = false) => ({ resolveCardContext: async () => ({ huId: "HU-7", title: "slugify", acceptanceTests: [{ content: "Then kebab" }] }), assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(), pinnedCommands: async () => ({}), takeCard: vi.fn(), runTestFiles: vi.fn(), createAgent: vi.fn(() => ({ runTask: async () => { put(TEST, text); if (commits) { git("add", "-A"); git("commit", "-qm", "tester"); } return { ok: true, provider: "agy" }; } })) });
 const retry = (d, warn = vi.fn()) => testAuthorCommand({ config: { projectDir: repo, roles: { coder: { provider: "claude" }, solomon: { provider: "agy" } } }, logger: { info: vi.fn(), warn, error: vi.fn() }, flags: { card: "HU-7", retry: true, taskFile: join(repo, ".karajan/findings.md") }, deps: d });
 beforeEach(() => {
-  repo = mkdtempSync(join(tmpdir(), "kj-test-retry-contract-")); put(TEST, HEAD_TEST); put(SRC, BASE_SRC); put(".gitignore", "node_modules/\n.karajan/\n"); git("init", "-q"); git("add", "-A"); git("commit", "-qm", "init");
+  repo = mkdtempSync(join(tmpdir(), "kj-test-retry-contract-")); put(TEST, HEAD_TEST); put(SRC, BASE_SRC); put(".gitignore", "node_modules/\n.karajan/\n"); git("init", "-q"); git("add", "-A"); git("commit", "-qm", "init"); git("checkout", "-qb", "work");
   put(TEST, OLD_TEST); put(SRC, "// MARKER_CODER_SRC\n"); put(".karajan/findings.md", "MARKER_FINDING\n"); put(CONTRACT, JSON.stringify({ card: "HU-7", files: [{ path: TEST, sha256: sha(OLD_TEST) }] }));
 });
 afterEach(() => { process.exitCode = undefined; rmSync(repo, { recursive: true, force: true }); });

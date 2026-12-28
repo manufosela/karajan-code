@@ -59,7 +59,7 @@ beforeEach(() => {
   resolveCardContext.mockImplementation(async ({ ref }) => (ref ? card : null));
   vi.spyOn(console, "log").mockImplementation(() => {});
   git("init", "-q", "-b", "main");
-  git("commit", "-q", "--allow-empty", "-m", "init");
+  git("commit", "-q", "--allow-empty", "-m", "init"); git("checkout", "-qb", "work");
   writeFileSync(join(repo, "a.js"), "export const a = 1;\n");
   git("add", "a.js");
 });

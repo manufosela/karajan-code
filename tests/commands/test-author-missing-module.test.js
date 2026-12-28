@@ -39,7 +39,7 @@ const runKjTest = (deps, flags = {}) => testAuthorCommand({
 beforeEach(() => {
   exitBefore = process.exitCode;
   [repo, extraDir, logger] = [realpathSync(mkdtempSync(join(tmpdir(), "kj-test-missing-"))), realpathSync(mkdtempSync(join(tmpdir(), "kj-test-missing-ext-"))), createNoopLoggerWithContext()];
-  git("init", "-q"); put("package.json", JSON.stringify({ type: "module", devDependencies: { vitest: "^4" } })); put(".gitignore", "node_modules/\n.karajan/\n"); put("src/throws.js", 'throw new Error("MARKER_IMPORT_BOOM");\n'); git("add", "-A"); git("commit", "-qm", "init");
+  git("init", "-q"); put("package.json", JSON.stringify({ type: "module", devDependencies: { vitest: "^4" } })); put(".gitignore", "node_modules/\n.karajan/\n"); put("src/throws.js", 'throw new Error("MARKER_IMPORT_BOOM");\n'); git("add", "-A"); git("commit", "-qm", "init"); git("checkout", "-qb", "work");
 });
 afterEach(() => { process.exitCode = exitBefore; rmSync(repo, { recursive: true, force: true }); rmSync(extraDir, { recursive: true, force: true }); });
 
