@@ -26,7 +26,7 @@ import { publishPrReview } from "../review/publish-pr.js";
 import { handOvers, settleThreads } from "../review/pr-threads.js";
 import { openThreads } from "../review/review-threads.js";
 import { readCardEvents } from "../hu/card-events.js";
-import { branchPaths } from "../hu/card-flow.js";
+import { onlyTestsAlreadyMet } from "../hu/card-flow.js";
 import { readContract } from "../test/contract.js";
 import { cyclePr } from "../hu/card-cycle-pr.js";
 import { arbitrateThreadDispute } from "../review/solomon-arbitration.js";
@@ -128,19 +128,10 @@ async function branchCommits(projectDir, upstream, run) {
 
 const ALREADY_MET = "The code already did what this card asks for: this pull request adds the tests that prove it.";
 
-/** HU-6237: whether the card's contract holds greenFromStart and the whole diff of the branch since its base is only the contract's tests. */
-function onlyTestsAlreadyMet(projectDir, cardId, base) {
-  const contract = readContract(projectDir, cardId);
-  if (contract?.greenFromStart !== true) return false;
-  const tests = new Set([...(contract.files ?? []).map((f) => f.path), ...(contract.retired ?? [])]);
-  const paths = branchPaths(projectDir, base);
-  return paths.length > 0 && paths.every((path) => tests.has(path));
-}
-
 async function writeText({ projectDir, base, card, reference, config, runRole, run }) {
   const upstream = `refs/remotes/origin/${base}`;
   const convention = commitConventionOf({ config, projectDir });
-  const met = onlyTestsAlreadyMet(projectDir, card.huId, base);
+  const met = onlyTestsAlreadyMet(projectDir, readContract(projectDir, card.huId), base); // HU-6237
   return writePrText({
     line: met ? ALREADY_MET : "",
     card: { id: card.huId, title: card.title ?? "", criteria: lines(card.acceptanceTests?.[0]?.content ?? "") },

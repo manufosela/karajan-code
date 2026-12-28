@@ -142,6 +142,14 @@ export function branchPaths(projectDir, base) {
   return withoutPendingSeal(projectDir, treeChanges(projectDir, from).map((c) => c.path));
 }
 
+/** HU-6237: whether the contract holds greenFromStart and the card's whole diff since base is only its tests, or those of `round` (a retry's). */
+export function onlyTestsAlreadyMet(projectDir, contract, base, round = []) {
+  if (contract?.greenFromStart !== true) return false;
+  const tests = new Set([...(contract.files ?? []).map((f) => f.path), ...(contract.retired ?? []), ...round]);
+  const paths = branchPaths(projectDir, base);
+  return paths.length > 0 && paths.every((path) => tests.has(path));
+}
+
 // HU-6014: the old path of a pure rename (same bytes) is no code when it is a test file itself and the contract path holding
 // those bytes is new in the card (absent where the branch left base). A deleted source file, or a deleted test nobody renamed
 // into the contract, stays code, even when its bytes equal those of a contracted test.

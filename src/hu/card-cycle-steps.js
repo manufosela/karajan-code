@@ -108,7 +108,7 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
   if (coderPending(projectDir, cardId)) return { next: "code_retry" }; // the tester's files stay unstaged: kj code --retry finds the rejection by the staged diff
   const { code, unstaged } = codeIn(projectDir, cardId);
   if (!code.length) {
-    if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, res }); // green is recorded by an add-tests card (its passing tests are the delivery) or by a retry that only renames values (HU-6127)
+    if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, res }); // green is recorded by an add-tests card (its passing tests are the delivery), by a retry that only renames values (HU-6127) or by a card already met, in its first round or a retry after a rejection of its tests (HU-6237)
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
     const { legal } = await assertStep({ projectDir, cardId, step: "code", base, config });
     return legal ? { next: "code" } : { next: "code_retry", ...testerThreadsToCoder(projectDir, cardId) }; // over code already delivered (a later round, an open PR) the card's table takes a retry
