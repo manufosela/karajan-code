@@ -83,6 +83,9 @@ function addTestsState({ contract, driftedFiles, codeChanged }) {
   return contract.red === "green" && !driftedFiles.length ? "code_written" : contractState(contract, driftedFiles);
 }
 
+// HU-6236: a card whose contract holds greenFromStart (its tests pass on the code from the start) is judged as an add-tests card is.
+const judgedOnContract = (contract, taskType) => taskType === "add-tests" || contract?.greenFromStart === true;
+
 function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], skeletonPaths = [], unreviewedFiles, verdict, rejections, commitsAhead, taskType }) {
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
   if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
@@ -91,7 +94,7 @@ function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamed
   const renamed = new Set([...renamedPaths, ...skeletonPaths]); // HU-6134: a recorded skeleton file at its hash is no code
   const isCode = (file) => !tests.has(file) && !renamed.has(file);
   // HU-6014: code the card's commits already made counts too, so a later test-only commit cannot skip the red it needs.
-  const addTests = taskType === "add-tests" ? addTestsState({ contract, driftedFiles, codeChanged: (branchFiles ?? changedFiles).some(isCode) }) : null;
+  const addTests = judgedOnContract(contract, taskType) ? addTestsState({ contract, driftedFiles, codeChanged: (branchFiles ?? changedFiles).some(isCode) }) : null;
   return addTests ?? (changedFiles.some(isCode) || commitsAhead > 0 || !contract ? "code_written" : contractState(contract, driftedFiles));
 }
 
@@ -230,12 +233,13 @@ export async function cardState({ projectDir, cardId, base = "main", pr = null }
   const commitsAhead = commitsAheadOf(projectDir, base);
   // The task type only judges a changed tree with a tester contract: the board is read for that alone.
   const taskType = contract && changedFiles.length ? await taskTypeOf(projectDir, cardId) : null;
-  const renamedPaths = taskType === "add-tests" ? renamedAwayPaths(projectDir, base, contract) : [];
+  const judged = judgedOnContract(contract, taskType);
+  const renamedPaths = judged ? renamedAwayPaths(projectDir, base, contract) : [];
   return deriveCardState({
     contract,
     driftedFiles,
     changedFiles,
-    branchFiles: taskType === "add-tests" && commitsAhead > 0 ? branchPaths(projectDir, base) : changedFiles,
+    branchFiles: judged && commitsAhead > 0 ? branchPaths(projectDir, base) : changedFiles,
     renamedPaths,
     skeletonPaths: contract ? intactSkeleton(projectDir, contract) : [],
     unreviewedFiles: unreviewedPaths(projectDir, contract, driftedFiles),

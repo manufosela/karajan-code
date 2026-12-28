@@ -100,7 +100,7 @@ El board lee los ficheros de sesión de `~/.karajan/sessions/` y los de plan de 
 Un equipo puede trabajar sobre un mismo tablero: sus HUs viven como GitHub Issues del repo (etiqueta `kj:hu`) y todos ven las mismas.
 
 - **Activarlo**: `kj hu backend github` escribe `.karajan/board.yml` con el repo de `origin`. Ese fichero va en una PR; quien haga pull lo hereda.
-- **Trabajar con él**: `kj hu list` lo lee, `kj hu move <HU> <estado>` cambia una HU. Cada HU queda asignada a la persona que la tiene en marcha.
+- **Trabajar con él**: `kj hu list` lo lee, `kj hu move <HU> <estado>` cambia una HU. Cada HU queda asignada a la persona que la tiene en marcha. Una tarjeta cuyos tests pasaron con el código desde el principio (`kj next` lo dice) se cierra con `kj hu move <HU> done --already-met "<motivo>"`: el motivo queda anotado en la tarjeta, el contrato se retira y los ficheros del tester que no cambiaron pasan a `.karajan/harness/refused-tests/<HU>` (un test que la rama ya tenía vuelve a su versión de HEAD).
 - **Verlo en el board**: el proyecto muestra un plan `github` con esas HUs y un aviso que explica que es el tablero compartido, con un enlace a sus issues. Desde la web es de solo lectura: lo que cuenta son las issues, y se cambian con `kj hu move`.
 
 ## Herramienta MCP

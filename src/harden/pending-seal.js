@@ -78,7 +78,7 @@ export function recordPendingSeal(projectDir, written) {
  * whether the index stages a change to it. A staged deletion with the file back on disk is two entries: both are read.
  * Porcelain names each path from the repository's root; the map, like the record, from projectDir.
  */
-function uncommitted(projectDir, files) {
+export function uncommitted(projectDir, files) {
   const prefix = repoPrefix(projectDir);
   const status = git(projectDir, ["status", "--porcelain", "--untracked-files=all", "--no-renames", "-z", "--", ...files]);
   const open = new Map();
@@ -90,7 +90,7 @@ function uncommitted(projectDir, files) {
 }
 
 /** The file as the index holds it, {sha256, executable} from its blob read raw and its mode, or null when it holds no file there. */
-function indexState(projectDir, file) {
+export function indexState(projectDir, file) {
   const entry = git(projectDir, ["ls-files", "--stage", "-z", "--", file]).split("\0").find((line) => line.endsWith(`\t${file}`));
   const [mode, oid, stage] = entry ? entry.split("\t")[0].split(" ") : [];
   if (stage !== "0" || !mode.startsWith("100")) return null; // a conflict, a link or a submodule: no file's bytes
