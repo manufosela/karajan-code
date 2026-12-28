@@ -128,7 +128,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     if (sameAi.same_ai && !result.backupOf) logger.warn(`${config?.panel?.single_agent === true ? "Single-agent panel: the" : "The"} tester ${sameAi.same_ai}; the contract is marked as the same AI.`); // a backup's is said as it is picked
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drifted: prior.drifted, drop, retire, logger, deps: d, cardBase: { branch: flags.base, config } }) : await firstRun({ projectDir, base, retire, logger, deps: { ...d, greenFromStart: !d.allowGreen && noOwnCommits({ projectDir, branch: flags.base, config }) } });
     if (ran.error) return refuse(logger, ran.error, who);
-    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.passesNow && { passesNow: ran.passesNow }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
     if (recorded.greenFromStart) logger.info(`The code there already meets the criteria of ${card.huId}: every test the tester wrote passes on it, so kj keeps them.`);
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
@@ -235,10 +235,22 @@ async function askRed({ projectDir, base, failing, drifted, cardBase, ...run }) 
   const ask = (more) => redAndUnchanged({ ...run, projectDir, base, failing, ...more });
   if (start === base) return ask();
   const fromStart = await ask({ inHeadCopy: true, copyOf: start });
+  if (fromStart.error) return fromStart;
   const others = failing.filter((p) => !drifted.includes(p));
-  if (fromStart.error || !others.length) return fromStart;
-  const asToday = await ask({ failing: others });
-  return asToday.error ? asToday : { ...asToday, red: mergedRed([fromStart.red, asToday.red]) };
+  const asToday = others.length ? await ask({ failing: others }) : null;
+  if (asToday?.error) return asToday;
+  const merged = asToday ? { ...asToday, red: mergedRed([fromStart.red, asToday.red]) } : fromStart;
+  if (asToday && asToday.red !== "green") return merged; // HU-6262: other tests of the round fail on the present code, or kj could not tell: the coder's work, passesNow is not asked
+  const now = await passesNow({ ask, base, deps: run.deps, drifted: failing.filter((p) => drifted.includes(p)) });
+  return now.error ? now : { ...merged, ...now };
+}
+// HU-6262: the drifted tests asked once more on the present code, a copy of the commit the tester started from (a committed card's), never the tree, a green allowed.
+// They pass: true; the runner could not judge the run (no runner, no report, a failure that is no assertion): "unjudged". Either way nothing for a coder.
+// A runner's refusal says green by data (HU-6041); an error without it (the run changed files, or kj could not make the copy) is refused, as askRed's other runs are.
+async function passesNow({ ask, base, deps, drifted }) {
+  const now = await ask({ failing: drifted, inHeadCopy: true, copyOf: base, deps: { ...deps, allowGreen: true, strictGreen: false, greenFromStart: false } });
+  if (now.error && typeof now.green !== "boolean") return { error: now.error };
+  return now.red === "verified" ? {} : { passesNow: now.red === "green" || "unjudged" };
 }
 // HU-6158: the merge base of the ref kj counts the card's commits from (countingRef) and the commit the tester started from
 function cardStart({ projectDir, base, branch, config }) {

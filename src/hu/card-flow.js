@@ -89,7 +89,7 @@ const judgedOnContract = (contract, taskType) => taskType === "add-tests" || con
 
 // HU-6262: on a committed card, tests of the contract alone in the tree, their red verified or not, no open rejection nor verdict: the coder's turn.
 function redAgain({ contract, driftedFiles, changedFiles, verdict, rejections, commitsAhead }, isCode) {
-  if (!contract || verdict || rejections > 0 || commitsAhead < 1 || driftedFiles.length) return false;
+  if (!contract || contract.passesNow || verdict || rejections > 0 || commitsAhead < 1 || driftedFiles.length) return false; // passesNow: the tests pass on the present code, nothing for a coder
   return ["verified", "unverified"].includes(contract.red) && !changedFiles.some(isCode);
 }
 

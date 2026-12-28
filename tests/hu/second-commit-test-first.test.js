@@ -74,6 +74,12 @@ afterEach(() => {
 });
 
 describe("HU-6262: test-first for the next commit", () => {
+  it("keeps verified tests that pass on current code in code_written", async () => {
+    commitFirst(); contract();
+    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", passesNow: true, files: [{ path: TEST, sha256: hash(RED) }] }));
+    expect(deriveCardState({ contract: { red: "verified", passesNow: true, files: [{ path: TEST, sha256: hash(RED) }] }, changedFiles: [TEST], commitsAhead: 1 })).toBe("code_written");
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("code_written");
+  });
   it.each([["verified", null], ["unverified", null], ["verified", { state: "open" }], ["unverified", { state: "open" }]])("derives red_again for %s red and PR %j", async (red, pr) => {
     commitFirst(); contract(red);
     const evidence = { contract: { red, files: [{ path: TEST, sha256: hash(RED) }] }, changedFiles: [TEST], commitsAhead: 1, pr };
@@ -192,5 +198,15 @@ describe("HU-6262: test-first for the next commit", () => {
     const result = await cycleTest({ config: cfg(), flags: { card: CARD, retry: true, cycle: true, base: "main" }, deps: { launch }, run: async () => ({ ok: true, red: "green", greenFromStart: true, files: [{ path: TEST }] }) });
     expect(result.ok).toBe(true);
     expect(launch.mock.calls[0]?.[0]?.command).toContain("kj review --staged");
+  });
+
+  it.each([true, "unjudged"])("cycle reviews verified red with passesNow %s", async (passesNow) => {
+    commitFirst(); contract();
+    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", passesNow, files: [{ path: TEST, sha256: hash(RED) }] }));
+    const launch = vi.fn(async () => ({ ok: true }));
+    const result = await cycleTest({ config: cfg(), flags: { card: CARD, retry: true, cycle: true, base: "main" }, deps: { launch }, run: async () => ({ ok: true, red: "verified", files: [{ path: TEST }] }) });
+    expect(result.ok).toBe(true);
+    expect(launch.mock.calls[0]?.[0]?.command).toContain("kj review --staged");
+    expect(git("diff", "--cached", "--name-only").trim().split("\n")).toContain(TEST);
   });
 });

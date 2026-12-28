@@ -113,13 +113,14 @@ function handedAtHead(projectDir, cardId) {
   return [...handOvers(readCardEvents(projectDir, cardId)).values()].some((hand) => hand.head === head);
 }
 
-/** Where the tester's delivery goes: the coder while a rejection has findings left for it; with no code in the tree, the coder on a verified red, or the review on an add-tests card's green; else the review of the card's code. */
+/** Where the tester's delivery goes: the coder while a rejection has findings left for it; with no code in the tree, the coder on a verified red, or the review on an add-tests card's green or on a red whose tests pass on the present code (HU-6262); else the review of the card's code. */
 async function afterTester({ projectDir, cardId, config, base, res }) {
   if (coderPending(projectDir, cardId)) return { next: "code_retry" }; // the tester's files stay unstaged: kj code --retry finds the rejection by the staged diff
   const { code, unstaged } = codeIn(projectDir, cardId);
   if (!code.length) {
     if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, base, res }); // green is recorded by an add-tests card (its passing tests are the delivery), by a retry that only renames values (HU-6127) or by a card already met, in its first round or a retry after a rejection of its tests (HU-6237)
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
+    if (readContract(projectDir, cardId)?.passesNow) return addTestsToReview({ projectDir, cardId, config, base, res }); // HU-6262: red only without the card's code, they pass on the present code (or kj could not run them there): nothing for a coder
     const { legal } = await assertStep({ projectDir, cardId, step: "code", base, config });
     return legal && !handedAtHead(projectDir, cardId) ? { next: "code" } : { next: "code_retry", ...testerThreadsToCoder(projectDir, cardId) }; // threads handed over at this HEAD, or a table that refuses kj code (an open rejection), take the coder's retry
   }
