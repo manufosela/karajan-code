@@ -73,7 +73,7 @@ beforeEach(() => {
   put(".gitignore", "node_modules/\n.karajan/\n");
   put("src/app.js", "export const app = () => 1;\n");
   git("add", "-A");
-  git("commit", "-qm", "init");
+  git("commit", "-qm", "init"); git("checkout", "-qb", "work");
 });
 
 afterEach(() => {

@@ -37,7 +37,7 @@ beforeEach(() => {
   put("packages/tool/package.json", JSON.stringify({ name: "tool", bin: { tool: "cli.js" } }));
   put("packages/tool/cli.js", "// MARKER_EXECUTABLE\n");
   put(SOURCE, "// MARKER_BASE\n");
-  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "init");
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "init"); git("checkout", "-qb", "work");
   mkdirSync(join(repo, "node_modules"), { recursive: true });
   symlinkSync("../packages/tool", join(repo, "node_modules/tool"));
   put(TEST, OLD); put(DROP, OLD); put(".karajan/findings.md", "MARKER_FINDING\n");

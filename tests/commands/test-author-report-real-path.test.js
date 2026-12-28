@@ -46,7 +46,7 @@ beforeEach(() => {
   put(".gitignore", "node_modules/\n.karajan/\n");
   put("src/feature.js", CODER_BASE);
   git("add", "-A");
-  git("commit", "-qm", "init");
+  git("commit", "-qm", "init"); git("checkout", "-qb", "work");
 });
 
 afterEach(() => {

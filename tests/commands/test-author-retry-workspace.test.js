@@ -34,7 +34,7 @@ beforeEach(() => {
   [repo, extraDir, logger] = [mkdtempSync(join(tmpdir(), "kj-test-retry-ws-")), mkdtempSync(join(tmpdir(), "kj-test-retry-ws-ext-")), createNoopLoggerWithContext()];
   git("init", "-q"); put("package.json", JSON.stringify({ workspaces: ["packages/*"], devDependencies: { vitest: "^4" } })); put(".gitignore", "node_modules/\n.karajan/\n");
   pkg("packages/core", "@acme/core", HEAD_CORE); pkg("packages/util", "util-pkg", HEAD_UTIL); pkg("packages/app", "@acme/app");
-  git("add", "-A"); git("commit", "-qm", "init monorepo");
+  git("add", "-A"); git("commit", "-qm", "init monorepo"); git("checkout", "-qb", "work");
   pkg("node_modules/@acme/ext", "@acme/ext", EXT_SCOPED); pkg("node_modules/ext-dep", "ext-dep", EXT_TOP);
   mkdirSync(join(repo, "node_modules/.bin"), { recursive: true }); symlinkSync("../ext-dep/index.js", join(repo, "node_modules/.bin/vitest"));
   symlinkSync("../../packages/core", join(repo, "node_modules/@acme/core")); symlinkSync(join(repo, "packages/util"), join(repo, "node_modules/util-pkg"));

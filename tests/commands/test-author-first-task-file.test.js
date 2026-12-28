@@ -19,7 +19,7 @@ beforeEach(() => {
   git("init", "-q");
   writeFileSync(join(repo, "package.json"), "{}");
   git("add", "package.json");
-  git("commit", "-qm", "init");
+  git("commit", "-qm", "init"); git("checkout", "-qb", "work");
   agent = { runTask: vi.fn(async () => ({ ok: false, error: "MARKER_STOP_AFTER_PROMPT", provider: "agy" })) };
   deps = { resolveCardContext: vi.fn(async () => card), assertAgentsAvailable: vi.fn(), createAgent: vi.fn(() => agent), resolveRagContext: vi.fn(async () => null), takeCard: vi.fn() };
 });
