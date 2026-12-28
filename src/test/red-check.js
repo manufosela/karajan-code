@@ -229,6 +229,10 @@ const MODULE_NAME = /^\w+(?:\.\w+)*$/;
 const MODULE_ATTR = /^E\s+AttributeError: module '([\w.]+)' has no attribute '(\w+)'\s*$/m;
 const FROM_IMPORT = /^E\s+ImportError: cannot import name '(\w+)' from '([\w.]+)'(?: \((.*)\))?/m; // then the file Python loaded the module from, or "unknown location"
 const lastPath = (text, frame) => [...text.matchAll(frame)].at(-1)?.[1];
+// pytest writes a chain's exceptions in order, one of these lines between each and the next: the failure ends with the last
+const CHAINED = /^(?:The above exception was the direct cause of the following exception|During handling of the above exception, another exception occurred):$/m;
+/** The text of the exception the failure ends with, its `E` lines and its last `path:line`: one earlier in its chain never tells why it failed. */
+const finalException = (text) => text.split(CHAINED).at(-1);
 const sameFile = (path, file, root) => Boolean(path) && resolve(root, path) === resolve(root, file);
 /** A module's own files, relative to the import path's directory that holds it (`shop/cart.py`, `shop/cart/__init__.py`); none for a name no module has. */
 const moduleFiles = (module) => (MODULE_NAME.test(module) ? [".py", "/__init__.py"].map((end) => `${module.replaceAll(".", "/")}${end}`) : []);
@@ -252,13 +256,14 @@ function inProject(module, root) {
   const has = (dir) => moduleFiles(module).some((f) => existsSync(resolve(dir, f)));
   return [root, resolve(root, "src")].some(has) && !venvPackages(root).some(has);
 }
-/** `module.name` when the failure is an AttributeError raised in the test file itself on a project module, else null. */
+/** `module.name` when the failure ends with an AttributeError raised in the test file itself on a project module, else null. */
 function missingName({ text }, file, root) {
-  const [, module, name] = MODULE_ATTR.exec(text) ?? [];
-  const raised = lastPath(text, /^(.+?):\d+: AttributeError$/gm);
+  const last = finalException(text);
+  const [, module, name] = MODULE_ATTR.exec(last) ?? [];
+  const raised = lastPath(last, /^(.+?):\d+: AttributeError$/gm);
   return module && sameFile(raised, file, root) && inProject(module, root) ? `${module}.${name}` : null;
 }
-/** A collection ImportError of a name from a project module, imported by the test file itself: red, else unverified. */
+/** A collection ImportError of a name from a project module, imported by the test file itself: red, else unverified. `text` is the exception collection ended with. */
 function collectionImport(file, text, root) {
   const [, name, module, location = ""] = FROM_IMPORT.exec(text) ?? [];
   const importedBy = lastPath(text, /^(.+?):\d+: in <module>$/gm);
@@ -269,7 +274,8 @@ function collectionImport(file, text, root) {
 function judgeError(file, { classname, message, text }, root) {
   const collection = classname === "" && message === "collection failure";
   if (collection && text.includes("ModuleNotFoundError: No module named")) return { verdict: "unverified", reason: `${file} imports a module that does not exist yet or is not installed` };
-  if (collection && FROM_IMPORT.test(text)) return collectionImport(file, text, root);
+  const last = finalException(text); // an ImportError caught and followed by another error is not why collection failed
+  if (collection && FROM_IMPORT.test(last)) return collectionImport(file, last, root);
   if (!collection && MODULE_ATTR.test(text)) return { verdict: "unverified", reason: `${file}: a fixture or hook raised an AttributeError on a module` };
   return error(`${file}: ${message}`);
 }
@@ -511,11 +517,13 @@ function judgePytest(file, cases, root) {
   const broken = own.find((t) => t.outcome === "error");
   if (broken) return judgeError(file, broken, root);
   const failed = own.filter((t) => t.outcome === "failure");
+  const asserted = count(failed, ASSERTED.pytest);
   const names = failed.filter((t) => !ASSERTED.pytest(t)).map((t) => missingName(t, file, root));
-  if (names.includes(null)) return untold(file); // HU-6241: a failure that is neither an assertion nor a missing name, beside an assertion too
-  // every failure is explained: judged with the passed tests as judgeTests judges them, a missing name counting as a failed test
-  const judged = judge(file, failed.length, count(own, (t) => t.outcome === "passed"));
-  return names.length ? { ...judged, names: [...new Set(names)] } : judged;
+  if (!asserted && names.includes(null)) return untold(file); // HU-6241: with no failed assertion, a failure that is neither one nor a missing name
+  // judged as judgeTests judges it, a missing name counting as a failed test: a failure neither one explains is not counted
+  const found = names.filter(Boolean);
+  const judged = judge(file, asserted + found.length, count(own, (t) => t.outcome === "passed"));
+  return found.length ? { ...judged, names: [...new Set(found)] } : judged;
 }
 const PYTEST_EXITS = { 3: "internal error", 4: "usage error", 5: "no tests collected" };
 const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytest.exit, Ctrl-C): its partial report says why a file did not run, never that all are red

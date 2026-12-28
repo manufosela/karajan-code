@@ -107,6 +107,75 @@ E       AttributeError: module 'shop.cart' has no attribute 'total'
 
 tests/test_mixed_unexplained.py:9: AttributeError</failure></testcase></testsuite></testsuites>`;
 
+const CHAINED_FIXTURE = `<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="3" skipped="0" tests="3" time="0.038" timestamp="2026-12-28T07:30:53.118253+01:00" hostname="host"><testcase classname="tests.test_chained_other" name="test_other" file="tests/test_chained_other.py" line="3" time="0.001"><failure message="ValueError: invalid test setup">def test_other():
+        try:
+&gt;           cart.total([])
+            ^^^^^^^^^^
+E           AttributeError: module 'shop.cart' has no attribute 'total'
+
+tests/test_chained_other.py:6: AttributeError
+
+The above exception was the direct cause of the following exception:
+
+    def test_other():
+        try:
+            cart.total([])
+        except AttributeError as exc:
+&gt;           raise ValueError('invalid test setup') from exc
+E           ValueError: invalid test setup
+
+tests/test_chained_other.py:8: ValueError</failure></testcase><testcase classname="tests.test_chained_none" name="test_none" file="tests/test_chained_none.py" line="3" time="0.001"><failure message="AttributeError: 'NoneType' object has no attribute 'total'">def test_none():
+        try:
+&gt;           cart.total([])
+            ^^^^^^^^^^
+E           AttributeError: module 'shop.cart' has no attribute 'total'
+
+tests/test_chained_none.py:6: AttributeError
+
+During handling of the above exception, another exception occurred:
+
+    def test_none():
+        try:
+            cart.total([])
+        except AttributeError:
+&gt;           None.total
+E           AttributeError: 'NoneType' object has no attribute 'total'
+
+tests/test_chained_none.py:8: AttributeError</failure></testcase><testcase classname="tests.test_chained_missing_last" name="test_missing_last" file="tests/test_chained_missing_last.py" line="3" time="0.001"><failure message="AttributeError: module 'shop.cart' has no attribute 'total'">def test_missing_last():
+        try:
+&gt;           int('x')
+E           ValueError: invalid literal for int() with base 10: 'x'
+
+tests/test_chained_missing_last.py:6: ValueError
+
+During handling of the above exception, another exception occurred:
+
+    def test_missing_last():
+        try:
+            int('x')
+        except ValueError:
+&gt;           cart.total([])
+            ^^^^^^^^^^
+E           AttributeError: module 'shop.cart' has no attribute 'total'
+
+tests/test_chained_missing_last.py:8: AttributeError</failure></testcase></testsuite></testsuites>`;
+
+const CHAINED_IMPORT_FIXTURE = `<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="0" skipped="0" tests="1" time="0.109" timestamp="2026-12-28T07:30:53.485232+01:00" hostname="host"><testcase classname="" name="tests.test_chained_import" file="tests/test_chained_import.py" time="0.000"><error message="collection failure">try:
+&gt;       from shop.cart import total
+E       ImportError: cannot import name 'total' from 'shop.cart' (/project/shop/cart.py)
+
+tests/test_chained_import.py:2: ImportError
+
+The above exception was the direct cause of the following exception:
+
+    try:
+        from shop.cart import total
+    except ImportError as exc:
+&gt;       raise RuntimeError('invalid test setup') from exc
+E       RuntimeError: invalid test setup
+
+tests/test_chained_import.py:4: RuntimeError</error></testcase></testsuite></testsuites>`;
+
 const keepCase = (xml, testName) => xml.replace(/<testcase\b[\s\S]*?<\/testcase>/g, (tc) => (tc.includes(`name="${testName}"`) ? tc : ""));
 
 function makeProject(files) {
@@ -210,5 +279,25 @@ describe("classify pytest missing name (HU-6241)", () => {
     expect(bothRed.reason).toContain("shop.cart");
     expect(bothRed.reason).toContain("total");
     expect(mixed.verdict).toBe("unverified");
+  });
+
+  it.each([
+    ["chained into another exception", "tests/test_chained_other.py"],
+    ["chained into None attribute", "tests/test_chained_none.py"],
+  ])("stays unverified when the failure is %s", (_label, file) => {
+    const result = classify({ runner: "pytest", exitCode: 1, report: CHAINED_FIXTURE, files: [file], root });
+    expect(result.verdict).toBe("unverified");
+  });
+
+  it("is red when a chained failure ends with the missing name", () => {
+    const result = classify({ runner: "pytest", exitCode: 1, report: CHAINED_FIXTURE, files: ["tests/test_chained_missing_last.py"], root });
+    expect(result.verdict).toBe("red");
+    expect(result.reason).toContain("shop.cart");
+    expect(result.reason).toContain("total");
+  });
+
+  it("treats a collection import chained into another error as an error", () => {
+    const result = classify({ runner: "pytest", exitCode: 2, report: CHAINED_IMPORT_FIXTURE.replaceAll("/project", root), files: ["tests/test_chained_import.py"], root });
+    expect(result.verdict).toBe("error");
   });
 });
