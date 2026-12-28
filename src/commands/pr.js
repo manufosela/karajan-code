@@ -26,6 +26,8 @@ import { publishPrReview } from "../review/publish-pr.js";
 import { handOvers, settleThreads } from "../review/pr-threads.js";
 import { openThreads } from "../review/review-threads.js";
 import { readCardEvents } from "../hu/card-events.js";
+import { branchPaths } from "../hu/card-flow.js";
+import { readContract } from "../test/contract.js";
 import { cyclePr } from "../hu/card-cycle-pr.js";
 import { arbitrateThreadDispute } from "../review/solomon-arbitration.js";
 import { rangeVerdict } from "../review/retry-findings.js";
@@ -124,16 +126,29 @@ async function branchCommits(projectDir, upstream, run) {
     .map((row) => row.split("\x1f")).map(([header, body = ""]) => ({ header: header.trim(), body: body.trim() }));
 }
 
+const ALREADY_MET = "The code already did what this card asks for: this pull request adds the tests that prove it.";
+
+/** HU-6237: whether the card's contract holds greenFromStart and the whole diff of the branch since its base is only the contract's tests. */
+function onlyTestsAlreadyMet(projectDir, cardId, base) {
+  const contract = readContract(projectDir, cardId);
+  if (contract?.greenFromStart !== true) return false;
+  const tests = new Set([...(contract.files ?? []).map((f) => f.path), ...(contract.retired ?? [])]);
+  const paths = branchPaths(projectDir, base);
+  return paths.length > 0 && paths.every((path) => tests.has(path));
+}
+
 async function writeText({ projectDir, base, card, reference, config, runRole, run }) {
   const upstream = `refs/remotes/origin/${base}`;
   const convention = commitConventionOf({ config, projectDir });
+  const met = onlyTestsAlreadyMet(projectDir, card.huId, base);
   return writePrText({
+    line: met ? ALREADY_MET : "",
     card: { id: card.huId, title: card.title ?? "", criteria: lines(card.acceptanceTests?.[0]?.content ?? "") },
     commits: await branchCommits(projectDir, upstream, run),
     stat: await ok(run, "git", ["-C", projectDir, "diff", "--stat", `${upstream}...HEAD`]),
     template: readTemplate(projectDir),
     convention, reference, runRole: runRole ?? readOnlyRoleRunner(config, PR_WRITER_ROLE),
-    note: `Write the title in ${commitConventionPhrase(convention)}, and the whole text in English.`,
+    note: `Write the title in ${commitConventionPhrase(convention)}, and the whole text in English.${met ? ` The code already did what the card asks for and the delivery is only its tests: say so, with this line: "${ALREADY_MET}"` : ""}`,
     scan: (text) => scanText(text).filter((hit) => hit.severity === "block"),
   });
 }

@@ -137,7 +137,7 @@ export function commitsAheadOf(projectDir, base) {
 }
 
 // HU-6014: the files of the card's whole diff, from where its branch left base to the tree (kj's own state aside).
-function branchPaths(projectDir, base) {
+export function branchPaths(projectDir, base) {
   const from = git(projectDir, ["merge-base", countingRef(projectDir, base), "HEAD"]).trim();
   return withoutPendingSeal(projectDir, treeChanges(projectDir, from).map((c) => c.path));
 }

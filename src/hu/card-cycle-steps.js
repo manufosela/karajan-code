@@ -127,7 +127,8 @@ export async function cycleTest({ config, flags, deps = {}, run }) {
     const res = await run();
     const disputed = res.ok && res.dispute ? disputeRoute(projectDir, cardId, res.dispute, res.ranBy ?? agent, res.ranModel) : null; // HU-5937: the tester disputes a thread as the coder does
     const { outcome: said, ...route } = disputed ?? (res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res }) : { stop: anomaly(res.error) });
-    const outcome = said ?? (res.ok ? `tests written, red ${res.red}` : "failed");
+    const written = res.greenFromStart ? "tests written, they pass from the start: the code already meets the card" : `tests written, red ${res.red}`; // HU-6237
+    const outcome = said ?? (res.ok ? written : "failed");
     return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
   } });
 }
