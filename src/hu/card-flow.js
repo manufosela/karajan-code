@@ -126,7 +126,8 @@ export function countingRef(projectDir, base) {
   return known(base) ? base : null;
 }
 
-function commitsAheadOf(projectDir, base) {
+/** The card's commits since base, counted from countingRef; a base kj cannot find throws. */
+export function commitsAheadOf(projectDir, base) {
   const ref = countingRef(projectDir, base);
   if (!ref) throw new Error(`base branch ${base} not found: cannot tell what the card committed`);
   return Number(git(projectDir, ["rev-list", "--count", `${ref}..HEAD`]).trim());
