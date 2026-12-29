@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { commitContract, commitContractReviewed, commitFailureReason, contractChanges } from "../../src/environment/contract-commit.js";
+import { commitContract, commitContractReviewed, commitFailureReason, contractChanges, handCommitOf } from "../../src/environment/contract-commit.js";
 
 let dir;
 const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
@@ -286,5 +286,31 @@ describe("commitFailureReason", () => {
 
   it("uses the error message when git printed nothing", () => {
     expect(commitFailureReason({ stdout: "", stderr: "", message: "Command failed" })).toBe("Command failed");
+  });
+});
+
+describe("handCommitOf", () => {
+  it("returns unsealed contract files with the hand commit command and excludes sealed and non-contract paths", () => {
+    write(".karajan/policy.yml", "version: 1\nsealed_files: [.mcp.json]\n");
+    const res = handCommitOf(dir, [
+      "AGENTS.md",
+      ".gitignore",
+      ".karajan/hooks/pre-commit",
+      ".karajan/supervisor-provenance.json",
+      ".github/workflows/kj-policy.yml",
+      ".karajan/rules.yml",
+      ".mcp.json",
+      "src/app.js",
+    ]);
+    expect(res).not.toBeNull();
+    expect(res.files).toEqual(["AGENTS.md", ".gitignore"]);
+    expect(res.command).toContain("git add -- 'AGENTS.md' '.gitignore'");
+    expect(res.command).toContain("kj review --staged");
+    expect(res.command).toContain("git commit");
+  });
+
+  it("returns null when no unsealed contract file remains", () => {
+    expect(handCommitOf(dir, [])).toBeNull();
+    expect(handCommitOf(dir, [".karajan/hooks/pre-commit", ".karajan/rules.yml", "src/app.js"])).toBeNull();
   });
 });

@@ -3,12 +3,13 @@
 // a path is pending while git shows it uncommitted (untracked or changed against HEAD) with exactly those bytes and, where
 // git tracks it (core.fileMode), that bit, on disk and, when a change to it is staged, in the index too. Anything else
 // counts as today.
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isSealedConfig } from "./supervisor-commit.js";
+import { ownedByKj, readOwnership } from "../environment/contract-ownership.js";
+import { indexState, sha256Of, tracksMode, uncommitted } from "../git/index-state.js";
 
+export { indexState, repoPrefix, uncommitted } from "../git/index-state.js"; // read from here too, as before they moved (HU-6277)
 export const PENDING_SEAL_FILE = ".karajan/harness/pending-seal.json";
 export const UNSEALED_NOTICE = "kj: this installation is not sealed yet: the files kj wrote stay out of the card; a person seals them by typing kj harden --commit in their own terminal";
 
@@ -17,21 +18,6 @@ const HOOKS_PREFIX = `${KARAJAN_PREFIX}hooks/`;
 const isSealOnly = (file) => file.startsWith(HOOKS_PREFIX) || isSealedConfig(file);
 /** A file kj keeps under .karajan/ that no seal covers (its rules, its lock): while untracked it is kj's, not a card's. */
 export const isKjOwnFile = (file) => file.startsWith(KARAJAN_PREFIX) && !isSealOnly(file);
-// A porcelain index letter that stages nothing: the index holds HEAD's version, or the path is untracked.
-const NOTHING_STAGED = new Set([" ", "?"]);
-
-/** git in projectDir with literal pathspecs: its output as text, or as raw bytes with encoding "buffer" (a blob, read whole). */
-const git = (projectDir, args, encoding = "utf8") => execFileSync("git", args, {
-  cwd: projectDir, encoding, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_LITERAL_PATHSPECS: "1" },
-});
-
-const sha256Of = (bytes) => createHash("sha256").update(bytes).digest("hex");
-
-/** Whether git tracks the executable bit here: core.fileMode, true unless set false (git init sets it so on Windows). */
-const tracksMode = (projectDir) => git(projectDir, ["config", "--type=bool", "--default=true", "core.fileMode"]).trim() === "true";
-
-/** projectDir's path from the repository's root, "app/" ("" at the root): git status and git diff name paths from there. */
-export const repoPrefix = (projectDir) => git(projectDir, ["rev-parse", "--show-prefix"]).replace(/\r?\n$/, "");
 
 /** The file on disk as kj records it, {sha256, executable} (git's bit: the owner's), or null when it is not a regular file kj can read. */
 function diskState(projectDir, file) {
@@ -75,30 +61,6 @@ export function recordPendingSeal(projectDir, written) {
 }
 
 /**
- * The paths git shows uncommitted (untracked but not ignored, or changed against HEAD) among `files`, each mapped to
- * whether the index stages a change to it. A staged deletion with the file back on disk is two entries: both are read.
- * Porcelain names each path from the repository's root; the map, like the record, from projectDir.
- */
-export function uncommitted(projectDir, files) {
-  const prefix = repoPrefix(projectDir);
-  const status = git(projectDir, ["status", "--porcelain", "--untracked-files=all", "--no-renames", "-z", "--", ...files]);
-  const open = new Map();
-  for (const entry of status.split("\0").filter(Boolean)) {
-    const file = entry.slice(3 + prefix.length); // every pathspec is under projectDir
-    open.set(file, open.get(file) === true || !NOTHING_STAGED.has(entry[0]));
-  }
-  return open;
-}
-
-/** The file as the index holds it, {sha256, executable} from its blob read raw and its mode, or null when it holds no file there. */
-export function indexState(projectDir, file) {
-  const entry = git(projectDir, ["ls-files", "--stage", "-z", "--", file]).split("\0").find((line) => line.endsWith(`\t${file}`));
-  const [mode, oid, stage] = entry ? entry.split("\t")[0].split(" ") : [];
-  if (stage !== "0" || !mode.startsWith("100")) return null; // a conflict, a link or a submodule: no file's bytes
-  return { sha256: sha256Of(git(projectDir, ["cat-file", "blob", oid], "buffer")), executable: mode === "100755" };
-}
-
-/**
  * HU-6213: the seal-only paths kj harden wrote that are still uncommitted as it wrote them (bytes and, where git tracks
  * it, executable bit): on disk and, when a change to them is staged, in the index as well. A staged edit, deletion or
  * change of mode is the card's work, kj's bytes on disk or not.
@@ -114,9 +76,19 @@ export function pendingSeal(projectDir) {
   return files.filter((file) => open.has(file) && holdsRecorded(file));
 }
 
-/** The paths (or {path} changes) that are the card's work: the pending seal-only files left out. */
+/**
+ * HU-6277: the contract files kj env install wrote and nobody committed (contract-ownership.js) that still hold the bytes
+ * it recorded, or are still gone when it removed them, on disk and in the index (ownedByKj). The seal-only ones are
+ * pendingSeal's alone, which reads their executable bit too: a hook kj wrote whose bit changed is the card's work.
+ */
+function ownedContract(projectDir) {
+  const files = Object.keys(readOwnership(projectDir)).filter((file) => !isSealOnly(file));
+  return files.length ? [...ownedByKj(projectDir, uncommitted(projectDir, files).keys())] : [];
+}
+
+/** The paths (or {path} changes) that are the card's work: the pending seal-only files and kj's own contract left out. */
 export function withoutPendingSeal(projectDir, entries) {
-  const pending = new Set(pendingSeal(projectDir));
+  const pending = new Set([...pendingSeal(projectDir), ...ownedContract(projectDir)]);
   if (!pending.size) return entries;
   return entries.filter((entry) => !pending.has(typeof entry === "string" ? entry : entry.path));
 }
