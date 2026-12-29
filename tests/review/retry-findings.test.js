@@ -125,7 +125,7 @@ describe("rangeVerdict", () => {
     expect((await rv(r0, f)).diff).toBe(d0());
     expect(f).toHaveBeenCalledWith("git", ["rev-parse", "--verify", "--end-of-options", "HEAD~1^{commit}"], { cwd: dir });
     expect(f).toHaveBeenCalledWith("git", ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"], { cwd: dir });
-    expect(f).toHaveBeenCalledWith("git", ["diff", `${from}..${to}`, "--"], { cwd: dir });
+    expect(f).toHaveBeenCalledWith("git", ["diff", "--ignore-submodules=dirty", `${from}..${to}`, "--"], { cwd: dir });
   });
   it.each(["x..HEAD", "a.js..HEAD", "HEAD^{tree}..HEAD"])("bad %j", (b) => expect(rv(b)).rejects.toThrow());
   it("err", () => {

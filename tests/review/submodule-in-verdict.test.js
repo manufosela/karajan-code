@@ -14,13 +14,14 @@ const { diffHash, saveVerdict } = await import("../../src/review/verdict-store.j
 const { publishPrReview } = await import("../../src/review/publish-pr.js");
 const { verifyPrReview } = await import("../../src/review/verify-pr.js");
 const { runCommand } = await import("../../src/utils/process.js");
+const { rangeVerdict } = await import("../../src/review/retry-findings.js");
 
 let root, repo, sub, originalCwd, originalExit;
 const gitAt = (dir, ...args) => execFileSync("git", ["-C", dir, "-c", "user.name=tester", "-c", "user.email=tester@example.invalid", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8", env: isolatedGitEnv(), stdio: "pipe" });
 const git = (...args) => gitAt(repo, ...args);
 const write = (dir, file, text) => fs.writeFileSync(path.join(dir, file), text);
 const command = (flags) => reviewGateCommand({ config: { projectDir: repo }, flags });
-const stageCommit = (sha) => { gitAt(sub, "checkout", "-q", sha); git("add", "vendor"); };
+const stageCommit = (sha) => { gitAt(sub, "checkout", "-q", sha); git("add", "-f", "vendor"); };
 const settings = ["gitmodules", "submodule config", "diff config", "none"];
 let first, second;
 
@@ -101,6 +102,17 @@ describe("submodule commits in verdicts", () => {
     stageCommit(second); git("commit", "-qm", "move submodule");
     await command({ range: `${base}..HEAD`, sonar: false }).catch(() => null);
     expect(reviewer.mock.calls[0]?.[0].diff ?? "").toContain(`+Subproject commit ${second}`);
+  });
+
+  it("finds the rejection of a range moving an ignored submodule for retry", async () => {
+    configure("diff config"); const base = git("rev-parse", "HEAD").trim();
+    stageCommit(second); git("commit", "-qm", "move submodule");
+    const range = `${base}..HEAD`;
+    reviewer.mockImplementation(async ({ diff, projectDir, range: binding }) =>
+      saveVerdict(projectDir, diff, { verdict: "rejected", reviewer: "codex", issues: [], range: binding }));
+    await command({ range, sonar: false }).catch(() => null);
+    expect(reviewer.mock.calls[0]?.[0].diff).toContain(`+Subproject commit ${second}`);
+    expect((await rangeVerdict({ projectDir: repo, range })).verdict).toMatchObject({ verdict: "rejected", reviewer: "codex" });
   });
 
   it("still accepts a prior verdict for an ordinary staged diff", async () => {

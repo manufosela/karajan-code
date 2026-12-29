@@ -88,7 +88,7 @@ it("finds the verdict for a staged submodule commit ignored by .gitmodules", () 
   git(sub, ["commit", "-q", "-am", "second"]);
   git(join(repo, "module"), ["-c", "protocol.file.allow=always", "fetch", "-q"]);
   git(join(repo, "module"), ["checkout", "-q", git(sub, ["rev-parse", "HEAD"]).trim()]);
-  git(repo, ["add", "module"]);
+  git(repo, ["add", "-f", "module"]); // a newer git skips a submodule with ignore = all without -f
   const probe = () => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", PROBE, LIB, repo], { cwd: repo, env: clean, encoding: "utf8" }).trim());
   const pinned = git(repo, ["diff", "--cached", diffFormat.SUBMODULE_DIFF_ARG], pinGitDiffFormat({ ...clean }));
   expect(pinned).toContain("Subproject commit ");

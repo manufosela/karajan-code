@@ -48,7 +48,7 @@ export async function rangeVerdict({ projectDir, range, run = runCommand }) {
   if (!ends) throw new Error(`kj code --retry: --range must be a revision range with both ends written, A..B or A...B, not ${range}`);
   const { from, to } = await commitEnds(gitOut(projectDir, run), ends);
   // Raw git always (KJC-BUG-0115): the verdict is keyed by the exact diff, the same bytes as git diff <range>.
-  const res = await run("git", ["diff", `${from}${ends.dots}${to}`, "--"], { cwd: projectDir });
+  const res = await run("git", ["diff", SUBMODULE_DIFF_ARG, `${from}${ends.dots}${to}`, "--"], { cwd: projectDir });
   if (res.exitCode !== 0) throw new Error(res.stderr?.trim() || `git diff ${range} failed`);
   const bound = ends.dots === ".." ? { from, to } : null; // as rangeBinding binds A..B; A...B diffs from a merge base, bound to no two commits
   return { verdict: await latestVerdictWhere(projectDir, diffHash(res.stdout), standsFor(bound)), diff: res.stdout };
