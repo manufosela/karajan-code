@@ -43,7 +43,8 @@ export default function setup() {
   const runDir = fs.mkdtempSync(path.join(root, "karajan-vitest-run-"));
   for (const k of TMP_KEYS) process.env[k] = runDir;
   return () => {
-    fs.rmSync(runDir, { recursive: true, force: true });
+    // HU-6285: the RAG index that kj starts in the background may still write in a test's home (ENOTEMPTY): try again.
+    fs.rmSync(runDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     for (const k of TMP_KEYS) {
       if (previous[k] === undefined) delete process.env[k];
       else process.env[k] = previous[k];

@@ -20,7 +20,7 @@ describe("assertUnderTmp", () => {
   const tmp = fs.realpathSync(os.tmpdir());
 
   it.each([
-    ["the home directory", os.homedir()],
+    ["the home directory", process.env.KJ_TEST_REAL_HOME || os.homedir()],
     ["the filesystem root", path.parse(tmp).root],
     ["a sibling of tmp", `${tmp}-other`],
     ["tmp itself", tmp],

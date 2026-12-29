@@ -64,5 +64,7 @@ export function makeScenarioProject({ prefix = "kj-scn-" } = {}) {
   };
   const bash = (command) => hook("pretooluse-sentinel.mjs", { tool_name: "Bash", tool_input: { command } });
 
-  return { root, dir, env, kjHome, git, kj, kjFake, fakeEnv, hook, bash, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  // HU-6285: kj starts the RAG index in the background, and it may still write in this home (ENOTEMPTY): try again.
+  const cleanup = () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  return { root, dir, env, kjHome, git, kj, kjFake, fakeEnv, hook, bash, cleanup };
 }
