@@ -42,6 +42,14 @@ describe("pacer (HU-4591)", () => {
     expect(clock.sleeps).toEqual([60000]);
   });
 
+  it("waits only the gap after a retired-model error that mentions rate limit (HU-6290)", async () => {
+    const { clock, pacer } = setup();
+    const retired = { exitCode: 1, stdout: "", stderr: "ERROR: the 'X' model is not supported; see rate limit docs" };
+    await pacer.run("a", { gapSeconds: 1, limitWaitSeconds: 60 }, async () => retired);
+    await pacer.run("a", { gapSeconds: 1, limitWaitSeconds: 60 }, async () => ok);
+    expect(clock.sleeps).toEqual([1000]);
+  });
+
   it("does not wait nor keep state without a pace", async () => {
     const { clock, pacer } = setup();
     await pacer.run("a", undefined, async () => ok);

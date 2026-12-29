@@ -3,6 +3,7 @@
  * Returns { isRateLimit, agent, message, cooldownUntil, cooldownMs }
  * where agent is the best guess of which CLI triggered it (or "unknown").
  */
+import { isModelUnavailableText } from "../agents/model-errors.js";
 
 /**
  * Extracts cooldown timing from a rate limit message string.
@@ -158,8 +159,45 @@ const RATE_LIMIT_PATTERNS = [
   { pattern: /network error|fetch failed/i, agent: "unknown" },
 ];
 
-export function detectRateLimit({ stderr = "", stdout = "" }) {
-  const combined = `${stderr}\n${stdout}`;
+// HU-6290: an agent says why it stopped at the end of its output; the limit messages of codex, claude and agy
+// sit in the last lines. Above them are the echoed prompt and the files it printed while working.
+const OWN_ERROR_TAIL_LINES = 5;
+// Codex's own error line: what it printed before it is not why it stopped.
+const AGENT_ERROR_LINE = /^\s*ERROR:/;
+
+const nonEmptyLines = (text) => String(text ?? "").split("\n").filter((l) => l.trim());
+
+// A line the prompt holds is the agent's echo, but never an "ERROR:" line nor the last one: it may fail with the prompt's very words.
+const withoutEcho = (lines, promptLines) =>
+  lines.filter((l, i) => AGENT_ERROR_LINE.test(l) || i === lines.length - 1 || !promptLines.has(l.trim()));
+
+/** The stream's last "ERROR:" line and what follows it, or null when it has none. */
+function fromLastErrorLine(lines) {
+  const at = lines.findLastIndex((l) => AGENT_ERROR_LINE.test(l));
+  return at >= 0 ? lines.slice(at) : null;
+}
+
+/**
+ * HU-6290: the agent's own error, without the lines the prompt (`input`) holds. An "ERROR:" line takes precedence
+ * only in stderr: from its last one on is the error, and stdout (the work it printed) says nothing. Without one
+ * there, it is the end of each stream, where an "ERROR:" line of stdout is a line like any other.
+ * @param {{stderr?: string, stdout?: string, input?: string}} output
+ * @returns {string}
+ */
+export function agentOwnError({ stderr = "", stdout = "", input = "" } = {}) {
+  const promptLines = new Set(nonEmptyLines(input).map((l) => l.trim()));
+  const [stderrLines, stdoutLines] = [stderr, stdout].map((text) => withoutEcho(nonEmptyLines(text), promptLines));
+  const stderrError = fromLastErrorLine(stderrLines);
+  if (stderrError) return stderrError.join("\n");
+  return [...stderrLines.slice(-OWN_ERROR_TAIL_LINES), ...stdoutLines.slice(-OWN_ERROR_TAIL_LINES)].join("\n");
+}
+
+const noRateLimit = () => ({ isRateLimit: false, isProviderOutage: false, agent: "", message: "", cooldownUntil: null, cooldownMs: null });
+
+export function detectRateLimit({ stderr = "", stdout = "", input = "" }) {
+  const combined = agentOwnError({ stderr, stdout, input });
+  // HU-6290: a model the agent says is gone is never a limit, whoever asks (the agent, the pacer), whatever else it says.
+  if (isModelUnavailableText(combined)) return noRateLimit();
 
   const PROVIDER_OUTAGE_PATTERNS = /\b50[0-4]\b|bad gateway|service unavailable|gateway timeout|overloaded|ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up|network error|fetch failed/i;
 
@@ -177,5 +215,5 @@ export function detectRateLimit({ stderr = "", stdout = "" }) {
     }
   }
 
-  return { isRateLimit: false, isProviderOutage: false, agent: "", message: "", cooldownUntil: null, cooldownMs: null };
+  return noRateLimit();
 }

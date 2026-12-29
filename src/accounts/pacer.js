@@ -21,7 +21,7 @@ export function createPacer({ sleep = realSleep, now = Date.now } = {}) {
   }
 
   /** Runs fn once the account has a free slot and its gap has passed. */
-  async function run(accountId, pace, fn) {
+  async function run(accountId, pace, fn, input = "") {
     if (!pace) return fn();
     const { gapSeconds = 0, maxConcurrent = Infinity, limitWaitSeconds = 0 } = pace;
     const state = stateOf(accountId);
@@ -29,7 +29,7 @@ export function createPacer({ sleep = realSleep, now = Date.now } = {}) {
     let seconds = gapSeconds;
     try {
       const result = await fn();
-      if (detectRateLimit(result ?? {}).isRateLimit) seconds = Math.max(gapSeconds, limitWaitSeconds);
+      if (detectRateLimit({ ...result, input }).isRateLimit) seconds = Math.max(gapSeconds, limitWaitSeconds);
       return result;
     } finally {
       state.nextAllowed = Math.max(state.nextAllowed, now() + seconds * 1000);
