@@ -9,6 +9,8 @@ Karajan v4 attaches to the AI agent you already work with (Claude Code, Codex, A
 
 One installer, complete result: `curl -fsSL https://karajancode.com/install.sh | sh` installs the **full product** — it uses your Node (≥ 22.12) if present, and auto-provisions the official Node LTS into `~/.karajan/node` (checksum-verified, nothing system-wide) if not. `npm install -g @karajan-family/code` works too if you prefer it explicit (published as `karajan-code` before joining the scope; the legacy name still installs the same versions). A CLI-only single binary exists behind `--standalone` for machines where you deliberately want no Node. Requires git, and at least one AI agent CLI — two enables cross-AI review; three enables arbitration.
 
+The install is whole on purpose: kj offers the same tools to everybody, RTK and Squeezr among them. What each one does, and what asks for your password: [Why Karajan installs whole](/docs/v4/why-whole/).
+
 ## The one-liner (recommended)
 
 In your project directory, tell your agent just this — it routes itself:
