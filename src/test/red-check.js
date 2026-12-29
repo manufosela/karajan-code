@@ -507,13 +507,14 @@ function judgeNodeTest(file, root, events) {
   // "subtestsFailed", on a suite or a parent test, only echoes its children's failures
   const inFile = events.filter(isOwn(file, root)).filter((e) => e.failureType !== "subtestsFailed");
   const own = inFile.filter((e) => !e.suite);
-  if (!own.length) return unrunVerdict(`node --test reported no test for ${file}`);
   const failed = own.filter((e) => e.result === "fail" && !e.skip);
   // a file that cannot load is a failed top-level test named as the file itself
   const broken = failed.some((e) => e.nesting === 0 && resolve(root, e.name) === resolve(root, file));
   // a suite's own failure (hook, throwing body) is reported on the suite only
   const hook = inFile.some((e) => e.failureType && (e.suite || e.failureType !== "testCodeFailure"));
   if (broken || hook) return { verdict: "unverified", reason: `${file} failed to load or a hook failed` };
+  // HU-6250: only after its suites' failures, so a suite that threw before it registered a test is a file that ran and broke, never one not run
+  if (!own.length) return unrunVerdict(`node --test reported no test for ${file}`);
   if (!failed.every((e) => e.assertion)) return untold(file);
   return judge(file, failed.length, count(own, (e) => e.result === "pass" && !e.skip));
 }
