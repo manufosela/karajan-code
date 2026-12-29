@@ -13,6 +13,7 @@ import { identityEnv, resolveRunIdentity } from "../git/run-identity.js";
 import { diffHash } from "../review/verdict-store.js";
 import { cycleCommit } from "../hu/card-cycle-steps.js";
 import { runRecordedTests } from "./test-author.js";
+import { stagedSizeRefusal } from "./review-gate.js";
 
 const RUN = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 };
 const git = (projectDir, args, env = {}) => execFileSync("git", args, { ...RUN, cwd: projectDir, env: { ...process.env, ...env } });
@@ -110,6 +111,8 @@ async function commitReviewed({ config, flags, deps }) {
   if (!gate.legal) throw new Error(gate.reason);
   if (gate.warning) console.warn(`⚠ ${card.huId}: ${gate.warning}`);
   assertIndexIsTheReview(projectDir);
+  const oversize = await stagedSizeRefusal({ config, projectDir }); // HU-6258: the size the review refuses, whatever gave the verdict
+  if (oversize) fail([oversize.reason, ...oversize.split].join("\n"));
   const identity = resolveRunIdentity({ projectDir });
   if (!identity) fail("no git identity resolves for this clone: declare it with kj identity set");
   const runRole = deps.runRole ?? readOnlyRoleRunner(config, COMMITER_ROLE);
