@@ -5,6 +5,7 @@
  * retry from, and kj says so instead of guessing.
  */
 import { runCommand } from "../utils/process.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { diffHash, latestVerdictWhere, loadVerdict } from "./verdict-store.js";
 import { projectFileReader, splitFindings } from "./unanchored-findings.js";
 import { latestOfBranch } from "./correction-rounds.js";
@@ -120,7 +121,7 @@ async function reviewToRetry(projectDir, staged) {
 /** The review of the staged diff a retry works from (reviewToRetry). */
 async function stagedReview(projectDir, run) {
   // Raw git always (KJC-BUG-0115): the verdict is keyed by the exact staged diff.
-  const res = await run("git", ["diff", "--cached"], { cwd: projectDir });
+  const res = await run("git", ["diff", SUBMODULE_DIFF_ARG, "--cached"], { cwd: projectDir });
   if (res.exitCode !== 0) throw new Error(res.stderr?.trim() || "git diff --cached failed");
   return reviewToRetry(projectDir, res.stdout);
 }
