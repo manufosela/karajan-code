@@ -40,6 +40,11 @@ export const STEP_NOTES = Object.freeze({
 const ESCAPED_QUOTE = String.raw`'\''`;
 const quote = (path) => `'${path.replaceAll("'", ESCAPED_QUOTE)}'`;
 
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u; // control, format (bidi, zero-width) and line-separator characters
+const hexEscape = (byte) => String.raw`\x${byte.toString(16).padStart(2, "0")}`;
+/** HU-6257: a path with any of them goes as $'...' with each of its bytes escaped (the command names the exact file, the terminal gets no raw character); any other, as quote. */
+export const printableQuote = (path) => (UNPRINTABLE.test(path) ? `$'${Array.from(new TextEncoder().encode(path), hexEscape).join("")}'` : quote(path));
+
 /** kj review --staged reads only the index: the paths outside it are staged by name first, literally (no glob, no :(magic)), never all at once. */
 const stageNote = (step, outside) => (step === "review" && outside.length ? { before: `git --literal-pathspecs add -- ${outside.map(quote).join(" ")}` } : {});
 

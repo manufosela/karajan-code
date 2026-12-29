@@ -48,8 +48,8 @@ describe("kj test with missing relative project module (HU-5571)", () => {
     const res = await runKjTest(makeDeps({ [TEST_PATH]: TEST_V1 }));
     expect(res).toMatchObject({ ok: true, card: CARD_ID, red: "verified" });
     const raw = JSON.parse(readFileSync(join(repo, CONTRACT_REL), "utf8"));
-    expect(Object.keys(raw).toSorted()).toEqual(["at", "card", "files", "ranBy", "red", "tester"]);
-    expect([raw.red, raw.files]).toEqual(["verified", [{ path: TEST_PATH, sha256: sha(TEST_V1) }]]);
+    expect(Object.keys(raw).toSorted()).toEqual(["at", "card", "files", "head", "ranBy", "red", "tester"]);
+    expect([raw.red, raw.files, raw.head]).toEqual(["verified", [{ path: TEST_PATH, sha256: sha(TEST_V1) }], git("rev-parse", "HEAD").trim()]);
     put("src/new-feature.js", CODER_WRONG);
     const wrongRun = runVitestFile(TEST_PATH);
     expect([wrongRun.exitCode, wrongRun.report.testResults[0].assertionResults[0].status]).toEqual([1, "failed"]);

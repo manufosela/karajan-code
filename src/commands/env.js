@@ -274,7 +274,9 @@ async function finishInstall({ result, config, projectDir, dirtyBefore, personal
   // The reason names the commit to make by hand: kj env install again would not commit these files (KJC-BUG-0273).
   else if (!personal && !contract.reason.startsWith("nothing")) {
     console.log(`⚠ the contract kj generated is NOT committed (${contract.reason})`);
-    result.exitCode = PENDING_EXIT_CODE; // HU-6246: not a success, so kj bootstrap stops at its step 3
+    // HU-6246: not a success, so kj bootstrap stops at its step 3. HU-6269: on the base branch with the
+    // gate's marker already in HEAD the method holds; the files wait for a branch, named above.
+    if (!(contract.onBase && contract.gateOn)) result.exitCode = PENDING_EXIT_CODE;
   }
   if (contract.review?.command) console.log(`  the contract commit has no verdict yet. Run later: ${contract.review.command}`);
   // KJC-BUG-0133 (part 2): a mid-session install lands the playbook in

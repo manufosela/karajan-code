@@ -24,6 +24,7 @@ import { keepCardQueriesOrWarn, startCardQueriesOrWarn } from "../review/rag-car
 import { runMutationPregate, formatSurvivor } from "../review/mutation-pregate.js";
 import { diffTestsGate } from "../review/diff-tests-gate.js";
 import { checkCardFirst, takeIfPending } from "../review/card-first.js";
+import { contractCardFirstExemption, KJ_CONTRACT } from "../review/contract-card-first.js";
 import { checkReleaseBump } from "../review/release-bump.js";
 import { liftSealedSupervisorViolations } from "../policy/supervisor-verify.js";
 import { sealBase } from "../harden/critical-seal.js";
@@ -36,7 +37,9 @@ import { loadPrivacyList, scanText } from "../privacy/scan.js";
 import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
 import { rangeBlocks, withholdBlocked } from "./privacy.js";
 import { annotateBudgetViolations, budgetNote } from "../review/language-budget.js";
-import { weighedNet, movedLines, showSpec, biggestFiles } from "../review/loc-budget.js";
+import { weighedNet, movedLines, showSpec, biggestFiles, fileBudgets } from "../review/loc-budget.js";
+import { splitProposal } from "../review/commit-split.js";
+import { printableQuote } from "../hu/next-command.js";
 import { printable } from "../trust/sensitive.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
 import { commitSizeLimit } from "../review/commit-budget.js";
@@ -85,7 +88,13 @@ async function syncBranchCard({ config, logger, projectDir, resolved = null }) {
 // (before spending sonar/reviewer effort) AND on --check — the pre-commit
 // hook already calls --check, so existing projects gain the gate with a
 // simple package update, no hook regeneration.
-async function enforceCardFirst({ config, projectDir }) {
+async function enforceCardFirst({ config, projectDir, flags = {}, diff = "" }) {
+  // HU-6269: kj's setup commit (the marker's, or the contract kj just generated) holds no card's code.
+  const contract = await contractCardFirstExemption({ projectDir, flags, diff });
+  if (contract) {
+    console.log(`ℹ card-first: skipped, ${contract.reason}`);
+    return contract;
+  }
   const checked = await branchCard({ config, projectDir });
   // KJC-TSK-1885 (ADR 0073): a pending card is taken here, or the gate blocks.
   const card = await takeIfPending({ config: { ...config, projectDir }, card: checked });
@@ -595,20 +604,62 @@ function refuseReview({ reviewer, reason }) {
  * commit_size written, a workflow that limits the size makes an oversized commit block.
  * @returns {Promise<object|null>} the rejection, or null to go on
  */
-async function prSizeGate({ projectDir, config, range, attrBase, generated, read, ci = false }) {
+async function prSizeGate(args) {
+  const refusal = await sizeRefusal(args);
+  if (!refusal) return null;
+  console.log(`✗ pr-size gate: ${refusal.reason}`);
+  for (const line of refusal.split) console.log(`  ${line}`);
+  return rejected("pr-size", [{ severity: "high", description: refusal.reason }]);
+}
+
+/** HU-6258: the one judge of the size; what it refuses it neither prints nor sets: {reason, split} or null. */
+async function sizeRefusal({ projectDir, config, range, attrBase, generated, read, ci = false, say = console.log }) {
   const budget = commitSizeLimit({ projectDir, config, ci });
-  if (budget.notice) console.log(budget.notice);
+  if (budget.notice) say(budget.notice);
   if (budget.limit <= 0 && !budget.fromWorkflow) return null;
   const over = [];
-  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit)));
-  return over.length ? judgeOversize(budget, over) : null;
+  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit, say)));
+  return over.length ? judgeOversize(budget, over, say) : null;
+}
+
+/**
+ * HU-6258: what kj review --staged would refuse of the staged diff for its size, read the same way (ci: true), so kj commit
+ * refuses the same whatever way the diff got its verdict. The reason and the lines of the split are the answer, said nowhere.
+ * @returns {Promise<{reason: string, split: string[]}|null>}
+ */
+export async function stagedSizeRefusal({ config, projectDir }) {
+  const home = process.cwd();
+  process.chdir(projectDir); // the readers run git in the cwd, as kj review does
+  try {
+    const changedFiles = (await rawDiff(undefined, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
+    const { attrBase, read, generated } = await diffContext({ config, projectDir, changedFiles });
+    return await sizeRefusal({ projectDir, config, attrBase, generated, read, ci: true, say: () => {} });
+  } finally {
+    process.chdir(home);
+  }
 }
 
 /** One commit's net lines, raw and weighed by language (HU-5655): the reading both the size gate and the policy judge. */
 async function weighedLines({ range, generated, read }) {
   const numstat = await read(["-M", "--numstat", "-z"]);
   const linesOf = await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated);
-  return { ...weighedNet(numstat, linesOf, generated), files: biggestFiles(numstat, linesOf, generated) };
+  return { ...weighedNet(numstat, linesOf, generated), files: biggestFiles(numstat, linesOf, generated), all: fileBudgets(numstat, linesOf, generated) };
+}
+
+/** HU-6257: the paths to take out of the index for the rest: a rename brings its old path too, so its deletion goes with the rest. */
+function restPaths(all, rest) {
+  const oldPathOf = new Map(all.filter((f) => f.from && f.from !== f.file).map((f) => [f.file, f.from]));
+  return rest.flatMap((file) => (oldPathOf.has(file) ? [oldPathOf.get(file), file] : [file]));
+}
+
+/** HU-6257: how to split a refused staged commit in whole files: the first commit and the way to take the rest out of the index, or the files that have to be split. */
+function splitAdvice(all, limits) {
+  const proposal = splitProposal(all, limits);
+  if (proposal.tooBig) return proposal.tooBig.map((t) => `${printable(t.file)} has ${t.net} net lines, over the ${t.limit} limit by itself: it has to be split`);
+  if (!proposal.rest.length) return [];
+  // Literal pathspecs: git reads no :(magic) or glob in a name, as kj next's git add.
+  const rest = restPaths(all, proposal.rest).map(printableQuote).join(" ");
+  return [`a first commit within both limits: ${proposal.first.map(printable).join(", ")}`, `take the rest out of the index first: git --literal-pathspecs restore --staged -- ${rest}`];
 }
 
 /**
@@ -626,7 +677,8 @@ async function largestCommitLines({ projectDir, range, attrBase, generated, read
 }
 
 /** One commit's diff against the budget: what it says on the way and the limits it crosses, named by its label. */
-async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource, testSource }, { range, generated, read, label }) {
+async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource, testSource }, { range, generated, read, label }, say) {
+  // HU-6257: the proposal is only for a staged commit; a range is not the person's to take apart.
   // KJC-BUG-0205: the budget caps CODE growth, so generated output and human
   // documentation are exempt — the same rule CI applies. Counting everything
   // here warned 234 lines on a doc-only PR that CI counted at 104, and two
@@ -634,7 +686,8 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   // KJC-BUG-0434: measured NET, as CI and the policy's net_lines_added do — a rewrite in place is not growth.
   // HU-5525: code and tests apart, each against its own limit.
   // HU-5655: the limits judge the lines weighed by language; the message names both.
-  const { codeNet, testNet, codeBudget, testBudget, exempt, files } = await weighedLines({ range, generated, read });
+  const { codeNet, testNet, codeBudget, testBudget, exempt, files, all } = await weighedLines({ range, generated, read });
+  const split = range ? [] : splitAdvice(all, { limit: sizeWarn, testLimit });
   // HU-6256: a refusal names both figures, both limits with their source and the biggest files, their control characters escaped.
   const biggest = files.map((f) => `${printable(f.file)} (${f.net})`).join(", ");
   const both = `${codeNet} net lines of code (limit ${sizeWarn}, source: ${sizeSource}) and ${testNet} net lines of tests (limit ${testLimit}, source: ${testSource})`;
@@ -642,31 +695,30 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   const code = `${label}${codeNet} net lines of code${budgetNote(codeNet, codeBudget)}`;
   // Said out loud: an exemption nobody sees is indistinguishable from a gate
   // that is not looking.
-  if (exempt > 0) console.log(`ℓ pr-size: ${label}${exempt} line(s) exempt from the budget (generated output and human docs; AI-rule files always count)`);
+  if (exempt > 0) say(`ℓ pr-size: ${label}${exempt} line(s) exempt from the budget (generated output and human docs; AI-rule files always count)`);
   if (codeBudget > sizeIdeal && codeBudget <= sizeWarn) {
-    console.log(`ℓ pr-size: ${code}, over the ~${sizeIdeal} ideal, within the ${sizeWarn} limit: allowed, nothing to ask`);
+    say(`ℓ pr-size: ${code}, over the ~${sizeIdeal} ideal, within the ${sizeWarn} limit: allowed, nothing to ask`);
   }
   return [
     codeBudget > sizeWarn && {
-      what: code, limit: `${sizeWarn}-line limit`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`, sizes,
+      what: code, limit: `${sizeWarn}-line limit`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`, sizes, split,
     },
     testBudget > testLimit && {
       what: `${label}${testNet} net lines of tests${budgetNote(testNet, testBudget)}`, limit: `${testLimit}-line test limit`,
-      warn: `source: ${testSource}`, sizes,
+      warn: `source: ${testSource}`, sizes, split,
     },
   ].filter(Boolean);
 }
 
 /** ADR 0015: no env escape. ADR 0083: an oversized commit is partitioned. */
-function judgeOversize({ block, blockedBy }, over) {
+function judgeOversize({ block, blockedBy }, over, say) {
   if (block) {
     const crossed = over.map((o) => `${o.what} is over the ${o.limit}`).join("; ");
     const sizes = [...new Set(over.map((o) => o.sizes))].join("; ");
     const reason = `${crossed}; ${sizes}; it blocks because ${blockedBy} — partition the commit (ADR 0083: the line budget binds each commit)`;
-    console.log(`✗ pr-size gate: ${reason}`);
-    return rejected("pr-size", [{ severity: "high", description: reason }]);
+    return { reason, split: [...new Set(over.flatMap((o) => o.split))] };
   }
-  for (const o of over) console.log(`⚠ pr-size: ${o.what}, over the ${o.limit} (${o.warn}) — partition the commit (method_gates.commit_size: block to harden)`);
+  for (const o of over) say(`⚠ pr-size: ${o.what}, over the ${o.limit} (${o.warn}) — partition the commit (method_gates.commit_size: block to harden)`);
   return null;
 }
 
@@ -1235,7 +1287,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
 
   const diff = await rawDiff(flags.range);
 
-  const card = await enforceCardFirst({ config, projectDir });
+  const card = await enforceCardFirst({ config, projectDir, flags, diff });
   if (!card.ok) return { verdict: "rejected", reviewer: "card-first", issues: [{ severity: "high", description: card.reason }] };
 
   // HU-6057: a merge of the base in progress is judged by its resolution (null: the whole staged diff).
@@ -1342,7 +1394,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const threads = flags.staged && !flags.range && card.huId ? await threadsShown(projectDir, card.huId) : []; // HU-5937: shown in every review while unsettled
   const shownThreads = threads.map((thread) => thread.id);
   const coders = coderRuns(projectDir, card.huId); // HU-6104: what kj code ran the card's coder on; a record kj cannot read stops the review
-  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0, coders });
+  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0, coders, cardFirst: card.contractCommit ? KJ_CONTRACT : null });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

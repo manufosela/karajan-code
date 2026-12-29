@@ -74,7 +74,7 @@ describe("review staged CI commit size (HU-6256)", () => {
     expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
     expect(reviewMock).not.toHaveBeenCalled();
     for (const value of ["251", "12", "200", "400", "largest.js", "150", "second.js", "70", "third.js", "30", "shrink-budget.yml"]) expect(result.out).toContain(value);
-    expect(result.out).not.toContain("fourth.js");
+    expect(result.out.match(/biggest files:[^\n;]*/)?.[0] ?? "").not.toContain("fourth.js");
   });
 
   it.each([
@@ -201,6 +201,7 @@ describe("review staged CI commit size (HU-6256)", () => {
     const result = await run();
     expect(result.result.verdict).toBe("approved");
     expect(reviewMock).toHaveBeenCalledTimes(1);
+    expect(result.out).not.toMatch(/git --literal-pathspecs restore --staged|split/i);
   });
 
   it("does not measure lines brought by a staged merge of the base branch", async () => {
@@ -220,5 +221,99 @@ describe("review staged CI commit size (HU-6256)", () => {
     expect(result.result.verdict).toBe("approved");
     expect(result.exit).toBe(0);
     expect(result.out).not.toMatch(/partition the commit/i);
+    expect(result.out).not.toMatch(/git --literal-pathspecs restore --staged|split/i);
+  });
+
+  it("proposes a first commit with paired tests and a shell-quoted git restore command for the rest", async () => {
+    ci(workflow("node kj.js pr-size --limit 200"));
+    stage({
+      "src/a.js": 150,
+      "src/b.js": 120,
+      "tests/a.test.js": 40,
+      "tests/b.test.js": 90,
+    });
+    const result = await run();
+    expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
+    expect(reviewMock).not.toHaveBeenCalled();
+    const restoreLine = result.out.split("\n").find((l) => l.includes("git --literal-pathspecs restore --staged -- "));
+    expect(restoreLine).toBeDefined();
+    expect(restoreLine).toMatch(/(['"])src\/b\.js\1/);
+    expect(restoreLine).toMatch(/(['"])tests\/b\.test\.js\1/);
+    expect(restoreLine).not.toContain("src/a.js");
+    expect(restoreLine).not.toContain("tests/a.test.js");
+    const nonRestoreOut = result.out.split("\n").filter((l) => !l.includes("git --literal-pathspecs restore --staged -- ")).join("\n");
+    expect(nonRestoreOut).toContain("src/a.js");
+    expect(nonRestoreOut).toContain("tests/a.test.js");
+  });
+
+  it("says an oversized single file has to be split, naming it and its size", async () => {
+    ci(workflow("node kj.js pr-size --limit 200"));
+    stage({ "src/app.js": 250 });
+    const result = await run();
+    expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(result.out).toMatch(/split/i);
+    expect(result.out).toMatch(/src\/app\.js[\s\S]*\b250\b|\b250\b[\s\S]*src\/app\.js/);
+    expect(result.out).not.toContain("git --literal-pathspecs restore --staged");
+  });
+
+  it("unstages both paths of a staged rename when it goes in the rest of the split", async () => {
+    const tagged = (n, tag) => `${Array.from({ length: n }, (_, i) => `MARKER_${tag}_${i}`).join("\n")}\n`;
+    ci(workflow("node kj.js pr-size --limit 200"));
+    const oldBody = tagged(200, "OLD");
+    const newBody = `${oldBody}${tagged(120, "NEW")}`;
+    const aBody = tagged(150, "A");
+    put("src/old.js", oldBody);
+    git("add", "src/old.js");
+    git("commit", "-qm", "old");
+    git("mv", "src/old.js", "src/zz-new.js");
+    put("src/zz-new.js", newBody);
+    put("src/a.js", aBody);
+    git("add", "src/zz-new.js", "src/a.js");
+    seedRagLedger(dir, ["src/zz-new.js", "src/a.js"]);
+    const result = await run();
+    expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
+    const restoreLine = result.out.split("\n").find((l) => l.includes("git --literal-pathspecs restore --staged -- "));
+    expect(restoreLine).toBeDefined();
+    const cmd = restoreLine.slice(restoreLine.indexOf("git --literal-pathspecs restore --staged -- "));
+    expect(cmd).toMatch(/(['"])src\/old\.js\1/);
+    expect(cmd).toMatch(/(['"])src\/zz-new\.js\1/);
+    execFileSync("sh", ["-c", cmd], { cwd: dir, env: isolatedGitEnv(), encoding: "utf8" });
+    expect(git("diff", "--cached", "--name-status").trim()).toBe("A\tsrc/a.js");
+    expect(fs.readFileSync(path.join(dir, "src/a.js"), "utf8")).toBe(aBody);
+    expect(fs.readFileSync(path.join(dir, "src/zz-new.js"), "utf8")).toBe(newBody);
+    expect(fs.existsSync(path.join(dir, "src/old.js"))).toBe(false);
+  });
+
+  it("uses literal pathspecs so a rest file named :(glob)src/* does not unstage first-commit files", async () => {
+    ci(workflow("node kj.js pr-size --limit 200"));
+    const files = { "-lead.js": 110, ":(glob)src/*": 100, "src/a.js": 40, "src/b.js": 40 };
+    for (const [file, count] of Object.entries(files)) put(file, lines(count));
+    git("--literal-pathspecs", "add", "--", ...Object.keys(files));
+    seedRagLedger(dir, Object.keys(files));
+    const result = await run();
+    expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
+    const restoreLine = result.out.split("\n").find((l) => l.includes("git --literal-pathspecs restore --staged -- "));
+    expect(restoreLine).toBeDefined();
+    const cmd = restoreLine.slice(restoreLine.indexOf("git --literal-pathspecs restore --staged -- "));
+    execFileSync("sh", ["-c", cmd], { cwd: dir, env: isolatedGitEnv(), encoding: "utf8" });
+    expect(git("diff", "--cached", "--name-only", "-z").split("\0").filter(Boolean).toSorted()).toEqual(["-lead.js", "src/a.js", "src/b.js"]);
+  });
+
+  it("quotes rest files with newlines and single quotes without raw control characters so bash unstages them", async () => {
+    ci(workflow("node kj.js pr-size --limit 200"));
+    const nl = String.fromCharCode(10);
+    const files = { "src/a.js": 150, [`src/with${nl}line.js`]: 100, "src/with'quote.js": 100 };
+    for (const [file, count] of Object.entries(files)) put(file, lines(count));
+    git("--literal-pathspecs", "add", "--", ...Object.keys(files));
+    seedRagLedger(dir, Object.keys(files));
+    const result = await run();
+    expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
+    const restoreLine = result.out.split("\n").find((l) => l.includes("git --literal-pathspecs restore --staged -- "));
+    expect(restoreLine).toBeDefined();
+    const cmd = restoreLine.slice(restoreLine.indexOf("git --literal-pathspecs restore --staged -- "));
+    expect(cmd).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+    execFileSync("bash", ["-c", cmd], { cwd: dir, env: isolatedGitEnv(), encoding: "utf8" });
+    expect(git("diff", "--cached", "--name-only", "-z").split("\0").filter(Boolean)).toEqual(["src/a.js"]);
   });
 });

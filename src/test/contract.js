@@ -140,6 +140,16 @@ export function followContractRenames(projectDir, cardId, { leaving = [], logger
   return followed;
 }
 
+/** HU-6279: the contract's round now stands over `head` (kj proved its red over that commit); its other fields are kept. Written whole, through a rename. */
+export function recordContractHead(projectDir, cardId, head) {
+  const contract = readContract(projectDir, cardId);
+  if (!contract) return;
+  const file = contractFile(projectDir, cardId);
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify({ ...contract, head }, null, 2)}\n`);
+  fs.renameSync(temp, file);
+}
+
 /** HU-6262: the contract's files that are new or differ from HEAD (the bytes on disk against the committed ones). */
 export function contractFilesChangedSinceHead(projectDir, contract) {
   return contract.files.map((f) => String(f.path)).filter((path) => {

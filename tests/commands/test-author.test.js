@@ -46,8 +46,9 @@ describe("kj test --card", () => {
     expect(d.takeCard.mock.invocationCallOrder[0]).toBeLessThan(d.createAgent.mock.invocationCallOrder[0]);
     const tester = { provider: "agy", model: "gemini-3-pro", source: "solomon" };
     const files = [{ path: "tests/slugify.test.js", sha256: createHash("sha256").update(TEST).digest("hex") }];
-    expect(r).toEqual({ ok: true, card: "HU-7", tester, ranBy: "agy", files, red: "unverified", at: expect.any(String) });
-    expect(JSON.parse(readFileSync(MANIFEST(), "utf8"))).toEqual({ card: "HU-7", tester, ranBy: "agy", files, red: "unverified", at: expect.any(String) });
+    const head = git("rev-parse", "HEAD").toString("utf8").trim();
+    expect(r).toEqual({ ok: true, card: "HU-7", tester, ranBy: "agy", files, red: "unverified", head, at: expect.any(String) });
+    expect(JSON.parse(readFileSync(MANIFEST(), "utf8"))).toEqual({ card: "HU-7", tester, ranBy: "agy", files, red: "unverified", head, at: expect.any(String) });
     expect(logger.info.mock.calls.flat().join("\n")).toContain("not yet checked that they fail: run them before kj code");
   });
   it("refuses a card without criteria or a dirty tree before running any agent", async () => {
