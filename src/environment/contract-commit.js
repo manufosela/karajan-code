@@ -45,6 +45,23 @@ export const CONTRACT_PATHS = [
 const FRESH_MESSAGE = "chore(bootstrap): el contrato del método, para que quien clone lo herede";
 const REGEN_MESSAGE = "chore(kj): el contrato del método, generado por kj";
 
+// HU-6302: what the prepare-commit-msg hook appends to a subject on a card's branch (src/harden/hook-templates.js):
+// a space and the branch's card id, upper case, between parentheses.
+const CARD_STAMP = /^ \([A-Z][A-Z0-9]{1,9}(?:-[A-Z][A-Z0-9]{1,9})*-\d{1,6}\)$/;
+
+/** HU-6302: one of kj's two messages, bare or with the hook's card stamp; anything else after it is not kj's. */
+const isKjMessage = (subject) =>
+  [REGEN_MESSAGE, FRESH_MESSAGE].some((message) => subject.startsWith(message) && (subject === message || CARD_STAMP.test(subject.slice(message.length))));
+
+/**
+ * HU-6302: kj's own contract commit, told apart from the card's work: kj's message and nothing but
+ * contract files. A person's commit of a contract file (another message) or a kj-worded commit that
+ * carries a file outside the contract is the card's.
+ * @param {{subject: string, files: string[]}} commit
+ */
+export const isKjContractCommit = ({ subject, files }) =>
+  isKjMessage(subject) && files.length > 0 && files.every(isContract);
+
 const runner = (projectDir, env) => (args) => execFileSync("git", ["-C", projectDir, ...args], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
 // KJC-BUG-0289: the lint/format/commit configs harden generates sit at the root
 // or under a stack root (a fullstack monorepo is hardened on every side).
