@@ -3,6 +3,8 @@
  * Extracted from server.js for testability and reuse.
  */
 
+import { sendClientLog } from "./client-log.js";
+
 export const PROGRESS_STAGES = [
   "session:start",
   "iteration:start",
@@ -79,20 +81,16 @@ export function buildPipelineTracker(config, emitter) {
 }
 
 export function sendTrackerLog(server, stageName, status, summary) {
-  try {
-    server.sendLoggingMessage({
-      level: "info",
-      logger: "karajan",
-      data: {
-        type: "pipeline:tracker",
-        detail: {
-          stages: [{ name: stageName, status, summary: summary || undefined }]
-        }
+  sendClientLog(server, {
+    level: "info",
+    logger: "karajan",
+    data: {
+      type: "pipeline:tracker",
+      detail: {
+        stages: [{ name: stageName, status, summary: summary || undefined }]
       }
-    });
-  } catch {
-    // best-effort
-  }
+    }
+  });
 }
 
 function resolveLogLevel(event) {
@@ -105,15 +103,7 @@ function resolveLogLevel(event) {
 
 export function buildProgressHandler(server) {
   return (event) => {
-    try {
-      server.sendLoggingMessage({
-        level: resolveLogLevel(event),
-        logger: "karajan",
-        data: event
-      });
-    } catch {
-      // best-effort: if logging fails, continue
-    }
+    sendClientLog(server, { level: resolveLogLevel(event), logger: "karajan", data: event });
   };
 }
 

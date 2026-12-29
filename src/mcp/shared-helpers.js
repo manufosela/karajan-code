@@ -12,6 +12,7 @@ import fs from "node:fs/promises";
 import { loadConfig, applyRunOverrides, validateConfig } from "../config.js";
 import { currentBranch } from "../utils/git.js";
 import { buildProgressNotifier } from "./progress.js";
+import { sendClientLog } from "./client-log.js";
 import { compressResponse, compactStringify } from "./response-compressor.js";
 import { classifyError } from "./error-classifiers.js";
 import { baseBranchFrom } from "../config/base-branch.js";
@@ -286,10 +287,7 @@ const EVENT_LOG_LEVELS = {
 export function buildDirectEmitter(server, runLog, extra) {
   const emitter = new EventEmitter();
   emitter.on("progress", (event) => {
-    try {
-      const level = EVENT_LOG_LEVELS[event.type] || "debug";
-      server.sendLoggingMessage({ level, logger: "karajan", data: event });
-    } catch { /* best-effort */ }
+    sendClientLog(server, { level: EVENT_LOG_LEVELS[event.type] || "debug", logger: "karajan", data: event });
     if (runLog) runLog.logEvent(event);
   });
   const progressNotifier = buildProgressNotifier(extra);
