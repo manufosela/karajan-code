@@ -48,7 +48,7 @@ const REGEN_MESSAGE = "chore(kj): el contrato del método, generado por kj";
 const runner = (projectDir, env) => (args) => execFileSync("git", ["-C", projectDir, ...args], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
 // KJC-BUG-0289: the lint/format/commit configs harden generates sit at the root
 // or under a stack root (a fullstack monorepo is hardened on every side).
-const isContract = (file) =>
+export const isContract = (file) =>
   CONTRACT_PATHS.some((p) => (p.endsWith("/") || p.endsWith("-") ? file.startsWith(p) : file === p)) || GENERATED_CONFIG_FILES.has(basename(file));
 /** The supervisor's files: the hooks and their provenance, sealed by the human (ADR 0009). */
 const isSupervisor = (file) => file.startsWith(".karajan/hooks/") || file === ".karajan/supervisor-provenance.json";
@@ -141,6 +141,17 @@ const commitStaged = (git, { files, message }) => git(["commit", "--only", "-m",
 function commitByHand(files) {
   const quoted = files.map((f) => "'" + f.replaceAll("'", String.raw`'\''`) + "'").join(" ");
   return `Commit these generated files on a branch yourself: git add -- ${quoted} && kj review --staged && git commit -m "chore(kj): el contrato del método, generado por kj"`;
+}
+
+/**
+ * HU-6277: of the contract files kj left uncommitted, those a commit by hand may carry (the
+ * supervisor's and the sealed configs wait for the seal), with that commit's command.
+ * @returns {{files: string[], command: string}|null} null when none is left for a hand commit
+ */
+export function handCommitOf(projectDir, files) {
+  const declared = sealedFilesOf(projectDir);
+  const own = files.filter((file) => isUnsealedContract(file, declared));
+  return own.length > 0 ? { files: own, command: commitByHand(own) } : null;
 }
 
 /** KJC-BUG-0302 / KJC-BUG-0522: the files stay in the working tree, not staged, so the seal can still run; the reason names the way to commit them. */

@@ -224,8 +224,6 @@ describe("kj commit --card", () => {
     git("config", "user.name", "MARKER_AUTHOR");
     git("config", "user.email", "local-ignored@example.com");
     writeIdentity(repo, { gh_user: "marker-gh", git_email: "marker-declared@example.com" });
-    git("add", ".gitignore");
-    git("commit", "-qm", "chore: ignore identity");
     const headWithIdentity = git("rev-parse", "HEAD").trim();
     const reviewedDiff = await stageAndApprove("src/a.js", "// MARKER_IDENTITY\n");
     putHook("commit-msg", "echo 'MARKER_HOOK_REJECT' >&2; exit 1");

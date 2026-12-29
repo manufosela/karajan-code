@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isSealedConfig } from "./supervisor-commit.js";
+import { ABSENT, ownedByKj, readOwnership } from "../environment/contract-ownership.js";
 
 export const PENDING_SEAL_FILE = ".karajan/harness/pending-seal.json";
 export const UNSEALED_NOTICE = "kj: this installation is not sealed yet: the files kj wrote stay out of the card; a person seals them by typing kj harden --commit in their own terminal";
@@ -114,9 +115,22 @@ export function pendingSeal(projectDir) {
   return files.filter((file) => open.has(file) && holdsRecorded(file));
 }
 
-/** The paths (or {path} changes) that are the card's work: the pending seal-only files left out. */
+/**
+ * HU-6277: the contract files kj env install wrote and nobody committed (contract-ownership.js) that still hold the bytes
+ * it recorded, or are still gone when it removed them: on disk and, when a change to them is staged, in the index too.
+ */
+function ownedContract(projectDir) {
+  const recorded = readOwnership(projectDir);
+  const files = Object.keys(recorded);
+  if (!files.length) return [];
+  const open = uncommitted(projectDir, files);
+  const inIndex = (file) => (indexState(projectDir, file)?.sha256 ?? ABSENT) === recorded[file];
+  return [...ownedByKj(projectDir, open.keys())].filter((file) => !open.get(file) || inIndex(file));
+}
+
+/** The paths (or {path} changes) that are the card's work: the pending seal-only files and kj's own contract left out. */
 export function withoutPendingSeal(projectDir, entries) {
-  const pending = new Set(pendingSeal(projectDir));
+  const pending = new Set([...pendingSeal(projectDir), ...ownedContract(projectDir)]);
   if (!pending.size) return entries;
   return entries.filter((entry) => !pending.has(typeof entry === "string" ? entry : entry.path));
 }
