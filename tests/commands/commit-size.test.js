@@ -112,13 +112,13 @@ describe("kj commit --card size gate (HU-6258)", () => {
     const err = await commitCommand({ config: cfg(), flags: { card: CARD, base: "main" }, deps: { runRole } }).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
     for (const pattern of [/\b270\b/, /\b53\b/, /\b200\b/, /\b400\b/]) expect(err.message).toMatch(pattern);
-    const restoreLine = err.message.split("\n").find((l) => l.includes("git --literal-pathspecs restore --staged -- "));
+    const restoreLine = err.message.split("\n").find((l) => l.includes("git restore --staged -- "));
     expect(restoreLine).toBeDefined();
     expect(restoreLine).toMatch(/(['"])src\/b\.js\1/);
     expect(restoreLine).toMatch(/(['"])tests\/b\.test\.js\1/);
     expect(restoreLine).not.toContain("src/a.js");
     expect(restoreLine).not.toContain("tests/a.test.js");
-    const nonRestore = err.message.split("\n").filter((l) => !l.includes("git --literal-pathspecs restore --staged -- ")).join("\n");
+    const nonRestore = err.message.split("\n").filter((l) => !l.includes("git restore --staged -- ")).join("\n");
     expect(nonRestore).toContain("src/a.js");
     expect(nonRestore).toContain("tests/a.test.js");
     expect(runRole).not.toHaveBeenCalled();
@@ -134,7 +134,7 @@ describe("kj commit --card size gate (HU-6258)", () => {
     const err = await commitCommand({ config: cfg({ method_gates: { commit_size: "block" } }), flags: { card: CARD, base: "main" }, deps: { runRole } }).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
     for (const pattern of [/\b270\b/, /\b53\b/, /\b200\b/, /\b400\b/]) expect(err.message).toMatch(pattern);
-    expect(err.message).toContain("git --literal-pathspecs restore --staged -- ");
+    expect(err.message).toContain("git restore --staged -- ");
     expect(err.message).toContain("src/a.js");
     expect(err.message).toContain("tests/a.test.js");
     expect(runRole).not.toHaveBeenCalled();
@@ -181,7 +181,7 @@ describe("kj commit --card size gate (HU-6258)", () => {
     expect(ev).toMatchObject({ command: `kj commit --card ${CARD} --cycle`, outcome: "failed", next: null, stop: "anomaly" });
     expect(ev.reason).toContain(err.message);
     expect(ev.reason).toMatch(/\b270\b/);
-    expect(ev.reason).toContain("git --literal-pathspecs restore --staged -- ");
+    expect(ev.reason).toContain("git restore --staged -- ");
   });
 
   it("refuses a merge in progress with its own message even when the base branch brings over 200 lines", async () => {
@@ -222,7 +222,7 @@ describe("kj commit --card size gate (HU-6258)", () => {
     expect(refusal).not.toBeNull();
     expect(refusal.reason).toMatch(/\b270\b/);
     expect(refusal.reason).toMatch(/\b200\b/);
-    expect(refusal.split.join("\n")).toContain("git --literal-pathspecs restore --staged -- ");
+    expect(refusal.split.join("\n")).toContain("git restore --staged -- ");
     expect(process.cwd()).toBe(cwdBefore);
   });
 });

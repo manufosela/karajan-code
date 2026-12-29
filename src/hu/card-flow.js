@@ -9,6 +9,7 @@ import { SOLOMON_AFTER_REJECTIONS, branchOf, currentLoop } from "../review/corre
 import { reviewRecords } from "../review/review-events.js";
 import { taskTypeOf } from "./card-task-type.js";
 import { withoutPendingSeal } from "../harden/pending-seal.js";
+import { cardSplitting } from "./card-split.js";
 
 export const CARD_STATES = Object.freeze([
   "new", "tests_written", "red_checked", "red_again", "code_written", "rejected_1", "rejected_2", "rejected_3",
@@ -94,9 +95,10 @@ function redAgain({ contract, driftedFiles, changedFiles, verdict, rejections, c
   return ["verified", "unverified"].includes(contract.red) && !changedFiles.some(isCode);
 }
 
-function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], unreviewedFiles, verdict, rejections, commitsAhead, ownCommitsSinceRound, taskType }) {
+function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], unreviewedFiles, splitting, verdict, rejections, commitsAhead, ownCommitsSinceRound, taskType }) {
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
-  if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
+  // HU-6282: unless the card is being split, when that work waits for the next commit.
+  if (verdict && (splitting || !unreviewedFiles.length)) return verdictState(verdict, rejections);
   if (rejections >= SOLOMON_AFTER_REJECTIONS) return "rejected_3";
   const tests = new Set([...(contract?.files ?? []).map((f) => f.path), ...(contract?.retired ?? [])]); // HU-6029: a retired test deleted is the tester's work
   const renamed = new Set(renamedPaths);
@@ -113,15 +115,16 @@ function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamed
  * (kj's own state aside), the files of that work beyond the staged diff (unreviewedFiles), the verdict of the staged
  * diff, the rejections in the branch's open review loop, the commits ahead of base and the PR. HU-6014: the card's task
  * type and the files of its whole diff since base, its commits and the tree (branchFiles; left out, the tree's files).
+ * HU-6282: `splitting`, the card is being split (card-split.js): the unreviewed files wait and the verdict holds.
  * HU-6279: the card's own commits since the round's head (ownCommitsSinceRound; left out, 0).
  */
 export function deriveCardState({
-  contract = null, driftedFiles = [], changedFiles = [], branchFiles = null, unreviewedFiles = [], verdict = null, rejections = 0,
+  contract = null, driftedFiles = [], changedFiles = [], branchFiles = null, unreviewedFiles = [], splitting = false, verdict = null, rejections = 0,
   commitsAhead = 0, ownCommitsSinceRound = 0, pr = null, taskType = null, renamedPaths = [],
 } = {}) {
   if (pr?.state === "merged") return "merged";
   if (changedFiles.length) {
-    return dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths, unreviewedFiles, verdict, rejections, commitsAhead, ownCommitsSinceRound, taskType });
+    return dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths, unreviewedFiles, splitting, verdict, rejections, commitsAhead, ownCommitsSinceRound, taskType });
   }
   if (pr?.state === "open") return "pr_open";
   if (commitsAhead > 0) return "committed";
@@ -264,13 +267,15 @@ export async function cardState({ projectDir, cardId, base = "main", pr = null }
   const taskType = contract && changedFiles.length ? await taskTypeOf(projectDir, cardId) : null;
   const judged = judgedOnContract(contract, taskType);
   const renamedPaths = judged ? renamedAwayPaths(projectDir, base, contract) : [];
+  const unreviewedFiles = unreviewedPaths(projectDir, contract, driftedFiles);
   return deriveCardState({
     contract,
     driftedFiles,
     changedFiles,
     branchFiles: judged && commitsAhead > 0 ? branchPaths(projectDir, base) : changedFiles,
     renamedPaths,
-    unreviewedFiles: unreviewedPaths(projectDir, contract, driftedFiles),
+    unreviewedFiles,
+    splitting: await cardSplitting(projectDir, unreviewedFiles),
     verdict: await stagedVerdict(projectDir),
     rejections: loop.length,
     commitsAhead,
