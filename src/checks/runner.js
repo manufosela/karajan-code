@@ -225,7 +225,7 @@ function shouldAttemptRemediation(entry) {
   if (entry.status === STATUS.OK) return false;
   if (entry.status === STATUS.TIMEOUT) return false; // don't remediate when detect itself timed out
   const { check, detectResult } = entry;
-  if (!check.remediate || !detectResult) return false;
+  if (!check.remediate || !detectResult || detectResult.noRemediation === true) return false;
   if (check.strategy === STRATEGY.MANUAL || check.strategy === STRATEGY.NONE) return false;
   // Soft failures (WARN) with PROMPT strategy: don't nag the user for optional issues.
   if (entry.status === STATUS.WARN && check.strategy === STRATEGY.PROMPT) return false;

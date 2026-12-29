@@ -185,8 +185,8 @@ export function repairKarajanMcpPath(config, correctServerPath, serverExists) {
  * cleaned, the path 404s and every session's MCP fails with CONNECTION_CLOSED,
  * and the health check never caught it (it spawns its OWN bundled server).
  */
-function createStaleMcpPathCheck() {
-  return {
+export function createStaleMcpPathCheck({ correct = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "mcp", "server.js") } = {}) {
+  const check = {
     name: "agent-config:karajan-mcp-path",
     label: "MCP registration path (~/.claude.json)",
     // KJC-BUG-0172: AUTO, not PROMPT — the runner never remediates a WARN
@@ -209,9 +209,12 @@ function createStaleMcpPathCheck() {
       // KJC-BUG-0474 (#3128): a path inside a lane works until the lane goes, and meanwhile runs its code everywhere.
       const inLane = inLinkedWorktree(registered);
       if (!inLane && (await exists(registered))) return { ok: true, severity: "info", detail: "karajan-mcp path valid" };
-      const correct = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "mcp", "server.js");
-      if (inLane && inLinkedWorktree(correct)) {
-        return { ok: false, severity: "warn", detail: `karajan-mcp runs a lane's server: ${registered}`, fix: "Run kj doctor from the installed kj (not from a lane) to re-point it" };
+      // HU-6284: the kj that runs is in a lane: whatever the entry is, a lane's server is never its repair.
+      if (inLinkedWorktree(correct)) {
+        const detail = inLane
+          ? `karajan-mcp runs a lane's server: ${registered}`
+          : `karajan-mcp points at a path that no longer exists (dead entry): ${registered}`;
+        return { ok: false, severity: "warn", detail, fix: "Run kj doctor from the installed kj, not from a lane, to repair it", noRemediation: true };
       }
       return {
         ok: false,
@@ -239,6 +242,7 @@ function createStaleMcpPathCheck() {
       }
     },
   };
+  return check;
 }
 
 /**
