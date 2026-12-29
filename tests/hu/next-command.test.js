@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CARD_STATES, TRANSITIONS } from "../../src/hu/card-flow.js";
-import { STEP_COMMANDS, describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../../src/hu/next-command.js";
+import { STEP_COMMANDS, describeNext, formatNext, nextJson, readPrState, testerContract, userTurn, waitingNote } from "../../src/hu/next-command.js";
 
 const PR = { state: "open", number: 42 };
 const PR_401 = "could not read the PR state (HTTP 401: Bad credentials)";
@@ -316,5 +316,21 @@ describe("nextJson", () => {
     expect(retry).toMatchObject({ next: "test_retry", command: TASK_RETRY, before: UNVERIFIED_NOTE, after: null, when: null });
     expect(nextJson({ card: "HU-7", ...describeNext("committed", "HU-7", { base: "main" }) }).after).toBeNull();
     expect(nextJson({ card: "HU-7", ...describeNext("pr_open", "HU-7", { pr: PR }) }).when).toBe("once CI is green");
+  });
+});
+
+describe("waitingNote", () => {
+  it("quotes each waiting path safely and escapes unprintable characters", () => {
+    expect(waitingNote(["src/b.js", "it's.js"])).toBe(String.raw`waiting for the next commit: 'src/b.js' 'it'\''s.js'`);
+    const escaped = waitingNote([`src/MARKER_${String.fromCharCode(10, 27)}.js`]);
+    expect(escaped).toContain("waiting for the next commit:");
+    expect(escaped).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+    expect(escaped).toContain(String.raw`\x0a\x1b`);
+  });
+
+  it("formatNext includes waitingNote only when waiting paths are present", () => {
+    const base = { card: "HU-7", ...describeNext("code_written", "HU-7", { waiting: ["src/b.js"] }) };
+    expect(formatNext(base)).toBe("HU-7: code_written\nnext: kj review --staged\nwaiting for the next commit: 'src/b.js'");
+    expect(formatNext({ ...base, waiting: [] })).toBe("HU-7: code_written\nnext: kj review --staged");
   });
 });

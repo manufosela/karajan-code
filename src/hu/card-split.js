@@ -1,0 +1,44 @@
+// HU-6282: a card is being split when the size limit blocks, the staged diff fits in both limits and the uncommitted work
+// as a whole does not: the staged part is reviewed and committed, the rest waits for the next commit. Reads only.
+import { execFileSync } from "node:child_process";
+import { loadConfig } from "../config.js";
+import { loadUsableProjectConfig } from "../config/loader.js";
+import { uncommittedSize } from "../commands/pr-size.js";
+import { commitSizeLimit } from "../review/commit-budget.js";
+
+// review-gate.js reaches card-flow.js through board-sync.js: loaded when asked, the cycle cannot catch a module half loaded.
+const stagedSizeRefusal = async (args) => (await import("../commands/review-gate.js")).stagedSizeRefusal(args);
+
+const hasStaged = (projectDir) => {
+  try { execFileSync("git", ["diff", "--cached", "--quiet"], { cwd: projectDir, stdio: "ignore" }); return false; } catch { return true; }
+};
+
+/**
+ * The config kj review --staged decides with: loadConfig's merge of the person's, the project's and the local file. When
+ * that loader cannot give one (it refuses a project config with no global one), the project's own file, as before.
+ */
+const splitConfig = async (projectDir) => {
+  try {
+    return (await loadConfig(projectDir)).config;
+  } catch {
+    return (await loadUsableProjectConfig(projectDir)) ?? {};
+  }
+};
+
+/**
+ * Whether the card is being split. `beside` is the work beyond the staged diff: with none, or nothing staged, nothing is
+ * measured. The config is splitConfig's, so kj next, kj commit, the step gate and the cycle agree with kj review --staged.
+ */
+export async function cardSplitting(projectDir, beside) {
+  if (!beside.length || !hasStaged(projectDir)) return false;
+  const config = await splitConfig(projectDir);
+  const budget = commitSizeLimit({ projectDir, config, ci: true });
+  if (!budget.block || (budget.limit <= 0 && !budget.fromWorkflow)) return false;
+  if (await stagedSizeRefusal({ config, projectDir })) return false;
+  const whole = await uncommittedSize(projectDir);
+  return whole.codeBudget > budget.limit || whole.testBudget > budget.testLimit;
+}
+
+/** HU-6282: what kj next names as waiting for the next commit: the paths outside the index of a code_written card being split, else null. */
+export const splitWaiting = async (projectDir, state, outside) =>
+  (state === "code_written" && (await cardSplitting(projectDir, outside)) ? outside : null);

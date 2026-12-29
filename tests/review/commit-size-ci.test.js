@@ -15,6 +15,8 @@ import { reviewRefusal } from "../../src/review/card-step.js";
 import { cardState } from "../../src/hu/card-flow.js";
 import { nextCommand } from "../../src/commands/next.js";
 import { savePlan } from "../../src/plan/plan-store.js";
+import { discardOf } from "../../src/harden/sentinel/sentinel-discard.mjs";
+import { shellSegments } from "../../src/harden/sentinel/sentinel-shell.mjs";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 import { seedRagLedger } from "./_seed-rag-ledger.js";
 
@@ -201,7 +203,7 @@ describe("review staged CI commit size (HU-6256)", () => {
     const result = await run();
     expect(result.result.verdict).toBe("approved");
     expect(reviewMock).toHaveBeenCalledTimes(1);
-    expect(result.out).not.toMatch(/git --literal-pathspecs restore --staged|split/i);
+    expect(result.out).not.toMatch(/git (?:--literal-pathspecs )?restore --staged|split/i);
   });
 
   it("does not measure lines brought by a staged merge of the base branch", async () => {
@@ -221,7 +223,7 @@ describe("review staged CI commit size (HU-6256)", () => {
     expect(result.result.verdict).toBe("approved");
     expect(result.exit).toBe(0);
     expect(result.out).not.toMatch(/partition the commit/i);
-    expect(result.out).not.toMatch(/git --literal-pathspecs restore --staged|split/i);
+    expect(result.out).not.toMatch(/git (?:--literal-pathspecs )?restore --staged|split/i);
   });
 
   it("proposes a first commit with paired tests and a shell-quoted git restore command for the rest", async () => {
@@ -235,13 +237,14 @@ describe("review staged CI commit size (HU-6256)", () => {
     const result = await run();
     expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
     expect(reviewMock).not.toHaveBeenCalled();
-    const restoreLine = result.out.split("\n").find((l) => l.includes("git --literal-pathspecs restore --staged -- "));
+    const restoreLine = result.out.split("\n").find((l) => l.includes("git restore --staged -- "));
     expect(restoreLine).toBeDefined();
+    expect(restoreLine).not.toContain("--literal-pathspecs");
     expect(restoreLine).toMatch(/(['"])src\/b\.js\1/);
     expect(restoreLine).toMatch(/(['"])tests\/b\.test\.js\1/);
     expect(restoreLine).not.toContain("src/a.js");
     expect(restoreLine).not.toContain("tests/a.test.js");
-    const nonRestoreOut = result.out.split("\n").filter((l) => !l.includes("git --literal-pathspecs restore --staged -- ")).join("\n");
+    const nonRestoreOut = result.out.split("\n").filter((l) => !l.includes("git restore --staged -- ")).join("\n");
     expect(nonRestoreOut).toContain("src/a.js");
     expect(nonRestoreOut).toContain("tests/a.test.js");
   });
@@ -254,7 +257,7 @@ describe("review staged CI commit size (HU-6256)", () => {
     expect(reviewMock).not.toHaveBeenCalled();
     expect(result.out).toMatch(/split/i);
     expect(result.out).toMatch(/src\/app\.js[\s\S]*\b250\b|\b250\b[\s\S]*src\/app\.js/);
-    expect(result.out).not.toContain("git --literal-pathspecs restore --staged");
+    expect(result.out).not.toMatch(/git (?:--literal-pathspecs )?restore --staged/);
   });
 
   it("unstages both paths of a staged rename when it goes in the rest of the split", async () => {
@@ -273,9 +276,9 @@ describe("review staged CI commit size (HU-6256)", () => {
     seedRagLedger(dir, ["src/zz-new.js", "src/a.js"]);
     const result = await run();
     expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
-    const restoreLine = result.out.split("\n").find((l) => l.includes("git --literal-pathspecs restore --staged -- "));
+    const restoreLine = result.out.split("\n").find((l) => l.includes("git restore --staged -- "));
     expect(restoreLine).toBeDefined();
-    const cmd = restoreLine.slice(restoreLine.indexOf("git --literal-pathspecs restore --staged -- "));
+    const cmd = restoreLine.slice(restoreLine.indexOf("git restore --staged -- "));
     expect(cmd).toMatch(/(['"])src\/old\.js\1/);
     expect(cmd).toMatch(/(['"])src\/zz-new\.js\1/);
     execFileSync("sh", ["-c", cmd], { cwd: dir, env: isolatedGitEnv(), encoding: "utf8" });
@@ -309,11 +312,24 @@ describe("review staged CI commit size (HU-6256)", () => {
     seedRagLedger(dir, Object.keys(files));
     const result = await run();
     expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
-    const restoreLine = result.out.split("\n").find((l) => l.includes("git --literal-pathspecs restore --staged -- "));
+    const restoreLine = result.out.split("\n").find((l) => l.includes("git restore --staged -- "));
     expect(restoreLine).toBeDefined();
-    const cmd = restoreLine.slice(restoreLine.indexOf("git --literal-pathspecs restore --staged -- "));
+    const cmd = restoreLine.slice(restoreLine.indexOf("git restore --staged -- "));
     expect(cmd).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
     execFileSync("bash", ["-c", cmd], { cwd: dir, env: isolatedGitEnv(), encoding: "utf8" });
     expect(git("diff", "--cached", "--name-only", "-z").split("\0").filter(Boolean)).toEqual(["src/a.js"]);
+  });
+
+  it("the simple restore command passes kj's discard guard (discardOf answers null)", async () => {
+    ci(workflow("node kj.js pr-size --limit 200"));
+    stage({ "src/a.js": 150, "src/b.js": 120, "tests/a.test.js": 40, "tests/b.test.js": 90 });
+    const result = await run();
+    expect(result).toMatchObject({ exit: 1, result: { verdict: "rejected", reviewer: "pr-size" } });
+    const restoreLine = result.out.split("\n").find((l) => l.includes("git restore --staged -- "));
+    expect(restoreLine).toBeDefined();
+    const cmd = restoreLine.slice(restoreLine.indexOf("git restore --staged -- "));
+    const segs = shellSegments(cmd);
+    expect(segs).toHaveLength(1);
+    expect(discardOf(segs[0], dir)).toBeNull();
   });
 });

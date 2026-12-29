@@ -45,7 +45,12 @@ const hexEscape = (byte) => String.raw`\x${byte.toString(16).padStart(2, "0")}`;
 export const printableQuote = (path) => (UNPRINTABLE.test(path) ? `$'${Array.from(new TextEncoder().encode(path), hexEscape).join("")}'` : quote(path));
 
 /** kj review --staged reads only the index: the paths outside it are staged by name first, literally (no glob, no :(magic)), never all at once. */
-const stageNote = (step, outside) => (step === "review" && outside.length ? { before: `git --literal-pathspecs add -- ${outside.map(quote).join(" ")}` } : {});
+// HU-6282: a card being split reviews its staged part alone, and the paths outside wait for the next commit.
+const stageNote = (step, outside, waiting) => {
+  if (step !== "review") return {};
+  if (waiting?.length) return { waiting };
+  return outside.length ? { before: `git --literal-pathspecs add -- ${outside.map(quote).join(" ")}` } : {};
+};
 
 /**
  * The retry kj test --retry accepts: drifted tests take the plain retry, which shows the tester what changed (HU-6158); an
@@ -68,7 +73,7 @@ const redAgainStep = (state, cardId, unverified) => (state !== "red_again" ? nul
  * The next step from a state with its command. When the user has a turn pending: the turn and no command. When the
  * step rests on a PR whose state could not be read (prUnknown): no step and no command, the PR could be open or merged.
  */
-export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [], alreadyMet = false, redUnverified = false } = {}) {
+export function describeNext(state, cardId, { pr = null, user = null, prUnknown = false, base = null, tester = null, outside = [], waiting = null, alreadyMet = false, redUnverified = false } = {}) {
   // tests_written with a tester contract (its red unverified or its tests drifted): kj test --retry works on that contract.
   const retrying = state === "tests_written" && tester !== null;
   const step = retrying ? "test_retry" : nextStep(state);
@@ -77,7 +82,7 @@ export function describeNext(state, cardId, { pr = null, user = null, prUnknown 
   if (prUnknown && PR_STEPS.has(step)) return { state, step: null, actor: null, command: null, user: null, prUnknown: true };
   const build = STEP_COMMANDS[step];
   if (!build) throw new Error(`no command is defined for the step ${step}`);
-  const built = retrying ? testRetry(cardId, tester) : redAgainStep(state, cardId, redUnverified) ?? { command: build(cardId, pr, base), ...STEP_NOTES[step], ...stageNote(step, outside) };
+  const built = retrying ? testRetry(cardId, tester) : redAgainStep(state, cardId, redUnverified) ?? { command: build(cardId, pr, base), ...STEP_NOTES[step], ...stageNote(step, outside, waiting) };
   return { state, step, actor: "agent", user: null, ...built, ...(alreadyMet && { alternative: alreadyMetCommand(cardId) }) };
 }
 
@@ -146,11 +151,15 @@ function nextLine({ actor, command, user, when, prUnknown }) {
   return "nothing, the card is merged";
 }
 
+/** HU-6282: the note naming the files that wait for the next commit of a card being split. */
+export const waitingNote = (waiting) => `waiting for the next commit: ${waiting.map(printableQuote).join(" ")}`;
+
 /** The terminal text: the state, what comes next, the handoffs that wait apart and a warning when there is one. */
-export function formatNext({ card, state, before, after, alternative = null, pendingHandoffs = [], warning = null, ...next }) {
+export function formatNext({ card, state, before, after, alternative = null, waiting = null, pendingHandoffs = [], warning = null, ...next }) {
   const lines = [`${card}: ${state}`];
   if (before) lines.push(`first: ${before}`);
   lines.push(`next: ${nextLine(next)}`);
+  if (waiting?.length) lines.push(waitingNote(waiting));
   if (alternative) lines.push(alternativeNote(alternative));
   if (after) lines.push(`then: ${after}`);
   if (pendingHandoffs.length) lines.push(`pending for you: ${pendingHandoffs.map((h) => h.command).join("; ")}`);
