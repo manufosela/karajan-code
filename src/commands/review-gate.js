@@ -604,13 +604,39 @@ function refuseReview({ reviewer, reason }) {
  * commit_size written, a workflow that limits the size makes an oversized commit block.
  * @returns {Promise<object|null>} the rejection, or null to go on
  */
-async function prSizeGate({ projectDir, config, range, attrBase, generated, read, ci = false }) {
+async function prSizeGate(args) {
+  const refusal = await sizeRefusal(args);
+  if (!refusal) return null;
+  console.log(`✗ pr-size gate: ${refusal.reason}`);
+  for (const line of refusal.split) console.log(`  ${line}`);
+  return rejected("pr-size", [{ severity: "high", description: refusal.reason }]);
+}
+
+/** HU-6258: the one judge of the size; what it refuses it neither prints nor sets: {reason, split} or null. */
+async function sizeRefusal({ projectDir, config, range, attrBase, generated, read, ci = false, say = console.log }) {
   const budget = commitSizeLimit({ projectDir, config, ci });
-  if (budget.notice) console.log(budget.notice);
+  if (budget.notice) say(budget.notice);
   if (budget.limit <= 0 && !budget.fromWorkflow) return null;
   const over = [];
-  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit)));
-  return over.length ? judgeOversize(budget, over) : null;
+  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit, say)));
+  return over.length ? judgeOversize(budget, over, say) : null;
+}
+
+/**
+ * HU-6258: what kj review --staged would refuse of the staged diff for its size, read the same way (ci: true), so kj commit
+ * refuses the same whatever way the diff got its verdict. The reason and the lines of the split are the answer, said nowhere.
+ * @returns {Promise<{reason: string, split: string[]}|null>}
+ */
+export async function stagedSizeRefusal({ config, projectDir }) {
+  const home = process.cwd();
+  process.chdir(projectDir); // the readers run git in the cwd, as kj review does
+  try {
+    const changedFiles = (await rawDiff(undefined, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
+    const { attrBase, read, generated } = await diffContext({ config, projectDir, changedFiles });
+    return await sizeRefusal({ projectDir, config, attrBase, generated, read, ci: true, say: () => {} });
+  } finally {
+    process.chdir(home);
+  }
 }
 
 /** One commit's net lines, raw and weighed by language (HU-5655): the reading both the size gate and the policy judge. */
@@ -651,7 +677,7 @@ async function largestCommitLines({ projectDir, range, attrBase, generated, read
 }
 
 /** One commit's diff against the budget: what it says on the way and the limits it crosses, named by its label. */
-async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource, testSource }, { range, generated, read, label }) {
+async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource, testSource }, { range, generated, read, label }, say) {
   // HU-6257: the proposal is only for a staged commit; a range is not the person's to take apart.
   // KJC-BUG-0205: the budget caps CODE growth, so generated output and human
   // documentation are exempt — the same rule CI applies. Counting everything
@@ -669,9 +695,9 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   const code = `${label}${codeNet} net lines of code${budgetNote(codeNet, codeBudget)}`;
   // Said out loud: an exemption nobody sees is indistinguishable from a gate
   // that is not looking.
-  if (exempt > 0) console.log(`ℓ pr-size: ${label}${exempt} line(s) exempt from the budget (generated output and human docs; AI-rule files always count)`);
+  if (exempt > 0) say(`ℓ pr-size: ${label}${exempt} line(s) exempt from the budget (generated output and human docs; AI-rule files always count)`);
   if (codeBudget > sizeIdeal && codeBudget <= sizeWarn) {
-    console.log(`ℓ pr-size: ${code}, over the ~${sizeIdeal} ideal, within the ${sizeWarn} limit: allowed, nothing to ask`);
+    say(`ℓ pr-size: ${code}, over the ~${sizeIdeal} ideal, within the ${sizeWarn} limit: allowed, nothing to ask`);
   }
   return [
     codeBudget > sizeWarn && {
@@ -685,16 +711,14 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
 }
 
 /** ADR 0015: no env escape. ADR 0083: an oversized commit is partitioned. */
-function judgeOversize({ block, blockedBy }, over) {
+function judgeOversize({ block, blockedBy }, over, say) {
   if (block) {
     const crossed = over.map((o) => `${o.what} is over the ${o.limit}`).join("; ");
     const sizes = [...new Set(over.map((o) => o.sizes))].join("; ");
     const reason = `${crossed}; ${sizes}; it blocks because ${blockedBy} — partition the commit (ADR 0083: the line budget binds each commit)`;
-    console.log(`✗ pr-size gate: ${reason}`);
-    for (const line of new Set(over.flatMap((o) => o.split))) console.log(`  ${line}`);
-    return rejected("pr-size", [{ severity: "high", description: reason }]);
+    return { reason, split: [...new Set(over.flatMap((o) => o.split))] };
   }
-  for (const o of over) console.log(`⚠ pr-size: ${o.what}, over the ${o.limit} (${o.warn}) — partition the commit (method_gates.commit_size: block to harden)`);
+  for (const o of over) say(`⚠ pr-size: ${o.what}, over the ${o.limit} (${o.warn}) — partition the commit (method_gates.commit_size: block to harden)`);
   return null;
 }
 
