@@ -39,6 +39,7 @@ import { rejectedReview } from "../review/retry-findings.js";
 import { mirrorVendor } from "./vendor-mirror.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cycleTest, disputeIn, rulingNote } from "../hu/card-cycle-steps.js";
+import { headOf } from "../hu/card-cycle.js";
 import { sideFindings } from "../review/retry-brief.js";
 import { requestNote } from "../hu/card-cycle-test-requests.js";
 import { knownTaskType, taskTypeOf } from "../hu/card-task-type.js";
@@ -130,7 +131,8 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     if (sameAi.same_ai && !result.backupOf) logger.warn(`${config?.panel?.single_agent === true ? "Single-agent panel: the" : "The"} tester ${sameAi.same_ai}; the contract is marked as the same AI.`); // a backup's is said as it is picked
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drifted: prior.drifted, drop, retire, logger, deps: d, cardBase: { branch: flags.base, config } }) : await firstRun({ projectDir, base, retire, logger, deps: { ...d, greenFromStart: !d.allowGreen && noOwnCommits({ projectDir, branch: flags.base, config }) } });
     if (ran.error) return refuse(logger, ran.error, who);
-    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(ran.passesNow && { passesNow: ran.passesNow }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
+    const head = headOf(projectDir); // HU-6279: the commit the round is written over; the card's commits after it are the coder's
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(head && { head }),...(ran.passesNow && { passesNow: ran.passesNow }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
     if (recorded.greenFromStart) logger.info(`The code there already meets the criteria of ${card.huId}: every test the tester wrote passes on it, so kj keeps them.`);
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
