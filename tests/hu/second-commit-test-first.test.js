@@ -10,7 +10,7 @@ import { savePlan } from "../../src/plan/plan-store.js";
 import { saveVerdict } from "../../src/review/verdict-store.js";
 import { cardState, checkTransition, deriveCardState } from "../../src/hu/card-flow.js";
 import { appendCardEvent } from "../../src/hu/card-events.js";
-import { cycleTest } from "../../src/hu/card-cycle-steps.js";
+import { cycleCommit, cycleTest } from "../../src/hu/card-cycle-steps.js";
 import { nextCommand } from "../../src/commands/next.js";
 import { testAuthorCommand } from "../../src/commands/test-author.js";
 
@@ -208,5 +208,79 @@ describe("HU-6262: test-first for the next commit", () => {
     expect(result.ok).toBe(true);
     expect(launch.mock.calls[0]?.[0]?.command).toContain("kj review --staged");
     expect(git("diff", "--cached", "--name-only").trim().split("\n")).toContain(TEST);
+  });
+});
+
+describe("HU-6279: round commit head and split commits", () => {
+  it("deriveCardState uses ownCommitsSinceRound (0 by default) and keeps contracts without head at red_again", () => {
+    const roundHead = git("rev-parse", "HEAD").trim();
+    const withHead = { red: "verified", head: roundHead, files: [{ path: TEST }] };
+    const withoutHead = { red: "verified", files: [{ path: TEST }] };
+    expect(deriveCardState({ contract: withHead, changedFiles: [TEST], commitsAhead: 1 })).toBe("red_again");
+    expect(deriveCardState({ contract: withHead, changedFiles: [TEST], commitsAhead: 1, ownCommitsSinceRound: 0 })).toBe("red_again");
+    expect(deriveCardState({ contract: withHead, changedFiles: [TEST], commitsAhead: 1, ownCommitsSinceRound: 1 })).toBe("code_written");
+    expect(deriveCardState({ contract: withoutHead, changedFiles: [TEST], commitsAhead: 1 })).toBe("red_again");
+  });
+
+  it("sends a split round's remaining test to review and commit when contract.head precedes the first commit, and red_again without head", async () => {
+    const TEST2 = "tests/second.test.js";
+    const roundHead = git("rev-parse", "HEAD").trim();
+    put(TEST, RED); put(TEST2, RED);
+    const files = [{ path: TEST, sha256: hash(RED) }, { path: TEST2, sha256: hash(RED) }];
+    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", head: roundHead, files }));
+    put(SRC, "export const MARKER_APP = 1;\n"); git("add", SRC, TEST); git("commit", "-qm", "feat: first part");
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("code_written");
+    expect((await next()).result.command).toBe("kj review --staged");
+    git("add", TEST2);
+    await saveVerdict(repo, git("diff", "--cached"), { verdict: "approved", reviewer: "codex", branch: BRANCH, issues: [] });
+    expect((await next()).result.command).toBe(`kj commit --card ${CARD}`);
+    git("reset", "-q", "HEAD", "--", TEST2);
+    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", files }));
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("red_again");
+  });
+
+  it("keeps red_again after merging main into the branch and moves to code_written after an own commit", async () => {
+    commitFirst();
+    const roundHead = git("rev-parse", "HEAD").trim();
+    put(TEST, RED);
+    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", head: roundHead, files: [{ path: TEST, sha256: hash(RED) }] }));
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("red_again");
+    git("checkout", "-q", "main"); put("other.js", "export const MARKER_OTHER = 1;\n"); git("add", "other.js"); git("commit", "-qm", "chore: main grows");
+    git("checkout", "-q", BRANCH); git("merge", "--no-ff", "-qm", "chore: merge main", "main");
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("red_again");
+    put(SRC, "export const MARKER_APP = 2;\n"); git("add", SRC); git("commit", "-qm", "feat: own commit");
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("code_written");
+  });
+
+  it("testAuthorCommand records head in both the first round and retry over a committed card", async () => {
+    const firstHead = git("rev-parse", "HEAD").trim();
+    const first = await testAuthorCommand({ config: cfg(), logger, flags: { card: CARD }, deps: testerDeps() });
+    const readHead = () => JSON.parse(fs.readFileSync(path.join(repo, `.karajan/harness/test-contract/${CARD}.json`), "utf8")).head;
+    expect(first.ok).toBe(true);
+    expect(readHead()).toBe(firstHead);
+    put(SRC, "export const MARKER_APP = 1;\n"); put(TEST, GREEN); git("add", SRC, TEST); git("commit", "-qm", "feat: commit round");
+    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", head: firstHead, files: [{ path: TEST, sha256: hash(GREEN) }] }));
+    const retryHead = git("rev-parse", "HEAD").trim();
+    const taskFile = path.join(plans, "task.md"); fs.writeFileSync(taskFile, "MARKER_RETRY\n");
+    const retried = await testAuthorCommand({ config: cfg(), logger, flags: { card: CARD, retry: true, taskFile }, deps: testerDeps() });
+    expect(retried.ok).toBe(true);
+    expect(readHead()).toBe(retryHead);
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("red_again");
+    expect((await next()).result.command).toBe(`kj code --card ${CARD}`);
+  });
+
+  it("cycle launches review rather than kj code when a split round reaches its remaining test after the first commit", async () => {
+    const TEST2 = "tests/second.test.js";
+    const roundHead = git("rev-parse", "HEAD").trim();
+    put(TEST, RED); put(TEST2, RED);
+    const files = [{ path: TEST, sha256: hash(RED) }, { path: TEST2, sha256: hash(RED) }];
+    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", head: roundHead, files }));
+    put(SRC, "export const MARKER_APP = 1;\n"); git("add", SRC, TEST); git("commit", "-qm", "feat: first part");
+    const launch = vi.fn(async () => ({ ok: true }));
+    const sha = git("rev-parse", "--short", "HEAD").trim();
+    const res = await cycleCommit({ config: cfg(), flags: { card: CARD, base: "main" }, deps: { launch, runTests: async () => ({ status: "verified" }) }, run: async () => ({ sha, writtenBy: { agent: "codex", model: null } }) });
+    expect(res.cycle.next).toContain("kj review --staged");
+    expect(launch.mock.calls[0]?.[0]?.command).toContain("kj review --staged");
+    expect(launch.mock.calls[0]?.[0]?.command).not.toContain("kj code");
   });
 });

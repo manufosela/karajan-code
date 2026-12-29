@@ -8,7 +8,7 @@ import { checkCardFirst } from "../review/card-first.js";
 import { branchOf } from "../review/correction-rounds.js";
 import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
 import { diffHash } from "../review/verdict-store.js";
-import { readContract, testFiles, workingTreeFiles } from "../test/contract.js";
+import { contractFilesChangedSinceHead, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { withoutPendingSeal } from "../harden/pending-seal.js";
 import { handOvers } from "../review/pr-threads.js";
@@ -194,12 +194,20 @@ const unrun = ({ error }) => {
   return `kj could not run the card's recorded tests${why}`;
 };
 
+// HU-6279: the tests of a round written over a recorded head that the commit left in the tree: the rest of a split round.
+function roundRest(projectDir, cardId) {
+  const contract = readContract(projectDir, cardId);
+  return contract?.head ? contractFilesChangedSinceHead(projectDir, contract) : [];
+}
+
 /** What follows the commit: failing recorded tests leave the card another delivery (kj code; a human once its PR is open, kj code --retry needs a note of what is left), else the PR. */
 async function afterCommit({ projectDir, cardId, sha, runTests }) {
   const tests = await recordedTestsRun(projectDir, cardId, runTests);
   const { pr, warning } = await prOf(projectDir, readPrState);
   const open = pr?.state === "open";
   if (tests.status === "verified") {
+    const rest = open || warning ? [] : roundRest(projectDir, cardId);
+    if (rest.length) { stageByName(projectDir, rest); return { next: "review" }; } // HU-6279: its rest goes to review, not back to the coder
     if (!open && !warning) return { next: "code" };
     return { stop: human(`commit ${sha} is made, but the card's recorded tests do not all pass (${tests.paths.join(", ")}) and ${open ? `its PR #${pr.number} is open` : warning}: kj code --retry needs a note of what is left`) };
   }

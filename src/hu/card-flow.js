@@ -88,12 +88,13 @@ function addTestsState({ contract, driftedFiles, codeChanged }) {
 const judgedOnContract = (contract, taskType) => taskType === "add-tests" || contract?.greenFromStart === true;
 
 // HU-6262: on a committed card, tests of the contract alone in the tree, their red verified or not, no open rejection nor verdict: the coder's turn.
-function redAgain({ contract, driftedFiles, changedFiles, verdict, rejections, commitsAhead }, isCode) {
-  if (!contract || contract.passesNow || verdict || rejections > 0 || commitsAhead < 1 || driftedFiles.length) return false; // passesNow: the tests pass on the present code, nothing for a coder
+// HU-6279: a commit of the card's own after the round's head (ownCommitsSinceRound) means the round was split, its rest goes to review.
+function redAgain({ contract, driftedFiles, changedFiles, verdict, rejections, commitsAhead, ownCommitsSinceRound }, isCode) {
+  if (!contract || contract.passesNow || verdict || rejections > 0 || commitsAhead < 1 || driftedFiles.length || ownCommitsSinceRound > 0) return false; // passesNow: the tests pass on the present code, nothing for a coder
   return ["verified", "unverified"].includes(contract.red) && !changedFiles.some(isCode);
 }
 
-function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], unreviewedFiles, verdict, rejections, commitsAhead, taskType }) {
+function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths = [], unreviewedFiles, verdict, rejections, commitsAhead, ownCommitsSinceRound, taskType }) {
   // The verdict is of the staged diff: work beyond it is work no review saw, so the verdict does not hold.
   if (verdict && !unreviewedFiles.length) return verdictState(verdict, rejections);
   if (rejections >= SOLOMON_AFTER_REJECTIONS) return "rejected_3";
@@ -103,7 +104,7 @@ function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamed
   // HU-6014: code the card's commits already made counts too, so a later test-only commit cannot skip the red it needs.
   const addTests = judgedOnContract(contract, taskType) ? addTestsState({ contract, driftedFiles, codeChanged: (branchFiles ?? changedFiles).some(isCode) }) : null;
   if (addTests) return addTests;
-  if (redAgain({ contract, driftedFiles, changedFiles, verdict, rejections, commitsAhead }, isCode)) return "red_again";
+  if (redAgain({ contract, driftedFiles, changedFiles, verdict, rejections, commitsAhead, ownCommitsSinceRound }, isCode)) return "red_again";
   return changedFiles.some(isCode) || commitsAhead > 0 || !contract ? "code_written" : contractState(contract, driftedFiles);
 }
 
@@ -112,14 +113,15 @@ function dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamed
  * (kj's own state aside), the files of that work beyond the staged diff (unreviewedFiles), the verdict of the staged
  * diff, the rejections in the branch's open review loop, the commits ahead of base and the PR. HU-6014: the card's task
  * type and the files of its whole diff since base, its commits and the tree (branchFiles; left out, the tree's files).
+ * HU-6279: the card's own commits since the round's head (ownCommitsSinceRound; left out, 0).
  */
 export function deriveCardState({
   contract = null, driftedFiles = [], changedFiles = [], branchFiles = null, unreviewedFiles = [], verdict = null, rejections = 0,
-  commitsAhead = 0, pr = null, taskType = null, renamedPaths = [],
+  commitsAhead = 0, ownCommitsSinceRound = 0, pr = null, taskType = null, renamedPaths = [],
 } = {}) {
   if (pr?.state === "merged") return "merged";
   if (changedFiles.length) {
-    return dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths, unreviewedFiles, verdict, rejections, commitsAhead, taskType });
+    return dirtyState({ contract, driftedFiles, changedFiles, branchFiles, renamedPaths, unreviewedFiles, verdict, rejections, commitsAhead, ownCommitsSinceRound, taskType });
   }
   if (pr?.state === "open") return "pr_open";
   if (commitsAhead > 0) return "committed";
@@ -144,6 +146,16 @@ export function commitsAheadOf(projectDir, base) {
   const ref = countingRef(projectDir, base);
   if (!ref) throw new Error(`base branch ${base} not found: cannot tell what the card committed`);
   return Number(git(projectDir, ["rev-list", "--count", `${ref}..HEAD`]).trim());
+}
+
+// HU-6279: the card's own commits (merges of the base aside) since the round's head. A head git no longer knows, or one
+// out of HEAD's history (a rebase), counts as none: 0, as for a contract with no head.
+function ownCommitsSince(projectDir, head) {
+  if (typeof head !== "string" || !/^[0-9a-f]{40,64}$/.test(head)) return 0;
+  try {
+    git(projectDir, ["merge-base", "--is-ancestor", head, "HEAD"]);
+    return Number(git(projectDir, ["rev-list", "--count", "--first-parent", "--no-merges", `${head}..HEAD`]).trim());
+  } catch { return 0; }
 }
 
 // HU-6014: the files of the card's whole diff, from where its branch left base to the tree (kj's own state aside).
@@ -262,6 +274,7 @@ export async function cardState({ projectDir, cardId, base = "main", pr = null }
     verdict: await stagedVerdict(projectDir),
     rejections: loop.length,
     commitsAhead,
+    ownCommitsSinceRound: ownCommitsSince(projectDir, contract?.head),
     pr,
     taskType,
   });
