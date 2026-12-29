@@ -19,7 +19,7 @@ import { HU_BOARD_ID } from "./board-lookup.js";
 import { takeTestRequests } from "./card-cycle-test-requests.js";
 import { COMMITER_ROLE } from "./commit-writer.js";
 import { readPrState } from "./next-command.js";
-import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot } from "./card-cycle.js";
+import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot, waitingPaths } from "./card-cycle.js";
 
 /** The coder's rule in a cycle: it never edits a test; it disputes instead, and kj takes the dispute to Solomon. */
 export const DISPUTE_RULE = [
@@ -161,7 +161,7 @@ function afterCoder({ projectDir, cardId, agent, base, res, before }) {
   const kept = asked ? asked.kept : changed;
   const weakened = fewerAssertions(projectDir, kept, cardId);
   if (weakened.length) return { outcome: "failed", stop: anomaly(`the coder weakened existing tests, they lost assertions: ${weakened.join(", ")}`) };
-  stageByName(projectDir, [...new Set([...kept, ...contractPaths(projectDir, cardId)])]);
+  stageByName(projectDir, [...new Set([...kept, ...contractPaths(projectDir, cardId), ...waitingPaths(projectDir, cardId)])]); // HU-6259: a rejected part's fix goes back with the parts that wait, and the review splits again
   if (asked) return { outcome: `${kept.length} file(s) changed, tests for the tester`, extra: { testRequest: asked.request }, ...unlessUnstaged(cardId, "test_retry", codeIn(projectDir, cardId).unstaged, base) };
   const gap = readGap(projectDir, cardId).length; // HU-5953: the tester covers the new exports before the review
   const untested = gap ? `, ${gap} new export(s) no test names` : "";
@@ -203,6 +203,8 @@ function roundRest(projectDir, cardId) {
 /** What follows the commit: failing recorded tests leave the card another delivery (kj code; a human once its PR is open, kj code --retry needs a note of what is left), else the PR. */
 async function afterCommit({ projectDir, cardId, sha, runTests }) {
   const tests = await recordedTestsRun(projectDir, cardId, runTests);
+  const waiting = waitingPaths(projectDir, cardId); // HU-6259: the next part of a split goes to the review, whatever a partial commit's tests say
+  if (waiting.length) { stageByName(projectDir, waiting); return { next: "review" }; }
   const { pr, warning } = await prOf(projectDir, readPrState);
   const open = pr?.state === "open";
   if (tests.status === "verified") {

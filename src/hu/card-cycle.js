@@ -90,7 +90,8 @@ export const stagedDiff = (projectDir) => git(projectDir, "diff", "--cached");
 const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.solomon())?.outcome ?? null;
 
 /** The state a hop leaves: the tree, the index, the commit HEAD is at (a commit empties the first two, but is progress), Solomon's last ruling in the chain and the hop's own dispute (HU-5937), new input for the next step even over the same tree. */
-const fingerprintOf = (projectDir, hops, dispute = null) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops), dispute]));
+// HU-6259: a split hop's paths that wait are part of its state: the review of its first part leaves the same index and is no repeat, a split that leaves the same first part again is.
+const fingerprintOf = (projectDir, hops, dispute = null, waiting = null) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops), dispute, ...(waiting ? [waiting] : [])]));
 
 /** A hop exempt from the same-state check: on the way to the commit or out of it (a commit is progress), or a hand-over of review threads, which kj pr stops once a thread went round twice. */
 const progresses = (cardId, hop, next, extra) => next === "commit" || hop.command === CYCLE_COMMANDS.commit(cardId) || Boolean(extra.threads);
@@ -109,6 +110,18 @@ export function stageByName(projectDir, paths) {
   const done = missing.length ? deletionDone(projectDir, missing) : new Set();
   const todo = paths.filter((p) => !done.has(p));
   if (todo.length) execFileSync("git", ["--literal-pathspecs", "add", "--", ...todo], { cwd: projectDir, stdio: "pipe" });
+}
+
+/** HU-6259: takes the paths out of the index by name, literally; the working copy keeps every byte (never a discard). */
+export function unstageByName(projectDir, paths) {
+  if (paths.length) execFileSync("git", ["--literal-pathspecs", "restore", "--staged", "--", ...paths], { cwd: projectDir, stdio: "pipe" });
+}
+
+/** HU-6259: the paths the card's last split left out of the index that still differ from HEAD: the parts still to commit. */
+export function waitingPaths(projectDir, cardId) {
+  const waiting = readCardEvents(projectDir, cardId).findLast((e) => e.waiting)?.waiting ?? [];
+  const differ = new Set(treeChanges(projectDir, "HEAD").map((c) => c.path));
+  return waiting.filter((p) => differ.has(p));
 }
 
 /** The tester's files of the card, as kj recorded them (none without a contract). */
@@ -187,7 +200,7 @@ function workedBy(hop, { ranBy, ranModel }) {
  */
 export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = null, stop = null, launch = launchStep, extra = {}, env = {} }) {
   const chain = currentChain(projectDir, cardId);
-  const fingerprint = fingerprintOf(projectDir, [...chain, hop], extra.dispute ?? null);
+  const fingerprint = fingerprintOf(projectDir, [...chain, hop], extra.dispute ?? null, extra.waiting ?? null);
   const twice = next && !progresses(cardId, hop, next, extra) && chain.some((e) => e.command === hop.command && e.fingerprint === fingerprint);
   const halt = twice ? anomaly(`the card is in the same state twice after ${hop.command}: this chain makes no progress`) : stop;
   const { base } = [...readCardEvents(projectDir, cardId), hop].findLast((e) => e.base !== undefined) ?? {};
