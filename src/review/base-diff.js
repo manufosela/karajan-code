@@ -1,8 +1,11 @@
 /**
  * HU-5201: the diff as the gates and the reviewer READ it: the BASE's git attributes and no driver,
  * so it cannot hide its own files. The verdict hash stays on the plain `git diff` CI recomputes.
+ * HU-6314: nor a moved submodule commit, whatever the repo's ignore settings (SUBMODULE_DIFF_ARG).
  */
-const NO_DRIVERS = ["--no-ext-diff", "--no-textconv"];
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
+
+const NO_DRIVERS = ["--no-ext-diff", "--no-textconv", SUBMODULE_DIFF_ARG];
 
 /** The git arguments of a diff whose attributes come from a tree-ish. */
 export const baseDiffArgs = (treeish) => [`--attr-source=${treeish}`, "diff", ...NO_DRIVERS];
