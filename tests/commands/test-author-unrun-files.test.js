@@ -239,6 +239,48 @@ it("applies the same unrun-file rules in kj test --retry (dirty coder tree inclu
   expect(read(CONTRACT)).toBe(before);
 });
 
+it("does not verify a Gradle retry when the new module fails to compile beside a recorded red test", async () => {
+  setupFiles({ "package.json": null, "build.gradle.kts": "plugins { java }\n" });
+  const a = `a/${JAVA_RED[0]}`, b = `b/${JAVA_UNRUN[0]}`;
+  put(a, JAVA_RED[1]); git("add", a); git("commit", "-qm", "initial test");
+  const before = JSON.stringify({ card: CARD, ranBy: "agy", red: "verified", files: [{ path: a, sha256: sha(JAVA_RED[1]) }] });
+  put(CONTRACT, before);
+  put("src/app.js", "// MARKER_CODER_DIRTY\n");
+  put(".karajan/findings.md", "MARKER_FINDING\n");
+  const deps = runnerArgs({ [b]: JAVA_UNRUN[1] }, () => {
+    put("a/build/test-results/test/TEST-com.ex.ATest.xml", JUNIT_FAIL);
+    return { exitCode: 1, output: "Execution failed for task ':b:compileTestJava'" };
+  });
+  const result = await testAuthorCommand({
+    config: { projectDir: repo, roles: { coder: { provider: "claude" }, solomon: { provider: "agy" } } },
+    logger, flags: { card: CARD, retry: true, taskFile: join(repo, ".karajan/findings.md") }, deps,
+  });
+  expect(result.red).not.toBe("verified");
+  expect(read(CONTRACT) === before || JSON.parse(read(CONTRACT)).red !== "verified").toBe(true);
+  expect(deps.runTestFiles).toHaveBeenCalledTimes(1);
+});
+
+it("does not verify a Gradle retry when the new module's test JVM fails beside a recorded red test", async () => {
+  setupFiles({ "package.json": null, "build.gradle.kts": "plugins { java }\n" });
+  const a = `a/${JAVA_RED[0]}`, b = `b/${JAVA_UNRUN[0]}`;
+  put(a, JAVA_RED[1]); git("add", a); git("commit", "-qm", "initial test");
+  const before = JSON.stringify({ card: CARD, ranBy: "agy", red: "verified", files: [{ path: a, sha256: sha(JAVA_RED[1]) }] });
+  put(CONTRACT, before);
+  put("src/app.js", "// MARKER_CODER_DIRTY\n");
+  put(".karajan/findings.md", "MARKER_FINDING\n");
+  const deps = runnerArgs({ [b]: JAVA_UNRUN[1] }, () => {
+    put("a/build/test-results/test/TEST-com.ex.ATest.xml", JUNIT_FAIL);
+    return { exitCode: 1, output: "Execution failed for task ':b:test'.\n> Process 'Gradle Test Executor 1' finished with non-zero exit value 1" };
+  });
+  const result = await testAuthorCommand({
+    config: { projectDir: repo, roles: { coder: { provider: "claude" }, solomon: { provider: "agy" } } },
+    logger, flags: { card: CARD, retry: true, taskFile: join(repo, ".karajan/findings.md") }, deps,
+  });
+  expect(result.red).not.toBe("verified");
+  expect(read(CONTRACT) === before || JSON.parse(read(CONTRACT)).red !== "verified").toBe(true);
+  expect(deps.runTestFiles).toHaveBeenCalledTimes(1);
+});
+
 it("in kj test --retry, keeps the first run's result when the contract's other tests pass unchanged", async () => {
   const { before, findings } = setupRetry();
   const passedOther = await runCard({ [SCENARIO_X]: BODY_SCENARIO }, ({ args, cwd }) => {

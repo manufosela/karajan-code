@@ -489,7 +489,7 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger,
     if (!files.length) return { status: "unverified" };
     const allowGreen = deps.allowGreen && (!deps.strictGreen || readsEachTest(runner.name)); // HU-6127: a strict green is read test by test; with another runner the red is asked
     // HU-6014: an add-tests card's green is read from the report, file by file, for every runner: a file that never ran is never green
-    const judge = (only, strict = {}) => classifyRound({ runner: runner.name, exitCode, report, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: allowGreen, everyTest: deps.strictGreen, ...strict });
+    const judge = (only, strict = {}) => classifyRound({ runner: runner.name, exitCode, report, output, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: allowGreen, everyTest: deps.strictGreen, ...strict }); // HU-6250: output, where a JVM build tells the module that failed
     const { verdict, reason, unrun, noneRan } = judge(files);
     if (unrun) logger.warn(unrunNote(unrun, noneRan)); // HU-6250: the files that ran give the verdict, the others are named with their reason
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };

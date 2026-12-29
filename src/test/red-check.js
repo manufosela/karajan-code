@@ -299,6 +299,8 @@ function missingClass({ type, text }, file, root, autoload) {
   return path.split(sep)[0] === ".." || targets.some((t) => existsSync(t)) ? null : path;
 }
 const notRun = (runner, file) => unrunVerdict(`${runner}'s report has no test for ${file}${runner in JVM || runner === "swift" ? " (does the test code compile?)" : ""}`);
+/** HU-6250: a JVM file whose module's build failed is judged as before, never a file the runner left unrun. */
+const notBuilt = (runner, file) => withoutMark(notRun(runner, file));
 const jvmOutside = (runner, file) => unrunVerdict(`${file} is outside src/<source set>/java or kotlin, where ${runner} looks for tests`);
 /** A passed run (exit 0) is green only when every file has a passed test: one the report lacks never ran (unverified), a skipped-only one is an error. */
 function judgePassed(runner, files, ownCases) {
@@ -325,13 +327,43 @@ const exceptionOf = (t) => t.type ?? /^\s*([\w$.]+)(?::|\s|$)/.exec(t.text)?.[1]
 const classCases = (cls, cases) => cases.filter((t) => t.classname === cls || t.classname.startsWith(`${cls}$`));
 /** A JVM file's testcases come only from its own report directory: two modules, or unit and instrumented tests, may have
  * the same class. `report` has the Android directory as a key only when the runner asked for it. */
-function fileCases(runner, file, report) {
+function fileReport(runner, file, report) { // HU-6250: its text, none when its module wrote no report
   const { module, kind } = jvmFile(file);
   const android = inModule(module, ANDROID_REPORTS[kind]);
-  return readTestcases(report[android in report ? android : inModule(module, JVM[runner].reportDir)] ?? "");
+  return report[android in report ? android : inModule(module, JVM[runner].reportDir)];
+}
+const fileCases = (runner, file, report) => readTestcases(fileReport(runner, file, report) ?? "");
+// HU-6250: a build step that failed before the tests ran (a compiler, the dependencies, the test JVM), as the output tells it. Gradle names each
+// failed task with its project's path, Maven a failed goal's project, not its directory. A test JVM that did not start or died fails the test task
+// or goal too and writes no report: one failed only by its tests when the build says so, never by default.
+const GRADLE_FAILED = /(?:Execution failed for|Could not determine the dependencies of) task '(:[^']*)'/g; // the task's path, `:<project path>:<task>`
+const GRADLE_TEST_TASKS = new Set(["test", "testDebugUnitTest", "connectedDebugAndroidTest"]);
+const MAVEN_FAILED = /^\[ERROR\] Failed to execute goal (?:(\S+) \([^)]*\) )?on project /gm;
+/** Each failure `pattern` finds in the output, with what the build says of it: the output up to the next failure. */
+const failuresIn = (output, pattern) => [...output.matchAll(pattern)].map((found, i, all) => ({ found, said: output.slice(found.index, all[i + 1]?.index) }));
+const gradleModule = ([, path]) => path.split(":").slice(1, -1).join("/"); // the task's project, as its module's directory
+/** A failed test task collected no test only when Gradle says so: its `--tests` filter matched nothing. */
+const foundNoTest = ([, path], said) => GRADLE_TEST_TASKS.has(path.split(":").at(-1)) && /No tests found/.test(said);
+/** Surefire's test goal failed by its tests only when Maven says so and nothing of its fork ("The forked VM terminated", "Error occurred in starting fork"). */
+const surefireTestsFailed = ([, goal], said) => Boolean(goal?.endsWith(":test")) && /There are test failures/.test(said) && !/\bfork/i.test(said);
+/** How each build names a failure, its module (null: untold) and whether the failure is the tests' own, never a build that failed. */
+const BUILD_FAILURES = {
+  gradle: { pattern: GRADLE_FAILED, moduleOf: gradleModule, byTests: foundNoTest },
+  maven: { pattern: MAVEN_FAILED, moduleOf: () => null, byTests: surefireTestsFailed },
+};
+/** The modules ("" the root) whose build the output says failed; null for a failed Maven goal, its module untold. */
+function failedModules(runner, output) {
+  const { pattern, moduleOf, byTests } = BUILD_FAILURES[runner];
+  return failuresIn(output, pattern).filter(({ found, said }) => !byTests(found, said)).map(({ found }) => moduleOf(found));
+}
+/** Whether a module's build failed: in it, or in a module no file of the run is in (one it may depend on, or one kj cannot tell). */
+function buildFailed(runner, output, classes) {
+  const failed = failedModules(runner, output);
+  const asked = new Set(Object.keys(classes).map((file) => jvmFile(file).module));
+  return (module) => failed.some((m) => m === module || !asked.has(m));
 }
 /** Maven's, Gradle's and PHPUnit's reports: whose testcases are a file's, and what its failures mean. */
-function classifyJunit({ runner, exitCode, report, files, root, autoload, classes }) {
+function classifyJunit({ runner, exitCode, report, files, root, autoload, classes, output = "" }) {
   const jvm = runner in JVM;
   const cases = jvm ? [] : readTestcases(report);
   const ownCases = (file) => (jvm ? classCases(classes[file], fileCases(runner, file, report)) : casesOf(file, cases, root));
@@ -340,7 +372,10 @@ function classifyJunit({ runner, exitCode, report, files, root, autoload, classe
   // every PHPUnit <failure> is an assertion; an <error> is any other exception (setUp's too)
   const rules = jvm ? { asserted: (t) => JVM_ASSERTION.test(exceptionOf(t)), missingOf: () => null }
     : { asserted: (t) => t.outcome === "failure", missingOf: (t, file) => missingClass(t, file, root, autoload) };
-  const verdicts = files.map((file) => (jvm && !classes[file] ? jvmOutside(runner, file) : judgeJunit(file, ownCases(file), notRun(runner, file), rules)));
+  // HU-6250: a module that wrote no report did not run the file; it did not build it only when the output says its build failed
+  const failedIn = jvm && buildFailed(runner, output, classes);
+  const absent = (file) => (failedIn && !fileReport(runner, file, report) && failedIn(jvmFile(file).module) ? notBuilt(runner, file) : notRun(runner, file));
+  const verdicts = files.map((file) => (jvm && !classes[file] ? jvmOutside(runner, file) : judgeJunit(file, ownCases(file), absent(file), rules)));
   return byExit(exitCode, verdicts);
 }
 /** A run judged from its report whatever the exit code. "the run passed" only when it did and every file is green;
@@ -538,7 +573,7 @@ const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytes
 const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
 /** A run judged per file of the tester's `files` (`root` resolves relative ones; a missing module must be in `boundary`, the project, `root` by default), so no file rides on another's failure.
  * HU-6014: with `proveGreen` a passed vitest, jest or pytest run is read from its report too: green then needs a passed test in every file. */
-function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks, proveGreen = false, lead }) {
+function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks, proveGreen = false, lead, output }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
   if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests, frameworks, lead }); // a passed run is read from the report too
   if (runner === "pytest" && exitCode === PYTEST_NO_TESTS) return unrunVerdict("pytest: no tests collected", "error"); // HU-6250: none of them ran
@@ -546,7 +581,7 @@ function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boun
   if (exitCode === 0 && !byReport && !proveGreen) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
   const empty = isEmptyJvm(runner, report);
-  if (empty && exitCode !== 0) return notRun(runner, files[0]); // the build failed before any test ran
+  if (empty && exitCode !== 0) return classifyJunit({ runner, exitCode, report: report ?? {}, files, root, autoload, classes, output }); // HU-6250: no module wrote a report: a file was not built only when the output says its module's build failed
   if (!report && exitCode !== 0 && DART.has(runner)) return { verdict: "unverified", reason: `${runner} wrote no report (exit ${exitCode})` };
   if (!report && exitCode !== 0 && runner === "mocha") return { verdict: "unverified", reason: "mocha wrote no report (a file failed to load: does it import code the card has not written yet?)" };
   if (empty || !report) return error(`${runner} wrote no report (exit ${exitCode})`);
@@ -556,7 +591,7 @@ function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boun
   if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
   if (runner === "swift") return classifySwift({ exitCode, report, files, types });
   if (runner === "go") return classifyGo({ exitCode, report, files, tests });
-  if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes });
+  if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes, output });
   const cases = readTestcases(report);
   const verdicts = files.map((file) => judgePytest(file, cases, root));
   const judged = byExit(exitCode, verdicts);

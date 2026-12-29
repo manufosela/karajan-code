@@ -117,6 +117,49 @@ describe("classifyRound", () => {
     ...over,
   });
 
+  it.each([
+    ["gradle", "Execution failed for task ':b:test'.\n> Process 'Gradle Test Executor 2' finished with non-zero exit value 1"],
+    ["maven", "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project b: The forked VM terminated without properly saying goodbye"],
+  ])("does not classify a failed %s test process as an unrun module", (runner, output) => {
+    const a = "a/src/test/java/com/ex/ATest.java", b = "b/src/test/java/com/ex/BTest.java";
+    const dir = runner === "gradle" ? "build/test-results/test" : "target/surefire-reports";
+    const report = { [`a/${dir}`]: '<testsuite><testcase classname="com.ex.ATest" name="red"><failure type="org.opentest4j.AssertionFailedError">fail</failure></testcase></testsuite>', [`b/${dir}`]: null };
+    const round = classifyRound({ runner, exitCode: 1, report, output, files: [a, b], classes: { [a]: "com.ex.ATest", [b]: "com.ex.BTest" }, root });
+    expect(round.verdict).not.toBe("red");
+    expect(round.noneRan).not.toBe(true);
+    expect(round.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: b })]));
+  });
+
+  it("reports a Gradle module as unrun when its test filter matches nothing beside a red module", () => {
+    const a = "a/src/test/java/com/ex/ATest.java", b = "b/src/test/java/com/ex/BTest.java";
+    const report = { "a/build/test-results/test": '<testsuite><testcase classname="com.ex.ATest" name="red"><failure type="org.opentest4j.AssertionFailedError">fail</failure></testcase></testsuite>', "b/build/test-results/test": null };
+    const output = "Execution failed for task ':b:test'.\n> No tests found for given includes: [com.ex.BTest](--tests filter)";
+    const round = classifyRound({ runner: "gradle", exitCode: 1, report, output, files: [a, b], classes: { [a]: "com.ex.ATest", [b]: "com.ex.BTest" }, root });
+    expect(round.verdict).toBe("red");
+    expect(round.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+
+  it.each(["gradle", "maven"])("distinguishes an empty module from a failed build beside a red %s module", (runner) => {
+    const a = "a/src/test/java/com/ex/ATest.java", b = "b/src/test/java/com/ex/BTest.java";
+    const dir = runner === "gradle" ? "build/test-results/test" : "target/surefire-reports";
+    const report = { [`a/${dir}`]: '<testsuite><testcase classname="com.ex.ATest" name="red"><failure type="org.opentest4j.AssertionFailedError">fail</failure></testcase></testsuite>', [`b/${dir}`]: null };
+    const round = { runner, exitCode: 1, report, files: [a, b], classes: { [a]: "com.ex.ATest", [b]: "com.ex.BTest" }, root };
+    const emptyOutput = runner === "gradle"
+      ? "Execution failed for task ':a:test'\nExecution failed for task ':b:test'\nNo tests found"
+      : "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project a: There are test failures.";
+    const empty = classifyRound({ ...round, output: emptyOutput });
+    expect(empty.verdict).toBe("red");
+    expect(empty.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+
+    const brokenOutput = runner === "gradle"
+      ? "Execution failed for task ':b:compileTestJava'"
+      : "[ERROR] COMPILATION ERROR :\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project b: Compilation failure";
+    const broken = classifyRound({ ...round, output: brokenOutput });
+    expect(broken.verdict).toBe("unverified");
+    expect(broken.noneRan).not.toBe(true);
+    expect(broken.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: b })]));
+  });
+
   it("returns red with unrun when vitest has a red file and an uncollected file", () => {
     const report = { testResults: [vitestEntry("tests/a.test.js", [{ status: "failed", failureMessages: ["AssertionError: fail"] }])] };
     expect(classifyRound({ runner: "vitest", exitCode: 1, report, files: ["tests/a.test.js", "tests/scenarios/x.scenario.js"], root })).toEqual({
