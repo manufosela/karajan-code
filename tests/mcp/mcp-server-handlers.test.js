@@ -1,5 +1,5 @@
 import path from "node:path";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("../../src/mcp/run-kj.js", () => ({
   runKjCommand: vi.fn().mockResolvedValue({ ok: true, exitCode: 0, stdout: "done", stderr: "" })
@@ -39,13 +39,6 @@ vi.mock("../../src/config.js", () => ({
   resolveRole: vi.fn((config, role) => ({
     provider: config?.roles?.[role]?.provider || "codex",
     model: null
-  }))
-}));
-
-vi.mock("../../src/utils/logger.js", () => ({
-  createLogger: vi.fn(() => ({
-    info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(),
-    onLog: vi.fn(), setContext: vi.fn()
   }))
 }));
 
@@ -511,5 +504,69 @@ describe("mcp/server-handlers", () => {
       expect(sendTrackerLog).toHaveBeenCalledWith(mockServer, "coder", "done");
     });
 
+  });
+
+  // --- Missing coder rules warning (HU-6295) ---
+
+  describe("handleCodeDirect coder rules warning (HU-6295)", () => {
+    const setupRules = async (rulesText) => {
+      const { loadConfig } = await import("../../src/config.js");
+      const { createRunLog } = await import("../../src/utils/run-log.js");
+      const fsMod = (await import("node:fs/promises")).default;
+      const base = (await loadConfig()).config;
+      vi.mocked(loadConfig).mockResolvedValueOnce({ config: { ...base, coder_rules: ".karajan/coder-rules.md" }, path: "/tmp/kj.config.yml", exists: true });
+      vi.mocked(fsMod.readFile)[rulesText === null ? "mockRejectedValue" : "mockResolvedValue"](
+        rulesText === null ? Object.assign(new Error("ENOENT"), { code: "ENOENT" }) : rulesText
+      );
+      return createRunLog;
+    };
+    const loggedFrom = (rl) => [...rl.logText.mock.calls.flat(), ...rl.logEvent.mock.calls.map(([e]) => JSON.stringify(e))].join("\n");
+
+    afterEach(async () => {
+      const fsMod = (await import("node:fs/promises")).default;
+      vi.mocked(fsMod.readFile).mockResolvedValue("coder rules content");
+    });
+
+    it("warns MCP client and run log once before the coder runs when both rules files are missing", async () => {
+      const createRunLog = await setupRules(null);
+      const res = await handleCodeDirect({ task: "Fix bug" }, mockServer, {});
+      expect(res.ok).toBe(true);
+      const runTask = createAgent.mock.results.at(-1).value.runTask;
+      expect(runTask).toHaveBeenCalledTimes(1);
+      const warningIndices = mockServer.sendLoggingMessage.mock.calls.map(([m], i) => (m?.level === "warning" ? i : -1)).filter((i) => i !== -1);
+      expect(warningIndices).toHaveLength(1);
+      const warningMsg = mockServer.sendLoggingMessage.mock.calls[warningIndices[0]][0];
+      const warningText = typeof warningMsg?.data === "string" ? warningMsg.data : (warningMsg?.data?.message ?? JSON.stringify(warningMsg));
+      expect(warningText).not.toContain("\n");
+      expect(warningText).toContain(".karajan/coder-rules.md");
+      expect(mockServer.sendLoggingMessage.mock.invocationCallOrder[warningIndices[0]]).toBeLessThan(runTask.mock.invocationCallOrder[0]);
+      expect(loggedFrom(createRunLog.mock.results.at(-1).value)).toContain(".karajan/coder-rules.md");
+    });
+
+    it("sends no warning when the configured coder rules file exists", async () => {
+      const createRunLog = await setupRules("MARKER_MCP_RULES");
+      const res = await handleCodeDirect({ task: "Fix bug" }, mockServer, {});
+      expect(res.ok).toBe(true);
+      expect(createAgent.mock.results.at(-1).value.runTask).toHaveBeenCalledTimes(1);
+      expect(mockServer.sendLoggingMessage.mock.calls.map(([m]) => m).filter((m) => m?.level === "warning")).toHaveLength(0);
+      expect(loggedFrom(createRunLog.mock.results.at(-1).value)).not.toContain(".karajan/coder-rules.md");
+    });
+
+    it("completes without unhandledRejection when rules are missing and sendLoggingMessage rejects", async () => {
+      await setupRules(null);
+      const rejections = [];
+      const onRejection = (reason) => rejections.push(reason);
+      const server = { ...mockServer, sendLoggingMessage: () => Promise.reject(new Error("client gone")) };
+      process.on("unhandledRejection", onRejection);
+      try {
+        const res = await handleCodeDirect({ task: "Fix bug" }, server, {});
+        await new Promise((r) => setImmediate(r));
+        expect(res.ok).toBe(true);
+        expect(createAgent.mock.results.at(-1).value.runTask).toHaveBeenCalledTimes(1);
+        expect(rejections).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onRejection);
+      }
+    });
   });
 });

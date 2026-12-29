@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **`kj code` says in one line when the coder runs without the project's rules**: when the configured coder rules file and `coder-rules.md` cannot be read, it warns once before the coder starts, naming the configured path and why unless the file is simply missing. The MCP `kj_code` handler reads the rules the same way. Through MCP the line also reaches the client and the run log, and a log message the client cannot take no longer stops the MCP server (#6295).
 - **The card cycle commits an oversized diff in reviewed parts, then opens the PR**: when the size gate refuses the staged diff and it can be split in whole files, the cycle takes the rest out of the index by name (the working copy keeps it), reviews and commits each part, stages the next one and runs `kj pr` once nothing waits. A diff that cannot be split, or a staged file with unstaged changes, stops naming the files (#6259).
 
 ## [5.62.1] - 2026-12-29
