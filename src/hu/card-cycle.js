@@ -10,6 +10,7 @@ import { readContract } from "../test/contract.js";
 import { TEST_FILE } from "../review/diff-facts.js";
 import { parseLoose, walk } from "../steward/phantom-coverage.js";
 import { appendCardEvent, readCardEvents } from "./card-events.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 
@@ -86,7 +87,7 @@ export function leftUnchanged(projectDir, before) {
   try { return before.head === headOf(projectDir) && !changedSince(projectDir, before.files).length; } catch { return false; }
 }
 /** The staged diff, the one a verdict is tied to. */
-export const stagedDiff = (projectDir) => git(projectDir, "diff", "--cached");
+export const stagedDiff = (projectDir) => git(projectDir, "diff", SUBMODULE_DIFF_ARG, "--cached");
 const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.solomon())?.outcome ?? null;
 
 /** The state a hop leaves: the tree, the index, the commit HEAD is at (a commit empties the first two, but is progress), Solomon's last ruling in the chain and the hop's own dispute (HU-5937), new input for the next step even over the same tree. */

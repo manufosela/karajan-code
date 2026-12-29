@@ -6,6 +6,7 @@
  * each commit brought: a listed hash that no longer matches is no proof.
  */
 import { runCommand } from "../utils/process.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { diffHash } from "./verdict-store.js";
 import { commitFiles, MARKER, SONAR_MARKS, prBaseLayout, prBaseRef } from "./publish-pr.js";
 import { trustedReviews, canWriteRepo } from "./trusted-review.js";
@@ -136,7 +137,7 @@ const ABBREVS = Array.from({ length: 37 }, (_, i) => i + 4);
 async function hashesOf(projectDir, { from, to }, run) {
   const hashes = new Set();
   for (const n of ABBREVS) {
-    const res = await run("git", ["-C", projectDir, "diff", `--abbrev=${n}`, from, to]);
+    const res = await run("git", ["-C", projectDir, "diff", SUBMODULE_DIFF_ARG, `--abbrev=${n}`, from, to]);
     if (res.exitCode !== 0) throw new Error(`git diff ${to.slice(0, 7)} failed: ${(res.stderr || "").trim()}`);
     hashes.add(diffHash(res.stdout).slice(0, 12));
   }

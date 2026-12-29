@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { runCommand } from "../utils/process.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { kjStamp, stampDiffers, stampLabel } from "./kj-provenance.js";
 import { sourceFilesOf } from "./tests-with-code.js";
 import { summarizeGeneratedFiles } from "./prompt-diff.js";
@@ -157,10 +158,10 @@ export async function stampStagedVerdict({ projectDir, reviewer, summary = "", s
   // KJC-BUG-0294: the pipeline commits by path (`--only`); the verdict must bind
   // to that diff, not to other files the person had staged.
   const pathArgs = paths?.length ? ["--", ...paths] : [];
-  const res = await runCommand("git", ["diff", "--cached", ...pathArgs], { cwd: dir });
+  const res = await runCommand("git", ["diff", SUBMODULE_DIFF_ARG, "--cached", ...pathArgs], { cwd: dir });
   if (res.exitCode !== 0 || !res.stdout?.trim()) return { stamped: false };
   // A deleted file cannot be indexed, so it never counts as a source to prove.
-  const names = sonar?.indexed ? (await runCommand("git", ["diff", "--cached", "--name-only", "--diff-filter=ACMR", ...pathArgs], { cwd: dir })).stdout.split("\n").filter(Boolean) : [];
+  const names = sonar?.indexed ? (await runCommand("git", ["diff", SUBMODULE_DIFF_ARG, "--cached", "--name-only", "--diff-filter=ACMR", ...pathArgs], { cwd: dir })).stdout.split("\n").filter(Boolean) : [];
   await saveVerdict(dir, res.stdout, {
     verdict: "approved", reviewer, host: "kj-pipeline", issues: [], summary,
     // KJC-TSK-0838/0839: what the pipeline's sonar stage saw, proved per staged source.
