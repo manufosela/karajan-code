@@ -3,15 +3,17 @@
  *
  * Each CLONE declares the identity it is worked with: the gh account and the
  * git email. It is per developer, not per project, so it lives in
- * `.karajan/identity.local.yml`, never tracked (this module keeps it in the
- * .gitignore). Born from the 2026-08-20 incident: one `gh` call without an
+ * `.karajan/identity.local.yml`, never tracked (this module keeps it out of
+ * git, see ensureIgnored). Born from the 2026-08-20 incident: one `gh` call without an
  * explicit account switch posted as a client account on a public repo.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, existsSync, mkdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import yaml from "js-yaml";
+import { openPlainFile } from "../utils/plain-dir.js";
 
 export const IDENTITY_FILE = ".karajan/identity.local.yml";
 
@@ -64,7 +66,44 @@ export function writeIdentity(projectDir, identity) {
   return record;
 }
 
+/** HU-6277: in a git repo, nothing when git already ignores the identity, else a line in .git/info/exclude; outside git, the .gitignore. */
 function ensureIgnored(projectDir) {
+  const git = (...args) => execFileSync("git", ["-C", projectDir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  let exclude;
+  try {
+    exclude = join(git("rev-parse", "--path-format=absolute", "--git-common-dir").trim(), "info", "exclude"); // --git-path would resolve a link
+  } catch {
+    return ignoreInGitignore(projectDir);
+  }
+  if (ignoredByGit(git)) return;
+  const line = `**/${IDENTITY_FILE}`;
+  mkdirSync(dirname(exclude), { recursive: true });
+  appendLine(exclude, line);
+  if (!ignoredByGit(git)) throw new Error(`identity: git still does not ignore ${IDENTITY_FILE}: it is tracked, or a .gitignore rule such as !/${IDENTITY_FILE} wins over ${exclude}. Fix that, then run kj identity set again`);
+}
+
+/** Reads and appends through one descriptor of a plain file: a link or a FIFO there is refused. */
+function appendLine(exclude, line) {
+  let fd;
+  try { fd = openPlainFile(exclude, constants.O_APPEND | constants.O_CREAT | constants.O_RDWR); } catch (err) {
+    throw new Error(`identity: ${exclude} is a link or not a plain file: add the line ${line} to it by hand and run kj identity set again`, { cause: err });
+  }
+  try { const text = readFileSync(fd, "utf8");
+    if (!text.split("\n").some((existing) => existing.trim() === line)) writeSync(fd, `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`); } finally { closeSync(fd); }
+}
+
+/** git check-ignore: 0 ignored, 1 not ignored; anything else is a git that cannot answer. */
+function ignoredByGit(git) {
+  try {
+    git("check-ignore", "-q", "--", IDENTITY_FILE);
+    return true;
+  } catch (err) {
+    if (err.status === 1) return false;
+    throw new Error(`identity: git could not say whether ${IDENTITY_FILE} is ignored (${err.message})`, { cause: err });
+  }
+}
+
+function ignoreInGitignore(projectDir) {
   const ignorePath = join(projectDir, ".gitignore");
   const current = existsSync(ignorePath) ? readFileSync(ignorePath, "utf8") : "";
   if (current.split("\n").some((line) => line.trim() === IDENTITY_FILE)) return;

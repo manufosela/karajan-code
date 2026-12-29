@@ -22,6 +22,11 @@ async function findNativeSonarScanner() {
   return null;
 }
 
+// HU-7: the image ships amd64 only, so on an ARM64 host Docker runs it emulated.
+const nativeMissing = (arch) => (arch === "arm64"
+  ? { type: "docker", emulated: true, reason: "native sonar-scanner not found on PATH, so the scan would run the amd64 Docker image emulated, where it can crash or run out of memory" }
+  : { type: "docker", reason: "native sonar-scanner not found on PATH" });
+
 export async function pickSonarScanner(scannerConfig = {}, deps = {}) {
   const find = deps.findNativeSonarScanner || findNativeSonarScanner;
   const arch = deps.arch || os.arch();
@@ -30,11 +35,11 @@ export async function pickSonarScanner(scannerConfig = {}, deps = {}) {
   if (forced === "native" || forced === "sonar-scanner" || forced.endsWith("/sonar-scanner")) {
     const bin = (forced === "native" || forced === "sonar-scanner") ? await find() : forced;
     if (bin) return { type: "native", bin };
-    return { type: "docker", reason: "native sonar-scanner not found on PATH" };
+    return nativeMissing(arch);
   }
   if (arch === "arm64") {
     const bin = await find();
-    if (bin) return { type: "native", bin, reason: "ARM64 host — preferring native binary" };
+    return bin ? { type: "native", bin, reason: "ARM64 host — preferring native binary" } : nativeMissing(arch);
   }
   return { type: "docker" };
 }
