@@ -149,6 +149,8 @@ export async function hardenCommand({
   contractBefore = null,
   fetchFn = fetch,
   contractReview = undefined, // HU-4316: injectable reviewer of the contract commit
+  onWriting = () => {}, // HU-6277: told right before kj's first write (kj env install's journal)
+  onWritten = () => {}, // HU-6277: and once its files are written, before their review
   uninstallTransversal = false,
   logger = console,
 } = {}) {
@@ -225,6 +227,7 @@ export async function hardenCommand({
   const hookCmds = hookTestCommands(cmds, await pinnedCommands(projectDir));
   // HU-5032: resolved once; the workflows pin it and, on a base with no judges yet, it is the judge.
   const pin = scope.ci && profile !== "minimal" ? await resolveKjPin({ projectDir, fetchFn }) : null;
+  onWriting();
   let result;
   try {
     result = await installSupervisor({ projectDir, profile, cmds: hookCmds,dryRun, baseBranch, commitConvention, commitSupervisor, sandbox, pin, personal, logger });
@@ -250,8 +253,12 @@ export async function hardenCommand({
     // KJC-BUG-0609: a repo never kj-init'ed has no block at all; kj's runtime (.karajan/traces) stayed untracked.
     else if ((await ensureContractBlockPresent(projectDir)).changed) logger.info?.("kj harden: .gitignore .karajan block written");
     // HU-4361: the contract diff is reviewed BEFORE the commit, so the review gate finds its verdict.
-    const reviewStaged = ({ indexFile }) => reviewContractCommit({ projectDir, indexFile, say: (line) => logger.info?.(line), review: contractReview });
+    // HU-6277: onWritten once, when its files are all written (and formatted): as the review starts, else when a commit with none returns.
+    let notified = false;
+    const notifyWritten = () => { if (notified) return; notified = true; onWritten(); };
+    const reviewStaged = ({ indexFile }) => { notifyWritten(); return reviewContractCommit({ projectDir, indexFile, say: (line) => logger.info?.(line), review: contractReview }); };
     out.contract = await commitContractReviewed({ projectDir, before: dirtyBefore, baseBranch, reviewStaged });
+    notifyWritten();
     if (out.contract.committed) {
       logger.info?.(`kj harden: contract committed by kj, ${out.contract.files.length} generated file(s)`);
       if (out.contract.review.command) logger.info?.(`kj harden: the contract commit has no verdict yet. Run later: ${out.contract.review.command}`);

@@ -80,7 +80,11 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.62.0: kj abre la PR de una card y atiende su revisión (actual)
+### v5.62.1: la primera card de un proyecto nuevo empieza sin obstáculos (actual)
+
+Una versión de arreglos. `kj init` deja activada la puerta de revisión y un panel con tester, también sin terminal, y lo que kj escribió en el proyecto ya no cuenta como trabajo de su primera card. `kj review --staged` para un commit que supera el límite de tamaño antes de llamar al revisor y dice cómo partirlo. `kj test` reconoce el rojo de los tests de Python que usan nombres aún sin escribir, y conserva los tests que pasan desde el principio cuando el código ya cumple la card. Una llamada que falla por otra causa ya no deja la cuenta del agente apartada como si hubiera llegado a su límite. En ARM64 kj pide el `sonar-scanner` nativo. Ejecuta `kj harden` en cada repo para subir la versión de kj que usan sus workflows de CI.
+
+### v5.62.0: kj abre la PR de una card y atiende su revisión
 
 `kj pr --card <id>` abre la PR, escribe su texto, publica los veredictos y pasa los hilos de revisión abiertos al coder o al tester. Nunca mergea. El ciclo de la card va ahora del test que falla a la PR abierta. Una card partida en varias PRs sigue después de mergear la primera, los tests que cambian después de que `kj test` los registre tienen salida, y los comandos que instala kj se encuentran desde una terminal normal. El hook pre-commit cambia: ejecuta `kj harden` en cada repo después de actualizar.
 

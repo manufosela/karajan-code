@@ -10,7 +10,9 @@
  */
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
-import { modelUsed } from "../agents/dead-models.js";
+import { modelUsed, recordDeadModel } from "../agents/dead-models.js";
+import { isModelUnavailableText, pickModelUnavailableMessage } from "../agents/model-errors.js";
+import { agentOwnError } from "../utils/rate-limit-detector.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { buildReviewerPrompt } from "../prompts/reviewer.js";
 import { resolveReviewProfile } from "./profiles.js";
@@ -99,6 +101,30 @@ const withoutModelPin = (config) => withoutLegacyPin({ ...config, roles: { ...co
 
 // HU-4837: a rejection that holds only findings that do not anchor.
 const onlyUnanchored = (split) => split.blocking.length === 0 && split.unanchored.length > 0;
+
+// HU-6290: the reviewer's own error, read without the lines of the prompt it was sent, when it says its model is gone; else null.
+const retiredModelError = (answer, prompt) => {
+  if (answer?.ok) return null;
+  const own = agentOwnError({ stderr: answer?.error, input: prompt });
+  return isModelUnavailableText(own) ? own : null;
+};
+
+/**
+ * HU-6290: one attempt of a link (the declared reviewer, a backup or a candidate). When its agent says the model the
+ * link pins is retired, kj remembers it and asks the same agent once more: getRoleModel drops a retired model, so it
+ * runs its default one, and that answer, quota included, is the attempt's.
+ */
+async function onDefaultModelIfRetired(link, prompt, ask, logger) {
+  // Read before the call: the agent remembers a retired model while the call fails.
+  const pinned = modelUsed(link.provider, resolveRole(link.config, "reviewer").model);
+  const answer = await ask(link);
+  const retired = pinned ? retiredModelError(answer, prompt) : null;
+  if (!retired) return answer;
+  // Not remembered (a read-only home), the agent would run the same model again: its answer stands.
+  if (!recordDeadModel({ provider: link.provider, model: pinned, reason: pickModelUnavailableMessage(retired) })) return answer;
+  logger?.warn?.(`⚠ reviewer ${link.provider}: model "${pinned}" is retired; asking ${link.provider} once more on its default model`);
+  return ask(link);
+}
 
 // KJC-TSK-0730 — quota failover: exhausted quota is not a review failure,
 // it is a provider outage. One retry with an authenticated candidate
@@ -200,14 +226,15 @@ export async function runOneShotReview({
   const facts = diffFacts(rendered, { readFile: (p) => readFileSync(join(projectDir || process.cwd(), p), "utf8") });
   // KJC-BUG-0347: generated files summarized; the verdict still binds to the full diff.
   const shownText = summarizeGeneratedFiles(shown ?? rendered, generated);
-  const attempt = async (who, cfg = config, note = "", text = shownText, batch = null) => {
-    const prompt = await buildReviewerPrompt({
-      task: task || "Review the following diff for correctness, security and maintainability.",
-      diff: text, reviewRules: rules, mode: "standard", provider: who, projectDir, roleSkillBlock: skills,
-      factsBlock: factsBlockFor(facts, batch),
-      // HU-6113: the marked data this prompt keeps whole is named, so its wording is not judged.
-      capturedFiles: keptMarkedFiles(text, generated),
-    }) + note;
+  // HU-6290: the prompt is built apart from the call, so that a failed attempt is read without the prompt it sent.
+  const promptFor = async (who, note, text, batch) => await buildReviewerPrompt({
+    task: task || "Review the following diff for correctness, security and maintainability.",
+    diff: text, reviewRules: rules, mode: "standard", provider: who, projectDir, roleSkillBlock: skills,
+    factsBlock: factsBlockFor(facts, batch),
+    // HU-6113: the marked data this prompt keeps whole is named, so its wording is not judged.
+    capturedFiles: keptMarkedFiles(text, generated),
+  }) + note;
+  const attempt = async (who, cfg, prompt) => {
     // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.
     const account = accountLabel(who, { env });
     logger?.info?.(`kj review: host=${hostAgent || "none"} → reviewer=${who} (${crossLabel(who, cfg, panel)})${account ? ` [${account}]` : ""}`);
@@ -217,7 +244,11 @@ export async function runOneShotReview({
   // HU-4837: every question to the reviewer, the one asked again included, fails over the same
   // way on exhausted quota, and its verdict names the reviewer that actually answered it.
   const ask = async (from, note = "", text = shownText, batch = null) => {
-    const run = (link) => attempt(link.provider, link.config, note, text, batch);
+    // HU-6290: each link's attempt, a backup's and a candidate's too, is asked once more on its default model when its pin is retired.
+    const run = async (link) => {
+      const prompt = await promptFor(link.provider, note, text, batch);
+      return onDefaultModelIfRetired(link, prompt, (asked) => attempt(asked.provider, asked.config, prompt), logger);
+    };
     const answer = await run(from).catch(quotaAnswerOf);
     const walked = await chain.walk({ from, answer, run });
     const { result, link } = needsQuotaFailover(walked.result, config)

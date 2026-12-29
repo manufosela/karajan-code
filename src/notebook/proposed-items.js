@@ -1,7 +1,7 @@
 // HU-5708: findings kj review found outside a card's signed contract, kept in its notebook for the next kj notebook run.
 import fs from "node:fs";
 import { join } from "node:path";
-import { errorAfterFreeing, freeLock, holdCard, inPlainDir } from "../utils/plain-dir.js";
+import { errorAfterFreeing, freeLock, holdCard, inPlainDir, openPlainFile, readPlainFile } from "../utils/plain-dir.js";
 
 export const PROPOSED_HEADING = "## Proposed contract items (kj review)";
 const PROPOSED_NOTE = "Findings kj review raised outside the signed contract: agree them into the contract, or leave them out.";
@@ -24,27 +24,16 @@ export function proposedSection(items) {
   return items.length === 0 ? [] : [PROPOSED_HEADING, "", PROPOSED_NOTE, "", ...items.map((item) => `- ${item}`), ""];
 }
 
-/** name, opened by bare name in the directory kj is in, never through a link (O_NOFOLLOW) nor waiting on a FIFO (O_NONBLOCK): its descriptor only when fstat says it is a regular file. */
-function openPlainFile(name, flags) {
-  const fd = fs.openSync(name, flags | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-  let plain = false;
-  try { plain = fs.fstatSync(fd).isFile(); } finally { if (!plain) fs.closeSync(fd); }
-  if (plain) return fd;
-  throw Object.assign(new Error(`${name} is not a plain file: kj neither reads nor writes a FIFO or a device`), { code: "ENOTPLAINFILE" });
-}
-
 /**
  * What kj review proposed in the notebook name, read by bare name in the directory kj is in (kj notebook, before it replaces the notebook).
  * @param {string} name
  * @returns {string[]} none when there is no notebook, or it is a link, a FIFO or a device (never followed, never waited on)
  */
 export function previousProposals(name) {
-  let fd;
-  try { fd = openPlainFile(name, fs.constants.O_RDONLY); } catch (err) {
+  try { return proposedItems(readPlainFile(name)); } catch (err) {
     if (UNREAD.has(err.code)) return [];
     throw err;
   }
-  try { return proposedItems(fs.readFileSync(fd, "utf8")); } finally { fs.closeSync(fd); }
 }
 
 /**
