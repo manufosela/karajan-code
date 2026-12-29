@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contractChanges, isContract } from "../../src/environment/contract-commit.js";
 import { ABSENT, OWNERSHIP_FILE, ownedByKj, personsChanges, recordOwned, readOwnership, writeJournal } from "../../src/environment/contract-ownership.js";
+import { recordPendingSeal, withoutPendingSeal } from "../../src/harden/pending-seal.js";
 
 const unreadable = vi.hoisted(() => ({ path: null }));
 vi.mock("node:fs", async (orig) => {
@@ -85,6 +86,115 @@ describe("contract-ownership", () => {
     expect(isContract("AGENTS.md")).toBe(true);
     expect(isContract(".karajan/review-gate")).toBe(true);
     expect(isContract("src/app.js")).toBe(false);
+  });
+
+  it("treats a contract file as the person's when another version is staged even if kj's bytes are back on disk", async () => {
+    const [kjBytes, personBytes] = ["# MARKER_KJ_AGENTS_HU6277\n", "# MARKER_PERSON_STAGED_HU6277\n"];
+    write("AGENTS.md", kjBytes);
+    await recordOwned(dir, ["AGENTS.md"]);
+
+    write("AGENTS.md", personBytes);
+    git("add", "AGENTS.md");
+    write("AGENTS.md", kjBytes);
+
+    expect(ownedByKj(dir, ["AGENTS.md"])).toEqual(new Set());
+    expect(personsChanges(dir, ["AGENTS.md"])).toEqual(new Set(["AGENTS.md"]));
+    expect(git("show", ":AGENTS.md")).toBe(personBytes);
+  });
+
+  it.skipIf(process.platform === "win32")("counts a hook recorded in both stores as card work once its executable bit changes", async () => {
+    const hook = ".karajan/hooks/pre-commit";
+    git("config", "core.fileMode", "true");
+    write(hook, "#!/bin/sh\n# MARKER_HOOK_HU6277\n");
+    fs.chmodSync(path.join(dir, hook), 0o755);
+    recordPendingSeal(dir, [hook]);
+    await recordOwned(dir, [hook]);
+    expect(withoutPendingSeal(dir, [hook])).toEqual([]);
+
+    fs.chmodSync(path.join(dir, hook), 0o644);
+    expect(withoutPendingSeal(dir, [hook])).toEqual([hook]);
+  });
+
+  it.skipIf(process.platform === "win32")("counts an ABSENT contract file as the person's when a symlink is staged at that path, but keeps it kj's for a staged deletion", async () => {
+    write("CLAUDE.md", "# MARKER_COMMITTED_CLAUDE_HU6277\n");
+    git("add", "CLAUDE.md");
+    git("commit", "-qm", "chore: base claude");
+    fs.rmSync(path.join(dir, "CLAUDE.md"));
+    await recordOwned(dir, ["CLAUDE.md"]);
+    fs.symlinkSync("AGENTS.md", path.join(dir, "CLAUDE.md"));
+    git("add", "CLAUDE.md");
+    fs.rmSync(path.join(dir, "CLAUDE.md"));
+    expect(ownedByKj(dir, ["CLAUDE.md"])).toEqual(new Set());
+    expect(personsChanges(dir, ["CLAUDE.md"])).toEqual(new Set(["CLAUDE.md"]));
+    git("rm", "--cached", "CLAUDE.md");
+    expect(ownedByKj(dir, ["CLAUDE.md"])).toEqual(new Set(["CLAUDE.md"]));
+    expect(personsChanges(dir, ["CLAUDE.md"])).toEqual(new Set());
+  });
+
+  it.skipIf(process.platform === "win32")("treats a contract file as the person's when only a mode change is staged", async () => {
+    git("config", "core.fileMode", "true");
+    write("AGENTS.md", "# MARKER_MODE_HU6277\n");
+    const file = path.join(dir, "AGENTS.md");
+    fs.chmodSync(file, 0o644);
+    await recordOwned(dir, ["AGENTS.md"]);
+    fs.chmodSync(file, 0o755);
+    expect(ownedByKj(dir, ["AGENTS.md"])).toEqual(new Set());
+    expect(personsChanges(dir, ["AGENTS.md"])).toEqual(new Set(["AGENTS.md"]));
+    git("add", "AGENTS.md");
+    expect(ownedByKj(dir, ["AGENTS.md"])).toEqual(new Set());
+    expect(personsChanges(dir, ["AGENTS.md"])).toEqual(new Set(["AGENTS.md"]));
+    fs.chmodSync(file, 0o644);
+    expect(ownedByKj(dir, ["AGENTS.md"])).toEqual(new Set());
+    expect(personsChanges(dir, ["AGENTS.md"])).toEqual(new Set(["AGENTS.md"]));
+    git("add", "AGENTS.md");
+    expect(ownedByKj(dir, ["AGENTS.md"])).toEqual(new Set(["AGENTS.md"]));
+    expect(personsChanges(dir, ["AGENTS.md"])).toEqual(new Set());
+  });
+
+  it.skipIf(process.platform === "win32")("keeps an executable hook kj's until its executable bit is removed", async () => {
+    const hook = ".karajan/hooks/pre-commit";
+    git("config", "core.fileMode", "true");
+    write(hook, "#!/bin/sh\n# MARKER_EXEC_HOOK_HU6277\n");
+    fs.chmodSync(path.join(dir, hook), 0o755);
+    await recordOwned(dir, [hook]);
+    expect(ownedByKj(dir, [hook])).toEqual(new Set([hook]));
+    expect(personsChanges(dir, [hook])).toEqual(new Set());
+    fs.chmodSync(path.join(dir, hook), 0o644);
+    expect(ownedByKj(dir, [hook])).toEqual(new Set());
+    expect(personsChanges(dir, [hook])).toEqual(new Set([hook]));
+  });
+
+  it.skipIf(process.platform === "win32")("ignores disk mode changes when core.fileMode is false", async () => {
+    git("config", "core.fileMode", "false");
+    write("AGENTS.md", "# MARKER_NO_FILEMODE_HU6277\n");
+    fs.chmodSync(path.join(dir, "AGENTS.md"), 0o644);
+    await recordOwned(dir, ["AGENTS.md"]);
+    fs.chmodSync(path.join(dir, "AGENTS.md"), 0o755);
+    expect(ownedByKj(dir, ["AGENTS.md"])).toEqual(new Set(["AGENTS.md"]));
+    expect(personsChanges(dir, ["AGENTS.md"])).toEqual(new Set());
+  });
+
+  it.each([
+    ["committed as 100644", "--chmod=-x", "--chmod=+x"],
+    ["committed as 100755", "--chmod=+x", "--chmod=-x"],
+    ["not in HEAD", null, "--chmod=+x"],
+  ])("drops ownership when a mode change is staged with update-index while core.fileMode is false (%s)", async (_case, headFlag, nextFlag) => {
+    const file = "AGENTS.md";
+    git("config", "core.fileMode", "false");
+    if (headFlag) {
+      write(file, "# MARKER_BASE_MODE_HU6277\n");
+      git("add", file);
+      git("update-index", headFlag, file);
+      git("commit", "-qm", "chore: base mode");
+    }
+    write(file, "# MARKER_KJ_MODE_HU6277\n");
+    await recordOwned(dir, [file]);
+    git("add", file);
+    expect(ownedByKj(dir, [file])).toEqual(new Set([file]));
+    expect(personsChanges(dir, [file])).toEqual(new Set());
+    git("update-index", nextFlag, file);
+    expect(ownedByKj(dir, [file])).toEqual(new Set());
+    expect(personsChanges(dir, [file])).toEqual(new Set([file]));
   });
 });
 
