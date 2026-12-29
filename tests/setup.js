@@ -18,9 +18,25 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { getKarajanHome } from "../src/utils/paths.js";
-import { pinGitDiffFormat } from "../src/utils/git-diff-format.js";
+
+// HU-6285: give every Vitest worker an isolated HOME / USERPROFILE inside
+// os.tmpdir() BEFORE importing anything from src/, so no test or module-level
+// initializer can read or write the developer's real ~/.claude.json or
+// ~/.codex/config.toml. Tools that legitimately need the real npm cache keep
+// npm_config_cache pointing at the real ~/.npm; ~/.gitconfig is never brought in.
+const realHome = (process.env.KJ_TEST_REAL_HOME ??= os.homedir());
+process.env.npm_config_cache ??= path.join(realHome, ".npm");
+// tests/global-setup.js already moves TMPDIR/TMP/TEMP to karajan-vitest-run-* and removes it whole on teardown.
+const workerHome = fs.mkdtempSync(path.join(os.tmpdir(), "kj-worker-home-"));
+process.env.HOME = workerHome;
+process.env.USERPROFILE = workerHome;
+delete process.env.CODEX_HOME;
+delete process.env.CLAUDE_CONFIG_DIR;
+
+const { getKarajanHome } = await import("../src/utils/paths.js");
+const { pinGitDiffFormat } = await import("../src/utils/git-diff-format.js");
 
 // HU-4316: harden's contract-commit review never calls a real reviewer under test.
 process.env.KJ_NO_CONTRACT_REVIEW ??= "1";

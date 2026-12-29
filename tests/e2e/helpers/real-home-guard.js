@@ -13,7 +13,7 @@ import path from "node:path";
 const TEST_DATA = /kj-e2e|kj-sea|kj_e2e|kj_sea|private_tmp|private_var_folders|tmp_|var_folders/;
 
 export function realBoardHome() {
-  return process.env.REAL_KJ_HOME || path.join(os.homedir(), ".karajan");
+  return process.env.REAL_KJ_HOME || path.join(process.env.KJ_TEST_REAL_HOME || os.homedir(), ".karajan");
 }
 
 export function snapshotBoardHome(home = realBoardHome()) {
