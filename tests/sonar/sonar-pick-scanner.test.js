@@ -67,4 +67,27 @@ describe("[opt-in: sonar] pickSonarScanner", () => {
     expect(pick.type).toBe("docker");
     expect(find).not.toHaveBeenCalled();
   });
+
+  // HU-7: kj install-tools and kj doctor ask for the binary only when this says the image would run emulated.
+  describe("emulated", () => {
+    const pickWith = (command, arch, bin = null) => pickSonarScanner({ command }, { findNativeSonarScanner: fakeFind(bin), arch });
+
+    it("is said, with the reason, on ARM64 without the binary", async () => {
+      for (const command of [undefined, "native"]) {
+        const pick = await pickWith(command, "arm64");
+        expect(pick).toMatchObject({ type: "docker", emulated: true });
+        expect(pick.reason).toMatch(/not found on PATH.*amd64.*emulated/);
+      }
+    });
+
+    it("is never said with the binary, on x64 or with docker forced", async () => {
+      const picks = [
+        await pickWith(undefined, "arm64", "/opt/homebrew/bin/sonar-scanner"),
+        await pickWith("docker", "arm64"),
+        await pickWith(undefined, "x64"),
+        await pickWith("native", "x64"),
+      ];
+      expect(picks.map((pick) => Boolean(pick.emulated))).toEqual([false, false, false, false]);
+    });
+  });
 });

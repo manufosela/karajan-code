@@ -98,7 +98,7 @@ Karajan will use these credentials to auto-generate a token on each run.
 brew install sonar-scanner
 ```
 
-On `arm64` hosts, Karajan now auto-prefers a native `sonar-scanner` on PATH and falls back to Docker if missing. To force one mode explicitly:
+On `arm64` hosts, Karajan now auto-prefers a native `sonar-scanner` on PATH and falls back to Docker if missing. `kj doctor` warns when it is missing and `kj install-tools --only sonar` offers to install it; neither asks for it with `command: docker`. To force one mode explicitly:
 
 ```yaml
 sonarqube:
