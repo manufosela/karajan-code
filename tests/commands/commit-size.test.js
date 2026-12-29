@@ -74,6 +74,35 @@ afterEach(() => {
 });
 
 describe("kj commit --card size gate (HU-6258)", () => {
+  it("prints only the commit JSON when an allowed diff triggers size notices", async () => {
+    commitWorkflow();
+    await stageAndApprove({ "src/a.js": 170, "docs/guide.md": 10 });
+    const res = await commitCommand({ config: cfg(), flags: { card: CARD, base: "main", json: true }, deps: { runRole: roleFn() } });
+    expect(console.log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(console.log.mock.calls[0][0])).toMatchObject({ sha: res.sha, header: "feat: MARKER_HEADER" });
+    expect(git("rev-parse", "--short", "HEAD").trim()).toBe(res.sha);
+  });
+
+  it("prints the commit line before any size notices for an allowed diff", async () => {
+    commitWorkflow();
+    await stageAndApprove({ "src/a.js": 170, "docs/guide.md": 10 });
+    const headBefore = git("rev-parse", "HEAD").trim();
+    const res = await commitCommand({ config: cfg(), flags: { card: CARD, base: "main" }, deps: { runRole: roleFn() } });
+    expect(git("rev-parse", "HEAD").trim()).not.toBe(headBefore);
+    expect(console.log.mock.calls[0][0]).toContain(`${res.sha} ${res.header}`);
+  });
+
+  it("refuses an oversized diff in JSON mode without writing to stdout", async () => {
+    commitWorkflow();
+    await stageAndApprove(OVERSIZED);
+    const headBefore = git("rev-parse", "HEAD").trim();
+    const err = await commitCommand({ config: cfg(), flags: { card: CARD, base: "main", json: true }, deps: { runRole: roleFn() } }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    for (const pattern of [/\b270\b/, /\b53\b/, /\b200\b/, /\b400\b/]) expect(err.message).toMatch(pattern);
+    expect(console.log).not.toHaveBeenCalled();
+    expect(git("rev-parse", "HEAD").trim()).toBe(headBefore);
+  });
+
   it("refuses an oversized approved diff when shrink-budget workflow names pr-size, without calling commiter or changing state", async () => {
     commitWorkflow();
     const diff = await stageAndApprove(OVERSIZED);
