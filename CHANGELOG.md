@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **The card cycle commits an oversized diff in reviewed parts, then opens the PR**: when the size gate refuses the staged diff and it can be split in whole files, the cycle takes the rest out of the index by name (the working copy keeps it), reviews and commits each part, stages the next one and runs `kj pr` once nothing waits. A diff that cannot be split, or a staged file with unstaged changes, stops naming the files (#6259).
+- **The contract commit takes in the coder rules, the review rules and the atril lock that `kj init` writes**: `.karajan/coder-rules.md`, `.karajan/review-rules.md` and `.karajan/atril.lock.json` now travel with the repo. Where an earlier kj left them loose, `kj harden` and `kj env install` commit each one that is untracked and holds, whole, what kj generates today for the project, and name any other (one you changed, or an older or partial atril lock) as left out, untouched, with the reason. (#6294)
 
 ## [5.62.1] - 2026-12-29
 
