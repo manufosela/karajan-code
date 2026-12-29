@@ -5,6 +5,7 @@
  * retry from, and kj says so instead of guessing.
  */
 import { runCommand } from "../utils/process.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { diffHash, latestVerdictWhere, loadVerdict } from "./verdict-store.js";
 import { projectFileReader, splitFindings } from "./unanchored-findings.js";
 import { latestOfBranch } from "./correction-rounds.js";
@@ -47,7 +48,7 @@ export async function rangeVerdict({ projectDir, range, run = runCommand }) {
   if (!ends) throw new Error(`kj code --retry: --range must be a revision range with both ends written, A..B or A...B, not ${range}`);
   const { from, to } = await commitEnds(gitOut(projectDir, run), ends);
   // Raw git always (KJC-BUG-0115): the verdict is keyed by the exact diff, the same bytes as git diff <range>.
-  const res = await run("git", ["diff", `${from}${ends.dots}${to}`, "--"], { cwd: projectDir });
+  const res = await run("git", ["diff", SUBMODULE_DIFF_ARG, `${from}${ends.dots}${to}`, "--"], { cwd: projectDir });
   if (res.exitCode !== 0) throw new Error(res.stderr?.trim() || `git diff ${range} failed`);
   const bound = ends.dots === ".." ? { from, to } : null; // as rangeBinding binds A..B; A...B diffs from a merge base, bound to no two commits
   return { verdict: await latestVerdictWhere(projectDir, diffHash(res.stdout), standsFor(bound)), diff: res.stdout };
@@ -120,7 +121,7 @@ async function reviewToRetry(projectDir, staged) {
 /** The review of the staged diff a retry works from (reviewToRetry). */
 async function stagedReview(projectDir, run) {
   // Raw git always (KJC-BUG-0115): the verdict is keyed by the exact staged diff.
-  const res = await run("git", ["diff", "--cached"], { cwd: projectDir });
+  const res = await run("git", ["diff", SUBMODULE_DIFF_ARG, "--cached"], { cwd: projectDir });
   if (res.exitCode !== 0) throw new Error(res.stderr?.trim() || "git diff --cached failed");
   return reviewToRetry(projectDir, res.stdout);
 }
