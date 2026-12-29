@@ -7,6 +7,8 @@ description: Cómo instalar Karajan Code.
 Estás leyendo la documentación del pipeline headless v3. Karajan v4 se une al agente de IA con el que ya trabajas — empieza en [Instalación (v4)](/docs/es/v4/install/).
 :::
 
+Karajan v4 se instala entero, a propósito. Qué instala y por qué: [Por qué Karajan se instala entero](/docs/es/v4/why-whole/).
+
 ## Requisitos
 
 El binario `kj` incluye su propio runtime, pero **orquesta herramientas externas** — no las instala. Tras instalar, ejecuta `kj doctor` para comprobar tu máquina.

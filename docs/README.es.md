@@ -52,6 +52,10 @@ git config core.hooksPath .karajan/hooks
 
 Requiere git y al menos un CLI de agente de IA — con dos hay revisión cruzada; con tres, arbitraje. Todas las rutas de instalación (npm, binarios, brew, wrapper Python) en la [doc de instalación](https://karajancode.com/docs/es/v4/install/).
 
+### Por qué se instala entero
+
+La instalación es entera a propósito: kj ofrece las mismas herramientas a todo el mundo, así que una revisión aprobada significa lo mismo en un equipo que las tiene. Dos de ellas están para gastar menos tokens de tu plan: RTK acorta la salida de los comandos y Squeezr comprime el contexto. La lista completa, qué hace cada pieza y qué necesita sudo: [Por qué Karajan se instala entero](https://karajancode.com/docs/es/v4/why-whole/).
+
 ## El bucle diario
 
 1. Describes lo que quieres. Tu agente crea la card (`kj hu add`), consulta el RAG, escribe el test que falla y después el código.
