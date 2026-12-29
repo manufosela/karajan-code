@@ -269,18 +269,50 @@ describe("HU-6279: round commit head and split commits", () => {
     expect((await next()).result.command).toBe(`kj code --card ${CARD}`);
   });
 
-  it("cycle launches review rather than kj code when a split round reaches its remaining test after the first commit", async () => {
+  const splitRound = (commitAll = false) => {
     const TEST2 = "tests/second.test.js";
     const roundHead = git("rev-parse", "HEAD").trim();
     put(TEST, RED); put(TEST2, RED);
-    const files = [{ path: TEST, sha256: hash(RED) }, { path: TEST2, sha256: hash(RED) }];
-    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", head: roundHead, files }));
+    const contractPath = `.karajan/harness/test-contract/${CARD}.json`;
+    put(contractPath, JSON.stringify({ card: CARD, red: "verified", head: roundHead, files: [{ path: TEST, sha256: hash(RED) }, { path: TEST2, sha256: hash(RED) }] }));
     put(SRC, "export const MARKER_APP = 1;\n"); git("add", SRC, TEST); git("commit", "-qm", "feat: first part");
+    if (commitAll) { git("add", TEST2); git("commit", "-qm", "feat: second part"); }
+    return { TEST2, contractPath, head: git("rev-parse", "HEAD").trim(), sha: git("rev-parse", "--short", "HEAD").trim() };
+  };
+  const runCycleCommit = async (sha, status) => {
     const launch = vi.fn(async () => ({ ok: true }));
-    const sha = git("rev-parse", "--short", "HEAD").trim();
-    const res = await cycleCommit({ config: cfg(), flags: { card: CARD, base: "main" }, deps: { launch, runTests: async () => ({ status: "verified" }) }, run: async () => ({ sha, writtenBy: { agent: "codex", model: null } }) });
+    const res = await cycleCommit({ config: cfg(), flags: { card: CARD, base: "main" }, deps: { launch, runTests: async () => ({ status }) }, run: async () => ({ sha, writtenBy: { agent: "codex", model: null } }) });
+    return { res, command: launch.mock.calls[0]?.[0]?.command };
+  };
+
+  it("cycleCommit stages the remaining test and launches review when runTests gives green", async () => {
+    const { TEST2, sha } = splitRound();
+    const { res, command } = await runCycleCommit(sha, "green");
+    expect(git("diff", "--cached", "--name-only").trim().split("\n")).toEqual([TEST2]);
     expect(res.cycle.next).toContain("kj review --staged");
-    expect(launch.mock.calls[0]?.[0]?.command).toContain("kj review --staged");
-    expect(launch.mock.calls[0]?.[0]?.command).not.toContain("kj code");
+    expect(command).toContain("kj review --staged");
+    expect(command).not.toContain("kj pr");
+  });
+
+  it("cycleCommit launches kj code, keeps index clean, updates contract head, and returns to red_again when runTests gives verified", async () => {
+    const { contractPath, head, sha } = splitRound();
+    const { res, command } = await runCycleCommit(sha, "verified");
+    expect(res.cycle.next).toContain(`kj code --card ${CARD}`);
+    expect(command).toContain(`kj code --card ${CARD}`);
+    expect(git("diff", "--cached", "--name-only").trim()).toBe("");
+    expect(JSON.parse(fs.readFileSync(path.join(repo, contractPath), "utf8")).head).toBe(head);
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("red_again");
+  });
+
+  it("cycleCommit routes to kj pr on green and kj code without changing contract when nothing is left in the tree", async () => {
+    const { contractPath, sha } = splitRound(true);
+    const before = fs.readFileSync(path.join(repo, contractPath), "utf8");
+    const green = await runCycleCommit(sha, "green");
+    expect(green.res.cycle.next).toContain(`kj pr --card ${CARD}`);
+    expect(green.command).toContain(`kj pr --card ${CARD}`);
+    const red = await runCycleCommit(sha, "verified");
+    expect(red.res.cycle.next).toContain(`kj code --card ${CARD}`);
+    expect(red.command).toContain(`kj code --card ${CARD}`);
+    expect(fs.readFileSync(path.join(repo, contractPath), "utf8")).toBe(before);
   });
 });

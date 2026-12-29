@@ -8,7 +8,7 @@ import { checkCardFirst } from "../review/card-first.js";
 import { branchOf } from "../review/correction-rounds.js";
 import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
 import { diffHash } from "../review/verdict-store.js";
-import { contractFilesChangedSinceHead, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
+import { contractFilesChangedSinceHead, readContract, recordContractHead, testFiles, workingTreeFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { withoutPendingSeal } from "../harden/pending-seal.js";
 import { handOvers } from "../review/pr-threads.js";
@@ -206,13 +206,14 @@ async function afterCommit({ projectDir, cardId, sha, runTests }) {
   const { pr, warning } = await prOf(projectDir, readPrState);
   const open = pr?.state === "open";
   if (tests.status === "verified") {
-    const rest = open || warning ? [] : roundRest(projectDir, cardId);
-    if (rest.length) { stageByName(projectDir, rest); return { next: "review" }; } // HU-6279: its rest goes to review, not back to the coder
-    if (!open && !warning) return { next: "code" };
-    return { stop: human(`commit ${sha} is made, but the card's recorded tests do not all pass (${tests.paths.join(", ")}) and ${open ? `its PR #${pr.number} is open` : warning}: kj code --retry needs a note of what is left`) };
+    if (open || warning) return { stop: human(`commit ${sha} is made, but the card's recorded tests do not all pass (${tests.paths.join(", ")}) and ${open ? `its PR #${pr.number} is open` : warning}: kj code --retry needs a note of what is left`) };
+    if (roundRest(projectDir, cardId).length) recordContractHead(projectDir, cardId, headOf(projectDir)); // HU-6279: the round's red is proven over this commit
+    return { next: "code" };
   }
   if (tests.status === "unverified") return { stop: human(`commit ${sha} is made, but ${unrun(tests)}: run the card's recorded tests (${tests.paths.join(", ")}) before the pull request`) };
   if (warning) return { stop: human(`commit ${sha} is made, but the state of the PR is unknown (${warning}): find out whether one is open before the pull request`) };
+  const rest = roundRest(projectDir, cardId);
+  if (rest.length) { stageByName(projectDir, rest); return { next: "review" }; } // HU-6279: the rest of a split round goes to review before the PR
   return { next: "pr" }; // HU-5937: kj pr opens the pull request, or brings the open one up to date, and tends its review threads
 }
 
