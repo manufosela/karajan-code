@@ -3,7 +3,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { treeChanges, treeStamp } from "../usage/tree-lines.js";
 import { readContract } from "../test/contract.js";
@@ -105,11 +105,53 @@ function deletionDone(projectDir, missing) {
 }
 
 /** Stages the paths by name, literally (no glob), never all at once. A deletion already staged or committed has nothing left to add; any other missing path still fails. */
-export function stageByName(projectDir, paths) {
+export function stageByName(projectDir, paths, { force = false } = {}) {
   const missing = paths.filter((p) => !fs.existsSync(join(projectDir, p)));
   const done = missing.length ? deletionDone(projectDir, missing) : new Set();
   const todo = paths.filter((p) => !done.has(p));
-  if (todo.length) execFileSync("git", ["--literal-pathspecs", "add", "--", ...todo], { cwd: projectDir, stdio: "pipe" });
+  if (todo.length) execFileSync("git", ["--literal-pathspecs", "add", ...(force ? ["-f"] : []), "--", ...todo], { cwd: projectDir, stdio: "pipe" });
+}
+
+/** HU-6259: what HEAD records at this very path: "tree" (a folder, mode 040000), "gitlink" (a submodule's commit, mode 160000), "file", or null (nothing). */
+function headEntryKind(projectDir, path) {
+  const [entry = ""] = gitLiteral(projectDir, "ls-tree", "-z", "HEAD", "--", path).split("\0").filter(Boolean);
+  const [meta, ...listed] = entry.split("\t");
+  if (listed.join("\t") !== path) return null;
+  return { "040000": "tree", "160000": "gitlink" }[meta.split(" ")[0]] ?? "file";
+}
+
+/** HU-6259: git takes the folder for a repository of its own, at its top level, with a commit checked out; never one above it (the ceiling) nor one the environment names (a git hook exports GIT_DIR). Any failure is a no. */
+function isGitlinkDir(abs) {
+  try {
+    const real = fs.realpathSync(abs);
+    const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(real) };
+    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"]) delete env[name];
+    const out = execFileSync("git", ["-C", real, "rev-parse", "--show-toplevel", "--verify", "HEAD"], { stdio: "pipe", encoding: "utf8", env }).trim().split("\n");
+    return out.length === 2 && fs.realpathSync(out[0]) === real && /^[0-9a-f]{40,64}$/.test(out[1]);
+  } catch { return false; }
+}
+
+/**
+ * HU-6259: a path that is a folder on disk, read by the path itself (lstat: a link to one is a file for git), blocks: git would stage what it holds, with -f its ignored files too.
+ * Only a submodule is exempt, one HEAD records at that path as a gitlink and the disk holds as a repository with a commit checked out; a new one stops for the person to stage by name.
+ */
+function blockedFolder(projectDir, path) {
+  const abs = join(projectDir, path);
+  if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) return false;
+  return !(headEntryKind(projectDir, path) === "gitlink" && isGitlinkDir(abs));
+}
+
+/** HU-6259: stages the paths by name with the parts of the card's split that wait; those alone go in with -f, as the person staged them even when git ignores them. A path git cannot stage stops the chain, named, and so does a folder that blocks (blockedFolder: any folder on disk but a submodule HEAD records): nothing of it is staged. */
+export function stageWithWaiting(projectDir, cardId, paths) {
+  const waiting = waitingPaths(projectDir, cardId);
+  stageByName(projectDir, [...new Set(paths)].filter((p) => !waiting.includes(p)));
+  try {
+    const folders = waiting.filter((p) => blockedFolder(projectDir, p));
+    if (folders.length) throw new Error(`now a folder on disk, kj stages nothing inside it: ${folders.join(", ")}; stage by name what the next part takes, then run kj review --staged --cycle`);
+    stageByName(projectDir, waiting, { force: true });
+  } catch (err) {
+    throw new Error(`kj could not stage the parts of the split that wait (${waiting.join(", ")}): ${String(err.stderr ?? err.message).trim()}`, { cause: err });
+  }
 }
 
 /** HU-6259: takes the paths out of the index by name, literally; the working copy keeps every byte (never a discard). */
@@ -117,11 +159,20 @@ export function unstageByName(projectDir, paths) {
   if (paths.length) execFileSync("git", ["--literal-pathspecs", "restore", "--staged", "--", ...paths], { cwd: projectDir, stdio: "pipe" });
 }
 
-/** HU-6259: the paths the card's last split left out of the index that still differ from HEAD: the parts still to commit. */
+/**
+ * HU-6259: the paths the card's last split left out of the index that still differ from HEAD: the parts still to commit. git is asked for them by name, ignored or not: they are the person's choice.
+ * The split recorded a file (or a submodule): once HEAD records a folder at that very path (a tree), the person committed its replacement and it is settled for good, left out before the disk or git is asked, whatever the disk holds there later (that folder, a file or nothing).
+ * Of the rest, one waits while git tells a difference at it or under it, or while it is a folder that blocks (blockedFolder: an empty one too), which git is not asked about (a broken submodule fails its diff)
+ * and stageWithWaiting stops on, named: a new submodule waits so until the person stages it by name and it is committed.
+ * A submodule waits while another commit is checked out in it, whatever the repo's ignore settings say (ignore = all too), never for dirt inside it (--ignore-submodules=dirty).
+ */
 export function waitingPaths(projectDir, cardId) {
-  const waiting = readCardEvents(projectDir, cardId).findLast((e) => e.waiting)?.waiting ?? [];
-  const differ = new Set(treeChanges(projectDir, "HEAD").map((c) => c.path));
-  return waiting.filter((p) => differ.has(p));
+  const recorded = readCardEvents(projectDir, cardId).findLast((e) => e.waiting)?.waiting ?? [];
+  const waiting = recorded.filter((p) => headEntryKind(projectDir, p) !== "tree");
+  const asked = waiting.filter((p) => !blockedFolder(projectDir, p));
+  const named = (...args) => (asked.length ? gitLiteral(projectDir, ...args, "--", ...asked).split("\0").filter(Boolean) : []);
+  const differ = [...named("diff", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", "HEAD"), ...named("ls-files", "--others", "-z")];
+  return waiting.filter((p) => !asked.includes(p) || differ.some((d) => d === p || d.startsWith(`${p}/`)));
 }
 
 /** The tester's files of the card, as kj recorded them (none without a contract). */

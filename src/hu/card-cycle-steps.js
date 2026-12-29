@@ -19,7 +19,7 @@ import { HU_BOARD_ID } from "./board-lookup.js";
 import { takeTestRequests } from "./card-cycle-test-requests.js";
 import { COMMITER_ROLE } from "./commit-writer.js";
 import { readPrState } from "./next-command.js";
-import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot, waitingPaths } from "./card-cycle.js";
+import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stageWithWaiting, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot, waitingPaths } from "./card-cycle.js";
 
 /** The coder's rule in a cycle: it never edits a test; it disputes instead, and kj takes the dispute to Solomon. */
 export const DISPUTE_RULE = [
@@ -126,7 +126,7 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
   }
   const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the repository's implementation changes (${code.join(", ")}) to ${cardId} nor launch their review: ${foreign}`) };
-  stageByName(projectDir, [...res.files.map((f) => f.path), ...(res.retired ?? []), ...waitingPaths(projectDir, cardId)]); // kj recorded them as the card's: staged even when unstaged code stops the chain; HU-6259: with the parts of a split that wait
+  stageWithWaiting(projectDir, cardId, [...res.files.map((f) => f.path), ...(res.retired ?? [])]); // kj recorded them as the card's: staged even when unstaged code stops the chain; HU-6259: with the parts of a split that wait
   return unlessUnstaged(cardId, "review", codeIn(projectDir, cardId).unstaged);
 }
 
@@ -161,7 +161,7 @@ function afterCoder({ projectDir, cardId, agent, base, res, before }) {
   const kept = asked ? asked.kept : changed;
   const weakened = fewerAssertions(projectDir, kept, cardId);
   if (weakened.length) return { outcome: "failed", stop: anomaly(`the coder weakened existing tests, they lost assertions: ${weakened.join(", ")}`) };
-  stageByName(projectDir, [...new Set([...kept, ...contractPaths(projectDir, cardId), ...waitingPaths(projectDir, cardId)])]); // HU-6259: a rejected part's fix goes back with the parts that wait, and the review splits again
+  stageWithWaiting(projectDir, cardId, [...kept, ...contractPaths(projectDir, cardId)]); // HU-6259: a rejected part's fix goes back with the parts that wait, and the review splits again
   if (asked) return { outcome: `${kept.length} file(s) changed, tests for the tester`, extra: { testRequest: asked.request }, ...unlessUnstaged(cardId, "test_retry", codeIn(projectDir, cardId).unstaged, base) };
   const gap = readGap(projectDir, cardId).length; // HU-5953: the tester covers the new exports before the review
   const untested = gap ? `, ${gap} new export(s) no test names` : "";
@@ -214,7 +214,7 @@ async function afterCommit({ projectDir, cardId, ...rest }) {
 async function routeAfterCommit({ projectDir, cardId, sha, runTests }) {
   const tests = await recordedTestsRun(projectDir, cardId, runTests);
   const waiting = waitingPaths(projectDir, cardId); // HU-6259: the next part of a split goes to the review, whatever a partial commit's tests say
-  if (waiting.length) { stageByName(projectDir, waiting); return { next: "review" }; }
+  if (waiting.length) { stageWithWaiting(projectDir, cardId, []); return { next: "review" }; }
   const { pr, warning } = await prOf(projectDir, readPrState);
   const open = pr?.state === "open";
   if (tests.status === "verified") {
