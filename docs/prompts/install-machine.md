@@ -38,8 +38,8 @@ explicitly wants no Node.
 
 Run `kj doctor` and explain every issue to the user. Then run
 `kj install-tools` to complete the whole stack: git, agent CLIs, Docker +
-SonarQube, Semgrep, OSV-Scanner, Lighthouse, RTK, Squeezr, QMD — asking the
-user before each install.
+SonarQube (and the native `sonar-scanner` on ARM64), Semgrep, OSV-Scanner,
+Lighthouse, RTK, Squeezr, QMD — asking the user before each install.
 
 When `kj install-tools` exits with code 3 it prints a `PENDING USER ACTION`
 block with the exact per-OS commands: show it, wait for the user, then re-run

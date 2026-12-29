@@ -9,7 +9,7 @@ description: Install the external audit tools Karajan integrates with but does n
 
 `kj install-tools` walks the five tools — **semgrep**, **osv-scanner**, **lighthouse**, **docker**, **sonar** — and for each one: checks whether it's already present, and if not, installs it using the package manager it detected on your system. The install command per tool is resolved from a hint table, so semgrep comes via `pipx`, osv-scanner via `brew`/`go`, lighthouse via `npm -g`, etc., matching what you actually have available.
 
-Two tools are special. **Docker** isn't pip-installable — it's reported with a platform-appropriate install hint rather than force-installed. **Sonar** isn't a binary at all; it's a Docker container, so its "installed" check is "is the SonarQube container running", and provisioning it means bringing that container up (which is why Docker is a prerequisite for Sonar).
+Two tools are special. **Docker** isn't pip-installable — it's reported with a platform-appropriate install hint rather than force-installed. **Sonar** isn't a binary at all; it's a Docker container, so its "installed" check is "is the SonarQube container running", and provisioning it means bringing that container up (which is why Docker is a prerequisite for Sonar). On ARM64 it also checks for the native `sonar-scanner` and offers to install it when it is missing, because the scanner's Docker image is amd64 only and would run emulated. With `sonarqube.scanner.command: docker` it does not ask.
 
 **Lighthouse is stack-gated**: by default `kj install-tools` only offers to install it when the current project is frontend or fullstack — a backend-only API has no use for Core Web Vitals tooling. `--only lighthouse` bypasses the gate when you want it regardless.
 

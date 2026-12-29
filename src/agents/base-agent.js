@@ -15,12 +15,13 @@ import { buildAgentEnv } from "../utils/role-env.js";
 import { accountFor } from "../accounts/store.js";
 import { pacer } from "../accounts/pacer.js";
 import { AccountsExhaustedError, markExhausted, limitHold } from "../accounts/exhausted.js";
-import { detectRateLimit } from "../utils/rate-limit-detector.js";
+import { agentOwnError, detectRateLimit } from "../utils/rate-limit-detector.js";
+import { isModelUnavailableText, pickModelUnavailableMessage } from "./model-errors.js";
 import { projectKey } from "../accounts/project-key.js";
 import { callContext } from "../accounts/call-context.js";
 import { rescuePlan } from "../accounts/rescue-plan.js";
 import { isModelCompatible } from "../config/role-resolver.js";
-import { deadModelRecord } from "./dead-models.js";
+import { deadModelRecord, recordDeadModel } from "./dead-models.js";
 
 
 export class BaseAgent {
@@ -79,14 +80,40 @@ export class BaseAgent {
       const account = accountFor(this.name, { projectKey: projectKey(options.cwd) });
       if (account.allExhausted) return this.#allExhausted(account.allExhausted, command, args, options);
       const result = await this.#runOn(account, command, args, options);
-      if (!account.id || result?.exitCode === 0) return result;
-      const limit = detectRateLimit(result);
+      if (result?.exitCode === 0) return result;
+      // HU-6290: what the agent said itself, without the prompt it echoed; a model it says is gone is remembered.
+      const failure = { ...result, input: options.input };
+      this.#rememberRetiredModel(agentOwnError(failure), args);
+      if (!account.id) return result;
+      const limit = detectRateLimit(failure);
       if (!limit.isRateLimit || limit.isProviderOutage) return result;
       const until = limitHold(limit.message, account.pace);
       if (until <= new Date()) return result;
       markExhausted(account.id, until);
       this.logger?.warn?.(`account "${account.id}" hit its limit; held until ${until.toISOString()}, trying the next`);
     }
+  }
+
+  /**
+   * HU-6290: when the call's own error says its model is gone, the model the call passed (after --model or -m)
+   * is remembered as retired, so getRoleModel drops it from the next call, and one warning names it.
+   * @param {string} ownError
+   * @param {string[]} args
+   */
+  #rememberRetiredModel(ownError, args) {
+    if (!isModelUnavailableText(ownError)) return;
+    const flag = args.findLastIndex((arg) => arg === "--model" || arg === "-m");
+    const model = flag >= 0 ? args[flag + 1] : null;
+    if (!model) return;
+    recordDeadModel({ provider: this.name, model, reason: pickModelUnavailableMessage(ownError) });
+    this.logger?.warn?.(`model "${model}" is not available on ${this.name}: kj remembers it as retired and its next calls use the provider default. Change it with ${this.#modelKey(model)} in kj.config.yml`);
+  }
+
+  /** HU-6290: the config key that pins `model`: the call's role, else the first role of the config that pins it. */
+  #modelKey(model) {
+    const roles = this.config?.roles ?? {};
+    const role = callContext.getStore()?.role ?? Object.keys(roles).find((name) => roles[name]?.model === model);
+    return `roles.${role ?? "<role>"}.model`;
   }
 
   /** HU-4752: every account is out. The hook may hand back a rescue env to take over; otherwise stop, naming each. */
@@ -137,7 +164,7 @@ export class BaseAgent {
     }
     const run = () => this.environment.runner.run(command, args, options);
     // HU-4591: paced only when the account declares a pace; otherwise exactly the plain call.
-    return account.pace ? pacer.run(account.id, account.pace, run) : run();
+    return account.pace ? pacer.run(account.id, account.pace, run, options.input) : run();
   }
 
   /**

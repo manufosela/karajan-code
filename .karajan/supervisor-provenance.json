@@ -1,6 +1,6 @@
 {
-  "kj_version": "5.62.0",
-  "generated_at": "2026-12-27T15:21:13.579Z",
+  "kj_version": "5.62.1",
+  "generated_at": "2026-12-29T16:04:24.993Z",
   "generation": {
     "profile": "standard",
     "cmds": {
@@ -58,7 +58,7 @@
     },
     {
       "file": ".github/workflows/kj-policy.yml",
-      "sha256": "1aa0b7938dc06a69c6986d1c6411d30df85559d917b1a4950f0d241d621f910b"
+      "sha256": "a021a09fbbe7df1276793207f299414a1ef6af6cfb78562da5e147e30156fe7f"
     },
     {
       "file": ".github/workflows/kj-quality.yml",
@@ -66,11 +66,11 @@
     },
     {
       "file": ".github/workflows/kj-secrets.yml",
-      "sha256": "1f11cfa3350f9cfed9a7ec09c1d3fa8dff7f28192c17a1d8261f558082c1f7ec"
+      "sha256": "85dfe2f44145fad0cd86d204f1309ab922e77f65dfc4b5691647e9de8b166386"
     },
     {
       "file": ".github/workflows/kj-verdicts.yml",
-      "sha256": "656655ae44a6d0d4872c5744c406b2837665c0bc9bf1edb17df26738471f5f4f"
+      "sha256": "12c5cce77927c242f1f7ee7f7eb081250576a3d0cd0f1a0b0e069a0b3e8ba6d9"
     },
     {
       "file": ".github/workflows/nightly.yml",

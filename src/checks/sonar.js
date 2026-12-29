@@ -10,8 +10,10 @@
 import { isSonarReachable } from "../sonar/manager.js";
 import { isExposedOwnContainer } from "../sonar/own-container.js";
 import { getProjectQualityProfiles } from "../sonar/api.js";
+import { pickSonarScanner } from "../sonar/scanner.js";
 import { STRATEGY } from "./types.js";
 import { withDocLink } from "../utils/doc-links.js";
+import { getInstallHint } from "../utils/install-hints.js";
 
 /** Which config switch turns Sonar off, or null when none does. */
 function disabledSwitch(config) {
@@ -90,9 +92,30 @@ function createSonarStatusCheck() {
 }
 
 /**
+ * HU-7: a server that answers says nothing about the scanner. Listed only when the scan would run the
+ * emulated image. SonarCloud and a team server scan with the same choice, so they are warned too.
+ * @param {{ available?: Object, arch?: string, findNativeSonarScanner?: Function }} [deps] injectable for tests
+ */
+export function createSonarScannerCheck({ available, ...pickDeps } = {}) {
+  return {
+    name: "sonar-scanner",
+    label: "Sonar scanner",
+    strategy: STRATEGY.MANUAL,
+    detectTimeoutMs: 20_000, // it probes the package managers, and a timeout would fail kj doctor instead of warning
+    async detect({ config }) {
+      const pick = await pickSonarScanner(config.sonarqube?.scanner, pickDeps);
+      if (!pick.emulated) return { ok: true, hidden: true, detail: "the scan does not run emulated" };
+      const { command, manualUrl } = await getInstallHint("sonar-scanner", available);
+      const route = command ? `or: ${command}` : `or see ${manualUrl}`;
+      return { ok: false, severity: "warn", detail: pick.reason, fix: `Run \`kj install-tools --only sonar\` ${route}` };
+    },
+  };
+}
+
+/**
  * All Sonar-related checks. Keeps just the status check for commit 1;
  * auth + auto-remediation are layered in commit 3.
  */
 export function getSonarChecks() {
-  return [createSonarStatusCheck()];
+  return [createSonarStatusCheck(), createSonarScannerCheck()];
 }
