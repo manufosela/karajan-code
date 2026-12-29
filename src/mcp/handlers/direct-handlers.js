@@ -3,13 +3,13 @@
  * plan, triage, researcher and architect left with the kj run pipeline.
  */
 
-import fs from "node:fs/promises";
 import { resolveRole } from "../../config.js";
 import { createLogger } from "../../utils/logger.js";
 import { assertAgentsAvailable } from "../../agents/availability.js";
 import { createAgent } from "../../agents/index.js";
 import { buildCoderPrompt } from "../../prompts/coder.js";
 import { createRunLog } from "../../utils/run-log.js";
+import { readCoderRules } from "../../utils/coder-rules.js";
 import { createStallDetector } from "../../utils/stall-detector.js";
 import { sendTrackerLog } from "../progress.js";
 import { runDirectRole } from "../direct-role-runner.js";
@@ -83,14 +83,7 @@ export async function handleCodeDirect(a, server, extra) {
   });
 
   const coder = createAgent(coderRole.provider, config, logger);
-  let coderRules = null;
-  if (config.coder_rules) {
-    try {
-      coderRules = await fs.readFile(config.coder_rules, "utf8");
-    } catch { /* configured coder_rules path not found */
-      try { coderRules = await fs.readFile("coder-rules.md", "utf8"); } catch { /* no coder rules file */ }
-    }
-  }
+  const coderRules = await readCoderRules(config, logger);
   const prompt = await buildCoderPrompt({ task: a.task, coderRules, methodology: config.development?.methodology || "tdd" });
   sendTrackerLog(server, "coder", "running", coderRole.provider);
   runLog.logText(`[coder] agent launched, waiting for response...`);
