@@ -34,7 +34,7 @@ const adminRoutes = (state) => ({
 });
 
 /** What the server answers, from the case's `state` at each request; only its token and the admin password log in. */
-function sonarServer(state) {
+export function sonarServer(state) {
   const [forUser, forAdmin] = [userRoutes(state), adminRoutes(state)];
   return ({ pathname, searchParams }, req) => {
     if (pathname === "/api/system/status") return json({ status: state.starting-- > 0 ? "STARTING" : "UP" });
