@@ -54,6 +54,19 @@ describe("ownership of loose generated contract files", () => {
     expect(result.leftOut).toEqual([]);
   });
 
+  it.each([coder, review, lock])("leaves a staged deletion of %s to the person", async (file) => {
+    writeFileSync(join(dir, coder), await renderProjectCoderRules({ base: "main", projectDir: dir }));
+    writeFileSync(join(dir, review), REVIEW_RULES_TEXT);
+    execFileSync("git", ["-C", dir, "add", "-f", "--", file]);
+    execFileSync("git", ["-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "fixture"]);
+    execFileSync("git", ["-C", dir, "rm", "--cached", "--", file]);
+    const result = await withoutKjRules(dir, new Set([file]));
+    expect(result.dirty).toEqual(new Set([file]));
+    expect(result.leftOut).toHaveLength(1);
+    expect(result.leftOut[0]).toContain(file);
+    expect(result.leftOut[0]).toMatch(/left out.*:/);
+  });
+
   it("leaves coder rules with one extra byte to the person and names why", async () => {
     writeFileSync(join(dir, coder), `${await renderProjectCoderRules({ base: "main", projectDir: dir })}x`);
     const result = await withoutKjRules(dir, new Set([coder]));

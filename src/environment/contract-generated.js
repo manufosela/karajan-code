@@ -46,6 +46,10 @@ const isUntracked = (projectDir, file) => {
   try { execFileSync("git", ["-C", projectDir, "ls-files", "--error-unmatch", "--", file], { stdio: "ignore" }); return false; } catch { return true; }
 };
 
+const isInHead = (projectDir, file) => {
+  try { execFileSync("git", ["-C", projectDir, "cat-file", "-e", `HEAD:${file}`], { stdio: "ignore" }); return true; } catch { return false; }
+};
+
 /**
  * Of the dirty contract files, the rules files that are kj's (untracked, holding what kj generates today) stop counting as dirty.
  * @param {string} projectDir
@@ -57,8 +61,11 @@ export async function withoutKjRules(projectDir, dirty) {
   const leftOut = [];
   for (const file of [CODER_RULES, REVIEW_RULES, ATRIL_LOCK].filter((f) => dirty.has(f))) {
     const text = textOf(projectDir, file);
-    const kjs = text !== null && isUntracked(projectDir, file) && text === (await kjVersionOf(projectDir, file));
+    const untracked = isUntracked(projectDir, file);
+    const loose = untracked && !isInHead(projectDir, file);
+    const kjs = text !== null && loose && text === (await kjVersionOf(projectDir, file));
     if (kjs) rest.delete(file);
+    else if (untracked && !loose) leftOut.push(`${file} is left out of the contract commit: its deletion is staged, so it is yours`);
     else leftOut.push(`${file} is left out of the contract commit: it is not what kj generates for this project today, so it is yours`);
   }
   return { dirty: rest, leftOut };
