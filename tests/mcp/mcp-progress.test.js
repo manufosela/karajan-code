@@ -313,4 +313,24 @@ describe("mcp/progress", () => {
       expect(() => sendTrackerLog(server, "coder", "running")).not.toThrow();
     });
   });
+
+  describe("best-effort sendLoggingMessage (HU-6295)", () => {
+    it.each([
+      ["sendTrackerLog + rejected promise", (s) => sendTrackerLog(s, "coder", "running"), () => Promise.reject(new Error("gone"))],
+      ["sendTrackerLog + sync throw", (s) => sendTrackerLog(s, "coder", "running"), () => { throw new Error("fail"); }],
+      ["buildProgressHandler + rejected promise", (s) => buildProgressHandler(s)({ type: "coder:start", status: "ok" }), () => Promise.reject(new Error("gone"))],
+      ["buildProgressHandler + sync throw", (s) => buildProgressHandler(s)({ type: "coder:start", status: "ok" }), () => { throw new Error("fail"); }]
+    ])("%s leaves no unhandledRejection", async (_label, invoke, impl) => {
+      const rejections = [];
+      const onRejection = (r) => rejections.push(r);
+      process.on("unhandledRejection", onRejection);
+      try {
+        expect(() => invoke({ sendLoggingMessage: impl })).not.toThrow();
+        await new Promise((r) => setImmediate(r));
+        expect(rejections).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onRejection);
+      }
+    });
+  });
 });

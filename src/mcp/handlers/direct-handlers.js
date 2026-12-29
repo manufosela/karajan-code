@@ -12,6 +12,7 @@ import { createRunLog } from "../../utils/run-log.js";
 import { readCoderRules } from "../../utils/coder-rules.js";
 import { createStallDetector } from "../../utils/stall-detector.js";
 import { sendTrackerLog } from "../progress.js";
+import { sendClientLog } from "../client-log.js";
 import { runDirectRole } from "../direct-role-runner.js";
 import { isPreflightAcked, ackPreflight, getSessionOverrides } from "../preflight.js";
 import { ensureBootstrap } from "../../bootstrap.js";
@@ -61,6 +62,20 @@ function applySessionOverrides(a, roleKeys) {
   }
 }
 
+/**
+ * HU-6295: a warning that reaches the MCP client and the run log, not only stderr.
+ * Sending is best-effort: a client that cannot take the message never stops the run.
+ */
+function rulesWarningLogger(logger, server, runLog) {
+  return {
+    warn: (message) => {
+      logger.warn(message);
+      runLog.logText(`[coder rules] ${message}`);
+      sendClientLog(server, { level: "warning", logger: "karajan", data: message });
+    }
+  };
+}
+
 export async function handleCodeDirect(a, server, extra) {
   const config = await buildConfig(a, "code");
   await assertNotOnBaseBranch(config);
@@ -83,7 +98,7 @@ export async function handleCodeDirect(a, server, extra) {
   });
 
   const coder = createAgent(coderRole.provider, config, logger);
-  const coderRules = await readCoderRules(config, logger);
+  const coderRules = await readCoderRules(config, rulesWarningLogger(logger, server, runLog));
   const prompt = await buildCoderPrompt({ task: a.task, coderRules, methodology: config.development?.methodology || "tdd" });
   sendTrackerLog(server, "coder", "running", coderRole.provider);
   runLog.logText(`[coder] agent launched, waiting for response...`);
