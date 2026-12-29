@@ -80,7 +80,11 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.62.0: kj opens the pull request of a card and tends its review (current)
+### v5.62.1: the first card of a new project starts without obstacles (current)
+
+A version of fixes. `kj init` leaves the review gate on and a panel with a tester, also without a terminal, and what kj wrote in the project no longer counts as the work of its first card. `kj review --staged` stops a commit over the size limit before the reviewer runs and says how to split it. `kj test` recognises the red of Python tests that use names not written yet, and keeps the tests that pass from the start when the code already meets the card. A call that fails for another reason no longer holds the agent's account as out of its limit. On ARM64 kj asks for the native `sonar-scanner`. Run `kj harden` in each repo to move the kj version its CI workflows use.
+
+### v5.62.0: kj opens the pull request of a card and tends its review
 
 `kj pr --card <id>` opens the pull request, writes its text, publishes the verdicts and hands the open review threads to the coder or the tester. It never merges. The card cycle now goes from the failing test to the open pull request. A card split into several pull requests goes on after the first one merges, tests that changed after `kj test` recorded them have a way out, and the commands kj installs are found from a normal terminal. The pre-commit hook changes: run `kj harden` in each repo after updating.
 
