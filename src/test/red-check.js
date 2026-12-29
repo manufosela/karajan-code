@@ -299,7 +299,7 @@ function missingClass({ type, text }, file, root, autoload) {
   return path.split(sep)[0] === ".." || targets.some((t) => existsSync(t)) ? null : path;
 }
 const notRun = (runner, file) => unrunVerdict(`${runner}'s report has no test for ${file}${runner in JVM || runner === "swift" ? " (does the test code compile?)" : ""}`);
-/** HU-6250: a JVM file whose module's build failed is judged as before, never a file the runner left unrun. */
+/** HU-6250: a file whose build failed (its JVM module's, its Go package's) is judged as before, never a file the runner left unrun. */
 const notBuilt = (runner, file) => withoutMark(notRun(runner, file));
 const jvmOutside = (runner, file) => unrunVerdict(`${file} is outside src/<source set>/java or kotlin, where ${runner} looks for tests`);
 /** A passed run (exit 0) is green only when every file has a passed test: one the report lacks never ran (unverified), a skipped-only one is an error. */
@@ -427,10 +427,11 @@ function classifySwift({ exitCode, report, files, types }) {
 }
 /** Only the file's own top-level tests count. A panic leaves it unverified, not an error (as an exception does in every
  * other runner): it also aborts the binary, so the tests after it get no event. */
-function judgeGo(file, { pkg, names, constrained, ignored }, { tests, unbuilt }) {
+function judgeGo(file, { pkg, names, constrained, ignored }, { tests, unbuilt, reported }) {
   if (ignored) return unrunVerdict(`go: ${file} is ignored by the go tool (its name starts with . or _)`);
   if (constrained) return { verdict: "unverified", reason: `go: ${file} has build constraints, so kj cannot tell whether it was built` };
   if (unbuilt.has(pkg)) return { verdict: "unverified", reason: `go: ${file} does not build (does it use code the card has not written yet?)` };
+  if (!reported.has(pkg)) return notBuilt("go", file); // HU-6250: go test stopped before its package (a file of the run does not load): judged as before
   if (!names.length) return unrunVerdict(`go: ${file} has no Test function for go test to run`); // HU-6250: why it never ran
   const own = tests.filter((t) => t.pkg === pkg && names.includes(t.test));
   if (!own.length) return notRun("go", file);

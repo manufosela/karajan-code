@@ -58,13 +58,19 @@ function parsed(line) {
   }
 }
 const RESULTS = new Set(["pass", "fail", "skip"]);
+// HU-6250: a package whose test binary did not build, or whose setup failed (an import that does not resolve): a build that failed,
+// never a file go left unrun. go 1.24 tells a setup failure in an event; before, it is a line of text among the events.
+const NOT_BUILT = /\[(?:build|setup) failed\]/;
+const SETUP_FAILED = /^FAIL\t(\S+) \[setup failed\]\s*$/;
 
-/** The run's tests as { pkg, test, result, output (its subtests' included) }, and the packages that did not build. */
+/** The run's tests as { pkg, test, result, output (its subtests' included) }, the packages that did not build, and the ones it reported on. */
 export function readGoTests(report) {
-  const events = report.split("\n").map(parsed).filter(Boolean);
+  const lines = report.split("\n");
+  const events = lines.map(parsed).filter(Boolean);
   const printed = events.filter((e) => e.Action === "output");
-  const unbuilt = new Set(printed.filter((e) => !e.Test && String(e.Output).includes("[build failed]")).map((e) => e.Package));
+  const unbuilt = new Set([...printed.filter((e) => !e.Test && NOT_BUILT.test(String(e.Output))).map((e) => e.Package), ...lines.map((line) => SETUP_FAILED.exec(line)?.[1]).filter(Boolean)]);
+  const reported = new Set(events.map((e) => e.Package).filter(Boolean)); // HU-6250: go test stopped before a package it never reports on (a file does not load)
   const outputOf = ({ Package, Test }) => printed.filter((e) => e.Package === Package && (e.Test === Test || e.Test?.startsWith(`${Test}/`))).map((e) => String(e.Output));
   const tests = events.filter((e) => e.Test && RESULTS.has(e.Action)).map((e) => ({ pkg: e.Package, test: e.Test, result: e.Action, output: outputOf(e) }));
-  return { tests, unbuilt };
+  return { tests, unbuilt, reported };
 }
