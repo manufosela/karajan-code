@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **The card cycle commits an oversized diff in reviewed parts, then opens the PR**: when the size gate refuses the staged diff and it can be split in whole files, the cycle takes the rest out of the index by name (the working copy keeps it), reviews and commits each part, stages the next one and runs `kj pr` once nothing waits. A diff that cannot be split, or a staged file with unstaged changes, stops naming the files (#6259).
+- **`kj test` names a test file its runner did not run instead of refusing the round**: a file the project's runner does not collect, such as a `tests/scenarios/x.scenario.js` that runs with another configuration, a pytest file outside `testpaths`, a Go file with no `Test` function or a Java or Kotlin file outside `src/<source set>/java` or `kotlin`, left the round refused or its red unverified. kj now names each of them as not run, with the reason, and the files that did run give the round's verdict, in the first round, in a retry and when a card's recorded tests run again. A round where no file ran is never a verified red: kj says that no test ran and why, for each file. A file the runner does collect and that breaks (a syntax error, or an import that does not resolve and is not the card's), and a build that fails before any test runs, are judged as before (#6250).
 
 ## [5.62.1] - 2026-12-29
 

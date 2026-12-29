@@ -23,9 +23,10 @@ import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges as allTreeChanges, treeIsClean } from "../usage/tree-lines.js";
 import { unsealedNotice, withoutPendingSeal } from "../harden/pending-seal.js";
 import { pinnedCommands } from "../harden/pinned-commands.js";
-import { chooseRunner, classify, lastLines, packageRunner, readsEachTest, testHome } from "../test/red-check.js";
+import { chooseRunner, classifyRound, lastLines, packageRunner, readsEachTest, testHome } from "../test/red-check.js";
 import { changedFrom, putBackRefused, renameOldRefused, stateOf } from "../test/refused-run.js";
 import { noTestProject, testProject } from "../test/trx-report.js";
+import { unrunNote } from "../test/unrun-files.js";
 import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
 import { isRename, lostLines } from "../test/same-behaviour.js";
 import { isConventionalTest, testDirsAbove } from "../test/test-paths.js";
@@ -217,9 +218,19 @@ async function retryRun({ projectDir, base, changed: byTester, contract, drifted
   const { failing, onlyValues, served } = retrySelection({ projectDir, base, paths, changed, drifted, leaving: [...drop, ...retire], held });
   if (!worked) return { error: "the tester changed no test, nothing recorded" };
   if (!splitSupport(projectDir, paths).tests.length) return { error: `no test ran: every file of the tester's contract is a support file (never given to a runner), nothing recorded: ${paths.join(", ")}` }; // HU-6249: the first round's rule
-  const ran = await askRed({ projectDir, base, paths, failing, drifted, cardBase, drop: [...drop, ...retired], logger, deps: redDeps(deps, { met, onlyValues, served }), inHeadCopy: !inPlace });
+  const redOf = (only, more = {}) => askRed({ projectDir, base, paths, failing: only, drifted, cardBase, drop: [...drop, ...retired], logger, deps: redDeps(deps, { met, onlyValues, served }), inHeadCopy: !inPlace, ...more });
+  const ran = await redOfTheRest({ ran: await redOf(failing), projectDir, paths, failing, ask: (rest) => redOf(rest, { drifted: [], setAside: true, deps: { ...deps, allowGreen: true, strictGreen: false, greenFromStart: false } }) });
   if (onlyValues && !met && ran.red === "green") logger.info("Recorded without a red: the tests only change values.");
   return ran.green ? { error: `${ran.error} (${failing.join(", ")})${lostNote(projectDir, base, failing)}` } : { ...ran, retired, ...(met && ran.red === "green" && { greenFromStart: true }) }; // a retry names the files it asked red of
+}
+// HU-6250: the runner ran none of the files the round asked red of: as in a first round, the red is the files that ran, so the
+// contract's other tests are asked (a green allowed, never refused); the round is red only when they still fail, else it stays as it was.
+// An error that is no runner's refusal (the run changed files, or kj could not make the copy) refuses the retry, as in passesNow.
+async function redOfTheRest({ ran, projectDir, paths, failing, ask }) {
+  const rest = ran.noneRan ? splitSupport(projectDir, paths.filter((p) => !failing.includes(p))).tests : [];
+  if (!rest.length) return ran;
+  const again = await ask(rest);
+  return again.red === "verified" || (again.error && typeof again.green !== "boolean") ? again : ran;
 }
 // HU-6127: a change that only renames values may record green, if every test of its files ran; an add-tests card's green stays as it is.
 // HU-6237: a green-from-start card whose whole diff is tests keeps its green as its first round does, by the same strict proof.
@@ -330,12 +341,12 @@ async function firstRun({ projectDir, base, retire = [], logger, deps }) { // th
   if (ran.error) return ran;
   return { ...ran, retired: deleted.toSorted(), ...(deps.greenFromStart && ran.red === "green" && { greenFromStart: true }) }; // HU-6235: only that path records green on a card that is not add-tests
 }
-async function redAndUnchanged({ projectDir, base, paths, failing = paths, drop = [], logger, deps, inHeadCopy = false, copyOf = base }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing; HU-6158: copyOf, the commit the copy is made of
+async function redAndUnchanged({ projectDir, base, paths, failing = paths, drop = [], logger, deps, inHeadCopy = false, copyOf = base, setAside = false }) { // HU-5332: the red verdict is about the tests as the tester left them: a run that changes any path of the tree, or of the copy it ran in, records nothing; HU-6158: copyOf, the commit the copy is made of; HU-6250: setAside, a run whose refusal the caller sets aside (a retry's second run)
   const files = paths.map((path) => ({ path, sha256: sha256Of(join(projectDir, path)) })); // each file as it is on disk now, never an old hash
   const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base: copyOf, paths, failing, drop, logger, deps }) : checkRed({ projectDir, paths: failing, logger, deps })));
-  if (red.error) return red;
   const all = [...new Set([...(red.copyChanged ?? []), ...changed])].toSorted();
-  return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files };
+  if (red.error && !(all.length && (red.noneRan || setAside))) return red; // HU-6250: a refusal kj sets aside (no file ran, or a retry's second run) never hides the files its run changed; any other keeps its message
+  return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files, ...(red.noneRan && { noneRan: true }) };
 }
 async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made; HU-6158: or of where the card's branch left its base), with only its files copied over, always removed
   const [wt, git] = [fs.mkdtempSync(join(os.tmpdir(), "kj-red-head-")), (args) => spawnSync("git", args, { cwd: projectDir, encoding: "utf8" })];
@@ -444,7 +455,8 @@ async function checkRed({ projectDir, cwd = projectDir, paths: asked, logger, de
   }
   const status = mergedRed(runs.map((r) => r.status));
   const kept = runs.find((r) => r.refusal); // HU-6235: a green from the start holds only when every runner's files are green
-  return kept && status !== "green" ? refused(logger, kept.refusal) : { status };
+  const noneRan = runs.every((r) => r.noneRan); // HU-6250: no runner ran any of its files
+  return kept && status !== "green" ? refused(logger, kept.refusal) : { status, ...(noneRan && { noneRan }) };
 }
 // HU-6014: unverified when a runner could not tell; green only when every runner's files pass (an add-tests card's tests:
 // only it gets green); else verified: a runner saw a red, failing tests the card's code still owes, whatever passes beside them.
@@ -477,13 +489,14 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger,
     if (!files.length) return { status: "unverified" };
     const allowGreen = deps.allowGreen && (!deps.strictGreen || readsEachTest(runner.name)); // HU-6127: a strict green is read test by test; with another runner the red is asked
     // HU-6014: an add-tests card's green is read from the report, file by file, for every runner: a file that never ran is never green
-    const judge = (only, strict = {}) => classify({ runner: runner.name, exitCode, report, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: allowGreen, everyTest: deps.strictGreen, ...strict });
-    const { verdict, reason } = judge(files);
+    const judge = (only, strict = {}) => classifyRound({ runner: runner.name, exitCode, report, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: allowGreen, everyTest: deps.strictGreen, ...strict });
+    const { verdict, reason, unrun, noneRan } = judge(files);
+    if (unrun) logger.warn(unrunNote(unrun, noneRan)); // HU-6250: the files that ran give the verdict, the others are named with their reason
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
-    if (verdict === "unverified") return unverified(logger, reason);
+    if (verdict === "unverified") return { ...unverified(logger, reason), ...(noneRan && { noneRan }) };
     if (verdict === "green" && allowGreen) return offline.length ? { status: "unverified" } : addTestsRun(logger, files.map((file) => judge([file])), exitCode); // HU-6014: an add-tests card's tests may pin code that already works; one that never ran tells nothing
     const green = verdict === "green"; // HU-6041: said by data, so a retry can name the files it asked red of
-    const refusal = { error: green ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}`, green, output: lastLines(output) };
+    const refusal = { error: green ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}`, green, output: lastLines(output), ...(noneRan && { noneRan }) };
     return green && greenFromStart({ runner, exitCode, offline, files, judge, deps }) ? { status: "green", refusal } : refused(logger, refusal);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

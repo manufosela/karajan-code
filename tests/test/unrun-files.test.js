@@ -1,0 +1,224 @@
+// HU-6250: unit tests for unrun test file tracking and round classification.
+import { describe, expect, it, vi } from "vitest";
+import { goRunner } from "../../src/test/go-report.js";
+import { classifyRound } from "../../src/test/red-check.js";
+import { unrunNote, unrunSummary, unrunVerdict, withoutMark, withoutUnrun } from "../../src/test/unrun-files.js";
+
+describe("unrunVerdict and withoutMark", () => {
+  it("marks an unrun file with unverified by default or the given verdict", () => {
+    expect(unrunVerdict("not collected")).toEqual({ verdict: "unverified", reason: "not collected", unrun: true });
+    expect(unrunVerdict("absent from report", "error")).toEqual({ verdict: "error", reason: "absent from report", unrun: true });
+  });
+
+  it("strips only the boolean unrun mark while preserving an unrun list", () => {
+    expect(withoutMark({ verdict: "error", reason: "absent", unrun: true })).toEqual({ verdict: "error", reason: "absent" });
+    expect(withoutMark({ verdict: "red", reason: "1 test(s) failed" })).toEqual({ verdict: "red", reason: "1 test(s) failed" });
+    expect(withoutMark({ verdict: "red", reason: "1 test(s) failed", unrun: [{ file: "b.js", reason: "absent" }] }))
+      .toEqual({ verdict: "red", reason: "1 test(s) failed", unrun: [{ file: "b.js", reason: "absent" }] });
+  });
+});
+
+describe("unrunSummary and unrunNote", () => {
+  const unrun = [{ file: "a.test.js", reason: "not in report" }, { file: "b.test.js", reason: "outside" }];
+
+  it("formats each unrun file with its reason", () => {
+    expect(unrunSummary(unrun)).toBe("a.test.js (not in report); b.test.js (outside)");
+    expect(unrunSummary([])).toBe("");
+  });
+
+  it("distinguishes partial unrun files from rounds where no test ran", () => {
+    expect(unrunNote(unrun)).toBe("The runner did not run these test files, so they prove nothing yet: a.test.js (not in report); b.test.js (outside).");
+    expect(unrunNote(unrun, true)).toBe("No test ran: the runner did not run any of the tester's files: a.test.js (not in report); b.test.js (outside).");
+  });
+});
+
+describe("withoutUnrun", () => {
+  const unrunFile = { verdict: "error", reason: "not in report", unrun: true };
+  const red = { verdict: "red", reason: "1 test(s) failed" };
+  const green = { verdict: "green", reason: "the run passed" };
+  const broken = { verdict: "error", reason: "syntax error" };
+
+  it("delegates directly when files are empty or none are unrun", () => {
+    const judge = vi.fn(() => ({ ...red, unrun: true }));
+    expect(withoutUnrun(judge, { files: [] })).toEqual(red);
+    expect(withoutUnrun(vi.fn(() => red), { files: ["a.js", "b.js"] })).toEqual(red);
+  });
+
+  it("keeps a red verdict of the files that ran and lists unrun files", () => {
+    const judge = vi.fn(({ files }) => (files.length === 1 && files[0] === "u.js" ? unrunFile : red));
+    expect(withoutUnrun(judge, { files: ["r.js", "u.js"] })).toEqual({
+      ...red,
+      unrun: [{ file: "u.js", reason: "not in report" }],
+    });
+  });
+
+  it("keeps green alongside unrun only when proveGreen is set", () => {
+    const judge = vi.fn(({ files }) => {
+      if (files.includes("u.js")) return files.length === 1 ? unrunFile : { verdict: "unverified", reason: "u.js absent" };
+      return green;
+    });
+    expect(withoutUnrun(judge, { files: ["g.js", "u.js"], proveGreen: true })).toEqual({
+      ...green,
+      unrun: [{ file: "u.js", reason: "not in report" }],
+    });
+    expect(withoutUnrun(judge, { files: ["g.js", "u.js"], proveGreen: false })).toEqual({
+      verdict: "unverified",
+      reason: "u.js absent",
+      unrun: [{ file: "u.js", reason: "not in report" }],
+    });
+  });
+
+  it("falls back to the full-run verdict when ran files are neither red nor green", () => {
+    const judge = vi.fn(({ files }) => {
+      if (files.length === 1 && files[0] === "u.js") return unrunFile;
+      return broken;
+    });
+    expect(withoutUnrun(judge, { files: ["b.js", "u.js"] })).toEqual({
+      ...broken,
+      unrun: [{ file: "u.js", reason: "not in report" }],
+    });
+  });
+
+  it("marks noneRan when every file is unrun and prevents red or green verdicts", () => {
+    const judgeRed = vi.fn(({ files }) => (files.length === 1 ? unrunFile : red));
+    expect(withoutUnrun(judgeRed, { files: ["u1.js", "u2.js"] })).toEqual({
+      verdict: "unverified",
+      reason: "no test ran: u1.js (not in report); u2.js (not in report)",
+      unrun: [{ file: "u1.js", reason: "not in report" }, { file: "u2.js", reason: "not in report" }],
+      noneRan: true,
+    });
+    const judgeErr = vi.fn(() => unrunFile);
+    expect(withoutUnrun(judgeErr, { files: ["u1.js"] })).toEqual({
+      verdict: "error",
+      reason: "not in report",
+      unrun: [{ file: "u1.js", reason: "not in report" }],
+      noneRan: true,
+    });
+  });
+
+  it("preserves lead as the original first file across filtered calls", () => {
+    const calls = [];
+    const judge = vi.fn((run) => {
+      calls.push({ files: run.files, lead: run.lead });
+      return run.files.length === 1 && run.files[0] === "first.cs" ? unrunFile : red;
+    });
+    withoutUnrun(judge, { files: ["first.cs", "second.cs"] });
+    expect(calls.every((c) => c.lead === "first.cs")).toBe(true);
+    expect(calls.at(-1)).toEqual({ files: ["second.cs"], lead: "first.cs" });
+  });
+});
+
+describe("classifyRound", () => {
+  const root = "/p";
+  const vitestEntry = (file, assertionResults, over = {}) => ({
+    name: `${root}/${file}`,
+    status: assertionResults.some((a) => a.status === "failed") || over.message ? "failed" : "passed",
+    assertionResults,
+    ...over,
+  });
+
+  it("returns red with unrun when vitest has a red file and an uncollected file", () => {
+    const report = { testResults: [vitestEntry("tests/a.test.js", [{ status: "failed", failureMessages: ["AssertionError: fail"] }])] };
+    expect(classifyRound({ runner: "vitest", exitCode: 1, report, files: ["tests/a.test.js", "tests/scenarios/x.scenario.js"], root })).toEqual({
+      verdict: "red",
+      reason: "1 test(s) failed",
+      unrun: [{ file: "tests/scenarios/x.scenario.js", reason: "/p/tests/scenarios/x.scenario.js is not in the report" }],
+    });
+  });
+
+  it("refuses with error when a collected vitest file breaks instead of treating it as unrun", () => {
+    const report = {
+      testResults: [
+        vitestEntry("tests/a.test.js", [{ status: "failed", failureMessages: ["AssertionError: fail"] }]),
+        vitestEntry("tests/broken.test.js", [], { message: "SyntaxError: Unexpected token" }),
+      ],
+    };
+    expect(classifyRound({ runner: "vitest", exitCode: 1, report, files: ["tests/a.test.js", "tests/broken.test.js"], root })).toEqual({
+      verdict: "error",
+      reason: "/p/tests/broken.test.js failed to run: SyntaxError: Unexpected token",
+    });
+  });
+
+  it("reports noneRan when pytest collects no tests (exit 5)", () => {
+    expect(classifyRound({ runner: "pytest", exitCode: 5, report: '<testsuite tests="0"/>', files: ["extra/test_a.py"], root })).toEqual({
+      verdict: "error",
+      reason: "pytest: no tests collected",
+      unrun: [{ file: "extra/test_a.py", reason: "pytest: no tests collected" }],
+      noneRan: true,
+    });
+  });
+
+  it("keeps green with unrun when proveGreen is true and phpunit or vitest leaves a file out", () => {
+    const report = { testResults: [vitestEntry("tests/a.test.js", [{ status: "passed" }])] };
+    expect(classifyRound({ runner: "vitest", exitCode: 0, proveGreen: true, report, files: ["tests/a.test.js", "tests/b.test.js"], root })).toEqual({
+      verdict: "green",
+      reason: "the run passed",
+      unrun: [{ file: "tests/b.test.js", reason: "/p/tests/b.test.js is not in the report" }],
+    });
+    const phpXml = `<testsuite><testcase name="t" file="${root}/tests/ATest.php"/></testsuite>`;
+    expect(classifyRound({ runner: "phpunit", exitCode: 0, report: phpXml, files: ["tests/ATest.php", "tests/BTest.php"], root })).toEqual({
+      verdict: "unverified",
+      reason: "phpunit's report has no test for tests/BTest.php",
+      unrun: [{ file: "tests/BTest.php", reason: "phpunit's report has no test for tests/BTest.php" }],
+    });
+  });
+
+  it("gives a non-empty no-match -run pattern and noneRan when all _test.go files have no Test function", () => {
+    const files = ["calc/bench_test.go", "calc/helper_test.go"];
+    const sources = {
+      "go.mod": "module example.com/go1\n",
+      "calc/bench_test.go": "package calc\nfunc BenchmarkAdd(b *testing.B) {}\n",
+      "calc/helper_test.go": "package calc\nfunc helper() {}\n",
+    };
+    const runner = goRunner((name) => name === "go.mod", (path) => sources[path] ?? "", files);
+    expect(runner).toMatchObject({ name: "go", command: "go" });
+    const runIdx = runner.args.indexOf("-run");
+    expect(runIdx).toBeGreaterThanOrEqual(0);
+    const pattern = runner.args[runIdx + 1];
+    expect(pattern).toEqual(expect.stringMatching(/\S/));
+    expect(["Test", "TestA", "TestOther", "Test_1"].some((t) => new RegExp(pattern).test(t))).toBe(false);
+    const report = `${JSON.stringify({ Action: "output", Package: "example.com/go1/calc", Output: "testing: warning: no tests to run\n" })}\n${JSON.stringify({ Action: "pass", Package: "example.com/go1/calc", Elapsed: 0 })}\n`;
+    const round = classifyRound({ runner: runner.name, exitCode: 0, report, files, tests: runner.tests });
+    expect(round.noneRan).toBe(true);
+    expect(round.verdict).toBe("unverified");
+    expect(round.unrun).toEqual(files.map((file) => ({ file, reason: `go: ${file} has no Test function for go test to run` })));
+  });
+
+  it("gives the broken ran file's verdict and reason in vitest beside an uncollected file, in both orders", () => {
+    const report = { testResults: [vitestEntry("tests/a.test.js", [], { message: "SyntaxError: Unexpected token" })] };
+    for (const files of [["tests/a.test.js", "tests/scenarios/x.scenario.js"], ["tests/scenarios/x.scenario.js", "tests/a.test.js"]]) {
+      expect(classifyRound({ runner: "vitest", exitCode: 1, report, files, root })).toEqual({
+        verdict: "error",
+        reason: "/p/tests/a.test.js failed to run: SyntaxError: Unexpected token",
+        unrun: [{ file: "tests/scenarios/x.scenario.js", reason: "/p/tests/scenarios/x.scenario.js is not in the report" }],
+      });
+    }
+  });
+
+  it("gives the unverified ran file's reason in Go beside one with no Test function, in both orders", () => {
+    const sources = {
+      "go.mod": "module example.com/go1\n",
+      "calc/linux_test.go": "//go:build linux\npackage calc\nfunc TestLinux(t *testing.T) {}\n",
+      "calc/helper_test.go": "package calc\nfunc helper() {}\n",
+    };
+    const report = `${JSON.stringify({ Action: "output", Package: "example.com/go1/calc", Output: "testing: warning: no tests to run\n" })}\n${JSON.stringify({ Action: "pass", Package: "example.com/go1/calc", Elapsed: 0 })}\n`;
+    for (const files of [["calc/linux_test.go", "calc/helper_test.go"], ["calc/helper_test.go", "calc/linux_test.go"]]) {
+      const runner = goRunner((name) => name === "go.mod", (path) => sources[path] ?? "", files);
+      expect(classifyRound({ runner: runner.name, exitCode: 0, report, files, tests: runner.tests })).toEqual({
+        verdict: "unverified",
+        reason: "go: calc/linux_test.go has build constraints, so kj cannot tell whether it was built",
+        unrun: [{ file: "calc/helper_test.go", reason: "go: calc/helper_test.go has no Test function for go test to run" }],
+      });
+    }
+  });
+
+  it("is not green without proveGreen when the ran file passes and another was not run, in both orders", () => {
+    const phpXml = `<testsuite><testcase name="t" file="${root}/tests/ATest.php"/></testsuite>`;
+    for (const files of [["tests/ATest.php", "tests/BTest.php"], ["tests/BTest.php", "tests/ATest.php"]]) {
+      const round = classifyRound({ runner: "phpunit", exitCode: 0, proveGreen: false, report: phpXml, files, root });
+      expect(round.verdict).toBe("unverified");
+      expect(round.reason).toContain("tests/BTest.php");
+      expect(round.unrun).toEqual([{ file: "tests/BTest.php", reason: "phpunit's report has no test for tests/BTest.php" }]);
+    }
+  });
+});

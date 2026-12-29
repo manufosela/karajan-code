@@ -41,8 +41,9 @@ export function goRunner(has, source, files) {
   if (!files.every((f) => f.endsWith("_test.go")) || !has("go.mod")) return null;
   const module = /^module\s+"?([^\s"]+)/m.exec(source("go.mod"))?.[1];
   const found = files.map((file) => readTestFile(file, source(file)));
-  if (!module || found.some((t) => !t.names.length)) return null;
-  const run = `^(${[...new Set(found.flatMap((t) => t.names))].join("|")})$`;
+  if (!module) return null;
+  const wanted = [...new Set(found.flatMap((t) => t.names))];
+  const run = wanted.length ? `^(${wanted.join("|")})$` : "^$"; // HU-6250: a file with no Test function is named as not run; none has one: a pattern no test matches
   const dirs = [...new Set(found.map((t) => (t.dir === "." ? "." : `./${t.dir}`)))];
   const tests = Object.fromEntries(found.map(({ file, dir, names, constrained, ignored }) => [file, { pkg: dir === "." ? module : `${module}/${dir}`, names, ...(constrained && { constrained }), ...(ignored && { ignored }) }]));
   return { name: "go", command: "go", args: ["test", "-json", "-count=1", "-run", run, ...dirs], tests };

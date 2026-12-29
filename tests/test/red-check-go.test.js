@@ -26,8 +26,10 @@ describe("chooseRunner go", () => {
         "calc/more_test.go": { pkg: "example.com/go1/calc", names: ["TestMore"] },
       } });
   });
-  it("has no go runner for a file with no Test function, another file or no go.mod", () => {
-    expect(chosen(["calc/empty_test.go"], { pkg: null })).toBeNull();
+  it("gives -run ^$ for a file with no Test function, and no go runner for another file or no go.mod", () => {
+    expect(chosen(["calc/empty_test.go"], { pkg: null })).toEqual({ name: "go", command: "go",
+      args: ["test", "-json", "-count=1", "-run", "^$", "./calc"],
+      tests: { "calc/empty_test.go": { pkg: "example.com/go1/calc", names: [] } } });
     expect(chosen(["calc/red_test.go", "calc/red.go"], { pkg: null })).toBeNull();
     expect(chosen(["calc/red_test.go"], { pkg: null, has: () => false })).toBeNull();
   });

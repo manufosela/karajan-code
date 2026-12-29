@@ -8,6 +8,7 @@ import { goRunner, readGoTests } from "./go-report.js";
 import { readTestcases } from "./junit-report.js";
 import { swiftRunner, swiftTests } from "./swift-report.js";
 import { dotnetRunner, noTestProject, readTrx, trxRunError } from "./trx-report.js";
+import { unrunVerdict, withoutMark, withoutUnrun } from "./unrun-files.js";
 const asArgs = (files) => files.map((f) => (f.startsWith("-") ? `./${f}` : f)); // a file starting with "-" would read as an option
 const hasDep = (pkg, name) => Boolean(pkg?.dependencies?.[name] || pkg?.devDependencies?.[name]);
 
@@ -74,10 +75,12 @@ function androidTest(test, source) {
   const android = isAndroid(test.module, source);
   return { ...test, android, instrumented: android && test.kind === "instrumented" };
 }
+const JVM_EXTENSION = /\.(?:java|kt)$/;
 function jvmRunner(has, source, files) {
-  const classed = files.map((file) => jvmClass(jvmFile(file), source));
+  const classed = files.map((file) => jvmClass(jvmFile(file), source)).filter(Boolean);
   const [name, tool] = Object.entries(JVM).find(([, t]) => t.builds.some(has)) ?? [];
-  if (!tool || classed.includes(null)) return null;
+  // HU-6250: a Java or Kotlin file outside src/<set>/java|kotlin is never run by the build, and is named as not run
+  if (!tool || !classed.length || !files.every((file) => JVM_EXTENSION.test(file))) return null;
   const tests = name === "gradle" ? classed.map((t) => androidTest(t, source)) : classed;
   const reportDirs = [...new Set(tests.map((t) => inModule(t.module, t.android ? ANDROID_REPORTS[t.kind] : tool.reportDir)))]; // only the ones the tester's classes need
   const instrumented = tests.filter((t) => t.instrumented).map((t) => t.file);
@@ -219,6 +222,7 @@ function missingModule({ name, message }, root, boundary, pattern) {
   return path.split(sep)[0] === ".." || existsSync(target) ? null : path;
 }
 function judgeEntry(f, root, boundary, runner) {
+  if (f.missing) return unrunVerdict(`${f.name} is not in the report`, "error"); // HU-6250: a file the report lacks was never run
   const missing = missingModule(f, root, boundary, MISSING_MODULE[runner]);
   if (missing) return { verdict: "red", failed: 0, missing };
   const broken = brokenReason(f, runner);
@@ -294,7 +298,8 @@ function missingClass({ type, text }, file, root, autoload) {
   const path = relative(root, targets[0]);
   return path.split(sep)[0] === ".." || targets.some((t) => existsSync(t)) ? null : path;
 }
-const notRun = (runner, file) => ({ verdict: "unverified", reason: `${runner}'s report has no test for ${file}${runner in JVM || runner === "swift" ? " (does the test code compile?)" : ""}` });
+const notRun = (runner, file) => unrunVerdict(`${runner}'s report has no test for ${file}${runner in JVM || runner === "swift" ? " (does the test code compile?)" : ""}`);
+const jvmOutside = (runner, file) => unrunVerdict(`${file} is outside src/<source set>/java or kotlin, where ${runner} looks for tests`);
 /** A passed run (exit 0) is green only when every file has a passed test: one the report lacks never ran (unverified), a skipped-only one is an error. */
 function judgePassed(runner, files, ownCases) {
   const verdicts = files.map((file) => {
@@ -335,7 +340,7 @@ function classifyJunit({ runner, exitCode, report, files, root, autoload, classe
   // every PHPUnit <failure> is an assertion; an <error> is any other exception (setUp's too)
   const rules = jvm ? { asserted: (t) => JVM_ASSERTION.test(exceptionOf(t)), missingOf: () => null }
     : { asserted: (t) => t.outcome === "failure", missingOf: (t, file) => missingClass(t, file, root, autoload) };
-  const verdicts = files.map((file) => judgeJunit(file, ownCases(file), notRun(runner, file), rules));
+  const verdicts = files.map((file) => (jvm && !classes[file] ? jvmOutside(runner, file) : judgeJunit(file, ownCases(file), notRun(runner, file), rules)));
   return byExit(exitCode, verdicts);
 }
 /** A run judged from its report whatever the exit code. "the run passed" only when it did and every file is green;
@@ -388,9 +393,10 @@ function classifySwift({ exitCode, report, files, types }) {
 /** Only the file's own top-level tests count. A panic leaves it unverified, not an error (as an exception does in every
  * other runner): it also aborts the binary, so the tests after it get no event. */
 function judgeGo(file, { pkg, names, constrained, ignored }, { tests, unbuilt }) {
-  if (ignored) return { verdict: "unverified", reason: `go: ${file} is ignored by the go tool (its name starts with . or _)` };
+  if (ignored) return unrunVerdict(`go: ${file} is ignored by the go tool (its name starts with . or _)`);
   if (constrained) return { verdict: "unverified", reason: `go: ${file} has build constraints, so kj cannot tell whether it was built` };
   if (unbuilt.has(pkg)) return { verdict: "unverified", reason: `go: ${file} does not build (does it use code the card has not written yet?)` };
+  if (!names.length) return unrunVerdict(`go: ${file} has no Test function for go test to run`); // HU-6250: why it never ran
   const own = tests.filter((t) => t.pkg === pkg && names.includes(t.test));
   if (!own.length) return notRun("go", file);
   const twice = names.find((name) => count(own, (t) => t.test === name) > 1);
@@ -417,11 +423,11 @@ const DOTNET_NOT_RUN = new Set(["NotExecuted", "Inconclusive"]);
 function judgeDotnet(file, { project, classes, partial, reason: why }, ran, results) {
   const unverified = (reason) => ({ verdict: "unverified", reason });
   if (partial) return unverified(`${file} declares the partial class ${partial}; the TRX cannot tell which file its tests are in`);
-  if (!project) return unverified(noTestProject(file, why));
-  if (project !== ran) return unverified(`${file} is not in ${ran}, the test project kj ran`);
-  if (!classes.length) return unverified(`kj found no class in ${file}`);
+  if (!project) return unrunVerdict(noTestProject(file, why)); // HU-6250: these four never ran
+  if (project !== ran) return unrunVerdict(`${file} is not in ${ran}, the test project kj ran`);
+  if (!classes.length) return unrunVerdict(`kj found no class in ${file}`);
   const own = results.filter((t) => classes.includes(t.className) && !DOTNET_NOT_RUN.has(t.outcome));
-  if (!own.length) return unverified(`${file}: no test of it ran`);
+  if (!own.length) return unrunVerdict(`${file}: no test of it ran`);
   const failed = own.filter((t) => t.outcome !== "Passed");
   if (!failed.every(dotnetAsserted)) return untold(file);
   return judge(file, failed.length, own.length - failed.length);
@@ -437,14 +443,14 @@ function dotnetIncomplete(runs, frameworks, output) {
   return line ? `dotnet test reported a build error: ${line.trim()}` : null;
 }
 /** `report` is { trx, output }, one TRX per target framework: an incomplete run leaves every file unverified. */
-function classifyDotnet({ exitCode, report, files, tests, frameworks = [] }) {
+function classifyDotnet({ exitCode, report, files, tests, frameworks = [], lead = files[0] }) {
   if (!report && exitCode !== 0) return { verdict: "unverified", reason: "dotnet test did not build (does it use code the card has not written yet?)" };
   if (!report) return error(`dotnet wrote no report (exit ${exitCode})`);
   const runs = report.trx.map(({ framework, text }) => ({ framework, results: readTrx(text), failure: trxRunError(text) }));
   const incomplete = dotnetIncomplete(runs, frameworks, report.output);
   if (incomplete) return { verdict: "unverified", reason: incomplete };
   const results = runs.flatMap((run) => run.results.map((result) => ({ ...result, framework: run.framework })));
-  const ran = tests[files[0]].project; // the runner's project is the first file's
+  const ran = tests[lead].project; // the runner's project is the run's first file's
   return byExit(exitCode, files.map((file) => judgeDotnet(file, tests[file], ran, results)));
 }
 const isOwn = (file, root) =>(t) => Boolean(t.file) && resolve(root, t.file) === resolve(root, file);
@@ -465,7 +471,7 @@ function judgeNodeTest(file, root, events) {
   // "subtestsFailed", on a suite or a parent test, only echoes its children's failures
   const inFile = events.filter(isOwn(file, root)).filter((e) => e.failureType !== "subtestsFailed");
   const own = inFile.filter((e) => !e.suite);
-  if (!own.length) return { verdict: "unverified", reason: `node --test reported no test for ${file}` };
+  if (!own.length) return unrunVerdict(`node --test reported no test for ${file}`);
   const failed = own.filter((e) => e.result === "fail" && !e.skip);
   // a file that cannot load is a failed top-level test named as the file itself
   const broken = failed.some((e) => e.nesting === 0 && resolve(root, e.name) === resolve(root, file));
@@ -525,15 +531,17 @@ function judgePytest(file, cases, root) {
   const judged = judge(file, asserted + found.length, count(own, (t) => t.outcome === "passed"));
   return found.length ? { ...judged, names: [...new Set(found)] } : judged;
 }
-const PYTEST_EXITS = { 3: "internal error", 4: "usage error", 5: "no tests collected" };
+const PYTEST_EXITS = { 3: "internal error", 4: "usage error" };
+const PYTEST_NO_TESTS = 5; // HU-6250: no file of the run was collected
 const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytest.exit, Ctrl-C): its partial report says why a file did not run, never that all are red
 /** A JVM report (one entry per report directory) with every entry null is no report. */
 const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
 /** A run judged per file of the tester's `files` (`root` resolves relative ones; a missing module must be in `boundary`, the project, `root` by default), so no file rides on another's failure.
  * HU-6014: with `proveGreen` a passed vitest, jest or pytest run is read from its report too: green then needs a passed test in every file. */
-function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks, proveGreen = false }) {
+function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks, proveGreen = false, lead }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
-  if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests, frameworks }); // a passed run is read from the report too
+  if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests, frameworks, lead }); // a passed run is read from the report too
+  if (runner === "pytest" && exitCode === PYTEST_NO_TESTS) return unrunVerdict("pytest: no tests collected", "error"); // HU-6250: none of them ran
   const byReport = ["phpunit", "swift", "go", "mocha", "node-test", "rspec"].includes(runner) || runner in JVM || DART.has(runner); // their passed run is read from the report too
   if (exitCode === 0 && !byReport && !proveGreen) return GREEN;
   if (runner === "pytest" && PYTEST_EXITS[exitCode]) return error(`pytest: ${PYTEST_EXITS[exitCode]}`);
@@ -583,9 +591,12 @@ function testNotRun({ runner, report, files, root }) {
 }
 /** The run's verdict, as judgeRun gives it. HU-6127: with `everyTest`, a green run of a runner readsEachTest names is an error when a file that
  * passes has a test that did not run: a retry that only changes values is recorded without a red only when every test of its files passed. */
-export function classify({ everyTest = false, runner = "vitest", root = "/", ...run }) {
+function judgedRun({ everyTest = false, runner = "vitest", root = "/", ...run }) {
   const judged = judgeRun({ ...run, runner, root });
   const off = everyTest && judged.verdict === "green" && readsEachTest(runner) ? testNotRun({ ...run, runner, root }) : null;
   return off ? error(`${off.file}: a test did not run, ${runner} reports it as ${off.status}`) : judged;
 }
+export const classify = (run) => withoutMark(judgedRun(run));
+/** HU-6250: the round's verdict, kj test's: a red of the files the runner ran, `unrun` naming the others with their reason; none ran: classify's verdict, never a red, with `noneRan`. */
+export const classifyRound = (run) => withoutUnrun(judgedRun, run);
 export const lastLines = (text, count = 20) => text.trimEnd().split("\n").slice(-count).join("\n");
