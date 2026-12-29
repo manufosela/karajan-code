@@ -13,6 +13,16 @@ const hasStaged = (projectDir) => {
   try { execFileSync("git", ["diff", "--cached", "--quiet"], { cwd: projectDir, stdio: "ignore" }); return false; } catch { return true; }
 };
 
+/** The paths git lists for `diff` (NUL-separated, renames off), the lists kj commit compares: they are not quoted, so an accent is no change. */
+const changedPaths = (projectDir, flags) =>
+  execFileSync("git", ["diff", ...flags, "--name-only", "--no-renames", "-z"], { cwd: projectDir, encoding: "utf8" }).split("\0").filter(Boolean);
+
+/** HU-6282: a staged path that also has unstaged changes is no split: kj commit takes whole files only (assertIndexIsTheReview). */
+const stagedWithUnstaged = (projectDir) => {
+  const unstaged = new Set(changedPaths(projectDir, []));
+  return changedPaths(projectDir, ["--cached"]).some((path) => unstaged.has(path));
+};
+
 /**
  * The config kj review --staged decides with: loadConfig's merge of the person's, the project's and the local file. When
  * that loader cannot give one (it refuses a project config with no global one), the project's own file, as before.
@@ -30,7 +40,7 @@ const splitConfig = async (projectDir) => {
  * measured. The config is splitConfig's, so kj next, kj commit, the step gate and the cycle agree with kj review --staged.
  */
 export async function cardSplitting(projectDir, beside) {
-  if (!beside.length || !hasStaged(projectDir)) return false;
+  if (!beside.length || !hasStaged(projectDir) || stagedWithUnstaged(projectDir)) return false;
   const config = await splitConfig(projectDir);
   const budget = commitSizeLimit({ projectDir, config, ci: true });
   if (!budget.block || (budget.limit <= 0 && !budget.fromWorkflow)) return false;

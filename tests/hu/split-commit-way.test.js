@@ -290,4 +290,39 @@ describe("HU-6282: split commit way", () => {
     put("src/año.js", lines(120));
     expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("approved");
   });
+
+  it("does not treat a partially staged file as a split and recovers through stage, split, review and commit", async () => {
+    const [aFull, bSrc] = [`${lines(150, "A")}MARKER_A_EXTRA\n`, lines(120, "B")];
+    await stagePart({ "src/a.js": lines(150, "A") }, { verdict: "approved" });
+    put("src/a.js", aFull);
+    put("src/b.js", bSrc);
+
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("code_written");
+    const nextText = await runNext(false);
+    const nextJson = JSON.parse((await runNext(true)).text);
+    expect(nextText.result.before).toContain("git --literal-pathspecs add");
+    expect(nextText.result.before).toContain("src/a.js");
+    expect(nextText.result.before).toContain("src/b.js");
+    expect(nextText.text).toContain(nextText.result.before);
+    expect(nextText.text).not.toMatch(/wait|next commit/i);
+    expect(nextJson.waiting ?? []).toEqual([]);
+
+    execFileSync("sh", ["-c", nextText.result.before], { cwd: repo, env: isolatedGitEnv(), encoding: "utf8" });
+    seedRagLedger(repo, ["src/a.js", "src/b.js"]);
+    const refused = await runReview();
+    expect(refused.result).toMatchObject({ verdict: "rejected", reviewer: "pr-size" });
+    const idx = refused.out.indexOf("git restore --staged -- ");
+    expect(idx).toBeGreaterThan(-1);
+    const restoreCmd = refused.out.slice(idx).split("\n")[0].trim();
+    expect(restoreCmd).toContain("src/b.js");
+    expect(restoreCmd).not.toContain("src/a.js");
+
+    execFileSync("sh", ["-c", restoreCmd], { cwd: repo, env: isolatedGitEnv(), encoding: "utf8" });
+    expect((await runReview()).result.verdict).toBe("approved");
+    await commitCommand({ config: cfg(), flags: { card: CARD, base: "main" }, deps: { runRole: roleFn() } });
+    const c1 = git("rev-parse", "HEAD").trim();
+    expect(git("show", `${c1}:src/a.js`)).toBe(aFull);
+    expect(readFileSync(join(repo, "src/b.js"), "utf8")).toBe(bSrc);
+    expect(git("status", "--porcelain").trim()).toBe("?? src/b.js");
+  });
 });
