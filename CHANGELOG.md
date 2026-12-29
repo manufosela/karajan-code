@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The card cycle commits an oversized diff in reviewed parts, then opens the PR**: when the size gate refuses the staged diff and it can be split in whole files, the cycle takes the rest out of the index by name (the working copy keeps it), reviews and commits each part, stages the next one and runs `kj pr` once nothing waits. A diff that cannot be split, or a staged file with unstaged changes, stops naming the files (#6259).
+
 ## [5.62.1] - 2026-12-29
 
 A version of fixes. Most of them concern the first card of a project where kj was just installed: `kj init` leaves the review gate on and a panel with a tester, and neither the files kj wrote nor its own contract commit block that card. A commit over the size limit is stopped before its review, and kj says how to split it. A call that fails for another reason no longer holds the agent's account for an hour. The hooks kj writes do not change; run `kj harden` in each repo to move the kj version its CI workflows use.

@@ -609,10 +609,12 @@ async function prSizeGate(args) {
   if (!refusal) return null;
   console.log(`✗ pr-size gate: ${refusal.reason}`);
   for (const line of refusal.split) console.log(`  ${line}`);
-  return rejected("pr-size", [{ severity: "high", description: refusal.reason }]);
+  const record = rejected("pr-size", [{ severity: "high", description: refusal.reason }]);
+  // HU-6259: the card cycle reads the split as data: the proposal when whole files fit, else the lines that say why not.
+  return { ...record, ...(refusal.split.length ? { split: refusal.split } : {}), ...(refusal.proposal ? { proposal: refusal.proposal } : {}) };
 }
 
-/** HU-6258: the one judge of the size; what it refuses it neither prints nor sets: {reason, split} or null. */
+/** HU-6258: the one judge of the size; what it refuses it neither prints nor sets: {reason, split, proposal} or null. */
 async function sizeRefusal({ projectDir, config, range, attrBase, generated, read, ci = false, say = console.log }) {
   const budget = commitSizeLimit({ projectDir, config, ci });
   if (budget.notice) say(budget.notice);
@@ -625,7 +627,7 @@ async function sizeRefusal({ projectDir, config, range, attrBase, generated, rea
 /**
  * HU-6258: what kj review --staged would refuse of the staged diff for its size, read the same way (ci: true), so kj commit
  * refuses the same whatever way the diff got its verdict. The reason and the lines of the split are the answer, said nowhere.
- * @returns {Promise<{reason: string, split: string[]}|null>}
+ * @returns {Promise<{reason: string, split: string[], proposal: {first: string[], rest: string[]}|null}|null>}
  */
 export async function stagedSizeRefusal({ config, projectDir }) {
   const home = process.cwd();
@@ -652,9 +654,16 @@ function restPaths(all, rest) {
   return rest.flatMap((file) => (oldPathOf.has(file) ? [oldPathOf.get(file), file] : [file]));
 }
 
-/** HU-6257: how to split a refused staged commit in whole files: the first commit and the way to take the rest out of the index, or the files that have to be split. */
-function splitAdvice(all, limits) {
+/** HU-6259: the split of a staged commit, said (splitAdvice) and as data (the first commit's paths and the rest's, a rename with both), or none for a range. */
+function splitOf(all, limits, range) {
+  if (range) return { split: [], proposal: null };
   const proposal = splitProposal(all, limits);
+  const data = proposal.tooBig || !proposal.rest.length ? null : { first: proposal.first, rest: restPaths(all, proposal.rest) };
+  return { split: splitAdvice(all, proposal), proposal: data };
+}
+
+/** HU-6257: how to split a refused staged commit in whole files: the first commit and the way to take the rest out of the index, or the files that have to be split. */
+function splitAdvice(all, proposal) {
   if (proposal.tooBig) return proposal.tooBig.map((t) => `${printable(t.file)} has ${t.net} net lines, over the ${t.limit} limit by itself: it has to be split`);
   if (!proposal.rest.length) return [];
   const paths = restPaths(all, proposal.rest);
@@ -696,7 +705,7 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   // HU-5525: code and tests apart, each against its own limit.
   // HU-5655: the limits judge the lines weighed by language; the message names both.
   const { codeNet, testNet, codeBudget, testBudget, exempt, files, all } = await weighedLines({ range, generated, read });
-  const split = range ? [] : splitAdvice(all, { limit: sizeWarn, testLimit });
+  const { split, proposal } = splitOf(all, { limit: sizeWarn, testLimit }, range);
   // HU-6256: a refusal names both figures, both limits with their source and the biggest files, their control characters escaped.
   const biggest = files.map((f) => `${printable(f.file)} (${f.net})`).join(", ");
   const both = `${codeNet} net lines of code (limit ${sizeWarn}, source: ${sizeSource}) and ${testNet} net lines of tests (limit ${testLimit}, source: ${testSource})`;
@@ -710,11 +719,11 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   }
   return [
     codeBudget > sizeWarn && {
-      what: code, limit: `${sizeWarn}-line limit`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`, sizes, split,
+      what: code, limit: `${sizeWarn}-line limit`, warn: `ideal ~${sizeIdeal}, source: ${sizeSource}`, sizes, split, proposal,
     },
     testBudget > testLimit && {
       what: `${label}${testNet} net lines of tests${budgetNote(testNet, testBudget)}`, limit: `${testLimit}-line test limit`,
-      warn: `source: ${testSource}`, sizes, split,
+      warn: `source: ${testSource}`, sizes, split, proposal,
     },
   ].filter(Boolean);
 }
@@ -725,7 +734,7 @@ function judgeOversize({ block, blockedBy }, over, say) {
     const crossed = over.map((o) => `${o.what} is over the ${o.limit}`).join("; ");
     const sizes = [...new Set(over.map((o) => o.sizes))].join("; ");
     const reason = `${crossed}; ${sizes}; it blocks because ${blockedBy} — partition the commit (ADR 0083: the line budget binds each commit)`;
-    return { reason, split: [...new Set(over.flatMap((o) => o.split))] };
+    return { reason, split: [...new Set(over.flatMap((o) => o.split))], proposal: over[0].proposal };
   }
   for (const o of over) say(`⚠ pr-size: ${o.what}, over the ${o.limit} (${o.warn}) — partition the commit (method_gates.commit_size: block to harden)`);
   return null;
