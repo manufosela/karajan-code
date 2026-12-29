@@ -70,7 +70,7 @@ export function resetPackageManagerCache() {
  * the same tool. We prefer isolated installs (pipx, brew) over global
  * `pip install` so we don't pollute the user's site-packages.
  *
- * @param {"semgrep"|"osv-scanner"|"lighthouse"|"docker"} tool
+ * @param {"semgrep"|"osv-scanner"|"lighthouse"|"docker"|"sonar-scanner"} tool
  * @param {Record<PackageManager, boolean>} [available] — pre-computed availability; if omitted, detects.
  * @returns {Promise<{ command: string|null, manager: PackageManager|null, manualUrl: string }>}
  */
@@ -87,7 +87,7 @@ export async function getInstallHint(tool, available = null) {
   for (const { when, command } of DISTRO_FALLBACKS[tool] || []) {
     if (avail[when]) return { command, manager: null, manualUrl: MANUAL_URLS[tool] };
   }
-  const first = candidates[0];
+  const first = candidates.find((candidate) => !candidate.onlyWithManager);
   return {
     command: first ? first.command : null,
     manager: null,
@@ -125,6 +125,10 @@ const INSTALL_CANDIDATES = {
     // Listing brew anyway as a hint for macOS users.
     { manager: "brew", command: "brew install --cask docker" },
   ],
+  "sonar-scanner": [
+    // HU-7: its only route here; without brew the hint is the manual URL.
+    { manager: "brew", command: "brew install sonar-scanner", onlyWithManager: true },
+  ],
 };
 
 const MANUAL_URLS = {
@@ -133,6 +137,7 @@ const MANUAL_URLS = {
   lighthouse: "https://github.com/GoogleChrome/lighthouse#using-the-cli",
   docker: "https://docs.docker.com/get-docker/",
   git: "https://git-scm.com/downloads",
+  "sonar-scanner": "https://docs.sonarsource.com/sonarqube-community-build/analyzing-source-code/scanners/sonarscanner",
 };
 
 // git is a `kj doctor` *required* tool. Unlike the audit tools it is installed
