@@ -67,7 +67,7 @@ async function workingSize(projectDir, from, exclude) {
   const rows = parseNumstat(git(projectDir, ["diff", "--no-relative", "-M", "--numstat", "-z", from])).filter((r) => !skip.has(r.to));
   // New files not yet added are where a branch grows while it is written. HU-6213: not those kj keeps under .karajan/
   // (its rules, its lock), which count once staged or committed; a seal-only one there is judged by `seal`.
-  for (const file of git(projectDir, ["ls-files", "--others", "--exclude-standard"]).split("\n").filter((f) => f && !exclude.has(f) && !seal.has(f) && !isKjOwnFile(f))) {
+  for (const file of git(projectDir, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter((f) => f && !exclude.has(f) && !seal.has(f) && !isKjOwnFile(f))) {
     let text;
     try { text = readFileSync(join(projectDir, file), "utf8"); } catch { continue; }
     if (text.includes("\0")) continue; // binary

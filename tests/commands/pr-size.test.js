@@ -214,4 +214,12 @@ describe("uncommittedSize", () => {
     writeFileSync(join(dir, "b.js"), lines(3));
     expect(await uncommittedSize(dir)).toMatchObject({ added: 3, exempt: 20, net: 3, codeNet: 3, testNet: 0 });
   });
+
+  it("counts new files with non-ASCII, space or newline names", async () => {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "src", "año.js"), lines(3));
+    writeFileSync(join(dir, "src", "with space.js"), lines(4));
+    writeFileSync(join(dir, "src", "line\nbreak.js"), lines(5));
+    expect(await uncommittedSize(dir)).toMatchObject({ added: 12, net: 12, codeNet: 12, testNet: 0 });
+  });
 });

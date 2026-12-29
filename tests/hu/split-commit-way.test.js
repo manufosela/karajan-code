@@ -284,4 +284,10 @@ describe("HU-6282: split commit way", () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  it("treats a non-ASCII untracked file as part of the oversized work so the card stays approved", async () => {
+    await stagePart({ "src/a.js": 150 }, { verdict: "approved" });
+    put("src/año.js", lines(120));
+    expect(await cardState({ projectDir: repo, cardId: CARD, base: "main" })).toBe("approved");
+  });
 });
