@@ -26,11 +26,14 @@ vi.mock("../../src/utils/agent-detect.js", async (orig) => ({
   detectAvailableAgents: async () => ["claude", "codex", "gemini"].map((name) => ({ name, available: true })),
 }));
 
-const [{ createAgent }, { codeCommand }, { commitCommand }, { reviewGateCommand }, { readCardEvents }, { savePlan }, { saveVerdict }] = await Promise.all([
+const [{ createAgent }, { codeCommand }, { commitCommand }, { reviewGateCommand }, { testAuthorCommand }, { unstageByName, waitingPaths }, { cycleCommit }, { readCardEvents }, { savePlan }, { saveVerdict }] = await Promise.all([
   import("../../src/agents/index.js"),
   import("../../src/commands/code.js"),
   import("../../src/commands/commit.js"),
   import("../../src/commands/review-gate.js"),
+  import("../../src/commands/test-author.js"),
+  import("../../src/hu/card-cycle.js"),
+  import("../../src/hu/card-cycle-steps.js"),
   import("../../src/hu/card-events.js"),
   import("../../src/plan/plan-store.js"),
   import("../../src/review/verdict-store.js"),
@@ -285,5 +288,84 @@ describe("HU-6259: card cycle splits oversized commits in whole files", () => {
     expect(git("rev-list", "--count", "main..HEAD").trim()).toBe("2");
     expect(git("status", "--porcelain").trim()).toBe("");
     expect(workOf(Object.keys(work))).toEqual(work);
+  });
+
+  it("retries a contract-only finding on part 1, re-stages waiting files for review and re-split, while non-waiting unstaged code still stops", async () => {
+    put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } }));
+    git("add", "package.json");
+    git("commit", "-qm", "chore: pkg");
+    const work = work4();
+    const [fixedA, fixedA2] = [`${lines(19, "TA")}// MARKER_TA_1\n`, `${lines(19, "TA")}// MARKER_TA_2\n`];
+    put(`.karajan/harness/test-contract/${CARD}.json`, JSON.stringify({ card: CARD, red: "verified", files: [{ path: "tests/a.test.js", sha256: sha256(work["tests/a.test.js"]) }] }));
+    stageAll(work);
+    const [lSplit, lRej, lTest, lResplit, lRej2, lStop] = Array.from({ length: 6 }, mkLaunch);
+    const rejectTest = (id, description) => async ({ diff, projectDir }) => saveVerdict(projectDir, diff, {
+      verdict: "rejected", reviewer: "codex", branch: BRANCH, unanchored: [],
+      issues: [{ id, severity: "high", category: "tests", file: "tests/a.test.js", line: 1, description }],
+    });
+    const retryTest = (body, launch) => {
+      createAgent.mockImplementationOnce(() => ({ runTask: vi.fn(async () => { put("tests/a.test.js", body); return { ok: true, exitCode: 0, output: "MARKER_DONE", provider: "gemini" }; }) }));
+      const runTestFiles = vi.fn(({ args, cwd }) => {
+        const out = args.find((a) => a.startsWith("--outputFile=")).slice("--outputFile=".length);
+        writeFileSync(out, JSON.stringify({ testResults: [{ name: join(realpathSync(cwd), "tests/a.test.js"), status: "failed", message: "", assertionResults: [{ status: "failed", failureMessages: ["AssertionError: MARKER_RED"] }] }] }));
+        return { exitCode: 1, output: "" };
+      });
+      return testAuthorCommand({
+        config: { ...cfg(), roles: { ...cfg().roles, solomon: { provider: "gemini", model: "gemini-3-pro" } } },
+        logger, flags: { card: CARD, retry: true, cycle: true, base: "main" },
+        deps: { assertAgentsAvailable: vi.fn(), resolveRagContext: vi.fn(async () => null), pinnedCommands: vi.fn(async () => ({})), takeCard: vi.fn(), createAgent, runTestFiles, launch },
+      });
+    };
+    await runReview(lSplit);
+    expect(waitingPaths(repo, CARD)).toEqual(["src/b.js", "tests/b.test.js"]);
+    reviewMock.mockImplementationOnce(rejectTest("T-1", "MARKER_FIX_TA1"));
+    await runReview(lRej);
+    expect(launchedCmd(lRej)).toBe(`kj test --card ${CARD} --retry --cycle`);
+    expect(stagedNames()).toEqual(["src/a.js", "tests/a.test.js"]);
+    await retryTest(fixedA, lTest);
+    expect(lastEvent().reason).toBeUndefined();
+    expect(lastEvent().stop).toBeUndefined();
+    expect(launchedCmd(lTest)).toBe("kj review --staged --cycle");
+    expect(stagedNames()).toEqual(["src/a.js", "src/b.js", "tests/a.test.js", "tests/b.test.js"]);
+    await runReview(lResplit);
+    expect(lastEvent().stop).toBeUndefined();
+    expect(launchedCmd(lResplit)).toBe("kj review --staged --cycle");
+    expect(stagedNames()).toEqual(["src/a.js", "tests/a.test.js"]);
+    expect(workOf(Object.keys(work))).toEqual({ ...work, "tests/a.test.js": fixedA });
+    reviewMock.mockImplementationOnce(rejectTest("T-2", "MARKER_FIX_TA2"));
+    await runReview(lRej2);
+    put("src/other.js", lines(5, "OTHER"));
+    await retryTest(fixedA2, lStop);
+    expect(lStop).not.toHaveBeenCalled();
+    expect(lastEvent().stop).toBe("anomaly");
+    expect(lastEvent().reason).toContain("src/other.js");
+  });
+
+  it("leaves nothing waiting after both split parts are committed so a later unstaged edit on a formerly waiting path is not staged", async () => {
+    const work = work4();
+    stageAll(work);
+    const [lSplit, lRev1, lCom1, lRev2, lCom2, lRev3, lCom3] = Array.from({ length: 7 }, mkLaunch);
+    await runReview(lSplit);
+    await runReview(lRev1);
+    await runCommit(lCom1);
+    await runReview(lRev2);
+    await runCommit(lCom2);
+    const bEdit = `${work["src/b.js"]}// MARKER_LATER_B\n`;
+    put("src/b.js", bEdit);
+    git("add", "src/b.js");
+    unstageByName(repo, ["src/b.js"]);
+    expect(stagedNames()).toEqual([]);
+    expect(readFileSync(join(repo, "src/b.js"), "utf8")).toBe(bEdit);
+    stageAll({ "src/d.js": lines(10, "D") });
+    await runReview(lRev3);
+    await cycleCommit({ config: cfg(), flags: { card: CARD, base: "main" }, deps: { launch: lCom3, runTests: async () => ({ status: "green" }) }, run: async () => {
+      git("commit", "-qm", "feat: d");
+      return { sha: git("rev-parse", "--short", "HEAD").trim(), writtenBy: { agent: "codex", model: "MARKER_COMMITER" } };
+    } });
+    expect(stagedNames()).toEqual([]);
+    expect(waitingPaths(repo, CARD)).toEqual([]);
+    expect(launchedCmd(lCom3)).toBe(`kj pr --card ${CARD} --cycle --base main`);
+    expect(launchedCmd(lCom3)).not.toContain("kj review");
+    expect(readFileSync(join(repo, "src/b.js"), "utf8")).toBe(bEdit);
   });
 });

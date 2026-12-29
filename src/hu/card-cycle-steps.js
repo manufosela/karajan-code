@@ -116,7 +116,7 @@ function handedAtHead(projectDir, cardId) {
 /** Where the tester's delivery goes: the coder while a rejection has findings left for it; with no code in the tree, the coder on a verified red, or the review on an add-tests card's green or on a red whose tests pass on the present code (HU-6262); else the review of the card's code. */
 async function afterTester({ projectDir, cardId, config, base, res }) {
   if (coderPending(projectDir, cardId)) return { next: "code_retry" }; // the tester's files stay unstaged: kj code --retry finds the rejection by the staged diff
-  const { code, unstaged } = codeIn(projectDir, cardId);
+  const { code } = codeIn(projectDir, cardId);
   if (!code.length) {
     if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, base, res }); // green is recorded by an add-tests card (its passing tests are the delivery), by a retry that only renames values (HU-6127) or by a card already met, in its first round or a retry after a rejection of its tests (HU-6237)
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
@@ -126,8 +126,8 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
   }
   const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the repository's implementation changes (${code.join(", ")}) to ${cardId} nor launch their review: ${foreign}`) };
-  stageByName(projectDir, [...res.files.map((f) => f.path), ...(res.retired ?? [])]); // kj recorded them as the card's: staged even when unstaged code stops the chain
-  return unlessUnstaged(cardId, "review", unstaged);
+  stageByName(projectDir, [...res.files.map((f) => f.path), ...(res.retired ?? []), ...waitingPaths(projectDir, cardId)]); // kj recorded them as the card's: staged even when unstaged code stops the chain; HU-6259: with the parts of a split that wait
+  return unlessUnstaged(cardId, "review", codeIn(projectDir, cardId).unstaged);
 }
 
 export async function cycleTest({ config, flags, deps = {}, run }) {
@@ -200,8 +200,18 @@ function roundRest(projectDir, cardId) {
   return contract?.head ? contractFilesChangedSinceHead(projectDir, contract) : [];
 }
 
+/** HU-6259: whether the card's last split has no path left to commit while its recorded list still names some: the hop then records it empty, once. */
+const splitDone = (projectDir, cardId) => Boolean(readCardEvents(projectDir, cardId).findLast((e) => e.waiting)?.waiting.length) && !waitingPaths(projectDir, cardId).length;
+
+/** What follows the commit, and the end of a split with nothing left to commit, so that a later commit never stages an old split's paths. */
+async function afterCommit({ projectDir, cardId, ...rest }) {
+  const done = splitDone(projectDir, cardId);
+  const route = await routeAfterCommit({ projectDir, cardId, ...rest });
+  return done ? { ...route, extra: { ...route.extra, waiting: [] } } : route;
+}
+
 /** What follows the commit: failing recorded tests leave the card another delivery (kj code; a human once its PR is open, kj code --retry needs a note of what is left), else the PR. */
-async function afterCommit({ projectDir, cardId, sha, runTests }) {
+async function routeAfterCommit({ projectDir, cardId, sha, runTests }) {
   const tests = await recordedTestsRun(projectDir, cardId, runTests);
   const waiting = waitingPaths(projectDir, cardId); // HU-6259: the next part of a split goes to the review, whatever a partial commit's tests say
   if (waiting.length) { stageByName(projectDir, waiting); return { next: "review" }; }
