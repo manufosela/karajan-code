@@ -51,12 +51,63 @@ const initAndUntrack = () => {
   return { init, identity };
 };
 
+const oldIgnoredRules = () => {
+  const result = initAndUntrack();
+  write(".gitignore", ".karajan/\n");
+  p.git("add", ".gitignore");
+  p.git("commit", "--no-verify", "-qm", "chore: simulate older ignore block");
+  return result;
+};
+
 afterEach(() => {
   p?.cleanup();
   p = null;
 });
 
 describe("HU-6294 coder rules, review rules, and atril lock in the contract commit", () => {
+  it.each([
+    ["harden", ["harden"]],
+    ["init", ["init", ...flags]],
+  ])("preserves ignored person rules when %s exposes the old ignore block", (_, cmd) => {
+    setup();
+    const { init, identity } = oldIgnoredRules();
+    expect(init.status, init.output).toBe(0);
+    expect(identity.status, identity.output).toBe(0);
+    const coder = "# MARKER_PERSON_CODER_OLD_HU6294\n";
+    const review = "# MARKER_PERSON_REVIEW_OLD_HU6294\n";
+    write(THREE[0], coder);
+    write(THREE[1], review);
+    expect(p.git("check-ignore", ...THREE).trim().split("\n")).toEqual(THREE);
+    const before = p.git("rev-parse", "HEAD").trim();
+    const res = kj(...cmd);
+    expect(res.status, res.output).toBe(0);
+    const added = commitsIn(`${before}..HEAD`);
+    const allFiles = added.flatMap((c) => c.files);
+    const kjFiles = added.filter((c) => c.subject.startsWith("chore(kj)")).flatMap((c) => c.files);
+    expect(kjFiles).toContain(THREE[2]);
+    expect(allFiles).not.toContain(THREE[0]);
+    expect(allFiles).not.toContain(THREE[1]);
+    expect(read(THREE[0])).toBe(coder);
+    expect(read(THREE[1])).toBe(review);
+    for (const file of THREE.slice(0, 2)) {
+      const line = res.output.split("\n").find((l) => l.includes(path.basename(file))) ?? "";
+      expect(line, res.output).toMatch(/left out|skipped|not committed|kept|differ|changed|edited|modified|person|yours|own|hand/i);
+    }
+  }, 300000);
+
+  it("commits all generated rules exposed from an old ignore block by harden", () => {
+    setup();
+    const { init, identity } = oldIgnoredRules();
+    expect(init.status, init.output).toBe(0);
+    expect(identity.status, identity.output).toBe(0);
+    expect(p.git("check-ignore", ...THREE).trim().split("\n")).toEqual(THREE);
+    const before = p.git("rev-parse", "HEAD").trim();
+    const res = kj("harden");
+    expect(res.status, res.output).toBe(0);
+    const kjFiles = commitsIn(`${before}..HEAD`).filter((c) => c.subject.startsWith("chore(kj)")).flatMap((c) => c.files);
+    expect(kjFiles).toEqual(expect.arrayContaining(THREE));
+  }, 300000);
+
   it("commits the three files during setup on a work branch and leaves only seal hooks and workflows in git status", () => {
     setup();
     const init = kj("init", ...flags);

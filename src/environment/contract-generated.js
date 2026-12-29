@@ -10,10 +10,12 @@ import { resolveBaseBranch } from "../config/base-branch.js";
 import { installKarajanCommands } from "../commands/init-atril.js";
 import { renderProjectCoderRules } from "../commands/init-coder-rules.js";
 import { REVIEW_RULES_TEXT } from "../commands/init-review-rules.js";
+import { contractChanges } from "./contract-commit.js";
 
 const CODER_RULES = ".karajan/coder-rules.md";
 const REVIEW_RULES = ".karajan/review-rules.md";
 const ATRIL_LOCK = ".karajan/atril.lock.json";
+const RULES_FILES = [CODER_RULES, REVIEW_RULES, ATRIL_LOCK];
 const SILENT = { info() {}, warn() {} };
 
 /** The bytes of a regular file as text, null for a link, a folder or what cannot be read. */
@@ -57,9 +59,11 @@ const isInHead = (projectDir, file) => {
  * @returns {Promise<{dirty: Set<string>, leftOut: string[]}>} leftOut: one line per rules file that stays out, with its reason
  */
 export async function withoutKjRules(projectDir, dirty) {
-  const rest = new Set(dirty);
+  // The rules files git sees as changed now are judged whatever `dirty` said: a gitignore completed after it was taken exposes them.
+  const now = contractChanges(projectDir);
+  const rest = new Set([...dirty, ...RULES_FILES.filter((f) => now.has(f))]);
   const leftOut = [];
-  for (const file of [CODER_RULES, REVIEW_RULES, ATRIL_LOCK].filter((f) => dirty.has(f))) {
+  for (const file of RULES_FILES.filter((f) => rest.has(f))) {
     const text = textOf(projectDir, file);
     const untracked = isUntracked(projectDir, file);
     const loose = untracked && !isInHead(projectDir, file);
