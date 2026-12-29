@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { branchSize, prSizeCommand } from "../../src/commands/pr-size.js";
+import { branchSize, prSizeCommand, uncommittedSize } from "../../src/commands/pr-size.js";
 
 const KJ = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 let dir;
@@ -191,4 +191,35 @@ describe("prSizeCommand --base --limit", () => {
       rmSync(home, { recursive: true, force: true });
     }
   }, 70_000);
+});
+
+describe("uncommittedSize", () => {
+  it("counts staged, unstaged and untracked files against HEAD while ignoring earlier branch commits", async () => {
+    writeFileSync(join(dir, "committed.js"), lines(50));
+    git("add", "committed.js");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "committed");
+    writeFileSync(join(dir, "staged.js"), lines(6));
+    git("add", "staged.js");
+    writeFileSync(join(dir, "a.js"), lines(8)); // +3 unstaged
+    mkdirSync(join(dir, "tests"));
+    writeFileSync(join(dir, "tests", "u.test.js"), lines(4)); // untracked
+    expect(await uncommittedSize(dir)).toMatchObject({ added: 13, testAdded: 4, exempt: 0, net: 13, codeNet: 9, testNet: 4, codeBudget: 9, testBudget: 4 });
+  });
+
+  it("exempts human docs and ignores untracked .karajan files and binaries", async () => {
+    writeFileSync(join(dir, "README.md"), lines(20));
+    mkdirSync(join(dir, ".karajan"));
+    writeFileSync(join(dir, ".karajan", "state.json"), lines(10));
+    writeFileSync(join(dir, "blob.bin"), Buffer.from([0, 1, 2, 3]));
+    writeFileSync(join(dir, "b.js"), lines(3));
+    expect(await uncommittedSize(dir)).toMatchObject({ added: 3, exempt: 20, net: 3, codeNet: 3, testNet: 0 });
+  });
+
+  it("counts new files with non-ASCII, space or newline names", async () => {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "src", "año.js"), lines(3));
+    writeFileSync(join(dir, "src", "with space.js"), lines(4));
+    writeFileSync(join(dir, "src", "line\nbreak.js"), lines(5));
+    expect(await uncommittedSize(dir)).toMatchObject({ added: 12, net: 12, codeNet: 12, testNet: 0 });
+  });
 });

@@ -41,6 +41,9 @@ export async function branchSize({ projectDir = process.cwd(), base = "main", ex
   return { ...(await workingSize(projectDir, from, new Set(exclude))), base };
 }
 
+/** HU-6282: the work not committed yet (staged, unstaged and new files, kj's own aside), weighed as the CI gate weighs it. */
+export const uncommittedSize = (projectDir) => workingSize(projectDir, "HEAD", new Set());
+
 // HU-6213: the pending seal-only files no commit of from..HEAD touched: a branch commit that changed one keeps it in the
 // count, also when a later commit put it back (the range's commits are read, not the diff between its two ends). Named
 // from projectDir, as the record names them: --relative has git log name them so too, and --no-show-signature keeps the
@@ -64,7 +67,7 @@ async function workingSize(projectDir, from, exclude) {
   const rows = parseNumstat(git(projectDir, ["diff", "--no-relative", "-M", "--numstat", "-z", from])).filter((r) => !skip.has(r.to));
   // New files not yet added are where a branch grows while it is written. HU-6213: not those kj keeps under .karajan/
   // (its rules, its lock), which count once staged or committed; a seal-only one there is judged by `seal`.
-  for (const file of git(projectDir, ["ls-files", "--others", "--exclude-standard"]).split("\n").filter((f) => f && !exclude.has(f) && !seal.has(f) && !isKjOwnFile(f))) {
+  for (const file of git(projectDir, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter((f) => f && !exclude.has(f) && !seal.has(f) && !isKjOwnFile(f))) {
     let text;
     try { text = readFileSync(join(projectDir, file), "utf8"); } catch { continue; }
     if (text.includes("\0")) continue; // binary

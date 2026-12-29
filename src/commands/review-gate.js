@@ -657,10 +657,19 @@ function splitAdvice(all, limits) {
   const proposal = splitProposal(all, limits);
   if (proposal.tooBig) return proposal.tooBig.map((t) => `${printable(t.file)} has ${t.net} net lines, over the ${t.limit} limit by itself: it has to be split`);
   if (!proposal.rest.length) return [];
-  // Literal pathspecs: git reads no :(magic) or glob in a name, as kj next's git add.
-  const rest = restPaths(all, proposal.rest).map(printableQuote).join(" ");
-  return [`a first commit within both limits: ${proposal.first.map(printable).join(", ")}`, `take the rest out of the index first: git --literal-pathspecs restore --staged -- ${rest}`];
+  const paths = restPaths(all, proposal.rest);
+  return [
+    `a first commit within both limits: ${proposal.first.map(printable).join(", ")}`,
+    `take the rest out of the index first: ${restoreCommand(paths)} ${paths.map(printableQuote).join(" ")}`,
+    "then: kj review --staged for this part, and the rest goes in the next commit",
+  ];
 }
+
+// HU-6282: git reads a name as a pattern when it starts with ":" or holds *, ?, [ or a backslash.
+const PATHSPEC_MAGIC = /^:|[*?[\\]/;
+
+/** HU-6282: the plain restore the Sentinel lets an agent run; literal pathspecs only for a name git would read as a pattern. */
+const restoreCommand = (paths) => (paths.some((p) => PATHSPEC_MAGIC.test(p)) ? "git --literal-pathspecs restore --staged --" : "git restore --staged --");
 
 /**
  * HU-5749 (ADR 0083): the code lines the policy's net_lines_added judges, raw and weighed: the largest commit's,
