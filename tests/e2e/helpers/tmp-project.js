@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execSync } from "node:child_process";
+import { removeFolder } from "../../_helpers/remove-folder.js";
 
 /**
  * Throws unless `dir` is strictly inside the real system tmpdir.
@@ -56,7 +57,7 @@ export function makeTmpProject({ prefix = "kj-e2e-", spec } = {}) {
     kjHome,
     cleanup: () => {
       assertUnderTmp(projectDir); // outside the system tmpdir: throw, never swallowed
-      try { fs.rmSync(projectDir, { recursive: true, force: true }); } catch { /* ignore */ }
+      removeFolder(projectDir);
     },
   };
 }

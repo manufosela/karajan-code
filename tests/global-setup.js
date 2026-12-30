@@ -30,6 +30,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { removeFolder } from "./_helpers/remove-folder.js";
 
 const MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 h
 
@@ -44,7 +45,7 @@ export default function setup() {
   for (const k of TMP_KEYS) process.env[k] = runDir;
   return () => {
     // HU-6285: the RAG index that kj starts in the background may still write in a test's home (ENOTEMPTY): try again.
-    fs.rmSync(runDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeFolder(runDir);
     for (const k of TMP_KEYS) {
       if (previous[k] === undefined) delete process.env[k];
       else process.env[k] = previous[k];

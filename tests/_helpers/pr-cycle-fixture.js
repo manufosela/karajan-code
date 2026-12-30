@@ -1,7 +1,8 @@
 // HU-5937: shared fake gh, temporary git repo and fixture makers for PR cycle and review solvedThreads tests.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { removeFolder } from "./remove-folder.js";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { vi } from "vitest";
@@ -109,7 +110,7 @@ export async function setupPrCycleFixture() {
   const cleanup = () => {
     process.chdir(cwd0); process.exitCode = exit0; vi.restoreAllMocks();
     for (const k of ENV_KEYS) if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k];
-    rmSync(root, { recursive: true, force: true });
+    removeFolder(root);
   };
   return { repo, logger, git, put, cfg, readFx, writeFx, commitApproved, writeContract, openPrFixture, cleanup };
 }
