@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentOwnError, detectRateLimit } from "../../src/utils/rate-limit-detector.js";
+import { isModelUnavailableText } from "../../src/agents/model-errors.js";
 
 const BANNER = "OpenAI Codex v0.114.0 (research preview)\n--------\nworkdir: /tmp/repo\nmodel: MARKER-model\n--------";
 
@@ -73,5 +74,56 @@ describe("agentOwnError (HU-6290)", () => {
     const stderr = ["l1", "l2", "", "l3", "l4", "l5", "l6", "l7"].join("\n");
     expect(agentOwnError({ stderr, stdout: "out1\n\nout2" })).toBe("l3\nl4\nl5\nl6\nl7\nout1\nout2");
     expect(agentOwnError()).toBe("");
+  });
+});
+
+describe("agentOwnError prompt occurrences (HU-6306)", () => {
+  it("ignores an echoed invalid model error before an unprefixed failure", () => {
+    const input = "ERROR: invalid model";
+    const stderr = `${BANNER}\nuser\n${input}\nstream disconnected: invalid schema`;
+    const own = agentOwnError({ stderr, input });
+
+    expect(own).toContain("stream disconnected: invalid schema");
+    expect(own).not.toContain(input);
+    expect(isModelUnavailableText(own)).toBe(false);
+    expect(detectRateLimit({ stderr, input }).isRateLimit).toBe(false);
+  });
+
+  it.each(["MARKER repeated line", "ERROR: MARKER repeated line"])(
+    "drops the first two copies of %s and keeps the third",
+    (line) => {
+      const input = `${line}\n${line}`;
+      const stderr = `${line}\n${line}\n${line}\nMARKER detail`;
+      expect(agentOwnError({ stderr, input })).toBe(`${line}\nMARKER detail`);
+    },
+  );
+
+  it("keeps the last output line even when it appears in the prompt", () => {
+    expect(agentOwnError({ stderr: "MARKER preceding\nMARKER last", input: "MARKER last" }))
+      .toBe("MARKER preceding\nMARKER last");
+  });
+
+  it.each([
+    ["ERROR: 429 Too Many Requests", true, false],
+    ["ERROR: invalid model", false, true],
+  ])("keeps an agent's own repeated %s after its echo", (line, isLimit, isRetired) => {
+    const input = line;
+    const stderr = `${line}\n${line}\nMARKER detail`;
+    const own = agentOwnError({ stderr, input });
+
+    expect(own).toBe(`${line}\nMARKER detail`);
+    expect(detectRateLimit({ stderr, input }).isRateLimit).toBe(isLimit);
+    expect(isModelUnavailableText(own)).toBe(isRetired);
+  });
+
+  it("takes a matching non-final line as echo even when the agent echoed nothing", () => {
+    expect(agentOwnError({ stderr: "MARKER shared\nMARKER failure", input: "MARKER shared" }))
+      .toBe("MARKER failure");
+  });
+
+  it("returns a real ERROR line absent from the prompt and its following details", () => {
+    const input = "MARKER prompt";
+    const stderr = `${input}\nERROR: MARKER failure\nMARKER detail`;
+    expect(agentOwnError({ stderr, input })).toBe("ERROR: MARKER failure\nMARKER detail");
   });
 });

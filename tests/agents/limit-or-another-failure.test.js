@@ -44,6 +44,20 @@ const setup = (provider, results) => {
 };
 
 describe("BaseAgent / CodexAgent limit vs other failures (HU-6290)", () => {
+  it("does not retire a model for an echoed invalid model error before an unprefixed failure (HU-6306)", async () => {
+    const prompt = "ERROR: invalid model";
+    const stderr = `${BANNER}\nuser\n${prompt}\nstream disconnected: invalid schema`;
+    const { logger, run } = setup("codex", [{ exitCode: 1, stdout: "", stderr }]);
+    const config = { roles: { reviewer: { provider: "codex", model: "MARKER-model" } } };
+    const agent = new CodexAgent("codex", config, logger, { runner: { run } });
+
+    const result = await withKarajanHome(home, () => agent.reviewTask({ prompt, role: "reviewer" }));
+
+    expect(result.ok).toBe(false);
+    expect(listDeadModels()).toEqual([]);
+    expect(exhaustedUntil("a", { home })).toBeNull();
+  });
+
   it.each([
     ["rate limit, HTTP 429 and throttling only appear in codex's echoed prompt", `${BANNER}\nuser\nFix rate limit handling for HTTP 429 and throttling.\nmcp startup: no servers\nERROR: stream disconnected: invalid schema`],
     ["rate limit, HTTP 429 and throttling appear in a file codex printed while working", `${BANNER}\nuser\nInspect the detector file.\ncodex\nexec\n/bin/bash -lc 'cat src/utils/rate-limit-detector.js' succeeded in 10ms:\n// handles rate limit, HTTP 429 and throttling\nERROR: stream disconnected: invalid schema`],
