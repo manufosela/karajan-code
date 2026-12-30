@@ -100,8 +100,7 @@
     "mcp": "node src/mcp/server.js",
     "audit:test-diet": "node scripts/audit-test-diet.mjs",
     "verify-pack": "node scripts/verify-pack.mjs",
-    "prepublishOnly": "node scripts/verify-pack.mjs",
-    "verify-quickstart": "node scripts/quickstart-gate.mjs"
+    "prepublishOnly": "node scripts/verify-pack.mjs"
   },
   "overrides": {
     "fast-uri": "^3.1.2"
