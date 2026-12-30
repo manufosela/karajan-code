@@ -23,6 +23,11 @@ import { rescuePlan } from "../accounts/rescue-plan.js";
 import { isModelCompatible } from "../config/role-resolver.js";
 import { deadModelRecord, recordDeadModel } from "./dead-models.js";
 
+/** Where the args carry the model's id (after --model or -m); -1 when they name none. */
+const modelIndex = (args) => {
+  const flag = args.findLastIndex((arg) => arg === "--model" || arg === "-m");
+  return flag >= 0 ? flag + 1 : -1;
+};
 
 export class BaseAgent {
   /**
@@ -79,11 +84,11 @@ export class BaseAgent {
     for (;;) {
       const account = accountFor(this.name, { projectKey: projectKey(options.cwd) });
       if (account.allExhausted) return this.#allExhausted(account.allExhausted, command, args, options);
-      const result = await this.#runOn(account, command, args, options);
+      const result = await this.#runOrAlias(account, command, args, options);
       if (result?.exitCode === 0) return result;
       // HU-6290: what the agent said itself, without the prompt it echoed; a model it says is gone is remembered.
       const failure = { ...result, input: options.input };
-      this.#rememberRetiredModel(agentOwnError(failure), args);
+      this.#rememberRetiredModel(agentOwnError(failure), args, account.env);
       if (!account.id) return result;
       const limit = detectRateLimit(failure);
       if (!limit.isRateLimit || limit.isProviderOutage) return result;
@@ -99,14 +104,36 @@ export class BaseAgent {
    * is remembered as retired, so getRoleModel drops it from the next call, and one warning names it.
    * @param {string} ownError
    * @param {string[]} args
+   * @param {object} env the one of the account that ran
    */
-  #rememberRetiredModel(ownError, args) {
+  #rememberRetiredModel(ownError, args, env) {
     if (!isModelUnavailableText(ownError)) return;
-    const flag = args.findLastIndex((arg) => arg === "--model" || arg === "-m");
-    const model = flag >= 0 ? args[flag + 1] : null;
-    if (!model) return;
-    recordDeadModel({ provider: this.name, model, reason: pickModelUnavailableMessage(ownError) });
+    const model = args[modelIndex(args)];
+    if (!model || this.modelAlias(model)) return; // one with an alias is #runOrAlias's to remember
+    recordDeadModel({ provider: this.name, model, reason: pickModelUnavailableMessage(ownError), env });
     this.logger?.warn?.(`model "${model}" is not available on ${this.name}: kj remembers it as retired and its next calls use the provider default. Change it with ${this.#modelKey(model)} in kj.config.yml`);
+  }
+
+  /** HU-6329: what a call goes on with when its account lacks `model`; null, as here, when the agent has no alias for it. */
+  modelAlias(_model) {
+    return null;
+  }
+
+  /** HU-6329: the call; when its model has an alias and the account lacks it (remembered, or said now), the same call once on the alias. */
+  async #runOrAlias(account, command, args, options) {
+    const at = modelIndex(args);
+    const model = args[at];
+    const alias = this.modelAlias(model);
+    if (!alias) return this.#runOn(account, command, args, options);
+    const { env } = account;
+    const onAlias = () => this.#runOn(account, command, args.with(at, alias), options);
+    if (deadModelRecord(this.name, model, Date.now(), env)) return onAlias();
+    const result = await this.#runOn(account, command, args, options);
+    const ownError = result?.exitCode === 0 ? "" : agentOwnError({ ...result, input: options.input });
+    if (!isModelUnavailableText(ownError)) return result;
+    recordDeadModel({ provider: this.name, model, reason: pickModelUnavailableMessage(ownError), env });
+    this.logger?.warn?.(`model "${model}" is not available on this ${this.name} account: kj remembers it and goes on with "${alias}"`);
+    return onAlias();
   }
 
   /** HU-6290: the config key that pins `model`: the call's role, else the first role of the config that pins it. */
@@ -119,7 +146,7 @@ export class BaseAgent {
   /** HU-4752: every account is out. The hook may hand back a rescue env to take over; otherwise stop, naming each. */
   async #allExhausted(all, command, args, options) {
     const rescue = await this.onAllExhausted({ agent: this.name, accounts: all });
-    if (rescue?.env) return this.#runOn({ id: null, env: rescue.env }, command, args, options);
+    if (rescue?.env) return this.#runOrAlias({ id: null, env: rescue.env }, command, args, options);
     const list = all.map(({ id, until }) => `${id} until ${until.toISOString()}`).join(", ");
     const why = rescue?.denied ? `; rescue key not used: ${rescue.denied}` : "";
     throw new AccountsExhaustedError(`accounts: every ${this.name} account is out of its limit: ${list}${why}`);
@@ -205,7 +232,8 @@ export class BaseAgent {
     // KJC-TSK-0827: a model kj has watched this provider retire is not worth
     // a call. The pin stays the user's to change, so the warning names the
     // exact line instead of kj editing their config behind their back.
-    const dead = roleModel ? deadModelRecord(this.name, roleModel) : null;
+    // HU-6329: one with an alias stays: runCommand puts the alias on the account that lacks it.
+    const dead = roleModel && !this.modelAlias(roleModel) ? deadModelRecord(this.name, roleModel) : null;
     if (dead) {
       this.logger?.warn?.(`model "${roleModel}" was retired by ${this.name} (seen ${dead.at}) — using the provider default. Change it with roles.${role}.model in kj.config.yml`);
       return null;

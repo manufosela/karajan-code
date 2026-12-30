@@ -2,6 +2,7 @@ import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
 import { recordQuota } from "../usage/quota-record.js";
 import { createLogger } from "../utils/logger.js";
+import { claudeAlias } from "../models/claude-newest.js";
 import { agentDefaultModel } from "../utils/model-selector.js";
 
 /**
@@ -383,6 +384,11 @@ export const CLAUDE_DEFAULT_MODEL = agentDefaultModel("claude");
 export class ClaudeAgent extends BaseAgent {
   getRoleModel(role) {
     return super.getRoleModel(role) ?? CLAUDE_DEFAULT_MODEL;
+  }
+
+  /** HU-6329: by the id alone, whoever wrote it: a newest id has the alias of its family, any other model none. */
+  modelAlias(model) {
+    return claudeAlias(model);
   }
 
   async runTask(task) {

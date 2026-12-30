@@ -21,13 +21,29 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { isModelCompatible } from "../config/model-family.js"; // HU-6163: a leaf, so role resolution may read this store
+import { projectKey } from "../accounts/project-key.js";
+import { accountFor, readAccounts } from "../accounts/store.js";
+import { ACCOUNT_VAR, accountLabel } from "../utils/agent-home.js";
 import { getKarajanHome } from "../utils/paths.js";
 
 /** A month is long enough to stop paying for it, short enough to be wrong. */
 export const DEAD_MODEL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const storePath = () => join(getKarajanHome(), "dead-models.json");
-const keyOf = (provider, model) => `${provider}::${model}`;
+
+/** HU-6329: the env of each claude account when kj has several; else []. */
+function accountEnvs(provider) {
+  const own = provider === "claude" ? readAccounts().accounts.filter((a) => a.provider === provider) : [];
+  return own.length < 2 ? [] : own.map((a) => ({ [ACCOUNT_VAR[provider]]: a.dir }));
+}
+
+/** HU-6329: with several claude accounts in kj, the one of `env` (default: the one the next call runs on); else null. */
+function accountOf(provider, env) {
+  if (accountEnvs(provider).length === 0) return null;
+  return accountLabel(provider, { env: env ?? accountFor(provider, { projectKey: projectKey() }).env });
+}
+
+const keyOf = (provider, model, env) => [provider, model, accountOf(provider, env)].filter(Boolean).join("::");
 
 function load() {
   const file = storePath();
@@ -42,10 +58,10 @@ function load() {
 }
 
 /** @returns {boolean} true when the record was written. */
-export function recordDeadModel({ provider, model, reason = null, now = Date.now() }) {
+export function recordDeadModel({ provider, model, reason = null, now = Date.now(), env }) {
   if (!provider || !model) return false;
   const store = load();
-  store[keyOf(provider, model)] = { provider, model, reason, at: new Date(now).toISOString(), expiresAt: now + DEAD_MODEL_TTL_MS };
+  store[keyOf(provider, model, env)] = { provider, model, reason, at: new Date(now).toISOString(), expiresAt: now + DEAD_MODEL_TTL_MS };
   try {
     const file = storePath();
     mkdirSync(dirname(file), { recursive: true });
@@ -58,13 +74,16 @@ export function recordDeadModel({ provider, model, reason = null, now = Date.now
   }
 }
 
-/** @returns {null|{provider: string, model: string, reason: string|null, at: string}} */
-export function deadModelRecord(provider, model, now = Date.now()) {
+/**
+ * Without `env` the call's account is not known: the model is gone only when every account has a live record of it.
+ * @returns {null|{provider: string, model: string, reason: string|null, at: string}}
+ */
+export function deadModelRecord(provider, model, now = Date.now(), env = undefined) {
   if (!provider || !model) return null;
-  const hit = load()[keyOf(provider, model)];
-  if (!hit) return null;
-  if (!hit.expiresAt || hit.expiresAt <= now) return null; // expired: try it again
-  return hit;
+  const store = load();
+  const envs = env ? [] : accountEnvs(provider);
+  const hits = (envs.length > 0 ? envs : [env]).map((one) => store[keyOf(provider, model, one)]);
+  return hits.every((hit) => hit?.expiresAt > now) ? hits[0] : null; // expired: try it again
 }
 
 /** HU-6104: the model the agent passes on, as BaseAgent.getRoleModel reads it: its default instead of one of another family or retired. */

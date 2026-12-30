@@ -19,6 +19,7 @@ import { resolveReviewProfile } from "./profiles.js";
 import { parseReviewVerdict } from "./parser.js";
 import { detectAvailableAgents, detectHostAgent } from "../utils/agent-detect.js";
 import { accountLabel } from "../utils/agent-home.js";
+import { claudeAlias } from "../models/claude-newest.js";
 import { saveVerdict, diffHash } from "./verdict-store.js";
 import { keptMarkedFiles, summarizeGeneratedFiles } from "./prompt-diff.js";
 import { diffFacts, formatDiffFacts } from "./diff-facts.js";
@@ -116,7 +117,9 @@ const retiredModelError = (answer, prompt) => {
  */
 async function onDefaultModelIfRetired(link, prompt, ask, logger) {
   // Read before the call: the agent remembers a retired model while the call fails.
-  const pinned = modelUsed(link.provider, resolveRole(link.config, "reviewer").model);
+  // HU-6329: claude keeps a newest id it was refused and already went on with its alias: asked again, it would run the same.
+  const { model } = resolveRole(link.config, "reviewer");
+  const pinned = link.provider === "claude" && claudeAlias(model) ? null : modelUsed(link.provider, model);
   const answer = await ask(link);
   const retired = pinned ? retiredModelError(answer, prompt) : null;
   if (!retired) return answer;
