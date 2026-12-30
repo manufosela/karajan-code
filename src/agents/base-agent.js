@@ -126,7 +126,8 @@ export class BaseAgent {
     const alias = this.modelAlias(model);
     if (!alias) return this.#runOn(account, command, args, options);
     const { env } = account;
-    const onAlias = () => this.#runOn(account, command, args.with(at, alias), options);
+    // The result says it ran on the alias, so the work is recorded under the model that did it.
+    const onAlias = async () => ({ ...(await this.#runOn(account, command, args.with(at, alias), options)), modelAlias: alias });
     if (deadModelRecord(this.name, model, Date.now(), env)) return onAlias();
     const result = await this.#runOn(account, command, args, options);
     const ownError = result?.exitCode === 0 ? "" : agentOwnError({ ...result, input: options.input });

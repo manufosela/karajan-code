@@ -10,7 +10,7 @@
  */
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
-import { modelUsed, recordDeadModel } from "../agents/dead-models.js";
+import { deadModelRecord, modelUsed, recordDeadModel } from "../agents/dead-models.js";
 import { isModelUnavailableText, pickModelUnavailableMessage } from "../agents/model-errors.js";
 import { agentOwnError } from "../utils/rate-limit-detector.js";
 import { resolveRole } from "../config/role-resolver.js";
@@ -20,6 +20,7 @@ import { parseReviewVerdict } from "./parser.js";
 import { detectAvailableAgents, detectHostAgent } from "../utils/agent-detect.js";
 import { accountLabel } from "../utils/agent-home.js";
 import { claudeAlias } from "../models/claude-newest.js";
+import { agentDefaultModel } from "../utils/model-selector.js";
 import { saveVerdict, diffHash } from "./verdict-store.js";
 import { keptMarkedFiles, summarizeGeneratedFiles } from "./prompt-diff.js";
 import { diffFacts, formatDiffFacts } from "./diff-facts.js";
@@ -112,8 +113,8 @@ const retiredModelError = (answer, prompt) => {
 
 /**
  * HU-6290: one attempt of a link (the declared reviewer, a backup or a candidate). When its agent says the model the
- * link pins is retired, kj remembers it and asks the same agent once more: getRoleModel drops a retired model, so it
- * runs its default one, and that answer, quota included, is the attempt's.
+ * link pins is retired, kj remembers it and asks the same agent once more without the pin (HU-6329: the store drops it
+ * only when every account refused it), so it runs its default one, and that answer, quota included, is the attempt's.
  */
 async function onDefaultModelIfRetired(link, prompt, ask, logger) {
   // Read before the call: the agent remembers a retired model while the call fails.
@@ -126,7 +127,9 @@ async function onDefaultModelIfRetired(link, prompt, ask, logger) {
   // Not remembered (a read-only home), the agent would run the same model again: its answer stands.
   if (!recordDeadModel({ provider: link.provider, model: pinned, reason: pickModelUnavailableMessage(retired) })) return answer;
   logger?.warn?.(`⚠ reviewer ${link.provider}: model "${pinned}" is retired; asking ${link.provider} once more on its default model`);
-  return ask(link);
+  const second = await ask({ ...link, config: withoutModelPin(link.config) });
+  // The verdict names the model that took over: the alias's when the default was refused too, else the default.
+  return { ...second, substituteModel: second.substituteModel ?? agentDefaultModel(link.provider) ?? second.model };
 }
 
 // KJC-TSK-0730 — quota failover: exhausted quota is not a review failure,
@@ -271,23 +274,28 @@ export async function runOneShotReview({
     // back, wrapper and all. Yesterday's fix taught normalizeReviewPayload to unwrap {ok, result},
     // but this path never called it, so the bug survived with a green test on the wrong function.
     // A test can only prove the code it actually exercises.
-    return { link, parsed: await parseVerdictAnswer(result, { config, projectDir, diff, reviewer: activeReviewer, contract }) };
+    return { link, substitute: result.substituteModel, parsed: await parseVerdictAnswer(result, { config, projectDir, diff, reviewer: activeReviewer, contract }) };
   };
 
   // HU-4837: what does not anchor is kept apart; a rejection made only of it is asked again once.
   const readFile = projectFileReader(projectDir);
   const splitOf = (verdict) => (verdict.approved ? { blocking: [], unanchored: [] } : splitFindings(verdict.blocking_issues, { diff: rendered, readFile }));
   const reviewText = async (text, batch = null) => {
-    let { link, parsed } = await ask(chain.declared, "", text, batch);
+    let { link, substitute, parsed } = await ask(chain.declared, "", text, batch);
     let split = splitOf(parsed);
     if (onlyUnanchored(split)) {
-      ({ link, parsed } = await ask(link, unanchoredNote(split.unanchored), text, batch));
+      ({ link, substitute, parsed } = await ask(link, unanchoredNote(split.unanchored), text, batch));
       split = splitOf(parsed);
     }
     const ran = resolveRole(link.config, "reviewer").model;
-    const unknown = unknownFamilyOf(link.provider, { ...panel, model: ran });
-    // HU-6163 (codex on #6178): the model it reviewed with, as its agent passes it on (null: its default), kept with the verdict.
-    return { activeReviewer: link.provider, activeModel: modelUsed(link.provider, ran), sameAi: link.sameAi ?? null, unknownFamily: unknown, parsed, split };
+    // HU-6163 (codex on #6178): the model it reviewed with, as its agent passes it on (null: its default), kept with the verdict;
+    // HU-6329: the one that took over a refused one, now or remembered; the family and the same-AI mark are judged on it.
+    const pin = link.config?.roles?.reviewer?.model || link.config?.reviewer_options?.model;
+    const refused = Boolean(substitute || deadModelRecord(link.provider, pin));
+    const activeModel = substitute ?? (refused ? agentDefaultModel(link.provider) : null) ?? modelUsed(link.provider, ran);
+    const judged = { ...panel, model: refused ? activeModel : ran };
+    const sameAi = refused && !reviewerOverride ? sameAiMark(link.provider, authorOf(link.provider, judged)) : link.sameAi ?? null;
+    return { activeReviewer: link.provider, activeModel, sameAi, unknownFamily: unknownFamilyOf(link.provider, judged), parsed, split };
   };
 
   // HU-4907: a diff larger than one prompt is reviewed whole, in batches of whole files.

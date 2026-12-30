@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,7 @@ import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 import { baseAgentConfig } from "../_fixtures/agents.js";
 import { createNoopLogger } from "../_fixtures/loggers.js";
 import { ClaudeAgent } from "../../src/agents/claude-agent.js";
+import { AgyAgent } from "../../src/agents/agy-agent.js";
 import { deadModelRecord, recordDeadModel, DEAD_MODEL_TTL_MS } from "../../src/agents/dead-models.js";
 import { isModelUnavailableText } from "../../src/agents/model-errors.js";
 import { routedCoderConfig } from "../../src/hu/coder-routing.js";
@@ -16,7 +18,12 @@ import { claudeAlias } from "../../src/models/claude-newest.js";
 import { readOnlyRoleRunner } from "../../src/brain/read-only-role.js";
 import { buildRoleFallbackChain } from "../../src/brain/role-fallback-chain.js";
 import { runAuditWithFallback } from "../../src/audit/audit-fallback.js";
+import { runOneShotReview } from "../../src/review/one-shot-review.js";
+import { withBrainRecovery } from "../../src/brain/with-brain-recovery.js";
+import { testAuthorCommand } from "../../src/commands/test-author.js";
+import { DIFF_CLIP_CHARS } from "../../src/prompts/diff-clip.js";
 
+vi.mock("../../src/hu/step-gate.js", async () => (await import("../_helpers/legal-step-gate.js")).legalStepGate());
 vi.mock("../../src/utils/process.js", () => ({ runCommand: vi.fn() }));
 vi.mock("../../src/agents/resolve-bin.js", () => ({ resolveBin: vi.fn((name) => name) }));
 
@@ -46,6 +53,94 @@ const agent = (config = base()) => new ClaudeAgent("claude", config, logger);
 const lines = () => [...logger.info.mock.calls, ...logger.warn.mock.calls, ...logger.error.mock.calls].map((c) => String(c[0]));
 
 describe("HU-6329: Claude's newest model is refused", () => {
+  it.each(["gemini", "codex"])("marks the family that answers an agy retry with coder %s, including remembered refusal", async (coder) => {
+    runCommand.mockResolvedValue({ exitCode: 1, stdout: "", stderr: "" });
+    const model = "claude-sonnet-5-5";
+    const config = { panel: { single_agent: true }, roles: { coder: { provider: coder === "gemini" ? "agy" : "codex", model: coder === "gemini" ? "gemini-2.5-pro" : "gpt-5.4" }, reviewer: { provider: "agy", model } } };
+    const verdict = JSON.stringify({ approved: true, blocking_issues: [], non_blocking_suggestions: [], summary: "MARKER_REVIEW_HU6329", confidence: 0.9 });
+    const calls = [];
+    const run = () => runOneShotReview({ diff: "diff --git a/x.js b/x.js\n+const MARKER_REVIEW = 1;\n", config, logger, projectDir: home, hostAgent: "codex", persist: false,
+      detectAgents: async () => [{ name: "agy", available: true }, { name: "codex", available: true }],
+      createAgentFn: (who, cfg) => { const resolved = new AgyAgent(who, cfg, logger).getRoleModel("reviewer"); calls.push(resolved); return { reviewTask: async () => resolved === model ? { ok: false, error: `The '${model}' model is not supported when using Codex with a ChatGPT account.` } : { ok: true, output: verdict } }; } });
+    const first = await run();
+    const second = await run();
+    expect(calls).toEqual([model, null, null]);
+    for (const result of [first, second]) {
+      expect(result).toMatchObject({ verdict: "approved", reviewer: "agy", summary: "MARKER_REVIEW_HU6329" });
+      expect(result).not.toHaveProperty("family_unknown");
+      if (coder === "gemini") expect(result.same_ai).toMatch(/agy.*coder/i);
+      else expect(result).not.toHaveProperty("same_ai");
+    }
+  });
+
+  it.each([[1, false], [2, false], [1, true], [2, true]])("retries a refused older reviewer pin with %i account(s), batches=%s", async (count, batched) => {
+    const dirs = ["a", "b"].slice(0, count).map((id) => { const dir = join(home, id); mkdirSync(dir); addAccount({ id, provider: "claude", dir }, { home }); return dir; });
+    assignAccounts(projectKey(), "claude", ["a"], { home });
+    const model = "claude-opus-5-5";
+    const config = { ...base(), roles: { coder: { provider: "codex" }, reviewer: { provider: "claude", model } } };
+    const verdict = JSON.stringify({ approved: true, blocking_issues: [], non_blocking_suggestions: [], summary: "MARKER_REVIEW_HU6329", confidence: 0.9 });
+    runCommand.mockImplementation(async (bin, args) => bin === "git" ? { exitCode: 1, stdout: "", stderr: "" } : args[args.indexOf("--model") + 1] === model ? response(refusal(model)) : response(verdict, 0));
+    const part = (name) => `diff --git a/${name} b/${name}\n--- /dev/null\n+++ b/${name}\n@@ -0,0 +1 @@\n+${"x".repeat(Math.floor(DIFF_CLIP_CHARS * 0.6))}\n`;
+    const result = await runOneShotReview({ diff: batched ? part("a.js") + part("b.js") : "diff --git a/x.js b/x.js\n+const MARKER_REVIEW = 1;\n", config, logger, projectDir: home, hostAgent: "codex", persist: false, createAgentFn: (_provider, cfg) => agent(cfg) });
+    const calls = runCommand.mock.calls.filter(([bin]) => bin === "claude");
+    expect(calls.map(modelOf)).toEqual(batched && count === 2 ? [model, CLAUDE_NEWEST.opus, model, CLAUDE_NEWEST.opus] : batched ? [model, CLAUDE_NEWEST.opus, CLAUDE_NEWEST.opus] : [model, CLAUDE_NEWEST.opus]);
+    expect(calls.map((call) => call[2].env.CLAUDE_CONFIG_DIR)).toEqual(calls.map(() => dirs[0]));
+    expect(result).toMatchObject({ verdict: "approved", summary: expect.stringContaining("MARKER_REVIEW_HU6329") });
+    expect(result.model).toBe(CLAUDE_NEWEST.opus);
+    if (batched) expect(result.batchReviewers).toEqual([{ reviewer: "claude", model: CLAUDE_NEWEST.opus }]);
+  });
+
+  it.each([false, true])("records the model answering a newest reviewer refusal (batches=%s)", async (batched) => {
+    const config = { ...base(), roles: { coder: { provider: "codex" }, reviewer: { provider: "claude", model: CLAUDE_NEWEST.opus } } };
+    const verdict = JSON.stringify({ approved: true, blocking_issues: [], non_blocking_suggestions: [], summary: "MARKER_REVIEW_HU6329", confidence: 0.9 });
+    const answered = "claude-opus-5-5";
+    const answer = { exitCode: 0, stdout: "", stderr: JSON.stringify({ type: "result", is_error: false, result: verdict, modelUsage: { [answered]: {} } }) };
+    runCommand.mockImplementation(async (bin) => bin === "git" ? { exitCode: 1, stdout: "", stderr: "" } : runCommand.mock.calls.filter(([name]) => name === "claude").length === 1 ? response(refusal(CLAUDE_NEWEST.opus)) : answer);
+    const part = (name) => `diff --git a/${name} b/${name}\n--- /dev/null\n+++ b/${name}\n@@ -0,0 +1 @@\n+${"x".repeat(Math.floor(DIFF_CLIP_CHARS * 0.6))}\n`;
+    const result = await runOneShotReview({ diff: batched ? part("a.js") + part("b.js") : "diff --git a/x.js b/x.js\n+const MARKER_REVIEW = 1;\n", config, logger, projectDir: home, hostAgent: "codex", persist: false, createAgentFn: (_provider, cfg) => agent(cfg) });
+    expect(result.model).toBe(answered);
+    expect(result).not.toHaveProperty("same_ai");
+    expect(result).not.toHaveProperty("family_unknown");
+    expect(runCommand.mock.calls.filter(([bin]) => bin === "claude").map(modelOf)).toEqual(batched ? [CLAUDE_NEWEST.opus, "opus", "opus"] : [CLAUDE_NEWEST.opus, "opus"]);
+    if (batched) expect(result.batchReviewers).toEqual([{ reviewer: "claude", model: answered }]);
+  });
+
+  it.each([false, true])("records the model that ran as the declared tester (refused=%s)", async (refused) => {
+    const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: home });
+    git("init", "-q"); writeFileSync(join(home, ".gitignore"), ".karajan/\ndead-models.json\n"); git("add", ".gitignore"); git("commit", "-qm", "initial");
+    const config = { ...base(), projectDir: home, roles: { coder: { provider: "codex" }, tester: { provider: "claude", model: CLAUDE_NEWEST.opus } } };
+    const answered = refused ? "claude-opus-5-5" : CLAUDE_NEWEST.opus;
+    const answer = { exitCode: 0, stdout: "", stderr: JSON.stringify({ type: "result", is_error: false, result: "MARKER_TESTER_HU6329", modelUsage: { [answered]: {} } }) };
+    if (refused) runCommand.mockResolvedValueOnce(response(refusal(CLAUDE_NEWEST.opus)));
+    runCommand.mockResolvedValue(answer);
+    const deps = { resolveCardContext: async () => ({ huId: "HU-6329", title: "test", acceptanceTests: [{ type: "gherkin", content: "Then works" }] }), assertAgentsAvailable: async () => {}, takeCard: async () => {}, resolveRagContext: async () => null, pinnedCommands: async () => ({}), runTestFiles: vi.fn(), createAgent: (_provider, cfg) => ({ runTask: async (task) => { mkdirSync(join(home, "tests")); writeFileSync(join(home, "tests", "sample.test.js"), "import { it } from 'vitest';\n"); return agent(cfg).runTask(task); } }) };
+    const result = await testAuthorCommand({ config, logger, flags: { card: "HU-6329", brief: true }, deps });
+    expect(result.ok).toBe(true);
+    const saved = JSON.parse(readFileSync(join(home, ".karajan/harness/test-contract/HU-6329.json"), "utf8"));
+    expect(result.tester.model).toBe(answered);
+    expect(saved.tester.model).toBe(answered);
+    expect(runCommand.mock.calls.filter(([bin]) => bin === "claude").map(modelOf)).toEqual(refused ? [CLAUDE_NEWEST.opus, "opus"] : [CLAUDE_NEWEST.opus]);
+  });
+
+  it.each([["claude-sonnet-5-5", "claude-sonnet-5-5"], [null, "sonnet"]])("reports the answering model %s after a refusal and on the next run", async (reported, expected) => {
+    const { config } = routedCoderConfig({ config: base(), card: { tier: "standard" } });
+    const answer = { exitCode: 0, stdout: "", stderr: JSON.stringify({ type: "result", is_error: false, result: "MARKER_BRAIN_HU6329", ...(reported ? { modelUsage: { [reported]: {} } } : {}) }) };
+    runCommand.mockResolvedValueOnce(response(refusal(CLAUDE_NEWEST.sonnet))).mockResolvedValue(answer);
+    const run = () => withBrainRecovery({ agent: agent(config), taskArgs: { role: "coder", prompt: "MARKER_PROMPT_HU6329" }, role: "coder" });
+    const first = await run();
+    const second = await run();
+    expect(runCommand.mock.calls.map(modelOf)).toEqual([CLAUDE_NEWEST.sonnet, "sonnet", "sonnet"]);
+    expect([first.ranModel, second.ranModel]).toEqual([expected, expected]);
+  });
+
+  it("reports the newest sonnet when it answers without a refusal", async () => {
+    const { config } = routedCoderConfig({ config: base(), card: { tier: "standard" } });
+    runCommand.mockResolvedValue({ exitCode: 0, stdout: "", stderr: JSON.stringify({ type: "result", is_error: false, result: "MARKER_BRAIN_HU6329", modelUsage: { [CLAUDE_NEWEST.sonnet]: {} } }) });
+    const result = await withBrainRecovery({ agent: agent(config), taskArgs: { role: "coder", prompt: "MARKER_PROMPT_HU6329" }, role: "coder" });
+    expect(runCommand.mock.calls.map(modelOf)).toEqual([CLAUDE_NEWEST.sonnet]);
+    expect(result.ranModel).toBe(CLAUDE_NEWEST.sonnet);
+  });
+
   it("keeps a declared model when only one account refused it, regardless of cwd", async () => {
     const dirs = ["a", "b"].map((id) => { const dir = join(home, id); mkdirSync(dir); addAccount({ id, provider: "claude", dir }, { home }); return dir; });
     const model = "claude-sonnet-4-5";

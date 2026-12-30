@@ -133,7 +133,8 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drifted: prior.drifted, drop, retire, logger, deps: d, cardBase: { branch: flags.base, config } }) : await firstRun({ projectDir, base, retire, logger, deps: { ...d, greenFromStart: !d.allowGreen && noOwnCommits({ projectDir, branch: flags.base, config }) } });
     if (ran.error) return refuse(logger, ran.error, who);
     const head = headOf(projectDir); // HU-6279: the commit the round is written over; the card's commits after it are the coder's
-    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester, ranBy, files: ran.files, red: ran.red, ...(head && { head }),...(ran.passesNow && { passesNow: ran.passesNow }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
+    const writer = result.substituteModel && !result.backupOf ? { ...tester, model: result.substituteModel } : tester; // HU-6329: the declared tester, on the model that ran
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester: writer, ranBy, files: ran.files, red: ran.red, ...(head && { head }),...(ran.passesNow && { passesNow: ran.passesNow }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
     if (recorded.greenFromStart) logger.info(`The code there already meets the criteria of ${card.huId}: every test the tester wrote passes on it, so kj keeps them.`);
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
@@ -379,7 +380,7 @@ async function runTesterWithBackups({ tester, coders, config, logger, deps, proj
   for (;;) {
     const found = chain ? stateOf(projectDir, base) : null; // the tree as this attempt finds it: only a backup needs it
     const ran = await runTester({ ...rest, config, logger, deps, tester: current }).catch(outOfAccounts);
-    const ranModel = backupOf ? current.model ?? ran.model ?? null : undefined; // HU-5923: a backup's own model, null when kj does not know it; undefined is the declared tester's
+    const ranModel = ran.substituteModel ?? (backupOf ? current.model ?? ran.model ?? null : undefined); // HU-6329: the one that took over a refused one; HU-5923: else a backup's own model, null when kj does not know it; undefined is the declared tester's
     const result = { ...ran, provider: ran.provider ?? current.provider, ranModel, backupOf }; // who actually ran, as the agent reports it
     const backup = !result.ok && (result.accountsExhausted || outOfQuota(result)) ? backups.next().value : null;
     if (!backup) return result;

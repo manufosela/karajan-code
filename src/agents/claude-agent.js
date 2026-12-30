@@ -103,6 +103,10 @@ function extractUsageFromStreamJson(raw) {
   return null;
 }
 
+/** HU-6329: the model that ran in place of a refused one: the full id the answer names for the alias, else the alias; {} without one. */
+const substitution = ({ modelAlias: alias }, usage) =>
+  alias ? { substituteModel: usage?.model?.includes(alias) ? usage.model : alias } : {};
+
 /**
  * Normalize Claude's output payload to a flat array of event objects.
  *
@@ -431,7 +435,7 @@ export class ClaudeAgent extends BaseAgent {
       keepQuota(raw);
       const output = extractTextFromStreamJson(raw);
       const usage = extractUsageFromStreamJson(raw);
-      return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage };
+      return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage, ...substitution(res, usage) };
     }
 
     // Without streaming, use json output to get structured response via stderr
@@ -441,7 +445,7 @@ export class ClaudeAgent extends BaseAgent {
     keepQuota(raw);
     const output = extractTextFromStreamJson(raw);
     const usage = extractUsageFromStreamJson(raw);
-    return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage };
+    return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage, ...substitution(res, usage) };
   }
 
   async _reviewTaskExec(task, model, role) {
@@ -462,6 +466,6 @@ export class ClaudeAgent extends BaseAgent {
     const raw = pickOutput(res);
     keepQuota(raw);
     const usage = extractUsageFromStreamJson(raw);
-    return { ok: res.exitCode === 0, output: raw, error: res.exitCode === 0 ? "" : raw, exitCode: res.exitCode, ...usage };
+    return { ok: res.exitCode === 0, output: raw, error: res.exitCode === 0 ? "" : raw, exitCode: res.exitCode, ...usage, ...substitution(res, usage) };
   }
 }
