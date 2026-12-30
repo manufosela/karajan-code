@@ -540,8 +540,8 @@ function judgeGo(file, { pkg, names, constrained, ignored }, { tests, unbuilt, r
   if (failed.some((t) => t.output.some((line) => line.startsWith("panic: ")))) return untold(file);
   return judge(file, failed.length, count(own, (t) => t.result === "pass"));
 }
-function classifyGo({ exitCode, report, files, tests }) {
-  const ran = readGoTests(report);
+function classifyGo({ exitCode, report, files, root, tests }) {
+  const ran = readGoTests(report, root);
   return byExit(exitCode, files.map((file) => judgeGo(file, tests[file], ran)));
 }
 /** The TRX gives no exception type: an assertion needs positive evidence (xUnit and MSTest name the assert, NUnit says
@@ -697,7 +697,7 @@ function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boun
   if (runner === "vitest" || runner === "jest") return byExit(exitCode, ownEntries(report, files, root).map((f) => judgeEntry(f, root, boundary, runner, output)));
   if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
   if (runner === "swift") return classifySwift({ exitCode, report, files, types });
-  if (runner === "go") return classifyGo({ exitCode, report, files, tests });
+  if (runner === "go") return classifyGo({ exitCode, report, files, root, tests });
   if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes, output });
   const cases = readTestcases(report);
   const verdicts = files.map((file) => judgePytest(file, cases, root, output));

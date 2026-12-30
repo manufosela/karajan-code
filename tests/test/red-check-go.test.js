@@ -1,4 +1,8 @@
 // HU-5608: kj test picks `go test -json` for a Go module and judges each tester file from its events.
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { chooseRunner, classify, classifyRound } from "../../src/test/red-check.js";
 import { GO } from "./_go-events.js";
@@ -154,6 +158,9 @@ it.each([[false, "panic: broken teardown"], [true, "panic: broken teardown"], [f
 it.each([
   ["panic after an open output line", ["cleaning up... panic: runtime error: invalid memory address or nil pointer dereference\n", "[signal SIGSEGV: segmentation violation]\n", "\n", "goroutine 1 [running]:\n"]],
   ["panic with goroutine fields", ["cleaning up... panic: runtime error: invalid memory address or nil pointer dereference\n", "[signal SIGSEGV: segmentation violation]\n", "\n", "goroutine 1 gp=0xc0 m=0 mp=0xa0 [running]:\n"]],
+  ["runtime abort", ["FAIL\n", "SIGABRT: abort\n", "PC=0x46a2c1 m=0 sigcode=18446744073709551610\n", "\n", "goroutine 1 gp=0xc0000061c0 m=0 mp=0x5a1e60 [running]:\n"]],
+  ["runtime abort after an open output line", ["FAIL\n", "cleaning up... SIGABRT: abort\n", "PC=0x46a2c1 m=0 sigcode=18446744073709551610\n", "\n", "goroutine 1 gp=0xc0000061c0 m=0 mp=0x5a1e60 [running]:\n"]],
+  ["multiline panic after an open output line", ["cleaning up... panic: first line\n", "second line\n", "\n", "goroutine 1 [running]:\n"]],
   ["killed binary", ["signal: killed\n"]],
 ])("rejects TestMain %s after results, with a normal failure control", (_label, output) => {
   const red = "calc/red_test.go", main = "calc/main_test.go", pkg = "example.com/go1/calc";
@@ -186,24 +193,97 @@ it.each(["signal: killed", "signal: killed (core dumped)", "signal: segmentation
   expect(classifyRound(broken).unrun ?? []).toEqual([]);
 });
 
-it("accepts a diagnostic stack without a panic after TestMain runs", () => {
-  const red = "calc/red_test.go", main = "calc/main_test.go", pkg = "example.com/go1/calc";
-  const tests = { [red]: { pkg, names: ["TestAssertion"] }, [main]: { pkg, names: [] } };
-  const stack = ["goroutine 1 [running]:\n", "runtime/debug.Stack()\n", "\t/usr/local/go/src/runtime/debug/stack.go:26 +0x5e\n", "example.com/go1/calc.TestMain(0xc0)\n", "\t/p/calc/main_test.go:8 +0x25\n"];
-  const events = (lines) => lines.map((Output) => JSON.stringify({ Action: "output", Package: pkg, Output }));
-  const report = [GO.assertion, ...events(stack), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
-  const run = { runner: "go", exitCode: 1, report, files: [red, main], tests };
-  const round = classifyRound(run);
-  expect(round.verdict).toBe("red");
-  expect(round.unrun).toEqual([expect.objectContaining({ file: main, reason: expect.any(String) })]);
-  expect(classify({ ...run, files: [red] }).verdict).toBe("red");
-  expect(classifyRound({ ...run, files: [red] }).verdict).toBe("red");
-  const diagnosticReport = [GO.assertion, ...events(["cleanup finished without panic: releasing resources\n", ...stack]), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
-  expect(classifyRound({ ...run, report: diagnosticReport }).verdict).toBe("red");
-  expect(classify({ ...run, files: [red], report: diagnosticReport }).verdict).toBe("red");
-  const crashStack = ["\n", "goroutine 1 [running]:\n", "example.com/go1/calc.TestMain(0xc0)\n", "\t/p/calc/main_test.go:8 +0x25\n"];
-  const panicReport = [GO.assertion, ...events(["cleanup: panic: broken\n", ...crashStack]), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
-  const panic = { ...run, files: [red], report: panicReport };
-  expect(classify(panic).verdict).toBe("unverified");
-  expect(classifyRound(panic).verdict).toBe("unverified");
+const words = "cleanup finished without panic: releasing resources";
+const logs = [words, "printing worker stacks", ""];
+const stack = ["goroutine 1 [running]:", "runtime/debug.Stack()", "\t/usr/local/go/src/runtime/debug/stack.go:26 +0x5e", "example.com/go1/calc.TestMain(0xc0)", "\t/p/calc/main_test.go:8 +0x25"];
+const crash = ["goroutine 1 [running]:", "example.com/go1/calc.TestMain(0xc0)", "\t/p/calc/main_test.go:8 +0x25"];
+const at = (path) => ["goroutine 1 [running]:", "example.com/go1/calc.dumpStacks(0x1)", `\t${path}:2 +0x45`];
+
+it.each([
+  ["bare debug stack", "red", () => stack],
+  ["debug stack after diagnostics", "red", (path) => [...logs, ...stack]],
+  ["pprof stack after diagnostics", "red", (path) => [...logs, "goroutine 1 [running]:", "runtime/pprof.writeGoroutineStacks({0x573ac0, 0xc000106018})", "\t/usr/local/go/src/runtime/pprof/pprof.go:743 +0x6a"]],
+  ["waiting goroutine after diagnostics", "red", (path) => [...logs, "goroutine 19 [chan receive]:", "example.com/go1/calc.worker(...)", "\t/p/calc/main_test.go:17"]],
+  ["requested runtime stack", "red", (path) => [...logs, ...at(path)], "n := runtime.Stack(buf, true)"],
+  ...["n := rt.Stack(buf, true)", "n := Stack(buf, true)", "n := capture(buf, true)"].map((code) => [code, "red", (path) => [...logs, ...at(path)], code]),
+  ...["recovered without panic: runtime error: index out of range [1] with length 0", "stopped by a fatal error: connection lost"].map((line) => [line, "red", (path) => [line, "", ...at(path)], "n := rt.Stack(buf, true)"]),
+  ["recovered panic diagnostic with panic frame", "red", (path) => ["recovered panic: runtime error: index out of range [1] with length 0", "", ...at(path), "panic({0x4b8d5f?, 0xc000012345?})"], "n := capture(buf, false)"],
+  ...[
+    ["boom", ["cleaning up... panic: boom"], "panic(err)"],
+    ["index panic", ["cleaning up... panic: runtime error: index out of range [1] with length 0"], "fmt.Println(list[1])"],
+    ["slice panic", ["cleaning up... panic: runtime error: slice bounds out of range [:200] with capacity 8"], "n := runtime.Stack(buf[:200], false)"],
+    ["map fatal", ["cleaning up... fatal error: concurrent map writes"], "m[1] = next()"],
+    ["map fatal with panic frame", ["cleaning up... fatal error: concurrent map writes"], "m[1] = next()", true],
+    ["nested panic", ["cleaning up... panic: boom", "\tpanic: close of closed channel"], "close(done)", true],
+    ["repanicked multiline", ["cleaning up... panic: first line", "second line [recovered, repanicked]"], "panic(r)", true],
+  ].map(([label, output, code, frame]) => [label, "unverified", (path) => [...output, "", ...at(path).slice(0, 1), ...(frame ? ["panic({0x4b8d5f?, 0xc000012345?})"] : []), ...at(path).slice(1)], code]),
+  ["trace without preceding blank", "red", (path) => [words, ...crash]],
+  ["diagnostic words after trace", "red", (path) => ["stacks:", "", ...crash, words]],
+  ["panic with a runtime stack", "unverified", (path) => ["cleaning up... panic: boom", "", ...at(path)], "panic(string(buf[:runtime.Stack(buf, false)]))"],
+  ["panic followed by diagnostic and crash stacks", "unverified", (path) => ["cleaning up... panic: boom", "", ...stack, "", ...crash]],
+  ["deadlock with waiting goroutine", "unverified", (path) => ["waiting... fatal error: all goroutines are asleep - deadlock!", "", "goroutine 1 [semacquire]:", ...crash.slice(1)]],
+  ["multiline panic after a prior trace", "unverified", (path) => ["stacks:", "", ...crash, "cleaning up... panic: first line", "second line", "", ...crash]],
+  ["fatal runtime stack", "unverified", (path) => ["cleaning up... fatal error: stack overflow", "", "runtime stack:", "runtime.throw({0x4b8d5f?, 0x0?})", "\t/usr/local/go/src/runtime/panic.go:1023 +0x5c"]],
+])("classifies package output: %s", (_label, verdict, lines, code = "") => {
+  const dir = mkdtempSync(join(tmpdir(), "kj-go-report-"));
+  try {
+    const path = join(dir, "trace.go");
+    writeFileSync(path, `package calc\n${code}\n`);
+    const red = "calc/red_test.go", main = "calc/main_test.go", pkg = "example.com/go1/calc";
+    const tests = { [red]: { pkg, names: ["TestAssertion"] }, [main]: { pkg, names: [] } };
+    const events = lines(path).map((line) => JSON.stringify({ Action: "output", Package: pkg, Output: `${line}\n` }));
+    const report = [GO.assertion, ...events, JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
+    const run = { runner: "go", exitCode: 1, report, files: [red, main], tests };
+    expect(classify({ ...run, files: [red] }).verdict).toBe(verdict);
+    expect(classifyRound({ ...run, files: [red] }).verdict).toBe(verdict);
+    const round = classifyRound(run);
+    expect(round.verdict).toBe(verdict);
+    expect(round.unrun ?? []).toEqual(verdict === "red" ? [expect.objectContaining({ file: main, reason: expect.any(String) })] : []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
+
+
+it.each(["inside", "outside", "symlink", "oversized", "directory", "missing", "trimpath", ...(process.platform === "win32" ? [] : ["fifo"])])(
+  "only trusts a bounded regular trace source inside root: %s", (kind) => {
+    const dir = mkdtempSync(join(tmpdir(), "kj-go-root-"));
+    try {
+      const root = join(dir, "module");
+      mkdirSync(root);
+      const inside = join(root, "trace.go"), outside = join(dir, "trace.go");
+      const source = "package calc\nn := runtime.Stack(buf, true)\n";
+      if (kind === "directory") mkdirSync(inside);
+      else if (kind === "fifo") execFileSync("mkfifo", [inside]);
+      else if (kind === "symlink") { writeFileSync(outside, source); symlinkSync(outside, inside); }
+      else if (kind === "outside") writeFileSync(outside, source);
+      else if (kind !== "missing" && kind !== "trimpath") writeFileSync(inside, kind === "oversized" ? source + "x".repeat(1024 * 1024) : source);
+      const path = kind === "outside" ? outside : kind === "trimpath" ? "example.com/go1/calc/trace.go" : inside;
+      const red = "calc/red_test.go", pkg = "example.com/go1/calc";
+      const report = [GO.assertion, ...[...logs, ...at(path)].map((line) => JSON.stringify({ Action: "output", Package: pkg, Output: `${line}\n` })), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
+      const run = { root, runner: "go", exitCode: 1, report, files: [red], tests: { [red]: { pkg, names: ["TestAssertion"] } } };
+      const script = `import { classify, classifyRound } from ${JSON.stringify(new URL("../../src/test/red-check.js", import.meta.url).href)}; const run = JSON.parse(process.argv[1]); console.log(JSON.stringify([classify(run).verdict, classifyRound(run).verdict]));`;
+      const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, JSON.stringify(run)], { encoding: "utf8", timeout: 5000 });
+      expect(child.error?.code).not.toBe("ETIMEDOUT");
+      expect(child.status).toBe(0);
+      expect(JSON.parse(child.stdout)).toEqual(Array(2).fill(kind === "inside" ? "red" : "unverified"));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 10000,
+);
+
+it("classifies a one MiB source with unclosed comment openings in under five seconds", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kj-go-long-"));
+  try {
+    const path = join(dir, "trace.go");
+    const prefix = "package calc\nn := runtime.Stack(buf, true)\n";
+    writeFileSync(path, prefix + "/*".repeat(Math.floor((1024 * 1024 - prefix.length) / 2)) + " ".repeat((1024 * 1024 - prefix.length) % 2));
+    const red = "calc/red_test.go", pkg = "example.com/go1/calc";
+    const report = [GO.assertion, ...[...logs, ...at(path)].map((line) => JSON.stringify({ Action: "output", Package: pkg, Output: `${line}\n` })), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
+    const run = { root: dir, runner: "go", exitCode: 1, report, files: [red], tests: { [red]: { pkg, names: ["TestAssertion"] } } };
+    const script = `import { classify, classifyRound } from ${JSON.stringify(new URL("../../src/test/red-check.js", import.meta.url).href)}; const run = JSON.parse(process.argv[1]); console.log(JSON.stringify([classify(run).verdict, classifyRound(run).verdict]));`;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, JSON.stringify(run)], { encoding: "utf8", timeout: 5000 });
+    expect(child.error?.code).not.toBe("ETIMEDOUT");
+    expect(child.status).toBe(0);
+    expect(JSON.parse(child.stdout)).toEqual(["red", "red"]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 10000);
