@@ -209,8 +209,9 @@ const count = (items, test) => items.filter(test).length;
 const blockingPassed = (verdicts) => ["error", "unverified"].map((k) => verdicts.find((v) => v.verdict === k)).find(Boolean);
 /** HU-6027: vitest gives what a `.resolves` / `.rejects` matcher throws the stack its proxy captured, a plain Error whose first frame is the proxy's.
  * What throws before any matcher runs keeps its own: a non-promise's TypeError, a function given to `.rejects` (the proxy's frame comes below it).
- * Limit: a matcher's own TypeError (`.toMatch()` given a number) gets the proxy's stack too, so it counts as an assertion. */
-const VITEST_PROMISE_FRAME = /^\s+at _Assertion\.__VITEST_(?:RESOLVES|REJECTS)__ /;
+ * Limit: a matcher's own TypeError (`.toMatch()` given a number) gets the proxy's stack too, so it counts as an assertion.
+ * HU-6344: Node names the proxy's class `_Assertion`, the browser bundle `Assertion`. Limit: Firefox and WebKit give a stack with no message, so there nothing can be told. */
+const VITEST_PROMISE_FRAME = /^\s+at _?Assertion\.__VITEST_(?:RESOLVES|REJECTS)__ /;
 const firstFrame = (stack) => stack.split("\n").find((line) => /^\s+at /.test(line)) ?? "";
 const vitestAsserted = (stack) => /AssertionError/.test(stack) || (stack.startsWith("Error: ") && VITEST_PROMISE_FRAME.test(firstFrame(stack)));
 /** What tells, per runner, a failed assertion from any other failure (a hook that throws fails the test too). */
