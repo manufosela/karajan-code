@@ -3,6 +3,7 @@
  * while nothing is pushed, merge once it is: a plain push, except the one lease that lets a published privacy finding warn), names the commits whose exact diff lost its approved
  * verdict, and pushes, with the hooks on, the very commit it checked, from the very base origin still names when it pushes.
  */
+import { SUBMODULE_DIFF_ARG, withMovedSubmodules } from "../utils/git-diff-format.js";
 import { existsSync } from "node:fs";
 import { runCommand } from "../utils/process.js";
 import { identityEnv } from "./run-identity.js";
@@ -45,8 +46,8 @@ async function operationInProgress(projectDir) {
 
 /** Staged and unstaged changes, each read apart: `git diff HEAD` alone misses a staged edit whose working copy went back to HEAD. */
 async function trackedChanges(projectDir) {
-  const staged = lines(await gitOk(projectDir, ["diff", "--cached", "--name-only"]));
-  const unstaged = lines(await gitOk(projectDir, ["diff", "--name-only"]));
+  const staged = lines(await gitOk(projectDir, ["diff", SUBMODULE_DIFF_ARG, "--cached", "--name-only"]));
+  const unstaged = await withMovedSubmodules(async (options) => lines(await gitOk(projectDir, ["diff", ...options, "--name-only"])));
   return [...new Set([...staged, ...unstaged])];
 }
 

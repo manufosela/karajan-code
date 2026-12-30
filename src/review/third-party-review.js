@@ -5,6 +5,7 @@
  * no verdict is stored, so this mode never unlocks a commit (ADR 0015). The
  * own-work gate, reviewGateCommand, stays untouched.
  */
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { runCommand } from "../utils/process.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { runOneShotReview } from "./one-shot-review.js";
@@ -33,7 +34,7 @@ import { dropFalseAbsences } from "./absence-claims.js";
 import { batchNotes, summaryOf } from "./review-summary.js";
 
 const gitDiffOf = async (projectDir, range) => {
-  const res = await runCommand("git", ["diff", range], { cwd: projectDir });
+  const res = await runCommand("git", ["diff", SUBMODULE_DIFF_ARG, range], { cwd: projectDir });
   if (res.exitCode !== 0) throw new Error(`git diff ${range} failed: ${(res.stderr || "").trim()}`);
   return res.stdout;
 };

@@ -1,5 +1,6 @@
 // HU-6282: a card is being split when the size limit blocks, the staged diff fits in both limits and the uncommitted work
 // as a whole does not: the staged part is reviewed and committed, the rest waits for the next commit. Reads only.
+import { SUBMODULE_DIFF_ARG, withMovedSubmodules } from "../utils/git-diff-format.js";
 import { execFileSync } from "node:child_process";
 import { loadConfig } from "../config.js";
 import { loadUsableProjectConfig } from "../config/loader.js";
@@ -10,7 +11,7 @@ import { commitSizeLimit } from "../review/commit-budget.js";
 const stagedSizeRefusal = async (args) => (await import("../commands/review-gate.js")).stagedSizeRefusal(args);
 
 const hasStaged = (projectDir) => {
-  try { execFileSync("git", ["diff", "--cached", "--quiet"], { cwd: projectDir, stdio: "ignore" }); return false; } catch { return true; }
+  try { execFileSync("git", ["diff", SUBMODULE_DIFF_ARG, "--cached", "--quiet"], { cwd: projectDir, stdio: "ignore" }); return false; } catch { return true; }
 };
 
 /** The paths git lists for `diff` (NUL-separated, renames off), the lists kj commit compares: they are not quoted, so an accent is no change. */
@@ -19,8 +20,8 @@ const changedPaths = (projectDir, flags) =>
 
 /** HU-6282: a staged path that also has unstaged changes is no split: kj commit takes whole files only (assertIndexIsTheReview). */
 const stagedWithUnstaged = (projectDir) => {
-  const unstaged = new Set(changedPaths(projectDir, []));
-  return changedPaths(projectDir, ["--cached"]).some((path) => unstaged.has(path));
+  const unstaged = new Set(withMovedSubmodules((options) => changedPaths(projectDir, options)));
+  return changedPaths(projectDir, [SUBMODULE_DIFF_ARG, "--cached"]).some((path) => unstaged.has(path));
 };
 
 /**

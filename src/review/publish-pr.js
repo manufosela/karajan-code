@@ -94,7 +94,7 @@ export async function approvedVerdictOf(projectDir, sha, run, later = []) {
  */
 async function heldAtHead(projectDir, files, sha, head, run) {
   if (!head || files.length === 0) return files;
-  const res = await run("git", ["-C", projectDir, "diff", "--name-status", "--no-renames", "--diff-filter=D", "--end-of-options", sha, head, "--"]);
+  const res = await run("git", ["-C", projectDir, "diff", SUBMODULE_DIFF_ARG, "--name-status", "--no-renames", "--diff-filter=D", "--end-of-options", sha, head, "--"]);
   if (res.exitCode !== 0) throw new Error(`git cannot tell which files the PR's head ${head.slice(0, 7)} holds: ${(res.stderr || "").trim()}`);
   const gone = new Set((res.stdout || "").split("\n").filter((line) => line.startsWith("D\t")).map((line) => line.slice(2).trim()));
   return files.filter((file) => !gone.has(file));
@@ -105,7 +105,7 @@ async function heldAtHead(projectDir, files, sha, head, run) {
  * (HU-5201: never the PR's own). HU-6153: given the PR's `head`, only those its tree still holds (heldAtHead), for publishing and verifying alike.
  */
 export async function commitFiles(projectDir, sha, run, base = "", from = `${sha}^`, head = "") {
-  const res = await run("git", ["-C", projectDir, "diff", "--name-only", LIVE_FILTER, from, sha]);
+  const res = await run("git", ["-C", projectDir, "diff", "--name-only", SUBMODULE_DIFF_ARG, LIVE_FILTER, from, sha]);
   if (res.exitCode !== 0) throw new Error(`git diff --name-only ${sha.slice(0, 7)} failed: ${(res.stderr || "").trim()}`);
   const files = await heldAtHead(projectDir, (res.stdout || "").split("\n").map((f) => f.trim()).filter(Boolean), sha, head, run);
   // KJC-BUG-0624 (#4486): generated as the commit gate judges it, a config kj writes included,

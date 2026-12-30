@@ -2,6 +2,7 @@
 // reviews it. The proof is the signature, never the message: a commit that only touches
 // files the roster-signed seal vouches for at the head is that act.
 // KJC-BUG-0470: shared by verify-pr (the CI judge) and publish-pr, so both accept the same act.
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { HOST_SETTINGS, PROVENANCE_FILE } from "../harden/supervisor-commit.js";
 import { pinOnlyUpgrade } from "../harden/critical-seal.js";
 import { HARNESS_WIRING, withoutKjHooks } from "../harden/harness-hooks.js";
@@ -71,7 +72,7 @@ async function sealVouches({ projectDir, sha, files, run, sealed }) {
  * @returns {Promise<boolean>}
  */
 export async function isSealCommit(projectDir, sha, run, sealed, head = "HEAD") {
-  const res = await run("git", ["-C", projectDir, "diff", "--name-only", `${sha}^`, sha]);
+  const res = await run("git", ["-C", projectDir, "diff", "--name-only", SUBMODULE_DIFF_ARG, `${sha}^`, sha]);
   if (res.exitCode !== 0) throw new Error(`git diff --name-only ${sha.slice(0, 7)} failed: ${(res.stderr || "").trim()}`);
   const files = (res.stdout || "").split("\n").filter(Boolean);
   // KJC-BUG-0438: the seal act writes the signed provenance; a commit without it only touched files.
