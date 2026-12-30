@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 // HU-5521: kj code --retry --task-file <file> accepts a reviewer's design review as its task
 // when the staged diff has no rejected verdict of its own; without --task-file the refusal stays.
 import { execFileSync } from "node:child_process";
@@ -79,7 +80,7 @@ describe("kj code --retry --task-file (HU-5521)", () => {
     await runCode("--card", CARD_ID, "--retry", "--task-file", reviewFile);
     expect(runTask).toHaveBeenCalledTimes(1);
     expect(buildCoderPrompt.mock.calls.at(-1)[0].task).toContain(DESIGN_FINDING);
-    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: "opus", effort: "max" });
+    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: CLAUDE_NEWEST.opus, effort: "max" });
 
     await runCode("--retry", "--task-file", reviewFile);
     expect(runTask).toHaveBeenCalledTimes(2);
@@ -120,6 +121,6 @@ describe("kj code --retry --task-file (HU-5521)", () => {
     await runCode("--card", CARD_ID, "--retry");
     expect(runTask).toHaveBeenCalledTimes(1);
     expect(buildCoderPrompt.mock.calls.at(-1)[0].task).toContain("MARKER_REJECTED_VERDICT_HU5521");
-    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: "opus", effort: "max" });
+    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: CLAUDE_NEWEST.opus, effort: "max" });
   });
 });

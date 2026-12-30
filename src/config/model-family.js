@@ -10,8 +10,8 @@
  * Returns true if we can't determine or if the model is ambiguous.
  *
  * KJC-BUG-0144: exported and family-based, the same check guards
- * BaseAgent.getRoleModel so per-role defaults (e.g. start's haiku) never
- * reach a provider from another family.
+ * BaseAgent.getRoleModel so a role's model (e.g. haiku for start) never
+ * reaches a provider from another family.
  */
 const AGENT_MODEL_SIGNATURES = {
   claude: ["claude", "sonnet", "opus", "haiku"],
@@ -26,7 +26,7 @@ const AGENT_FAMILY = { claude: "claude", codex: "codex", gemini: "gemini" };
 
 // HU-6104: agy serves Gemini and Claude models; with none declared it runs its own default, a Gemini one.
 const DEFAULT_MODEL_FAMILY = { agy: "gemini" };
-// Aliases of the claude CLI (e.g. roles.start's default), no model id of agy.
+// Aliases of the claude CLI (a config may pin one), no model id of agy.
 const BARE_CLAUDE_ALIAS = /^(haiku|sonnet|opus)$/i;
 // HU-6104: a vendor prefix names its family when the model's own name says none ("openai/o5" on opencode).
 const VENDOR_FAMILY = { anthropic: "claude", openai: "codex", google: "gemini" };

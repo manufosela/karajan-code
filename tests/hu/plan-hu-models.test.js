@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 // KJC-TSK-1072 (MR-D4): kj plan fills each HU's coder_model from its tier
 // (MR-A), the same criterion the run uses; the user may change it on the board.
 import { describe, it, expect } from "vitest";
@@ -8,12 +9,12 @@ const config = (extra = {}) => ({ coder: "claude", roles: { coder: { provider: n
 describe("planHuModels", () => {
   it("gives a trivial HU the trivial model and records its tier", () => {
     const r = planHuModels({ title: "rename a label", acceptanceCriteria: ["label reads Save"], config: config() });
-    expect(r).toMatchObject({ coder_model: "haiku", coder_provider: "claude", complexity: { tier: "trivial" } });
+    expect(r).toMatchObject({ coder_model: CLAUDE_NEWEST.haiku, coder_provider: "claude", complexity: { tier: "trivial" } });
   });
 
   it("gives a standard HU the medium model", () => {
     const r = planHuModels({ title: "list page", acceptanceCriteria: ["a", "b", "c"], config: config() });
-    expect(r).toMatchObject({ coder_model: "sonnet", complexity: { tier: "standard" } });
+    expect(r).toMatchObject({ coder_model: CLAUDE_NEWEST.sonnet, complexity: { tier: "standard" } });
   });
 
   it("leaves coder_model empty for a deep HU or a model chosen by config", () => {

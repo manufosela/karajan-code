@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 import { describe, expect, it } from "vitest";
 import {
   getDefaultModelTiers,
@@ -13,7 +14,7 @@ describe("getDefaultModelTiers", () => {
     expect(a).toEqual(b);
     expect(a).not.toBe(b);
     a.claude.trivial = "mutated";
-    expect(getDefaultModelTiers().claude.trivial).toBe("haiku");
+    expect(getDefaultModelTiers().claude.trivial).toBe(CLAUDE_NEWEST.haiku);
   });
 
   it("includes every agent provider kj ships", () => {
@@ -79,11 +80,11 @@ describe("getDefaultRoleOverrides", () => {
 
 describe("resolveModelForRole", () => {
   it("maps claude/simple → haiku", () => {
-    expect(resolveModelForRole({ role: "coder", provider: "claude", level: "simple" })).toBe("haiku");
+    expect(resolveModelForRole({ role: "coder", provider: "claude", level: "simple" })).toBe(CLAUDE_NEWEST.haiku);
   });
 
   it("maps claude/complex → opus", () => {
-    expect(resolveModelForRole({ role: "coder", provider: "claude", level: "complex" })).toBe("opus");
+    expect(resolveModelForRole({ role: "coder", provider: "claude", level: "complex" })).toBe(CLAUDE_NEWEST.opus);
   });
 
   it("maps codex/trivial → gpt-6-luna (fast)", () => {
@@ -121,7 +122,7 @@ describe("resolveModelForRole", () => {
 
   it("applies reviewer role override: trivial → medium tier", () => {
     const result = resolveModelForRole({ role: "reviewer", provider: "claude", level: "trivial" });
-    expect(result).toBe("sonnet");
+    expect(result).toBe(CLAUDE_NEWEST.sonnet);
   });
 
   it("applies reviewer role override: simple → medium tier", () => {
@@ -131,7 +132,7 @@ describe("resolveModelForRole", () => {
 
   it("applies triage role override: complex → simple tier", () => {
     const result = resolveModelForRole({ role: "triage", provider: "claude", level: "complex" });
-    expect(result).toBe("haiku");
+    expect(result).toBe(CLAUDE_NEWEST.haiku);
   });
 
   it("applies triage role override: medium → simple tier", () => {
@@ -147,7 +148,7 @@ describe("resolveModelForRole", () => {
   it("uses custom roleOverrides when provided", () => {
     const customOverrides = { coder: { trivial: "complex" } };
     const result = resolveModelForRole({ role: "coder", provider: "claude", level: "trivial", roleOverrides: customOverrides });
-    expect(result).toBe("opus");
+    expect(result).toBe(CLAUDE_NEWEST.opus);
   });
 });
 
@@ -163,16 +164,16 @@ describe("selectModelsForRoles", () => {
 
   it("selects models for all roles based on level", () => {
     const { modelOverrides } = selectModelsForRoles({ level: "simple", config: baseConfig });
-    expect(modelOverrides.coder).toBe("haiku");
+    expect(modelOverrides.coder).toBe(CLAUDE_NEWEST.haiku);
     expect(modelOverrides.reviewer).toBe("gpt-6.1-terra");
-    expect(modelOverrides.triage).toBe("haiku");
+    expect(modelOverrides.triage).toBe(CLAUDE_NEWEST.haiku);
   });
 
   it("selects complex models for complex level", () => {
     const { modelOverrides } = selectModelsForRoles({ level: "complex", config: baseConfig });
-    expect(modelOverrides.coder).toBe("opus");
+    expect(modelOverrides.coder).toBe(CLAUDE_NEWEST.opus);
     expect(modelOverrides.reviewer).toBe("gpt-6.2-sol");
-    expect(modelOverrides.triage).toBe("haiku");
+    expect(modelOverrides.triage).toBe(CLAUDE_NEWEST.haiku);
   });
 
   it("skips roles with explicit model set", () => {
@@ -237,7 +238,7 @@ describe("selectModelsForRoles", () => {
 
   it("only selects for specified roles when roles param provided", () => {
     const { modelOverrides } = selectModelsForRoles({ level: "simple", config: baseConfig, roles: ["coder"] });
-    expect(modelOverrides.coder).toBe("haiku");
+    expect(modelOverrides.coder).toBe(CLAUDE_NEWEST.haiku);
     expect(modelOverrides.reviewer).toBeUndefined();
   });
 

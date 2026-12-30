@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 // KJC-TSK-0699 (MR-B): named model profiles (frugal, standard, deep) so the user
 // talks of profiles, not model ids. Resolution: flag > roles.<role>.model >
 // profile > the CLI's own default. The reviewer never goes below standard.
@@ -14,13 +15,13 @@ describe("model profiles", () => {
 
   it("modelProfile frugal gives each role the profile's model for its provider; the reviewer stays at standard", () => {
     const out = applyRunOverrides(base, { modelProfile: "frugal" });
-    expect(out.roles.coder.model).toBe("haiku");
-    expect(out.roles.reviewer.model).toBe("sonnet");
+    expect(out.roles.coder.model).toBe(CLAUDE_NEWEST.haiku);
+    expect(out.roles.reviewer.model).toBe(CLAUDE_NEWEST.sonnet);
     expect(out.model_profile).toBe("frugal");
   });
 
   it("an inherited role takes the coder's provider", () => {
-    expect(applyRunOverrides(base, { modelProfile: "deep" }).roles.planner.model).toBe("opus");
+    expect(applyRunOverrides(base, { modelProfile: "deep" }).roles.planner.model).toBe(CLAUDE_NEWEST.opus);
   });
 
   // KJC-BUG-0448: harden and check use --profile for the HARNESS (minimal | standard | strict);
@@ -41,8 +42,8 @@ describe("model profiles", () => {
   });
 
   it("model_profile in the config applies too, and the flag overrides it", () => {
-    expect(applyRunOverrides({ ...base, model_profile: "deep" }, {}).roles.coder.model).toBe("opus");
-    expect(applyRunOverrides({ ...base, model_profile: "deep" }, { modelProfile: "frugal" }).roles.coder.model).toBe("haiku");
+    expect(applyRunOverrides({ ...base, model_profile: "deep" }, {}).roles.coder.model).toBe(CLAUDE_NEWEST.opus);
+    expect(applyRunOverrides({ ...base, model_profile: "deep" }, { modelProfile: "frugal" }).roles.coder.model).toBe(CLAUDE_NEWEST.haiku);
   });
 
   it("no profile leaves every model to the CLI, and an unknown one fails loudly", () => {

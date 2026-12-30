@@ -1,13 +1,16 @@
+import { CLAUDE_NEWEST } from "../models/claude-newest.js";
+
 // KJC-TSK-0699: the ONE table of default models per provider and level (the HU
-// router reads it too). Ids verified 2026-10-16: claude takes its CLI aliases,
-// which follow the current version; codex takes the models its CLI lists
+// router reads it too). claude takes the full ids of CLAUDE_NEWEST: its CLI
+// aliases do not always follow the newest version (HU-6328). codex, verified
+// 2026-10-16, takes the models its CLI lists
 // (models_cache.json: luna fast, terra balanced, sol the most capable). null
 // leaves the CLI's own default where no id could be verified: aider and
 // opencode run on each user's providers, agy takes its model from the config,
 // qwen no longer serves individuals, copilot publishes no list.
 const NO_MODEL = { trivial: null, simple: null, medium: null, complex: null };
 const DEFAULT_MODEL_TIERS = {
-  claude: { trivial: "haiku", simple: "haiku", medium: "sonnet", complex: "opus" },
+  claude: { trivial: CLAUDE_NEWEST.haiku, simple: CLAUDE_NEWEST.haiku, medium: CLAUDE_NEWEST.sonnet, complex: CLAUDE_NEWEST.opus },
   codex: { trivial: "gpt-6-luna", simple: "gpt-6-luna", medium: "gpt-6.1-terra", complex: "gpt-6.2-sol" },
   agy: NO_MODEL,
   qwen: NO_MODEL,
@@ -15,6 +18,9 @@ const DEFAULT_MODEL_TIERS = {
   opencode: NO_MODEL,
   aider: NO_MODEL
 };
+
+/** HU-6328: the model kj passes to an agent when nobody declares one; null leaves the CLI's own default. */
+export const agentDefaultModel = (provider) => (provider === "claude" ? CLAUDE_NEWEST.opus : null);
 
 // HU-5414: the reviewer's model by the CARD tier (kj hu add --tier), not by level.
 export const REVIEWER_MODEL_BY_TIER = {

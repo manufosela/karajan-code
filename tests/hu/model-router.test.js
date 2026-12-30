@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 import { describe, it, expect } from "vitest";
 import {
   recommendModelsForHu, complexityToLevel,
@@ -32,15 +33,15 @@ describe("recommendModelsForHu", () => {
 
   it("complexity=trivial + provider claude → coder haiku", () => {
     const r = recommendModelsForHu({ complexity: "trivial", coderProvider: "claude", config: baseConfig });
-    expect(r.coder_model).toBe("haiku");
+    expect(r.coder_model).toBe(CLAUDE_NEWEST.haiku);
   });
   it("complexity=medium + provider claude → coder sonnet", () => {
     const r = recommendModelsForHu({ complexity: "medium", coderProvider: "claude", config: baseConfig });
-    expect(r.coder_model).toBe("sonnet");
+    expect(r.coder_model).toBe(CLAUDE_NEWEST.sonnet);
   });
   it("complexity=complex + provider claude → coder opus", () => {
     const r = recommendModelsForHu({ complexity: "complex", coderProvider: "claude", config: baseConfig });
-    expect(r.coder_model).toBe("opus");
+    expect(r.coder_model).toBe(CLAUDE_NEWEST.opus);
   });
 
   it("reviewer default es cross-provider del coder (claude→codex)", () => {
@@ -118,7 +119,7 @@ describe("recommendModelsForHu — opencode / aider", () => {
   it("opencode → reviewer claude (cross-provider: local escribe, cloud revisa)", () => {
     const r = recommendModelsForHu({ complexity: "medium", coderProvider: "opencode", config: {} });
     expect(r.reviewer_provider).toBe("claude");
-    expect(r.reviewer_model).toBe("sonnet");
+    expect(r.reviewer_model).toBe(CLAUDE_NEWEST.sonnet);
   });
 
   it("aider coder devuelve null por defecto (aider envuelve a otros, no tiene modelos propios)", () => {

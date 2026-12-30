@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 // HU-3533 (KJC-TSK-1445): kj code writes a card with the model of its tier, and with --brief the
 // agent that called it gets only the end of the coder's answer, so its own context stays small.
 import { mkdtempSync, rmSync } from "node:fs";
@@ -42,8 +43,8 @@ describe("kj code --card with a tier", () => {
   it("creates the coder with the model of the card's tier", async () => {
     resolveCardContext.mockResolvedValue(card("trivial"));
     const r = await codeCommand({ task: "t", config: config(), logger, flags: { card: "HU-9" } });
-    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: "haiku", effort: "low" });
-    expect(r.route).toMatchObject({ model: "haiku" });
+    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: CLAUDE_NEWEST.haiku, effort: "low" });
+    expect(r.route).toMatchObject({ model: CLAUDE_NEWEST.haiku });
   });
 
   // KJC-TSK-1880 (ADR 0073): the card is in progress before the coder works it.
@@ -95,9 +96,25 @@ describe("kj code --card with a tier", () => {
   it("with --retry hands the coder the review's findings and climbs to the most capable model", async () => {
     resolveCardContext.mockResolvedValue(card("trivial"));
     const r = await codeCommand({ task: "t", config: config(), logger, flags: { card: "HU-9", retry: true } });
-    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: "opus", effort: "max" });
+    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: CLAUDE_NEWEST.opus, effort: "max" });
     expect(buildCoderPrompt.mock.calls.at(-1)[0].task).toContain("a is never validated");
-    expect(r.route).toMatchObject({ model: "opus" });
+    expect(r.route).toMatchObject({ model: CLAUDE_NEWEST.opus });
+  });
+
+  it.each(["claude", "aider"])("reports the actual deep-card default for %s", async (provider) => {
+    resolveCardContext.mockResolvedValue(card("deep"));
+    logger.info.mockClear();
+    const cfg = { ...config(), coder: provider, roles: { coder: { provider } } };
+    await codeCommand({ task: "t", config: cfg, logger, flags: { card: "HU-9" } });
+    const line = logger.info.mock.calls.map(([message]) => String(message)).find((message) => message.includes("starting... model:"));
+    expect(line).toBeDefined();
+    expect(line).not.toContain("the usual model and effort");
+    if (provider === "claude") {
+      expect(line).toContain(CLAUDE_NEWEST.opus);
+      expect(line).toMatch(/effort\s*[:=]?\s*(?:default|low|medium|high|max)/i);
+    } else {
+      expect(line).toMatch(/(?:agent|aider|cli).*(?:own |its )?default|default.*(?:agent|aider|cli)/i);
+    }
   });
 
   it("with --brief prints only the end of the coder's answer and says how much was left out", async () => {
