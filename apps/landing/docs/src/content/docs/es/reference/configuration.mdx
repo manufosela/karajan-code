@@ -25,8 +25,8 @@ coder: claude                  # Agente IA que escribe código
 reviewer: codex                # Agente IA que revisa código
 review_mode: standard          # Perfil de exigencia de revisión
 max_iterations: 5              # Máx iteraciones del bucle coder-reviewer
-review_rules: ./review-rules.md   # Ruta a reglas de revisión custom
-coder_rules: ./coder-rules.md     # Ruta a reglas del coder custom
+review_rules: ./.karajan/review-rules.md   # Reglas de revisión del proyecto, leídas de la rama base
+coder_rules: ./.karajan/coder-rules.md     # Ruta a reglas del coder custom
 base_branch: main              # Rama base de git para diffs
 max_budget_usd: null           # Presupuesto máximo en USD (null = ilimitado)
 ```
@@ -37,8 +37,8 @@ max_budget_usd: null           # Presupuesto máximo en USD (null = ilimitado)
 | `reviewer` | string | `codex` | Nombre del CLI del agente para revisión de código |
 | `review_mode` | enum | `standard` | `paranoid` \| `strict` \| `standard` \| `relaxed` \| `custom` |
 | `max_iterations` | number | `5` | Máximo de iteraciones del bucle coder-reviewer (1-20) |
-| `review_rules` | string | `./review-rules.md` | Ruta al fichero de instrucciones del reviewer |
-| `coder_rules` | string | `./coder-rules.md` | Ruta al fichero de instrucciones del coder |
+| `review_rules` | string | `./.karajan/review-rules.md` | Las reglas de revisión del proyecto. Cada `kj review` lee el fichero de la rama base (un cambio cuenta una vez mergeado) y lo suma a las reglas del reviewer; nunca pasa por encima de los hallazgos de seguridad, del formato del veredicto ni de las reglas del rol de reviewer. Se ignora mientras siga siendo el texto que escribe `kj init`. Una ruta propia que la rama base no tiene imprime una línea, y la revisión sigue sin reglas del proyecto |
+| `coder_rules` | string | `./.karajan/coder-rules.md` | Ruta al fichero de instrucciones del coder |
 | `base_branch` | string | `main` | Rama de git usada para comparar diffs |
 | `max_budget_usd` | number \| null | `null` | Tope de presupuesto estimado por sesión en USD (basado en pricing equivalente a API). `null` = ilimitado |
 
@@ -709,13 +709,13 @@ Los plugins se cargan de todas las ubicaciones (no first-wins):
 
 <proyecto>/
 ├── .karajan/                         # Overrides a nivel de proyecto
+│   ├── review-rules.md               # Reglas de revisión, leídas de la rama base
+│   ├── coder-rules.md                # Directrices del coder
 │   ├── roles/                        # Instrucciones de roles del proyecto
 │   │   └── reviewer.md
 │   └── plugins/                      # Plugins del proyecto
 │       └── my-plugin.js
-├── .karajan.yml                      # Overrides de pricing del proyecto
-├── coder-rules.md                    # Directrices del coder
-└── review-rules.md                   # Directrices de revisión
+└── .karajan.yml                      # Overrides de pricing del proyecto
 ```
 
 ---
