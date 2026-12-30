@@ -425,15 +425,19 @@ function classifySwift({ exitCode, report, files, types }) {
   const testsOf = swiftTests(report, Object.values(types));
   return byExit(exitCode, files.map((file) => judgeSwift(file, testsOf(types[file]))));
 }
+/** HU-6250: a file its package's failed test binary left with no result (a TestMain or an init that panics or exits, a test that exits) was run
+ * and broke: judged as before, never unrun. One with no Test function only when no test of its package gave a result. */
+const binaryDied = (pkg, file) => ({ verdict: "unverified", reason: `go: ${pkg} failed with no result for ${file} (did its test binary die in a TestMain, an init or a test that exits?)` });
 /** Only the file's own top-level tests count. A panic leaves it unverified, not an error (as an exception does in every
  * other runner): it also aborts the binary, so the tests after it get no event. */
-function judgeGo(file, { pkg, names, constrained, ignored }, { tests, unbuilt, reported }) {
+function judgeGo(file, { pkg, names, constrained, ignored }, { tests, unbuilt, reported, failedPackages }) {
   if (ignored) return unrunVerdict(`go: ${file} is ignored by the go tool (its name starts with . or _)`);
   if (constrained) return { verdict: "unverified", reason: `go: ${file} has build constraints, so kj cannot tell whether it was built` };
   if (unbuilt.has(pkg)) return { verdict: "unverified", reason: `go: ${file} does not build (does it use code the card has not written yet?)` };
   if (!reported.has(pkg)) return notBuilt("go", file); // HU-6250: go test stopped before its package (a file of the run does not load): judged as before
-  if (!names.length) return unrunVerdict(`go: ${file} has no Test function for go test to run`); // HU-6250: why it never ran
   const own = tests.filter((t) => t.pkg === pkg && names.includes(t.test));
+  if (!own.length && failedPackages.has(pkg) && (names.length || !tests.some((t) => t.pkg === pkg))) return binaryDied(pkg, file);
+  if (!names.length) return unrunVerdict(`go: ${file} has no Test function for go test to run`); // HU-6250: why it never ran
   if (!own.length) return notRun("go", file);
   const twice = names.find((name) => count(own, (t) => t.test === name) > 1);
   if (twice) return { verdict: "unverified", reason: `go: ${twice} runs twice in ${pkg} (an internal and an external test package both declare it), so its result cannot be told apart` };

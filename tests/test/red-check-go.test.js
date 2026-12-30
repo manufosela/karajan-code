@@ -1,6 +1,6 @@
 // HU-5608: kj test picks `go test -json` for a Go module and judges each tester file from its events.
 import { describe, expect, it } from "vitest";
-import { chooseRunner, classify } from "../../src/test/red-check.js";
+import { chooseRunner, classify, classifyRound } from "../../src/test/red-check.js";
 import { GO } from "./_go-events.js";
 
 const func = (name) => `func ${name}(t *testing.T) {}\n`;
@@ -92,7 +92,7 @@ describe("classify go", () => {
     ["a panic", ["TestPanics"], GO.panics, untold],
     ["a panic in a subtest", ["TestSub"], GO.subPanics, untold],
     ["a panic beside an assertion", ["TestAssertion", "TestPanics"], `${GO.assertion}\n${GO.panics}`, untold],
-    ["a test with no event", ["TestLater"], GO.panics, absent(file)],
+    ["a test with no event", ["TestLater"], GO.passes, absent(file)],
     ["only skipped", ["TestSkipped"], GO.skipped, { verdict: "error", reason: `${file}: no test ran` }],
   ])("%s", (_, names, report, expected) => expect(judged(names, report)).toEqual(expected));
 
@@ -116,5 +116,22 @@ describe("classify go", () => {
     const both = (report) => classify({ runner: "go", exitCode: 1, report, files: [file, other], tests });
     expect(both(`${GO.assertion}\n${GO.buildFailed}`)).toEqual({ verdict: "unverified", reason: `go: ${other} does not build (does it use code the card has not written yet?)` });
     expect(both(GO.assertion)).toEqual(absent(other));
+  });
+  it.each([
+    ["TestMain panics", [{ Action: "output", Output: "panic: boom\n" }, { Action: "fail" }]],
+    ["TestMain exits", [{ Action: "output", Output: "exit status 1\n" }, { Action: "fail" }]],
+    ["a test exits", [{ Action: "run", Test: "TestOther" }, { Action: "output", Test: "TestOther", Output: "exit status 1\n" }, { Action: "fail" }]],
+  ])("refuses a round when %s beside an assertion failure", (_, events) => {
+    const other = "other/other_test.go";
+    const pkg = "example.com/go1/other";
+    const tests = { [file]: of("TestAssertion"), [other]: { pkg, names: ["TestOther"] } };
+    const report = [GO.assertion, ...events.map((event) => JSON.stringify({ ...event, Package: pkg }))].join("\n");
+    const run = { runner: "go", exitCode: 1, report, files: [file, other], tests };
+    const result = classify(run);
+    const round = classifyRound(run);
+    expect(result.verdict).toBe("unverified");
+    expect(round.verdict).toBe("unverified");
+    expect(round.noneRan).not.toBe(true);
+    expect(round.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: other })]));
   });
 });
