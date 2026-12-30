@@ -446,18 +446,32 @@ async function checkRed({ projectDir, cwd = projectDir, paths: asked, logger, de
   if ((await deps.pinnedCommands(projectDir)).test) return unverified(logger, "the pinned test command's output cannot be read reliably");
   const { tests: paths } = splitSupport(projectDir, asked); // HU-6249: a support file is never a runner argument
   if (!paths.length) return unverified(logger, "no test file to run: every file asked is a support file");
-  const homes = byTestHome(projectDir, paths);
-  const runs = [];
-  for (const [home, files] of Object.entries(homes)) { // HU-5620: a workspace package's files run with its own runner (vitest, or node:test: HU-6060), from its directory, with paths relative to it
-    const red = await checkRedIn({ projectDir: join(projectDir, home), cwd: join(cwd, home), boundary: cwd, paths: files.map((f) => f.slice(home ? home.length + 1 : 0)), ownRunner: Boolean(home), logger, deps });
-    if (red.error) return red;
+  const [runs, unrun] = [[], []];
+  for (const [home, files] of Object.entries(byTestHome(projectDir, paths))) { // HU-5620: a workspace package's files run with its own runner (vitest, or node:test: HU-6060), from its directory, with paths relative to it
+    const nameUnrun = (found) => unrun.push(...found.map((u) => ({ ...u, file: join(home, u.file) }))); // HU-6250: named from the project's root
+    const red = await checkRedIn({ projectDir: join(projectDir, home), cwd: join(cwd, home), boundary: cwd, paths: files.map((f) => f.slice(home ? home.length + 1 : 0)), ownRunner: Boolean(home), nameUnrun, logger, deps });
+    if (red.error && !red.noneRan) return withUnrunNote(logger, unrun, red); // HU-6250: a runner that ran none of its files refuses nothing before every runner has run
     runs.push(red);
   }
-  const status = mergedRed(runs.map((r) => r.status));
-  const kept = runs.find((r) => r.refusal); // HU-6235: a green from the start holds only when every runner's files are green
-  const noneRan = runs.every((r) => r.noneRan); // HU-6250: no runner ran any of its files
-  return kept && status !== "green" ? refused(logger, kept.refusal) : { status, ...(noneRan && { noneRan }) };
+  return withUnrunNote(logger, unrun, mergedRuns(logger, runs));
 }
+// HU-6250: as within one runner (classifyRound), the runners that ran a file give the round's verdict and one that ran none of its files is set
+// aside, its files named; never for a green, as a file that never ran is never green. Only when no runner ran a file is the round noneRan.
+function mergedRuns(logger, runs) {
+  const ran = runs.filter((r) => !r.noneRan);
+  if (!ran.length) return noneRanRound(logger, runs);
+  const [status, aside] = [mergedRed(ran.map((r) => r.status)), ran.length < runs.length];
+  const kept = ran.find((r) => r.refusal); // HU-6235: a green from the start holds only when every runner's files are green
+  if (kept && (status !== "green" || aside)) return refused(logger, kept.refusal);
+  return status === "green" && aside ? unverified(logger, "some of the tester's files did not run, and a file that never ran is never green") : { status };
+}
+/** HU-6250: no runner ran any of its files: the first refusal, else the first runner's unverified verdict, said only now. */
+function noneRanRound(logger, runs) {
+  const first = runs.find((r) => r.error) ?? runs[0];
+  return first.error ? refused(logger, first) : { ...unverified(logger, first.reason), noneRan: true };
+}
+/** HU-6250: the files a runner did not run, named once for the round: "no test ran" only when no runner ran any of its files. */
+const withUnrunNote = (logger, unrun, result) => { if (unrun.length) logger.warn(unrunNote(unrun, Boolean(result.noneRan))); return result; };
 // HU-6014: unverified when a runner could not tell; green only when every runner's files pass (an add-tests card's tests:
 // only it gets green); else verified: a runner saw a red, failing tests the card's code still owes, whatever passes beside them.
 // HU-6158: a retry's two runs merge the same way.
@@ -467,7 +481,7 @@ function mergedRed(statuses) {
 }
 /** HU-5936: the card's recorded tests run as kj test proves them red, a passing run read file by file: { status: green | verified (some fail) | unverified } or { error }. */
 export const runRecordedTests = ({ projectDir, paths, logger }) => checkRed({ projectDir, paths, logger, deps: { ...DEFAULT_DEPS, allowGreen: true } });
-async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger, deps }) { // one runner's run over the files it runs, from cwd; a module the tests import and the card creates must be in boundary, the project's root (HU-5620)
+async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, nameUnrun, logger, deps }) { // one runner's run over the files it runs, from cwd; a module the tests import and the card creates must be in boundary, the project's root (HU-5620); HU-6250: nameUnrun takes the files it did not run
   const dir = fs.mkdtempSync(join(os.tmpdir(), "kj-red-check-"));
   try {
     const reportFile = join(dir, "report");
@@ -491,15 +505,20 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, logger,
     // HU-6014: an add-tests card's green is read from the report, file by file, for every runner: a file that never ran is never green
     const judge = (only, strict = {}) => classifyRound({ runner: runner.name, exitCode, report, output, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: allowGreen, everyTest: deps.strictGreen, ...strict }); // HU-6250: output, where a JVM build tells the module that failed
     const { verdict, reason, unrun, noneRan } = judge(files);
-    if (unrun) logger.warn(unrunNote(unrun, noneRan)); // HU-6250: the files that ran give the verdict, the others are named with their reason
+    if (unrun) nameUnrun(unrun); // HU-6250: the files that ran give the verdict, the others are named with their reason
+    if (noneRan && !offline.length) return setAside({ verdict, reason, output }); // HU-6250: checkRed judges it once every runner has run; HU-5605: with no device, unverified
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
-    if (verdict === "unverified") return { ...unverified(logger, reason), ...(noneRan && { noneRan }) };
+    if (verdict === "unverified") return unverified(logger, reason);
     if (verdict === "green" && allowGreen) return offline.length ? { status: "unverified" } : addTestsRun(logger, files.map((file) => judge([file])), exitCode); // HU-6014: an add-tests card's tests may pin code that already works; one that never ran tells nothing
     const green = verdict === "green"; // HU-6041: said by data, so a retry can name the files it asked red of
-    const refusal = { error: green ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}`, green, output: lastLines(output), ...(noneRan && { noneRan }) };
+    const refusal = { error: green ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}`, green, output: lastLines(output) };
     return green && greenFromStart({ runner, exitCode, offline, files, judge, deps }) ? { status: "green", refusal } : refused(logger, refusal);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
+// HU-6250: a run none of whose files ran (its verdict is never a red nor a green): its refusal or its unverified verdict, unsaid until checkRed knows
+// whether another runner ran a file
+const setAside = ({ verdict, reason, output }) => (verdict === "unverified" ? { status: "unverified", reason, noneRan: true }
+  : { error: `the tester's tests do not run: ${reason}`, green: false, output: lastLines(output), noneRan: true });
 // HU-6235: a first round whose card has no commit of its own keeps its green only as HU-6127's strict one: read test by test, every file ran, none skipped
 const greenFromStart = ({ runner, exitCode, offline, files, judge, deps }) =>
   Boolean(deps.greenFromStart) && readsEachTest(runner.name) && exitCode === 0 && !offline.length && files.every((file) => judge([file], { proveGreen: true, everyTest: true }).verdict === "green");
