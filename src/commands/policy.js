@@ -6,6 +6,7 @@
  * `eval --strict` devuelve exit 2 en deny — el contrato para los adaptadores
  * de hooks de PL-B. Los dientes de check llegan en PL-B/PL-C.
  */
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
@@ -37,7 +38,7 @@ const gitRunner = (projectDir, gitFn) =>
 // (-diff, binary, a diff driver) would hide added lines from the budget. With a
 // range, attributes come from the range's base tree and no driver runs.
 const diffArgs = (range) => {
-  if (!range) return ["diff", "--cached"];
+  if (!range) return ["diff", SUBMODULE_DIFF_ARG, "--cached"];
   const baseRef = range.split(/\.{2,3}/)[0] || "HEAD";
   return [...baseDiffArgs(baseRef), range];
 };
