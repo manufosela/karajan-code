@@ -57,7 +57,7 @@ describe("prRequirementChecks", () => {
       return args[0] === "diff" ? "10\t0\tsrc/a.js\x004\t0\ttests/a.test.js\0" : "abc123\x1ffeat: add a\x1f\x1e";
     };
     const checks = await prRequirementChecks({ range: "main...pr", projectDir: "/nowhere", config: {}, run });
-    expect(calls).toEqual(["diff -M --numstat -z main...pr", "log --format=%H%x1f%s%x1f%b%x1e main..pr"]);
+    expect(calls).toEqual(["diff --ignore-submodules=dirty -M --numstat -z main...pr", "log --format=%H%x1f%s%x1f%b%x1e main..pr"]);
     expect(checks.map((c) => [c.id, c.ok])).toEqual([["size", true], ["conventional-commits", null], ["ai-attribution", true], ["tests", true]]);
   });
 });

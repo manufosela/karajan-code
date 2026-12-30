@@ -10,7 +10,7 @@ import { readContract } from "../test/contract.js";
 import { TEST_FILE } from "../review/diff-facts.js";
 import { parseLoose, walk } from "../steward/phantom-coverage.js";
 import { appendCardEvent, readCardEvents } from "./card-events.js";
-import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
+import { SUBMODULE_DIFF_ARG, SUBMODULE_TREE_ARG } from "../utils/git-diff-format.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 
@@ -64,8 +64,8 @@ export function entryOf(file) {
   } catch { return null; }
 }
 
-/** Each path that differs from HEAD (untracked ones too, kj's own state aside), with its entry. */
-export const treeSnapshot = (projectDir) => new Map(treeChanges(projectDir, "HEAD").map((c) => [c.path, entryOf(join(projectDir, c.path))]));
+/** Each path that differs from HEAD (untracked ones too, kj's own state aside; a submodule with edits inside too, whatever the repo ignores), with its entry. */
+export const treeSnapshot = (projectDir) => new Map(treeChanges(projectDir, "HEAD", { submodules: SUBMODULE_TREE_ARG }).map((c) => [c.path, entryOf(join(projectDir, c.path))]));
 
 /** The paths whose bytes, mode or type differ between a snapshot and the tree now. */
 export function changedSince(projectDir, before) {
@@ -165,14 +165,14 @@ export function unstageByName(projectDir, paths) {
  * The split recorded a file (or a submodule): once HEAD records a folder at that very path (a tree), the person committed its replacement and it is settled for good, left out before the disk or git is asked, whatever the disk holds there later (that folder, a file or nothing).
  * Of the rest, one waits while git tells a difference at it or under it, or while it is a folder that blocks (blockedFolder: an empty one too), which git is not asked about (a broken submodule fails its diff)
  * and stageWithWaiting stops on, named: a new submodule waits so until the person stages it by name and it is committed.
- * A submodule waits while another commit is checked out in it, whatever the repo's ignore settings say (ignore = all too), never for dirt inside it (--ignore-submodules=dirty).
+ * A submodule waits while another commit is checked out in it, whatever the repo's ignore settings say (ignore = all too), never for dirt inside it (SUBMODULE_DIFF_ARG).
  */
 export function waitingPaths(projectDir, cardId) {
   const recorded = readCardEvents(projectDir, cardId).findLast((e) => e.waiting)?.waiting ?? [];
   const waiting = recorded.filter((p) => headEntryKind(projectDir, p) !== "tree");
   const asked = waiting.filter((p) => !blockedFolder(projectDir, p));
   const named = (...args) => (asked.length ? gitLiteral(projectDir, ...args, "--", ...asked).split("\0").filter(Boolean) : []);
-  const differ = [...named("diff", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", "HEAD"), ...named("ls-files", "--others", "-z")];
+  const differ = [...named("diff", "--name-only", "--no-renames", SUBMODULE_DIFF_ARG, "-z", "HEAD"), ...named("ls-files", "--others", "-z")];
   return waiting.filter((p) => !asked.includes(p) || differ.some((d) => d === p || d.startsWith(`${p}/`)));
 }
 

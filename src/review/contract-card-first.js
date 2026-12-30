@@ -9,6 +9,7 @@
  *  - kj's own contract review (`contractCommit`), and the --check of the
  *    verdict it recorded for that exact diff.
  */
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { runCommand } from "../utils/process.js";
 import { isUnsealedContract } from "../environment/contract-commit.js";
 import { sealedFilesOf } from "../policy/engine.js";
@@ -23,7 +24,7 @@ export const KJ_CONTRACT = "kj-contract";
  * (git quotes a path holding a newline). --no-renames, so a rename shows its source too and a file moved into the contract is not hidden.
  */
 async function stagedFiles() {
-  const res = await runCommand("git", ["diff", "--cached", "--name-only", "--no-renames"]);
+  const res = await runCommand("git", ["diff", SUBMODULE_DIFF_ARG, "--cached", "--name-only", "--no-renames"]);
   if (res.exitCode !== 0) return [];
   return res.stdout.split("\n").filter(Boolean);
 }

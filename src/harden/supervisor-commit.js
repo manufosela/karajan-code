@@ -5,6 +5,7 @@
  * commit quirúrgico. El --no-verify es a conciencia: lo que salta en local
  * lo re-verifica CI contra la provenance (pieza 3).
  */
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -142,7 +143,7 @@ export async function commitSupervisorRegeneration({
   // KJC-BUG-0244 (grebla #958): el commit sellado solo lleva el supervisor, pero
   // un stage ajeno se quedaba en esta rama y el siguiente commit caía aquí con la
   // card equivocada. Se para ANTES de pedir nada al humano y se nombra.
-  const foreign = run(["diff", "--cached", "--name-only"]).split("\n").filter((f) => f && !f.startsWith(HOOKS_PREFIX) && f !== PROVENANCE_FILE && !isSealedConfig(f, declared));
+  const foreign = run(["diff", SUBMODULE_DIFF_ARG, "--cached", "--name-only"]).split("\n").filter((f) => f && !f.startsWith(HOOKS_PREFIX) && f !== PROVENANCE_FILE && !isSealedConfig(f, declared));
   if (!personal && foreign.length > 0) {
     throw new Error(
       `harden --commit: hay cambios en el stage que no son del supervisor (${foreign.slice(0, 5).join(", ")}${foreign.length > 5 ? ", …" : ""}): commitéalos en su rama o sácalos del stage (git restore --staged <ficheros>) antes de sellar`,
@@ -155,7 +156,7 @@ export async function commitSupervisorRegeneration({
   const tracked = new Set(run(["ls-files", "--", ...GOVERNANCE_FILES, ...HOST_SETTINGS_FILES, ".github/workflows", ...declared]).split("\n").filter(Boolean));
   // HU-4577: a file removed with git rm has left the index, so ls-files no longer names it; the
   // deletion is still the person's change to seal (a workflow kj does not own, for one).
-  const stagedGone = run(["diff", "--cached", "--name-only", "--diff-filter=D"]).split("\n").filter((f) => f && isSealedConfig(f, declared));
+  const stagedGone = run(["diff", SUBMODULE_DIFF_ARG, "--cached", "--name-only", "--diff-filter=D"]).split("\n").filter((f) => f && isSealedConfig(f, declared));
   for (const f of stagedGone) tracked.add(f);
   // Local only when git ignores it; untracked but not ignored, it is committed with the seal.
   const gitIgnores = (file) => { try { run(["check-ignore", "-q", "--", file]); return true; } catch { return false; } };

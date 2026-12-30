@@ -4,6 +4,7 @@
  * The rules are the own-work ones: the same budget, Conventional Commits and
  * attribution patterns, and tests-with-code.
  */
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AI_ATTRIBUTION, CONVENTIONAL_HEADER } from "../harden/hook-templates.js";
@@ -108,7 +109,7 @@ const git = async (projectDir, args) => {
 
 /** Size, commits and tests of base...head, read from git. */
 export async function prRequirementChecks({ range, projectDir, config, run = git }) {
-  const numstat = await run(projectDir, ["diff", "-M", "--numstat", "-z", range]);
+  const numstat = await run(projectDir, ["diff", SUBMODULE_DIFF_ARG, "-M", "--numstat", "-z", range]);
   const linesOf = await movedLines(numstat, (path) => run(projectDir, ["show", showSpec(range, path)]));
   // The commits of a PR are base..head, whichever range notation was given.
   const [base, head] = range.split(/\.{2,3}/);

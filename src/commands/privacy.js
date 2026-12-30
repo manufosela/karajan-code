@@ -4,6 +4,7 @@
  * range's (`--range`, which also blocks on the output guard's credential shapes). Denylist blocks
  * (exit 1), generic PII warns; findings always come out masked.
  */
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { runCommand } from "../utils/process.js";
 import { loadPrivacyList, scanPaths, scanText, privacyConfigPath } from "../privacy/scan.js";
 import { CREDENTIAL_PATTERNS, extractAddedLines, scanDiff } from "../guards/output-guard.js";
@@ -60,7 +61,7 @@ function piiFindings(diff, list) {
 }
 
 async function rangeFindings(range, { cwd, list, loadKjConfig }) {
-  const res = await runCommand("git", ["diff", "--no-ext-diff", range, "--"], { cwd });
+  const res = await runCommand("git", ["diff", SUBMODULE_DIFF_ARG, "--no-ext-diff", range, "--"], { cwd });
   if (res.exitCode !== 0) throw new Error(`git diff ${range} failed: ${(res.stderr || "").trim()}`);
   const diff = res.stdout || "";
   const pii = piiFindings(diff, list);
@@ -80,7 +81,7 @@ async function gitOut(cwd, args) {
 /** HU-5937: what one commit adds, a merge's over git's automatic merge (as pr-size), as text: a `-diff`, `binary` or textconv would hide it. */
 async function commitDiff(cwd, { sha, parent, merge, extraParents }) {
   const from = merge ? await remergedTree(gitIn(cwd), sha, extraParents) : parent;
-  return gitOut(cwd, ["diff", "--text", "--no-textconv", "--no-ext-diff", from, sha, "--"]);
+  return gitOut(cwd, ["diff", SUBMODULE_DIFF_ARG, "--text", "--no-textconv", "--no-ext-diff", from, sha, "--"]);
 }
 
 /** HU-5937: each commit's blocking hits by its short sha (the signed seal passes), no report: a value one adds and a later one removes still ships. */
@@ -126,7 +127,7 @@ export function withholdBlocked(patch, { list, config }) {
 async function collectFindings(paths, flags, ctx) {
   if (flags.range) return rangeFindings(flags.range, ctx);
   if (!flags.staged) return scanPaths(paths, { list: ctx.list });
-  const res = await runCommand("git", ["diff", "--cached", "--no-ext-diff", "--unified=0"]);
+  const res = await runCommand("git", ["diff", SUBMODULE_DIFF_ARG, "--cached", "--no-ext-diff", "--unified=0"]);
   return scanText(addedLines(res.stdout || ""), { list: ctx.list, source: "<staged diff>" });
 }
 

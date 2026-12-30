@@ -4,6 +4,7 @@
  * committed, what is not yet, and new files not yet added, against the merge
  * base with the base branch, so the Sentinel can warn before the gate blocks.
  */
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -64,7 +65,7 @@ async function workingSize(projectDir, from, exclude) {
   const seal = uncommittedSeal(projectDir, from);
   const prefix = seal.size ? repoPrefix(projectDir) : "";
   const skip = exclude.union(new Set([...seal].map((file) => `${prefix}${file}`)));
-  const rows = parseNumstat(git(projectDir, ["diff", "--no-relative", "-M", "--numstat", "-z", from])).filter((r) => !skip.has(r.to));
+  const rows = parseNumstat(git(projectDir, ["diff", SUBMODULE_DIFF_ARG, "--no-relative", "-M", "--numstat", "-z", from])).filter((r) => !skip.has(r.to));
   // New files not yet added are where a branch grows while it is written. HU-6213: not those kj keeps under .karajan/
   // (its rules, its lock), which count once staged or committed; a seal-only one there is judged by `seal`.
   for (const file of git(projectDir, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter((f) => f && !exclude.has(f) && !seal.has(f) && !isKjOwnFile(f))) {
@@ -91,7 +92,7 @@ async function measure(projectDir, rows, read, source) {
 // so a clean merge adds nothing and a conflict's resolution, or a line written in the merge, adds its own.
 async function commitSize(projectDir, { sha, parent, merge, extraParents }) {
   const before = merge ? await remergedTree((args) => runCommand("git", ["-C", projectDir, ...args]), sha, extraParents) : parent;
-  const rows = parseNumstat(git(projectDir, ["diff", "-M", "--numstat", "-z", before, sha]));
+  const rows = parseNumstat(git(projectDir, ["diff", SUBMODULE_DIFF_ARG, "-M", "--numstat", "-z", before, sha]));
   return measure(projectDir, rows, async (path) => git(projectDir, ["show", `${sha}:${path}`]), sha);
 }
 
