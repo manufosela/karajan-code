@@ -21,6 +21,7 @@
  * @property {AgentUsage} [usage]
  * @property {string} [provider]
  * @property {string} [model]
+ * @property {string} [substituteModel]        - the model that ran in place of one the account refused
  */
 
 /**

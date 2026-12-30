@@ -17,6 +17,7 @@ export const MODEL_NOT_SUPPORTED_PATTERNS = [
   /unsupported model/i,
   /invalid model/i,
   /model_not_found/i,
+  /issue with the selected model.{0,120}may not exist or you may not have access/i, // HU-6329: claude's
 ];
 
 /** @param {string} text @returns {boolean} */
