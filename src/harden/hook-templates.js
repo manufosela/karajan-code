@@ -43,7 +43,7 @@ export const PROFILE_HOOKS = {
  * writes the hook with the template that judge renders (hookBody's `predates`) and the current settings.
  * Changing a hook template means appending its release here (and the hashes tests/harden/template-since pins).
  */
-export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0", "5.61.0"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0", "5.61.0", "5.62.0"], "commit-msg": ["5.61.0"], "post-merge": ["5.61.0"] };
+export const TEMPLATE_HISTORY = { "pre-push": ["5.41.0", "5.61.0", "5.62.3"], "pre-commit": ["5.54.0", "5.56.0", "5.59.0", "5.61.0", "5.62.0"], "commit-msg": ["5.61.0"], "post-merge": ["5.61.0"] };
 
 /** The release since which each hook's CURRENT template exists: the last of its history. */
 export const TEMPLATE_SINCE = Object.fromEntries(Object.entries(TEMPLATE_HISTORY).map(([hook, releases]) => [hook, releases.at(-1)]));
@@ -184,7 +184,72 @@ function pushedCommits(previousTemplate) {
   ];
 }
 
-function identityGuard(hook, previousTemplate = false) {
+// HU-6337 (#6303): the host the push goes to, from the URL git gives as $2 (none: github.com, as
+// before). A folder or file:// has none. An ssh host may be an alias of ~/.ssh/config: `ssh -G` names it.
+const PUSH_HOST = [
+  "  kj_host=github.com",
+  '  if [ -n "${2:-}" ]; then',
+  `    kj_dest=$2; kj_alias=; kj_re='^[^:]*://([^/]*@)?([^/:]+).*'`,
+  `    case "$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')" in`,
+  "      http://*|https://*) ;;",
+  "      ssh://*) kj_alias=1 ;;",
+  "      *://*) kj_dest= ;;",
+  "      *) kj_alias=1; kj_re='^([^/@]*@)?([^/:]+):.*' ;;",
+  "    esac",
+  String.raw`    kj_host=$(printf '%s\n' "$kj_dest" | sed -n -E "s#$kj_re#\2#p")`,
+  '    if [ -n "$kj_alias" ] && [ -n "$kj_host" ] && command -v ssh >/dev/null 2>&1; then',
+  `      kj_real=$(ssh -G -- "$kj_host" 2>/dev/null | sed -n 's/^hostname //p') || kj_real=`,
+  "      kj_host=${kj_real:-$kj_host}",
+  "    fi",
+  `    kj_host=$(printf '%s' "$kj_host" | tr '[:upper:]' '[:lower:]')`,
+  "  fi",
+];
+
+// KJC-BUG-0459: a per-account gh (gh-tribbu, ADR 0040) as the credential helper is the account
+// git pushes as. The accounts guide makes gh-<account> use ~/.config/gh-<account>: read it.
+// KJC-BUG-0550 (#3834): the hook runs under set -e; a lookup that finds nothing must not end it.
+const helperHosts = (url) => [
+  `  kj_helper=$(git config --get-urlmatch credential.helper ${url} 2>/dev/null || true)`,
+  '  case "$kj_helper" in',
+  "    '!'*/gh-*' auth git-credential'*|'!'gh-*' auth git-credential'*)",
+  '      kj_ghbin=${kj_helper#!}; kj_ghbin=${kj_ghbin%% *}',
+  '      kj_hosts="${XDG_CONFIG_HOME:-$HOME/.config}/${kj_ghbin##*/}/hosts.yml" ;;',
+  "  esac",
+];
+
+const HELPER_TIP = " (or set the gh of that account, e.g. gh-<account>, as the credential helper)";
+
+// HU-6337: github.com keeps its check; another host is checked only when gh has a block for it.
+const HOSTS_BY_DESTINATION = [
+  ...PUSH_HOST,
+  '  case "$kj_host" in',
+  "    github.com|ssh.github.com)",
+  `      kj_host=github.com; kj_on=; kj_flag=; kj_tip='${HELPER_TIP}'`,
+  "      ;;",
+  `    *) kj_on=" on $kj_host"; kj_flag=" --hostname $kj_host"; kj_tip= ;;`,
+  "  esac",
+  ...helperHosts('"https://$kj_host"'),
+  `  [ "$kj_host" = github.com ] || awk -v h="$kj_host:" 'index($0,h)==1{f=1} END{exit !f}' "$kj_hosts" 2>/dev/null || kj_declared_gh=`,
+];
+
+/** The pre-push check of the gh session: by destination host, or github.com's alone (before 5.62.3). */
+function ghSessionCheck(byHost) {
+  const block = byHost ? `awk -v h="$kj_host:" 'index($0,h)==1` : "awk '/^github.com:/";
+  const where = byHost ? "$kj_on" : "";
+  const flag = byHost ? "$kj_flag" : "";
+  const tip = byHost ? "$kj_tip" : HELPER_TIP;
+  return [
+    "  kj_declared_gh=$(sed -n 's/^gh_user:[[:space:]]*//p' .karajan/identity.local.yml | head -n1)",
+    '  kj_hosts="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"',
+    ...(byHost ? HOSTS_BY_DESTINATION : helperHosts("https://github.com")),
+    `  kj_active_gh=$(${block}{f=1;next} f&&/^[^[:space:]]/{f=0} f&&/^[[:space:]]*user:/{sub(/^[[:space:]]*user:[[:space:]]*/,"");print;exit}' "$kj_hosts" 2>/dev/null || true)`,
+    '  if [ -n "$kj_declared_gh" ] && [ "$kj_active_gh" != "$kj_declared_gh" ]; then',
+    `    echo "kj harden: identity lock — gh session is \${kj_active_gh:-none}${where} but this clone is declared as $kj_declared_gh — run: gh auth switch${flag} --user $kj_declared_gh${tip}"; exit 1`,
+    "  fi",
+  ];
+}
+
+function identityGuard(hook, { previousTemplate = false, byHost = true } = {}) {
   const head = [
     "# Identity lock (IDN-C, ADR 0005) — this clone's declared identity governs.",
     "if [ -f .karajan/identity.local.yml ]; then",
@@ -225,21 +290,7 @@ function identityGuard(hook, previousTemplate = false) {
     "      done",
     "    done || exit 1",
     "  fi",
-    "  kj_declared_gh=$(sed -n 's/^gh_user:[[:space:]]*//p' .karajan/identity.local.yml | head -n1)",
-    '  kj_hosts="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"',
-    // KJC-BUG-0459: a per-account gh (gh-tribbu, ADR 0040) as the credential helper is the account
-    // git pushes as. The accounts guide makes gh-<account> use ~/.config/gh-<account>: read it.
-    // KJC-BUG-0550 (#3834): the hook runs under set -e; a lookup that finds nothing must not end it.
-    "  kj_helper=$(git config --get-urlmatch credential.helper https://github.com 2>/dev/null || true)",
-    '  case "$kj_helper" in',
-    "    '!'*/gh-*' auth git-credential'*|'!'gh-*' auth git-credential'*)",
-    '      kj_ghbin=${kj_helper#!}; kj_ghbin=${kj_ghbin%% *}',
-    '      kj_hosts="${XDG_CONFIG_HOME:-$HOME/.config}/${kj_ghbin##*/}/hosts.yml" ;;',
-    "  esac",
-    "  kj_active_gh=$(awk '/^github.com:/{f=1;next} f&&/^[^[:space:]]/{f=0} f&&/^[[:space:]]*user:/{sub(/^[[:space:]]*user:[[:space:]]*/,\"\");print;exit}' \"$kj_hosts\" 2>/dev/null || true)",
-    '  if [ -n "$kj_declared_gh" ] && [ "$kj_active_gh" != "$kj_declared_gh" ]; then',
-    '    echo "kj harden: identity lock — gh session is ${kj_active_gh:-none} but this clone is declared as $kj_declared_gh — run: gh auth switch --user $kj_declared_gh (or set the gh of that account, e.g. gh-<account>, as the credential helper)"; exit 1',
-    "  fi",
+    ...ghSessionCheck(byHost),
     ...tail,
   ];
 }
@@ -464,7 +515,7 @@ function hookChecks(hook, cmds, { baseBranch = null, commitConvention = "convent
         "  echo 'kj harden: git user.name/user.email not set — refusing to push'; exit 1",
         "fi",
         'echo "kj harden: pushing as $(git config user.name) <$(git config user.email)>"',
-        ...identityGuard("pre-push", !has("5.41.0")),
+        ...identityGuard("pre-push", { previousTemplate: !has("5.41.0"), byHost: has("5.62.3") }),
         "# Run the test suite before pushing.",
       ];
       if (cmds.test) lines.push(`${cmds.test} || { echo 'kj harden: tests failed'; exit 1; }`);
