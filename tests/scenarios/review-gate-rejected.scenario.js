@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { removeFolder } from "../_helpers/remove-folder.js";
 import { makeScenarioProject } from "./helpers/scenario-project.js";
 
 const verdict = (approved) => ({
@@ -22,7 +23,7 @@ beforeAll(() => {
 }, 60_000);
 afterAll(() => {
   p?.cleanup();
-  if (fixtureDir) fs.rmSync(fixtureDir, { recursive: true, force: true });
+  if (fixtureDir) removeFolder(fixtureDir);
 });
 
 describe("scenario: the last verdict of a staged diff decides the commit", () => {

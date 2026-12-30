@@ -6,13 +6,14 @@
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commitSupervisorRegeneration } from "../../src/harden/supervisor-commit.js";
 import { addSigner, canonicalPayload } from "../../src/harden/phone-sign.js";
 import { CHALLENGE } from "../_fixtures/passkey.js";
+import { removeFolder } from "../_helpers/remove-folder.js";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const { name: PKG, version: CURRENT } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -143,7 +144,7 @@ describe.skipIf(process.env.KJ_UPGRADE_PATH !== "1")("upgrade path: previous kj 
     if (current.noDrift) expect(pending).toBe("");
     else expect(pending).toMatch(/^chore\(harden\): supervisor regenerated and sealed/);
   });
-  afterAll(() => { if (work) rmSync(work, { recursive: true, force: true }); });
+  afterAll(() => { if (work) removeFolder(work); });
 
   it("every judge of the seal PR passes, with the base's kj and with this checkout's", async (ctx) => {
     if (current.noDrift) return ctx.skip(); // no seal PR to judge
