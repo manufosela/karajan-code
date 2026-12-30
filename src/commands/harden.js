@@ -26,6 +26,7 @@ import { migrationLine } from "../environment/agents-md.js";
 import { commitConventionOf } from "../gates/summary.js";
 import { detectRulesync, maybeRulesyncGenerate } from "../utils/rulesync.js";
 import { agentGuide } from "../harden/agent-guide.js";
+import { checkSteps, leftOutNote } from "../harden/check-only-script.js";
 import { commandsForLanguage } from "../harden/hook-commands.js";
 import { hookTestCommands } from "../harden/hook-test-commands.js";
 import { makefileCommands, makefileNotes } from "../harden/makefile-targets.js";
@@ -53,10 +54,10 @@ import { recordPendingSeal } from "../harden/pending-seal.js";
 
 // How each package manager runs a package.json script in a hook (`bun test` is bun's own runner, not the script).
 export const HOOK_RUNNERS = {
-  npm: { run: (s) => `npm run -s ${s}`, test: "npm test" },
-  pnpm: { run: (s) => `pnpm run -s ${s}`, test: "pnpm test" },
-  yarn: { run: (s) => `yarn run ${s}`, test: "yarn test" },
-  bun: { run: (s) => `bun run ${s}`, test: "bun run test" },
+  npm: { run: (s) => `npm run -s ${s}`, test: "npm test", exec: "npx" },
+  pnpm: { run: (s) => `pnpm run -s ${s}`, test: "pnpm test", exec: "pnpm exec" },
+  yarn: { run: (s) => `yarn run ${s}`, test: "yarn test", exec: "yarn" },
+  bun: { run: (s) => `bun run ${s}`, test: "bun run test", exec: "bunx" },
 };
 
 const JS_TEST_CMD = {
@@ -83,8 +84,7 @@ export async function resolveCmds(projectDir, language, scope = {}) {
       // KJC-BUG-0450 (#2789): the project's own package manager, as the workflows use it.
       const pm = HOOK_RUNNERS[detectPackageManager(projectDir)] ?? HOOK_RUNNERS.npm;
       if (scripts.lint) cmds.lint = pm.run("lint");
-      if (scripts["format:check"]) cmds.format = pm.run("format:check");
-      else if (scripts.format) cmds.format = pm.run("format");
+      Object.assign(cmds, checkSteps(scripts, pm));
       if (scripts.test) cmds.test = pm.test;
     } catch {
       /* unreadable package.json → fall back to framework detection */
@@ -107,9 +107,18 @@ export async function resolveHookCmds(projectDir, roots, scope = {}) {
   const perRoot = await Promise.all(roots.map(async ({ dir, language }) => {
     const found = await resolveCmds(join(projectDir, dir), language);
     const steps = Object.fromEntries(HOOK_STEPS.filter((s) => found[s] && !pinned[s]).map((s) => [s, found[s]]));
-    return { dir, language, ...steps, ...(found.testNote && { testNote: found.testNote }) };
+    return { dir, language, ...steps, ...(found.testNote && { testNote: found.testNote }), ...(found.leftOut && { leftOut: found.leftOut }) };
   }));
   return { ...pinned, roots: perRoot };
+}
+
+/** HU-6335: says each format step left out, unless a pin or a Makefile target gave it a command; `leftOut` never reaches the seal. */
+function sayFormatLeftOut(cmds, logger) {
+  for (const site of cmds.roots ?? [cmds]) {
+    const step = site.leftOut;
+    if (step && !site[step] && !cmds[step]) logger.warn?.(`⚠ kj harden: ${leftOutNote(step, site.dir)}`);
+    delete site.leftOut;
+  }
 }
 
 /**
@@ -206,6 +215,7 @@ export async function hardenCommand({
   const scope = personal ? { config: false, ci: false, guidelines: false } : { config, ci, guidelines };
   const roots = detectStackRoots(projectDir, { only: onlyDirs, exclude: excludeDirs });
   const cmds = await resolveHookCmds(projectDir, roots, { only: onlyDirs, exclude: excludeDirs });
+  sayFormatLeftOut(cmds, logger);
   // KJC-TSK-0647: CI already running the suite per PR ⇒ pre-push drops its
   // test command (false-red source under local parallelism); opt back in
   // via package.json kj.harden.test_on_push.
