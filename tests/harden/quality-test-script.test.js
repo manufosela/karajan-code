@@ -19,11 +19,21 @@ const workflow = () => {
 };
 
 const endToEnd = [
+  ...["npm exec playwright test", "npm exec -- playwright test", "npm exec --yes -- cypress run",
+    "npm x playwright test", "npx --yes playwright test", "npx --quiet playwright test", "npx --any-flag playwright test", "npx -p playwright playwright test",
+    "yarn exec cypress run", "bun x playwright test", "pnpx cypress run"].map((cmd) => [cmd, {}]),
   ["playwright test", {}], ["vitest run && playwright test", {}], ["cypress run", {}],
   ["firebase emulators:exec 'vitest'", {}], ["start-server-and-test dev 3000 vitest", {}],
   ["npm run test:unit && npm run test:e2e", { "test:e2e": "playwright test" }],
   ["npm run test:all", { "test:all": "npm run test:e2e", "test:e2e": "playwright test" }],
   ["run-p test:*", { "test:e2e": "playwright test" }],
+  ["npx playwright test", {}], ["cross-env CI=1 cypress run", {}],
+  ["dotenv -- playwright test", {}], ["xvfb-run cypress run", {}],
+  ...['"playwright" test', "xvfb-run -a cypress run", "npx --no playwright test",
+    "npx -- playwright test", "npx --bun playwright test"].map((cmd) => [cmd, {}]),
+  ...["vitest run\nplaywright test", "vitest run\r\nplaywright test", "npx --no-install playwright test",
+    "bunx --bun playwright test", "npm exec -w web -- playwright test", "pnpm --filter web exec playwright test"].map((cmd) => [cmd, {}]),
+  ['concurrently "vite" "cypress run"', {}], ["./node_modules/.bin/playwright test", {}],
 ];
 
 describe("quality test script selection (HU-6336)", () => {
@@ -31,6 +41,11 @@ describe("quality test script selection (HU-6336)", () => {
     ["npm run unit -- --grep '*'", "test"], ["pnpm run unit e2e", "test"],
     ["run-s unit e2e", "test:unit"], ["run-p unit:*", "test"],
     ["run-p unit:**", "test:unit"], ["npm run *", "test"],
+    ["vitest run --exclude cypress", "test"], ['vitest run --exclude "cypress"', "test"],
+    ["vitest run --exclude=cypress", "test"], ["vitest run --project !playwright", "test"],
+    ["vitest run --exclude '**/cypress/**'", "test"],
+    ...["--exclude", "--project", "--ignore", "--dir", "--grep", "--testNamePattern", "--testPathIgnorePatterns"]
+      .map((option) => [`vitest run ${option} cypress`, "test"]),
   ])("distinguishes script arguments and patterns: %s", (test, expected) => {
     setup({ test, unit: "vitest run", e2e: "playwright test", "unit:web:e2e": "playwright test", "test:unit": "vitest run" });
     expect(detectTestScript(dir)).toBe(expected);

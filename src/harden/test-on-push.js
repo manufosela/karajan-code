@@ -15,9 +15,10 @@ import { parse as parseYaml } from "yaml";
 // HU-5885: make/docker/other runners count too. The new names must end the word
 // (no `make test-data`). `pytest-cov` still matches: that is the original `\b` behaviour.
 // HU-6336: a package manager's run of a unit test script, with `run` or options before the name; no other
-// suffix counts there. An option's value never starts with a dash: `-w -w` read two ways backtracks for ever.
-const PM_OPTIONS = String.raw`(?:(?:-s|--silent|-w(?: [\w@./][\w@./-]*)?|--filter[= ][\w@./-]+) )*`;
-const PM_UNIT_TEST = String.raw`(?:npm|pnpm|yarn|bun) ${PM_OPTIONS}(?:run ${PM_OPTIONS})?test(?::(?:unit|ci|cov|coverage))?(?![\w:-])`;
+// suffix counts there. npm's `-w` always takes a value, pnpm's never: one read both ways backtracks for ever.
+const NPM_OPTIONS = String.raw`(?:(?:-s|--silent|(?:-w|--workspace)[= ][\w@./][\w@./-]*) )*`;
+const PM_OPTIONS = String.raw`(?:(?:-s|--silent|-w|--filter[= ][\w@./-]+) )*`;
+const PM_UNIT_TEST = String.raw`(?:npm ${NPM_OPTIONS}(?:run ${NPM_OPTIONS})?|(?:pnpm|yarn|bun) ${PM_OPTIONS}(?:run ${PM_OPTIONS})?)test(?::(?:unit|ci|cov|coverage))?(?![\w:-])`;
 
 const TEST_STEP = new RegExp(
   String.raw`^(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b`
@@ -81,7 +82,7 @@ const lineRunsTests = (line) => line.replace(COMMENT, "").split(SHELL_SEPARATOR)
 
 // A trailing backslash continues the command on the next line (`pip install \` + `pytest`
 // is one install): the shell drops the pair. Trailing blanks and CRLF are tolerated.
-const LINE_CONTINUATION = /\\[ \t]*\r?\n/g;
+export const LINE_CONTINUATION = /\\[ \t]*\r?\n/g;
 
 const isMapping = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 

@@ -54,7 +54,12 @@ export function detectNodeVersion({ projectDir, appDir, root = "." }) {
 }
 
 // HU-6336: tools that need a browser, a device, a server or emulators: a plain runner cannot pass them.
-const END_TO_END = /(?:^|[\s"'/])(?:playwright|cypress|start-server-and-test|wdio|detox|nightwatch)(?=[\s"'@]|$)|\bfirebase\b[^&|;]*\bemulators:exec\b/;
+const END_TO_END = /^(?:[^=]*\/)?(?:playwright|cypress|start-server-and-test|wdio|detox|nightwatch)(?=@|$)/;
+const EMULATORS = /\bfirebase\b[^&|;]*\bemulators:exec\b/;
+// A script's words, without their quotes. A separator is one too: what follows it starts a command, it is no option's value.
+const WORD = /[^\s;&|()"']+|[;&|()\n]/g;
+// Right after one of these options, a tool's name is its value. The limit: an argument after any other is taken for a run; kj harden says so.
+const TAKES_VALUE = /^--(?:exclude|project|ignore|dir|grep|testNamePattern|testPathIgnorePatterns)=?$/; // they surely take a value
 // npm, pnpm, yarn and bun run one script, by its name (`bun test` is bun's own runner); the other three several, by patterns.
 const SCRIPT_RUNNER = /\b(?:(npm|pnpm|yarn|bun(?! test(?!\S)))|npm-run-all|run-s|run-p)(?=\s([^;&|()]+))/g;
 
@@ -83,7 +88,8 @@ function runsEndToEnd(name, scripts) {
   const reached = new Set([name]); // the loop also visits the names it adds, each one once: a cycle ends
   for (const script of reached) {
     const command = String(scripts[script]);
-    if (END_TO_END.test(command)) return true;
+    const words = command.match(WORD) ?? [];
+    if (EMULATORS.test(command) || words.some((word, i) => END_TO_END.test(word) && !TAKES_VALUE.test(words[i - 1] ?? ""))) return true;
     for (const called of calledScripts(command, scripts)) reached.add(called);
   }
   return false;
