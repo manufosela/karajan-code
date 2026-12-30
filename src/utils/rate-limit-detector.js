@@ -167,9 +167,17 @@ const AGENT_ERROR_LINE = /^\s*ERROR:/;
 
 const nonEmptyLines = (text) => String(text ?? "").split("\n").filter((l) => l.trim());
 
-// A line the prompt holds is the agent's echo, but never an "ERROR:" line nor the last one: it may fail with the prompt's very words.
-const withoutEcho = (lines, promptLines) =>
-  lines.filter((l, i) => AGENT_ERROR_LINE.test(l) || i === lines.length - 1 || !promptLines.has(l.trim()));
+// HU-6306: a line of the prompt accounts for as many lines of a stream as times the prompt holds it, counted from the
+// top, "ERROR:" lines included: they are the agent's echo. What comes after is its own, and the last line never goes.
+const withoutEcho = (lines, promptCounts) => {
+  const left = new Map(promptCounts);
+  return lines.filter((l, i) => {
+    const key = l.trim();
+    if (i === lines.length - 1 || !left.get(key)) return true;
+    left.set(key, left.get(key) - 1);
+    return false;
+  });
+};
 
 /** The stream's last "ERROR:" line and what follows it, or null when it has none. */
 function fromLastErrorLine(lines) {
@@ -178,15 +186,16 @@ function fromLastErrorLine(lines) {
 }
 
 /**
- * HU-6290: the agent's own error, without the lines the prompt (`input`) holds. An "ERROR:" line takes precedence
+ * HU-6290: the agent's own error, without the lines the prompt (`input`) holds, as many times as it holds them. An "ERROR:" line takes precedence
  * only in stderr: from its last one on is the error, and stdout (the work it printed) says nothing. Without one
  * there, it is the end of each stream, where an "ERROR:" line of stdout is a line like any other.
  * @param {{stderr?: string, stdout?: string, input?: string}} output
  * @returns {string}
  */
 export function agentOwnError({ stderr = "", stdout = "", input = "" } = {}) {
-  const promptLines = new Set(nonEmptyLines(input).map((l) => l.trim()));
-  const [stderrLines, stdoutLines] = [stderr, stdout].map((text) => withoutEcho(nonEmptyLines(text), promptLines));
+  const promptCounts = new Map();
+  for (const l of nonEmptyLines(input)) promptCounts.set(l.trim(), (promptCounts.get(l.trim()) ?? 0) + 1);
+  const [stderrLines, stdoutLines] = [stderr, stdout].map((text) => withoutEcho(nonEmptyLines(text), promptCounts));
   const stderrError = fromLastErrorLine(stderrLines);
   if (stderrError) return stderrError.join("\n");
   return [...stderrLines.slice(-OWN_ERROR_TAIL_LINES), ...stdoutLines.slice(-OWN_ERROR_TAIL_LINES)].join("\n");
