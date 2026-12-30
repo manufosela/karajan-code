@@ -1,8 +1,10 @@
 // KJC-TSK-0569 (Onboard B) — the StartDecidor: the only LLM in the Brain's
 // onboarding. Reads the deterministic assessment + user goal, picks ONE intent
 // from a closed set, and never executes (0570 maps the intent to a safe command).
-// Provider falls back to the coder, model defaults to haiku. Unparseable/unknown
-// output degrades to ASK_USER so `kj start` always has a sane next step.
+// Provider falls back to the coder, model defaults to the newest haiku on claude.
+// Unparseable/unknown output degrades to ASK_USER so `kj start` always has a sane next step.
+import { withRoleModel } from "../brain/role-fallback-chain.js";
+import { CLAUDE_NEWEST } from "../models/claude-newest.js";
 import { AgentRole } from "../roles/agent-role.js";
 import { extractFirstJson } from "../utils/json-extract.js";
 import { buildStartDecisionPrompt, INTENTS } from "../prompts/start-decision.js";
@@ -12,6 +14,11 @@ const FALLBACK_QUESTION = "What would you like to do with this project?";
 export class StartDecidorRole extends AgentRole {
   constructor(opts) {
     super({ ...opts, name: "start" });
+    // HU-6328: only for claude; another agent may not serve that model, so it keeps its own default.
+    // Not a new override: the shipped roles.start.model "haiku" already won over coder_options.model.
+    if (this.resolveProvider() === "claude" && !this.config?.roles?.start?.model) {
+      this.config = withRoleModel(this.config, "start", "claude", CLAUDE_NEWEST.haiku);
+    }
   }
 
   extractInput(input) {

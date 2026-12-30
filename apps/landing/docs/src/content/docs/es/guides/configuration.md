@@ -203,9 +203,11 @@ Cuando una tarea se ejecuta en varias HUs, el coder de cada HU corre con el mode
 
 | Tramo de la HU | Primera iteración (claude) | Tras una iteración fallida |
 |----------------|----------------------------|----------------------------|
-| trivial | `haiku`, effort `low` | `opus`, effort `max` |
-| estándar | `sonnet`, effort `medium` | `opus`, effort `max` |
-| deep | el modelo de siempre | `opus`, effort `max` |
+| trivial | `claude-haiku-5-5`, effort `low` | `claude-opus-5-6`, effort `max` |
+| estándar | `claude-sonnet-5-6`, effort `medium` | `claude-opus-5-6`, effort `max` |
+| deep | `claude-opus-5-6`, el effort por defecto de claude | `claude-opus-5-6`, effort `max` |
+
+Un rol que corre en claude sin modelo declarado usa `claude-opus-5-6`. kj pasa los ids completos porque los alias `opus`, `sonnet` y `haiku` del CLI de claude no siempre siguen la versión más nueva. Un alias que declares tú llega a claude tal como lo escribiste.
 
 `kj plan` escribe el `coder_model` de cada HU a partir de su tramo, y puedes cambiarlo en el HU Board: la ejecución usa el tuyo. Solo se enruta el coder; el reviewer y Solomon mantienen su modelo. Un modelo que hayas elegido siempre gana (`roles.coder.model`, `--coder-model`, `model_profile`, `model_routing.fixed.coder`). El effort solo se aplica a claude.
 

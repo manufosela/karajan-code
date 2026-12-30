@@ -2,6 +2,7 @@ import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
 import { recordQuota } from "../usage/quota-record.js";
 import { createLogger } from "../utils/logger.js";
+import { agentDefaultModel } from "../utils/model-selector.js";
 
 /**
  * Safely parse a JSON line, returning null on failure.
@@ -375,9 +376,9 @@ function buildPromptArgs(task, { tools = ALLOWED_TOOLS, disallowed = [], readOnl
   return { args: ["-p", ...toolArgs], input: String(task.prompt ?? "") };
 }
 
-// KJC-TSK-0914: the model claude runs on when nobody declares one; whatever the
+// KJC-TSK-0914: with no model declared claude runs on kj's default for it (CLAUDE_NEWEST.opus); whatever the
 // user declares (roles.<role>.model, coder/reviewer options, --coder-model) wins.
-export const CLAUDE_DEFAULT_MODEL = "claude-opus-5-5";
+export const CLAUDE_DEFAULT_MODEL = agentDefaultModel("claude");
 
 export class ClaudeAgent extends BaseAgent {
   getRoleModel(role) {

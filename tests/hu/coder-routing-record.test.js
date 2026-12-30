@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 // KJC-TSK-1071 (MR-D3): each HU keeps its coder's routing decision (tier,
 // model, effort, whether it climbed, why) and kj report counts them, so MR-E
 // can tell whether routing pays off and model_routing.enabled can turn it off.
@@ -12,9 +13,9 @@ describe("the HU records its routing", () => {
   it("keeps the last route, and whether it ever climbed", () => {
     const story = { id: "HU-1", complexity: { tier: "trivial" } };
     applyCoderRoute({ laneConfig: {}, story, attempt: 1, config: config(), logger });
-    expect(story.coder_routing).toMatchObject({ tier: "trivial", model: "haiku", effort: "low", escalated: false });
+    expect(story.coder_routing).toMatchObject({ tier: "trivial", model: CLAUDE_NEWEST.haiku, effort: "low", escalated: false });
     applyCoderRoute({ laneConfig: {}, story, attempt: 2, config: config(), logger });
-    expect(story.coder_routing).toMatchObject({ model: "opus", escalated: true });
+    expect(story.coder_routing).toMatchObject({ model: CLAUDE_NEWEST.opus, escalated: true });
     const deep = { id: "HU-2", complexity: { tier: "deep" } };
     applyCoderRoute({ laneConfig: {}, story: deep, attempt: 1, config: config(), logger });
     expect(deep.coder_routing).toMatchObject({ tier: "deep", model: null, escalated: false });
