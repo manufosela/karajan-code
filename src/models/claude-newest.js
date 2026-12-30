@@ -8,3 +8,6 @@ export const CLAUDE_NEWEST = Object.freeze({
   sonnet: "claude-sonnet-5-6",
   haiku: "claude-haiku-5-5",
 });
+
+/** HU-6329: the CLI alias of the family a newest id belongs to, for an account that lacks that id; null for any other model. */
+export const claudeAlias = (model) => Object.keys(CLAUDE_NEWEST).find((family) => CLAUDE_NEWEST[family] === model) ?? null;
