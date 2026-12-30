@@ -16,6 +16,7 @@ import path from "node:path";
 import { checkBinary } from "../utils/agent-detect.js";
 import { agentAuthFiles } from "../utils/agent-home.js";
 import { resolveRole } from "../config/role-resolver.js";
+import { agentOwnError } from "../utils/rate-limit-detector.js";
 
 /**
  * HU-4525: a --reviewer that replaces the panel's reviewer is said on every review, so a
@@ -112,6 +113,25 @@ export function isQuotaExhausted(text) {
   return typeof text === "string" && !isAuthFailure(text) && QUOTA_RE.test(text.replace(RATE_LIMITS_TELEMETRY, ""));
 }
 
+// A line that held codex's telemetry and, without it, says neither quota nor authentication: it is no statement of the agent.
+const isTelemetryLine = (line) => {
+  const rest = line.replace(RATE_LIMITS_TELEMETRY, "");
+  return rest !== line && !QUOTA_RE.test(rest) && !AUTH_RE.test(rest);
+};
+
+/**
+ * HU-6307: the answer with its own error noted (`ownError`): agentOwnError over its error, without the prompt it echoed
+ * and without codex's telemetry lines, which would push the real message out of the end. A success comes back as it is.
+ */
+export function withOwnError(answer, prompt = "") {
+  if (answer?.ok || typeof answer?.error !== "string") return answer;
+  const stderr = answer.error.split("\n").filter((line) => !isTelemetryLine(line)).join("\n");
+  return { ...answer, ownError: agentOwnError({ stderr, input: prompt }) };
+}
+
+/** The error the quota and authentication checks read: the answer's own one when it has it, else the whole one. */
+export const judgedError = (answer) => answer?.ownError ?? answer?.error;
+
 // How to sign in again, per CLI; the rest fall back to the candidate's login hint.
 const RELOGIN = { codex: "codex logout, then codex login" };
 
@@ -119,13 +139,13 @@ const RELOGIN = { codex: "codex logout, then codex login" };
 const UNREACHABLE_RE = /routing discovery failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|getaddrinfo|stream disconnected|network (?:error|is unreachable)/i;
 
 /** The real error, plus a hint when the reviewer CLI never reached its service or is not signed in. */
-export function reviewerFailureMessage(reviewer, error, { account = null } = {}) {
+export function reviewerFailureMessage(reviewer, error, { account = null, ownError = error } = {}) {
   const base = `reviewer ${reviewer} failed: ${error || "no output"}`;
-  if (isAuthFailure(error)) {
+  if (isAuthFailure(ownError)) {
     const relogin = RELOGIN[reviewer] ?? REVIEWER_CANDIDATES.find((c) => c.name === reviewer)?.login ?? `sign in to ${reviewer} again`;
     return `${base} — ${reviewer} is not signed in${account ? ` (${account})` : ""}: the session was revoked or expired; sign in again: ${relogin}`;
   }
-  return UNREACHABLE_RE.test(String(error || "")) ? `${base} — ${reviewer} could not reach its service (a sandboxed shell or the network?); run kj review from an unsandboxed shell` : base;
+  return UNREACHABLE_RE.test(String(ownError || "")) ? `${base} — ${reviewer} could not reach its service (a sandboxed shell or the network?); run kj review from an unsandboxed shell` : base;
 }
 
 /** installed × authenticated for every candidate, from cheap local checks. */

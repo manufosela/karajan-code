@@ -30,6 +30,7 @@ import { reviewId } from "./review-events.js";
 import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
+import { judgedError, withOwnError } from "./reviewer-fallback.js";
 import { backupConfig, pickedLast, solomonBackups } from "./solomon-backups.js";
 import { arbiterCandidates, arbiterConfig, arbiterRepeat, coderSide, repeatMark, reviewSides, sideName } from "./solomon-family.js";
 import { loopContract, writeLoopReports } from "./loop-stop-reports.js";
@@ -305,13 +306,13 @@ async function arbiterFailure({ solomon, result, hostAgent, reviewers, detectAge
   const hint = others.length > 0
     ? `If ${solomon} is not operational on this machine (account tier, auth, workspace trust), set roles.solomon.provider in your kj config to another agent: ${others.join(", ")}.`
     : `No other agent CLI on this machine can arbitrate (needs one distinct from brain "${hostAgent}" and reviewers "${names.join(", ")}") — install a third agent CLI or fix ${solomon}.`;
-  return new Error(`solomon ${solomon} failed: ${String(result?.error || "no output").slice(0, 400)}\n${hint}`);
+  return new Error(`solomon ${solomon} failed: ${String(judgedError(result) || "no output").slice(0, 400)}\n${hint}`); // HU-6307: the piece of its own error
 }
 
 /** One try: every account out of its limit reads as an out-of-quota answer (kept as `thrown`); any other throw propagates. */
 async function tryArbiter({ solomon, prompt, config, logger, projectDir, createAgentFn }) {
   const agent = traceActivity(createAgentFn(solomon, config, logger), { name: solomon, role: "solomon", projectDir, logger, config });
-  return agent.reviewTask({ prompt, role: "solomon" }).catch(quotaAnswerOf);
+  return withOwnError(await agent.reviewTask({ prompt, role: "solomon" }).catch(quotaAnswerOf), prompt); // HU-6307
 }
 
 /** HU-5675: Solomon, then while out of quota each configured backup; the answer carries who gave it. */

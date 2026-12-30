@@ -18,6 +18,7 @@ import { repeatedAi } from "../config/same-ai.js";
 import { coderRuns } from "../hu/coder-runs.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { outOfQuota } from "../review/reviewer-backups.js";
+import { judgedError, withOwnError } from "../review/reviewer-fallback.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { headCommit, treeChanges as allTreeChanges, treeIsClean } from "../usage/tree-lines.js";
@@ -395,7 +396,7 @@ async function runTesterWithBackups({ tester, coders, config, logger, deps, proj
     if (!backup) return result;
     const changed = changedFrom(projectDir, base, found); // a backup never works on, nor records, what a failed attempt left
     if (changed.length) return { ...result, error: `${result.error}\n${current.provider} hit its quota after changing the tree, so its backup ${backup.provider} did not run: ${changed.join(", ")}` };
-    logger.warn(`The tester's agent ${current.provider} hit its quota or rate limit (${result.error.split("\n")[0].slice(0, 200)}): switching to its backup ${backup.provider}.`);
+    logger.warn(`The tester's agent ${current.provider} hit its quota or rate limit (${judgedError(result).split("\n")[0].slice(0, 200)}): switching to its backup ${backup.provider}.`);
     await deps.assertAgentsAvailable([backup.provider]);
     backupOf ??= current.provider;
     current = { provider: backup.provider, model: backup.model ?? null, source: tester.source };
@@ -408,7 +409,7 @@ async function runTester({ config, flags, card, tester, logger, deps, findings, 
   const progress = createCliProgressReporter({ role: "tester", quiet: Boolean(flags.brief) });
   const result = await agent.runTask({ prompt, onOutput: progress.onOutput, role: "tester" }).catch((err) => { progress.finish("failed"); throw err; });
   progress.finish(result.ok ? "done" : "failed");
-  return result;
+  return withOwnError(result, prompt); // HU-6307: its quota is judged on its own error
 }
 
 const changedSince = (before, dir, base) => { const after = fingerprint(dir, base); return [...new Set(before.keys()).union(after)].filter((path) => before.get(path) !== after.get(path)).toSorted(); };

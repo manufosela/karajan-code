@@ -6,7 +6,7 @@ import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { withRoleModel } from "../brain/role-fallback-chain.js";
-import { isQuotaExhausted } from "../review/reviewer-fallback.js";
+import { isQuotaExhausted, judgedError, withOwnError } from "../review/reviewer-fallback.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
 import { excludeLocalArtifacts } from "../review/gate-gitignore.js";
@@ -102,8 +102,9 @@ async function debate({ config, logger, deps, card, panel, notebook }) {
 async function askTurn({ config, logger, deps, card, signerOf, notebook }) {
   const { role, provider, model } = signerOf;
   const agent = deps.createAgent(provider, withRoleModel(config, role, provider, model), logger);
-  const result = await agent.reviewTask({ prompt: buildPrompt(card, role, readNotebook(notebook)), role })
-    .catch((err) => ({ ok: false, error: err.message, quota: err instanceof AccountsExhaustedError }));
+  const prompt = buildPrompt(card, role, readNotebook(notebook));
+  const result = withOwnError(await agent.reviewTask({ prompt, role })
+    .catch((err) => ({ ok: false, error: err.message, quota: err instanceof AccountsExhaustedError })), prompt);
   if (!result.ok) return { error: failureOf(role, provider, result) };
   const reply = parseMaybeJsonString(agentAnswerText(result.output)); // claude's stream-json and qwen's { response } envelope, unwrapped
   if (!isTurn(reply)) return { error: `the ${role}'s agent ${provider} answered without a valid notebook turn, not ${TURN_SHAPE}` };
@@ -115,8 +116,8 @@ const isTurn = (reply) => typeof reply?.agree === "boolean"
   && KINDS.every(([key]) => Array.isArray(reply[key]) && reply[key].every((item) => typeof item === "string" && item.length <= MAX_ITEM));
 
 export const failureOf = (role, provider, result) => {
-  const why = String(result.error || `exit ${result.exitCode}`).split("\n")[0].slice(0, 300);
-  return result.quota || isQuotaExhausted(result.error)
+  const why = String(judgedError(result) || `exit ${result.exitCode}`).split("\n")[0].slice(0, 300); // HU-6307: its own error's
+  return result.quota || isQuotaExhausted(judgedError(result))
     ? `the ${role}'s agent ${provider} is out of quota or hit its usage limit: ${why}`
     : `the ${role}'s agent ${provider} failed: ${why}`;
 };
