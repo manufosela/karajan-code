@@ -368,4 +368,17 @@ describe("isKjContractCommit", () => {
     expect(contractCommit.isKjContractCommit({ subject: "chore(kj): el contrato del método, generado por kj y mis cambios", files: ["CLAUDE.md"] })).toBe(false);
     expect(contractCommit.isKjContractCommit({ subject: "chore(kj): el contrato del método, generado por kj (HU-0001) more", files: ["CLAUDE.md"] })).toBe(false);
   });
+
+  it("recognizes coder-rules.md, review-rules.md, and atril.lock.json as contract files (isContract)", () => {
+    for (const file of [".karajan/coder-rules.md", ".karajan/review-rules.md", ".karajan/atril.lock.json"]) {
+      expect(contractCommit.isContract(file)).toBe(true);
+    }
+  });
+
+  it("accepts kj's contract commit carrying only coder-rules.md, review-rules.md, and atril.lock.json", () => {
+    expect(contractCommit.isKjContractCommit({
+      subject: "chore(kj): el contrato del método, generado por kj",
+      files: [".karajan/coder-rules.md", ".karajan/review-rules.md", ".karajan/atril.lock.json"],
+    })).toBe(true);
+  });
 });

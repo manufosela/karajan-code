@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { openProjectStore, projectDbPath } from "../rag/project-store.js";
 import { maybeRulesyncGenerate } from "../utils/rulesync.js";
 import { commitContractReviewed, contractChanges, handCommitOf } from "../environment/contract-commit.js";
+import { withoutKjRules } from "../environment/contract-generated.js";
 import { personsChanges, recordOwned, writeJournal } from "../environment/contract-ownership.js";
 import { reviewContractCommit } from "../harden/contract-review.js";
 import { migrationLine } from "../environment/agents-md.js";
@@ -293,7 +294,10 @@ async function finishInstall({ result, config, projectDir, dirtyBefore, personal
   // HU-6246: reviewed before its commit, as kj harden's: the hook gates it once kj init committed the marker.
   // HU-6277: out too, what no longer holds the bytes kj's steps left (edited during the RAG index, say); prettier's reformat is kj's step, up to the review.
   const reviewStaged = ({ indexFile }) => { journal.end(); return reviewContractCommit({ projectDir, indexFile, say: (line) => console.log(line) }); };
-  const before = dirtyBefore.union(contractChanges(projectDir).difference(new Set(journal.stillWritten())));
+  // HU-6294: and the rules files an earlier kj left loose and untouched are kj's; the person's are named, left out.
+  const rules = await withoutKjRules(projectDir, dirtyBefore.union(contractChanges(projectDir).difference(new Set(journal.stillWritten()))));
+  for (const line of rules.leftOut) console.log(`⚠ kj env: ${line}`);
+  const before = rules.dirty;
   const contract = await journal.step(() => commitContractReviewed({ projectDir, before, baseBranch: baseBranchFrom({ config, projectDir, label: "kj env" }), personal, reviewStaged }));
   if (contract.committed) console.log(`✓ contract committed by kj: ${contract.files.length} generated file(s), nothing for the agent to commit`);
   // The reason names the commit to make by hand: kj env install again would not commit these files (KJC-BUG-0273).

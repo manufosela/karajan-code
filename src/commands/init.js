@@ -38,6 +38,7 @@ import { identityCommand } from "./identity.js";
 import { installKarajanCommands } from "./init-atril.js";
 import { askBoardBackend } from "./init-board.js";
 import { ensureCoderRules } from "./init-coder-rules.js";
+import { REVIEW_RULES_TEXT } from "./init-review-rules.js";
 import { hardenCommand } from "./harden.js";
 import { installReviewGate, reviewGateState, reviewGateLines } from "./init-review-gate.js";
 import { contractChanges } from "../environment/contract-commit.js";
@@ -534,11 +535,7 @@ async function setNonInteractivePanel(config, logger) {
 
 async function ensureReviewRules(reviewRulesPath, logger) {
   if (await exists(reviewRulesPath)) return;
-  await fs.writeFile(
-    reviewRulesPath,
-    "# Review Rules\n\n- Focus on security, correctness, and test coverage.\n",
-    "utf8"
-  );
+  await fs.writeFile(reviewRulesPath, REVIEW_RULES_TEXT, "utf8");
   logger.info("Created .karajan/review-rules.md");
 }
 
