@@ -199,6 +199,8 @@ export async function runOneShotReview({
   ownDiffShown = false,
   // HU-6269: "kj-contract" when card-first let kj's own contract review through; its --check reads it.
   cardFirst = null,
+  // HU-6296: the project's review rules of the base branch ({ path, text, edited }), in every prompt; null for none.
+  projectRules = null,
 }) {
   if ((!diff || !diff.trim()) && !(ownDiffShown && range)) {
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
@@ -233,6 +235,7 @@ export async function runOneShotReview({
     factsBlock: factsBlockFor(facts, batch),
     // HU-6113: the marked data this prompt keeps whole is named, so its wording is not judged.
     capturedFiles: keptMarkedFiles(text, generated),
+    projectRules,
   }) + note;
   const attempt = async (who, cfg, prompt) => {
     // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.

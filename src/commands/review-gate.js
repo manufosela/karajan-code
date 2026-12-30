@@ -10,6 +10,7 @@ import { isAbsolute, join } from "node:path";
 import { runCommand } from "../utils/process.js";
 import { checkVerdict, diffHash, heldSolomonRuling, loadVerdict, pruneVerdicts, saveVerdict, saveVerdictAt } from "../review/verdict-store.js";
 import { runOneShotReview } from "../review/one-shot-review.js";
+import { projectReviewRules } from "../review/project-review-rules.js";
 import { arbitrateTestDispute, runSolomonArbitration } from "../review/solomon-arbitration.js";
 import { assertCycleOnStaged, cycleReview, cycleSolomon } from "../hu/card-cycle-rulings.js";
 import { ensureGateTrackable } from "../review/gate-gitignore.js";
@@ -1413,7 +1414,9 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const threads = flags.staged && !flags.range && card.huId ? await threadsShown(projectDir, card.huId) : []; // HU-5937: shown in every review while unsettled
   const shownThreads = threads.map((thread) => thread.id);
   const coders = coderRuns(projectDir, card.huId); // HU-6104: what kj code ran the card's coder on; a record kj cannot read stops the review
-  const record = await runOneShotReview({ diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0, coders, cardFirst: card.contractCommit ? KJ_CONTRACT : null });
+  // HU-6296: the project's rules from the base branch, for a range too: a commit of the branch never loosens the next one's.
+  const projectRules = await projectReviewRules({ projectDir, config, base: baseRef, range: flags.range ?? null, say: console.log });
+  const record = await runOneShotReview({ projectRules, diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0, coders, cardFirst: card.contractCommit ? KJ_CONTRACT : null });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

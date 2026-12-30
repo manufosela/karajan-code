@@ -29,7 +29,7 @@ const DEFAULTS = {
     architect: { provider: null, model: null },
     hu_reviewer: { provider: null, model: null },
     translator: { provider: null, model: null },
-    start: { provider: null, model: "haiku" }
+    start: { provider: null, model: null } // on claude, StartDecidorRole takes the newest haiku
   },
   pipeline: {
     planner: { enabled: false },

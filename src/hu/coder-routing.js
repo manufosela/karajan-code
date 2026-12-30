@@ -5,7 +5,7 @@
  * reviewer and Solomon are never routed, and model_routing.enabled: false turns
  * it off; model_routing.by_provider picks other models per level.
  */
-import { getDefaultModelTiers, resolveModelForRole } from "../utils/model-selector.js";
+import { agentDefaultModel, getDefaultModelTiers, resolveModelForRole } from "../utils/model-selector.js";
 
 const TIER_ROUTE = { trivial: { level: "trivial", effort: "low" }, standard: { level: "medium", effort: "medium" } };
 const ESCALATED = { level: "complex", effort: "max" };
@@ -20,6 +20,12 @@ export const userChoice = (config) => {
   if (config.coder_options?.model) return `the coder model was chosen (${config.coder_options.model})`;
   if (config.model_profile) return `the model profile ${config.model_profile} was chosen`;
   return null;
+};
+
+/** HU-6328: what a deep HU starts on: its agent's default model, and the effort the coder role declares, if any. */
+const deepReason = (provider, config) => {
+  const effort = EFFORT_PROVIDERS.has(provider) ? ` (effort ${config.roles?.coder?.effort ?? "default"})` : "";
+  return `deep HU -> ${agentDefaultModel(provider) ?? `${provider}'s own default model`}${effort}`;
 };
 
 const routed = ({ model, effort, escalated, why }) => ({ skip: false, model, effort, escalated, reason: `${why} -> ${model}${effort ? ` (effort ${effort})` : ""}` });
@@ -38,7 +44,7 @@ export function routeCoder({ tier, huModel = null, attempt, config }) {
   const escalated = attempt > 1;
   if (!escalated && huModel) return routed({ model: huModel, effort: effortOf(TIER_ROUTE[tier]), escalated, why: "the HU's coder_model" });
   const route = escalated ? ESCALATED : TIER_ROUTE[tier];
-  if (!route) return { skip: true, reason: tier === "deep" ? "deep HU: the usual model and effort" : `no tier to route by (${tier ?? "none"})` };
+  if (!route) return { skip: true, reason: tier === "deep" ? deepReason(provider, config) : `no tier to route by (${tier ?? "none"})` };
   const tierMap = getDefaultModelTiers();
   for (const [name, levels] of Object.entries(config.model_routing?.by_provider ?? {})) tierMap[name] = { ...tierMap[name], ...levels };
   const model = resolveModelForRole({ role: "coder", provider, level: route.level, tierMap });

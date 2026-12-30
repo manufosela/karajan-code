@@ -1,7 +1,7 @@
 // Resilient provider/model fallback for the `kj audit` CLI (KJC-BUG-0094).
 // The CLI audit calls AuditRole.executeWithDeterministic directly, bypassing
 // the orchestrator's recovery paths, so a dead configured model (e.g. an
-// inherited "claude-fable-5") killed the command. The LLM phase now tries:
+// inherited one no longer served) killed the command. The LLM phase now tries:
 // configured provider+model → same provider default model → remaining known
 // providers. First success wins; the deterministic context is reused.
 import { resolveRole } from "../config.js";

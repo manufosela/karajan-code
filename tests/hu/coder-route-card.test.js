@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 // HU-3533 (KJC-TSK-1445): kj code writes a card with the model of the tier it was planned with,
 // as kj run's coder stage did; a model the user chose always wins.
 import { describe, it, expect } from "vitest";
@@ -8,10 +9,10 @@ const config = { coder: "claude", roles: { coder: { provider: "claude" }, review
 describe("routedCoderConfig", () => {
   it("runs a trivial card on the cheap model with low effort, and a standard one on the middle model", () => {
     const trivial = routedCoderConfig({ config, card: { tier: "trivial" } });
-    expect(trivial.config.roles.coder).toMatchObject({ provider: "claude", model: "haiku", effort: "low" });
+    expect(trivial.config.roles.coder).toMatchObject({ provider: "claude", model: CLAUDE_NEWEST.haiku, effort: "low" });
     expect(trivial.config.roles.reviewer).toEqual({ provider: "codex" });
-    expect(trivial.reason).toMatch(/trivial HU -> haiku/);
-    expect(routedCoderConfig({ config, card: { tier: "standard" } }).config.roles.coder).toMatchObject({ model: "sonnet", effort: "medium" });
+    expect(trivial.reason).toContain(`trivial HU -> ${CLAUDE_NEWEST.haiku}`);
+    expect(routedCoderConfig({ config, card: { tier: "standard" } }).config.roles.coder).toMatchObject({ model: CLAUDE_NEWEST.sonnet, effort: "medium" });
   });
 
   it("leaves the config as it is for a deep card, a card with no tier, or a model the user chose, and says why", () => {

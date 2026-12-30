@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 // HU-5832 (ADR 0087): kj code --retry reads what it answers from the recorded rejection
 // (or an unresolved GitHub PR finding), never letting --task-file replace it.
 import { execFileSync } from "node:child_process";
@@ -235,7 +236,7 @@ describe("kj code --retry reads from the recorded rejection (HU-5832)", () => {
     const outcome = await runCodeSafely("--card", CARD_ID, "--retry");
     expect(outcome.ok).toBe(true);
     expect(runTask).toHaveBeenCalledTimes(1);
-    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: "opus", effort: "max" });
+    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: CLAUDE_NEWEST.opus, effort: "max" });
     const sent = buildCoderPrompt.mock.calls.at(-1)[0].task;
     expect(sent).toContain(`${CODE_PATH}:2`);
     expect(sent).toContain("MARKER_FINDING_LINE2_HU5832 null dereference");
@@ -289,7 +290,7 @@ describe("kj code --retry reads from the recorded rejection (HU-5832)", () => {
     const outcome = await runCodeSafely("--card", CARD_ID, "--retry");
     expect(outcome.ok).toBe(true);
     expect(runTask).toHaveBeenCalledTimes(1);
-    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: "opus", effort: "max" });
+    expect(createAgent.mock.calls.at(-1)[1].roles.coder).toMatchObject({ model: CLAUDE_NEWEST.opus, effort: "max" });
     const sent = buildCoderPrompt.mock.calls.at(-1)[0].task;
     expect(sent).toContain(`${CODE_PATH}:3`);
     expect(sent).toContain("MARKER_CODEX_PR_FINDING_HU5832 guard against empty string");

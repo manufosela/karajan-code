@@ -53,7 +53,7 @@ function resolveProvider(roleConfig, role, roles, legacyCoder, legacyReviewer) {
 /**
  * "gemini/pro" → "pro" when the role names no provider (the prefix is its provider).
  * A single-vendor CLI (claude, codex) and agy always lose the prefix, whatever it
- * is: "anthropic/claude-sonnet-5-5" on claude is "claude-sonnet-5-5". The whole name
+ * is: "anthropic/<model>" on claude is "<model>". The whole name
  * is right only for a multi-provider host (isMultiProviderHost: opencode, aider,
  * copilot...): opencode with "google/gemini-2.5-pro" is one model of opencode.
  */
