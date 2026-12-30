@@ -10,6 +10,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { removeFolder } from "../../_helpers/remove-folder.js";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -65,6 +66,6 @@ export function makeScenarioProject({ prefix = "kj-scn-" } = {}) {
   const bash = (command) => hook("pretooluse-sentinel.mjs", { tool_name: "Bash", tool_input: { command } });
 
   // HU-6285: kj starts the RAG index in the background, and it may still write in this home (ENOTEMPTY): try again.
-  const cleanup = () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  const cleanup = () => removeFolder(root);
   return { root, dir, env, kjHome, git, kj, kjFake, fakeEnv, hook, bash, cleanup };
 }
