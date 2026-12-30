@@ -5,7 +5,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readDartTests } from "./dart-report.js";
 import { goRunner, readGoTests } from "./go-report.js";
-import { readTestcases } from "./junit-report.js";
+import { attributes, readTestcases } from "./junit-report.js";
 import { swiftRunner, swiftTests } from "./swift-report.js";
 import { dotnetRunner, noTestProject, readTrx, trxRunError } from "./trx-report.js";
 import { unrunVerdict, withoutMark, withoutUnrun } from "./unrun-files.js";
@@ -221,8 +221,11 @@ function missingModule({ name, message }, root, boundary, pattern) {
   const path = relative(boundary, target);
   return path.split(sep)[0] === ".." || existsSync(target) ? null : path;
 }
-function judgeEntry(f, root, boundary, runner) {
-  if (f.missing) return unrunVerdict(`${f.name} is not in the report`, "error"); // HU-6250: a file the report lacks was never run
+// HU-6250: vitest's banner, beside its JSON report, for an error outside the tests that stopped the run (a global setup that throws): the report lacks every file then
+const VITEST_UNHANDLED = /\bUnhandled Errors?\b/;
+function judgeEntry(f, root, boundary, runner, output) {
+  // HU-6250: a file the report lacks was never run, unless vitest's console (`output`) says its run stopped outside the tests
+  if (f.missing) return unrunUnlessBroken(runner === "vitest" && VITEST_UNHANDLED.test(output), unrunVerdict(`${f.name} is not in the report`, "error"));
   const missing = missingModule(f, root, boundary, MISSING_MODULE[runner]);
   if (missing) return { verdict: "red", failed: 0, missing };
   const broken = brokenReason(f, runner);
@@ -284,6 +287,8 @@ function judgeError(file, { classname, message, text }, root) {
   return error(`${file}: ${message}`);
 }
 const casesOf = (file, cases, root) => cases.filter((t) => t.file && resolve(root, t.file) === resolve(root, file));
+/** The files of the test classes whose suite the report holds (PHPUnit's carry their file), resolved from `root`. */
+const classSuites = (xml, root) => new Set([...xml.matchAll(/<testsuite\b([^>]*)>/g)].map(([, attrs]) => attributes(attrs).file).filter(Boolean).map((file) => resolve(root, file)));
 /** Every file Composer's PSR-4 lookup tries for class `name`, in its order: each matching prefix, longest first, then each of its directories. */
 const psr4Files = (name, root, autoload) => Object.keys(autoload).filter((p) => name.startsWith(p)).toSorted((a, b) => b.length - a.length)
   .flatMap((p) => [autoload[p]].flat().map((dir) => resolve(root, dir, `${name.slice(p.length).replaceAll("\\", "/")}.php`)));
@@ -301,6 +306,9 @@ function missingClass({ type, text }, file, root, autoload) {
 const notRun = (runner, file) => unrunVerdict(`${runner}'s report has no test for ${file}${runner in JVM || runner === "swift" ? " (does the test code compile?)" : ""}`);
 /** HU-6250: a file whose build failed (its JVM module's, its Go package's) is judged as before, never a file the runner left unrun. */
 const notBuilt = (runner, file) => withoutMark(notRun(runner, file));
+/** HU-6250: a file with no result in a run whose report or output says something failed outside the tests that gave one (a crash, a failed setup
+ * or teardown, an error no test owns) was run and broke: judged as before, as notBuilt does, never as a file the runner left unrun. */
+const unrunUnlessBroken = (broken, verdict) => (broken ? withoutMark(verdict) : verdict);
 const jvmOutside = (runner, file) => unrunVerdict(`${file} is outside src/<source set>/java or kotlin, where ${runner} looks for tests`);
 /** A passed run (exit 0) is green only when every file has a passed test: one the report lacks never ran (unverified), a skipped-only one is an error. */
 function judgePassed(runner, files, ownCases) {
@@ -379,7 +387,9 @@ function classifyJunit({ runner, exitCode, report, files, root, autoload, classe
   // HU-6250: a class missing from its module's report was not run; it did not build or its test JVM died only when the output says its module's build
   // failed, also when a sibling class of the module wrote the report
   const failedIn = jvm && buildFailed(runner, output, classes);
-  const absent = (file) => (failedIn && failedIn(jvmFile(file).module, Boolean(fileReport(runner, file, report))) ? notBuilt(runner, file) : notRun(runner, file));
+  const taken = !jvm && classSuites(report, root); // HU-6250: PHPUnit writes a class's suite before its before-class methods: one with no testcase was stopped there
+  const broken = (file) => (jvm ? failedIn(jvmFile(file).module, Boolean(fileReport(runner, file, report))) : taken.has(resolve(root, file)));
+  const absent = (file) => unrunUnlessBroken(broken(file), notRun(runner, file));
   const verdicts = files.map((file) => (jvm && !classes[file] ? jvmOutside(runner, file) : judgeJunit(file, ownCases(file), absent(file), rules)));
   return byExit(exitCode, verdicts);
 }
@@ -420,15 +430,20 @@ function classifyDart({ runner, exitCode, report, files, root }) {
 /** A failed Swift test is an assertion only when it has issues and every one is (XCTest's, or Swift Testing's). */
 const SWIFT_ASSERTION = /^(?:XCT\w+ failed|failed - |Expectation failed:|Issue recorded)/;
 const swiftAsserted = ({ issues }) => issues.length > 0 && issues.every((issue) => SWIFT_ASSERTION.test(issue));
-function judgeSwift(file, own) {
-  if (!own.length) return notRun("swift", file);
+/** HU-6250: Swift's runtime and SwiftPM say the test process crashed; XCTest names each class's suite that failed. A file with no result in a
+ * crashed run, or whose suite failed with no test of it reported (a class setUp), was run and broke. */
+const SWIFT_CRASHED = /Fatal error:|Exited with (?:unexpected )?signal code/;
+const failedSuites = (output) => new Set([...output.matchAll(/^Test Suite '([^']+)' failed\b/gm)].map(([, name]) => name));
+function judgeSwift(file, own, broken) {
+  if (!own.length) return unrunUnlessBroken(broken, notRun("swift", file));
   const failed = own.filter((t) => t.result === "failed");
   if (!failed.every(swiftAsserted)) return untold(file);
   return judge(file, failed.length, count(own, (t) => t.result === "passed"));
 }
 function classifySwift({ exitCode, report, files, types }) {
   const testsOf = swiftTests(report, Object.values(types));
-  return byExit(exitCode, files.map((file) => judgeSwift(file, testsOf(types[file]))));
+  const [crashed, failed] = [SWIFT_CRASHED.test(report.output), failedSuites(report.output)];
+  return byExit(exitCode, files.map((file) => judgeSwift(file, testsOf(types[file]), crashed || failed.has(types[file].split(".").at(-1)))));
 }
 /** HU-6250: a file its package's failed test binary left with no result (a TestMain or an init that panics or exits, a test that exits) was run
  * and broke: judged as before, never unrun. One with no Test function only when no test of its package gave a result. */
@@ -506,11 +521,13 @@ const isOwn = (file, root) =>(t) => Boolean(t.file) && resolve(root, t.file) ===
 /** `"before each" hook for "x"`, `"after all" hook in "suite"`, a named one as `"before each" hook: name for "x"`. */
 const MOCHA_HOOK = /^"[^"]+" hook(?::.*)? (?:for|in) "/;
 const mochaAsserted = ({ err }) => Boolean(err.stack?.startsWith("AssertionError"));
+/** HU-6250: a hook that failed, another file's or a root one, or an error mocha caught outside any test (its phony runnable's title). */
+const failedOutside = (failures) => failures.some((t) => MOCHA_HOOK.test(t.title) || t.title === "Uncaught error outside test suite");
 function judgeMocha(file, root, { tests = [], passes = [], failures = [] }) {
   const own = isOwn(file, root);
   if (failures.some((t) => own(t) && MOCHA_HOOK.test(t.title))) return { verdict: "unverified", reason: `${file}: a mocha hook failed` };
   const ran = tests.filter(own);
-  if (!ran.length) return notRun("mocha", file);
+  if (!ran.length) return unrunUnlessBroken(failedOutside(failures), notRun("mocha", file));
   const failed = ran.filter((t) => Object.keys(t.err ?? {}).length);
   if (!failed.every(mochaAsserted)) return untold(file);
   return judge(file, failed.length, count(passes, own));
@@ -567,9 +584,11 @@ function judgeRspec(file, root, { examples = [], messages = [], summary }) {
   if (!failed.every((e) => RSPEC_ASSERTIONS.has(e.exception?.class))) return untold(file);
   return judge(file, failed.length, count(own, (e) => e.status === "passed"));
 }
-function judgePytest(file, cases, root) {
+// HU-6250: pytest.exit() stopped the run, which only the console (`output`) says: a file left with no result then was taken, not unrun
+const PYTEST_EXITED = /_pytest\.outcomes\.Exit: /;
+function judgePytest(file, cases, root, output) {
   const own = casesOf(file, cases, root);
-  if (!own.length) return notRun("pytest", file);
+  if (!own.length) return unrunUnlessBroken(PYTEST_EXITED.test(output), notRun("pytest", file));
   const broken = own.find((t) => t.outcome === "error");
   if (broken) return judgeError(file, broken, root);
   const failed = own.filter((t) => t.outcome === "failure");
@@ -588,7 +607,7 @@ const PYTEST_INTERRUPTED = 2; // the run stopped early (collection errors, pytes
 const isEmptyJvm = (runner, report) => runner in JVM && !Object.values(report ?? {}).some(Boolean);
 /** A run judged per file of the tester's `files` (`root` resolves relative ones; a missing module must be in `boundary`, the project, `root` by default), so no file rides on another's failure.
  * HU-6014: with `proveGreen` a passed vitest, jest or pytest run is read from its report too: green then needs a passed test in every file. */
-function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks, proveGreen = false, lead, output }) {
+function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boundary = root, autoload = {}, classes = {}, types = {}, tests = {}, frameworks, proveGreen = false, lead, output = "" }) {
   if (!Number.isInteger(exitCode)) return error("the runner did not finish (killed, timed out or not started)");
   if (runner === "dotnet") return classifyDotnet({ exitCode, report, files, tests, frameworks, lead }); // a passed run is read from the report too
   if (runner === "pytest" && exitCode === PYTEST_NO_TESTS) return unrunVerdict("pytest: no tests collected", "error"); // HU-6250: none of them ran
@@ -602,13 +621,13 @@ function judgeRun({ runner = "vitest", exitCode, report, files, root = "/", boun
   if (empty || !report) return error(`${runner} wrote no report (exit ${exitCode})`);
   if (runner === "rspec") return byExit(exitCode, files.map((file) => judgeRspec(file, root, report)));
   if (runner === "mocha" || runner === "node-test") return classifyMochaOrNode({ runner, exitCode, report, files, root });
-  if (runner === "vitest" || runner === "jest") return byExit(exitCode, ownEntries(report, files, root).map((f) => judgeEntry(f, root, boundary, runner)));
+  if (runner === "vitest" || runner === "jest") return byExit(exitCode, ownEntries(report, files, root).map((f) => judgeEntry(f, root, boundary, runner, output)));
   if (DART.has(runner)) return classifyDart({ runner, exitCode, report, files, root });
   if (runner === "swift") return classifySwift({ exitCode, report, files, types });
   if (runner === "go") return classifyGo({ exitCode, report, files, tests });
   if (byReport) return classifyJunit({ runner, exitCode, report, files, root, autoload, classes, output });
   const cases = readTestcases(report);
-  const verdicts = files.map((file) => judgePytest(file, cases, root));
+  const verdicts = files.map((file) => judgePytest(file, cases, root, output));
   const judged = byExit(exitCode, verdicts);
   // HU-6241: an interrupted run is red only when each file's red is its own collection error
   return exitCode === PYTEST_INTERRUPTED && judged.verdict === "red" && !verdicts.every((v) => v.collection) ? error("pytest: interrupted") : judged;

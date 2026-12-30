@@ -370,6 +370,21 @@ const workspaceRunner = (mode, calls) => ({ args, cwd }) => {
   return { exitCode: 1, output: "" };
 };
 
+it("refuses a workspace round when an empty vitest package has an unhandled setup error beside a red package", async () => {
+  workspaceSetup();
+  const calls = [];
+  const result = await runCard({ [WORKSPACE_UNRUN]: BODY_SCENARIO, [WORKSPACE_TEST]: BODY_RED }, ({ args, cwd }) => {
+    calls.push(cwd);
+    const isA = cwd === join(repo, "packages/a");
+    writeVitestReport(args, isA ? [] : [vitestRed(cwd, "tests/b.test.js")]);
+    return { exitCode: 1, output: isA ? "──── Unhandled Error ────\nError: global setup failed" : "" };
+  });
+  expect(calls).toContain(join(repo, "packages/a"));
+  expect(result.ok).toBe(false);
+  expect(result.red).not.toBe("verified");
+  if (existsSync(join(repo, CONTRACT))) expect(JSON.parse(read(CONTRACT)).red).not.toBe("verified");
+});
+
 it.each(["broken", "red", "none"])("runs both workspace vitest packages when the first is uncollected (%s)", async (mode) => {
   workspaceSetup();
   const calls = [];

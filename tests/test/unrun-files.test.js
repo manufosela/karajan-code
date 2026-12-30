@@ -1,7 +1,7 @@
 // HU-6250: unit tests for unrun test file tracking and round classification.
 import { describe, expect, it, vi } from "vitest";
 import { goRunner } from "../../src/test/go-report.js";
-import { classifyRound } from "../../src/test/red-check.js";
+import { classify, classifyRound } from "../../src/test/red-check.js";
 import { unrunNote, unrunSummary, unrunVerdict, withoutMark, withoutUnrun } from "../../src/test/unrun-files.js";
 
 describe("unrunVerdict and withoutMark", () => {
@@ -115,6 +115,72 @@ describe("classifyRound", () => {
     status: assertionResults.some((a) => a.status === "failed") || over.message ? "failed" : "passed",
     assertionResults,
     ...over,
+  });
+
+  it.each([
+    ["fatal error and signal", "Test Suite 'ZBrokenTests' started.\nFatal error: broken setup\nerror: Exited with unexpected signal code 4\n"],
+    ["signal only", "error: Exited with unexpected signal code 4\n"],
+    ["failed suite", "Test Suite 'ZBrokenTests' failed (0.001 seconds).\n"],
+  ])("refuses Swift class setup failure: %s", (_label, failure) => {
+    const a = "Tests/CalcTests/RedTests.swift", b = "Tests/CalcTests/ZBrokenTests.swift";
+    const output = "Test Case '-[CalcTests.RedTests testRed]' started.\n/p/RedTests.swift:5: error: -[CalcTests.RedTests testRed] : XCTAssertEqual failed: 1 != 2\nTest Case '-[CalcTests.RedTests testRed]' failed (0.001 seconds).\n";
+    const run = { runner: "swift", exitCode: 1, report: { output: output + failure }, files: [a, b], types: { [a]: "CalcTests.RedTests", [b]: "CalcTests.ZBrokenTests" }, root };
+    const round = classifyRound(run);
+    expect(round.verdict).toBe("unverified");
+    expect(round).toEqual(classify(run));
+    expect(round.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: b })]));
+    const normal = classifyRound({ ...run, report: { output } });
+    expect(normal.verdict).toBe("red");
+    expect(normal.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+
+  it("keeps a vitest global setup error distinct from an empty collection", () => {
+    const run = { runner: "vitest", exitCode: 1, report: { testResults: [] }, files: ["tests/a.test.js"], root };
+    const broken = classifyRound({ ...run, output: "──── Unhandled Error ────\nError: global setup failed" });
+    expect(broken.verdict).toBe("error");
+    expect(broken.noneRan).not.toBe(true);
+    expect(broken).toEqual(classify({ ...run, output: "──── Unhandled Error ────\nError: global setup failed" }));
+    expect(classifyRound(run).noneRan).toBe(true);
+  });
+
+  it.each([
+    ["before each hook", { title: '"before each" hook for "test b"', fullTitle: 'suite "before each" hook for "test b"', file: "/p/tests/setup.js", err: { stack: "Error: setup failed" } }],
+    ["outside suite", { title: "Uncaught error outside test suite", fullTitle: "Uncaught error outside test suite", err: { stack: "Error: uncaught" } }],
+  ])("refuses mocha %s beside an assertion failure", (_label, failure) => {
+    const a = "tests/a.spec.js", b = "tests/b.spec.js";
+    const red = { title: "red", fullTitle: "red", file: `${root}/${a}`, err: { stack: "AssertionError: fail" } };
+    const report = { tests: [red], passes: [], pending: [], failures: [red, failure] };
+    const run = { runner: "mocha", exitCode: 1, report, files: [a, b], root };
+    const broken = classifyRound(run);
+    expect(broken.verdict).toBe("unverified");
+    expect(broken.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: b })]));
+    const normal = classifyRound({ ...run, report: { ...report, failures: [red] } });
+    expect(normal.verdict).toBe("red");
+    expect(normal.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+
+  it("refuses a pytest exit after an assertion instead of marking another file unrun", () => {
+    const a = "tests/test_exit.py", b = "tests/test_z.py";
+    const report = '<testsuite><testcase classname="tests.test_exit" name="test_red" file="tests/test_exit.py"><failure>tests/test_exit.py:2: AssertionError</failure></testcase></testsuite>';
+    const run = { runner: "pytest", exitCode: 1, report, files: [a, b], root };
+    const broken = classifyRound({ ...run, output: "!!!! _pytest.outcomes.Exit: broken run !!!!" });
+    expect(broken.verdict).toBe("unverified");
+    expect(broken.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: b })]));
+    const normal = classifyRound(run);
+    expect(normal.verdict).toBe("red");
+    expect(normal.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+
+  it("refuses a PHPUnit class setup failure reported as a suite without testcases", () => {
+    const a = "tests/ATest.php", b = "tests/BTest.php";
+    const red = `<testsuite name="ATest" file="${root}/${a}"><testcase name="testA" file="${root}/${a}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">fail</failure></testcase></testsuite>`;
+    const run = { runner: "phpunit", exitCode: 1, files: [a, b], root };
+    const broken = classifyRound({ ...run, report: `<testsuites>${red}<testsuite name="BTest" file="${root}/${b}" tests="0" errors="1"/></testsuites>` });
+    expect(broken.verdict).toBe("unverified");
+    expect(broken.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: b })]));
+    const normal = classifyRound({ ...run, report: `<testsuites>${red}</testsuites>` });
+    expect(normal.verdict).toBe("red");
+    expect(normal.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
   });
 
   it("keeps Maven red when the report path contains fork and a class is absent", () => {
