@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
 import { assertStep } from "../../src/hu/step-gate.js";
+import { removeFolder } from "../_helpers/remove-folder.js";
 import { makeStackProject } from "../scenarios/helpers/stack-project.js";
 
 let p, fixtureDir;
@@ -31,7 +32,7 @@ beforeAll(() => {
 
 afterAll(() => {
   p?.cleanup();
-  if (fixtureDir) fs.rmSync(fixtureDir, { recursive: true, force: true });
+  if (fixtureDir) removeFolder(fixtureDir);
 });
 
 describe("HU-6213 e2e: unsealed kj init lets a card start", () => {

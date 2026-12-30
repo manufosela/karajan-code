@@ -8,6 +8,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
+import { removeFolder } from "../_helpers/remove-folder.js";
 import { hardenCommand } from "../../src/commands/harden.js";
 import { huCommand } from "../../src/commands/hu.js";
 import { branchSize } from "../../src/commands/pr-size.js";
@@ -46,7 +47,7 @@ beforeEach(async () => {
   await huCommand({ config: { projectDir: dir }, action: "add", args: ["MARKER_E2E"], flags: { id: "HU-1", ac: "Given MARKER_AC", tier: "trivial" } });
 });
 
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); removeFolder(root); });
 
 describe("HU-6214 e2e: unsealed lane hooks and seal merge", () => {
   it("gives the lane main's hooks with clean status and zero size, enforces gates, and merges cleanly once sealed", async () => {
