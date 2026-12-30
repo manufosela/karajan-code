@@ -10,6 +10,31 @@ describe("classify vitest promise assertions (HU-6027)", () => {
   const red = { verdict: "red", reason: "1 test(s) failed" };
   const unverified = { verdict: "unverified", reason: `${file}: the report could not tell an assertion from a hook error` };
 
+  const browserFrame = (modifier, owner = "Assertion") => `    at ${owner}.__VITEST_${modifier}__ (http://localhost:23315/node_modules/.vite/vitest/da39/deps/index.js?v=f38860e8:3005:33)`;
+  it.each([
+    ["missing import rejects under resolves", 'Error: promise rejected "TypeError: Failed to fetch dynamically imported module: http://localhost:23315/src/missing.js" instead of resolving', "RESOLVES"],
+    ["resolved promise under rejects", 'Error: promise resolved "1" instead of rejecting', "REJECTS"],
+    ["failed property matcher under resolves", 'Error: expected {} to have property "thing"', "RESOLVES"],
+  ])("counts browser %s as an assertion", (_label, message, modifier) => {
+    expect(judged(`${message}\n${browserFrame(modifier)}\n    at Assertion.propertyGetter (http://localhost:23315/node_modules/.vite/vitest/da39/deps/chai.js?v=f38860e8:1280:24)`)).toEqual(red);
+  });
+  it.each(["RESOLVES", "REJECTS"])("keeps browser non-promise %s unverified", (modifier) => {
+    expect(judged(`TypeError: You must provide a Promise to expect() when using .${modifier.toLowerCase()}, not 'number'.\n${browserFrame(modifier)}`)).toEqual(unverified);
+  });
+  it.each([
+    ["hook", "Error: setup went wrong\n    at http://localhost:23315/p/tests/promise.test.js?import&browserv=1798647019184:21:9"],
+    ["awaited import", "TypeError: Failed to fetch dynamically imported module: http://localhost:23315/src/missing.js"],
+    ["own error", "Error: MARKER_FAILURE\n    at http://localhost:23315/p/tests/promise.test.js:5:9"],
+  ])("keeps browser %s unverified", (_label, message) => {
+    expect(judged(message)).toEqual(unverified);
+  });
+  it.each(["RESOLVES", "REJECTS"])("does not mistake a project Assertion subclass for browser %s", (modifier) => {
+    expect(judged(`Error: MARKER_FAILURE\n${browserFrame(modifier, "MyAssertion")}`)).toEqual(unverified);
+  });
+  it.each(["RESOLVES", "REJECTS"])("does not mistake a project Assertion subclass for Node %s", (modifier) => {
+    expect(judged(`Error: MARKER_FAILURE\n    at MyAssertion.__VITEST_${modifier}__ (file:///p/tests/helper.js:5:9)`)).toEqual(unverified);
+  });
+
   it("counts a failed resolves matcher reported as Error", () => {
     expect(judged(`Error: expected 1 to be 2 // Object.is equality\n${frame("RESOLVES")}\n    at ${file}:5:30`)).toEqual(red);
   });
