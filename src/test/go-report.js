@@ -62,8 +62,12 @@ const RESULTS = new Set(["pass", "fail", "skip"]);
 // never a file go left unrun. go 1.24 tells a setup failure in an event; before, it is a line of text among the events.
 const NOT_BUILT = /\[(?:build|setup) failed\]/;
 const SETUP_FAILED = /^FAIL\t(\S+) \[setup failed\]\s*$/;
+// HU-6250: the Go runtime's words for a test binary that died, a panic or a fatal error. A test's own is told on the test, so one told
+// outside every test is a TestMain's (before or after m.Run) or an init's.
+const DIED = /^(?:panic|fatal error): /;
 
-/** The run's tests as { pkg, test, result, output (its subtests' included) }, the packages that did not build, the ones it reported on and the ones that failed. */
+/** The run's tests as { pkg, test, result, output (its subtests' included) }, the packages that did not build, the ones it reported on, the ones that failed
+ * and the ones whose test binary died outside its tests. */
 export function readGoTests(report) {
   const lines = report.split("\n");
   const events = lines.map(parsed).filter(Boolean);
@@ -72,7 +76,8 @@ export function readGoTests(report) {
   const reported = new Set(events.map((e) => e.Package).filter(Boolean)); // HU-6250: go test stopped before a package it never reports on (a file does not load)
   // HU-6250: a package whose test binary failed, by a test or by what ran before or between its tests (a TestMain or an init that panics or exits)
   const failedPackages = new Set(events.filter((e) => !e.Test && e.Action === "fail").map((e) => e.Package));
+  const died = new Set(printed.filter((e) => !e.Test && DIED.test(String(e.Output))).map((e) => e.Package)); // HU-6250: even after its tests gave their results
   const outputOf = ({ Package, Test }) => printed.filter((e) => e.Package === Package && (e.Test === Test || e.Test?.startsWith(`${Test}/`))).map((e) => String(e.Output));
   const tests = events.filter((e) => e.Test && RESULTS.has(e.Action)).map((e) => ({ pkg: e.Package, test: e.Test, result: e.Action, output: outputOf(e) }));
-  return { tests, unbuilt, reported, failedPackages };
+  return { tests, unbuilt, reported, failedPackages, died };
 }

@@ -357,3 +357,50 @@ it("applies the same unrun-file rules when recorded tests are run again", async 
     vi.mocked(spawnSync).mockImplementation(actual.spawnSync);
   }
 });
+
+const workspaceSetup = () => setupFiles({ "package.json": JSON.stringify({ private: true, workspaces: ["packages/*"] }), "packages/a/package.json": JSON.stringify({ devDependencies: { vitest: "^4" } }), "packages/b/package.json": JSON.stringify({ devDependencies: { vitest: "^4" } }) });
+const WORKSPACE_UNRUN = "packages/a/tests/x.scenario.js", WORKSPACE_TEST = "packages/b/tests/b.test.js";
+const workspaceRunner = (mode, calls) => ({ args, cwd }) => {
+  calls.push(cwd);
+  const isA = cwd === join(repo, "packages/a");
+  const entries = isA || mode === "none" ? [] : mode === "broken"
+    ? [vitestEntry(cwd, "tests/b.test.js", [], { status: "failed", message: "SyntaxError: Unexpected token" })]
+    : [vitestRed(cwd, "tests/b.test.js")];
+  writeVitestReport(args, entries);
+  return { exitCode: 1, output: "" };
+};
+
+it.each(["broken", "red", "none"])("runs both workspace vitest packages when the first is uncollected (%s)", async (mode) => {
+  workspaceSetup();
+  const calls = [];
+  const result = await runCard({ [WORKSPACE_UNRUN]: BODY_SCENARIO, [WORKSPACE_TEST]: mode === "broken" ? BODY_SYNTAX : BODY_RED }, workspaceRunner(mode, calls));
+  expect(calls).toContain(join(repo, "packages/a"));
+  expect(calls).toContain(join(repo, "packages/b"));
+  if (mode === "broken") {
+    expect(result.ok).toBe(false);
+    expect(existsSync(join(repo, CONTRACT))).toBe(false);
+  } else if (mode === "red") {
+    expect(result).toMatchObject({ ok: true, red: "verified" });
+    expect(outputOf(result)).toContain("x.scenario.js");
+    expect(outputOf(result)).toMatch(/not run|did not run/i);
+    expect(outputOf(result)).toMatch(REASON_RE);
+  } else {
+    expect(result.red).not.toBe("verified");
+    expect(outputOf(result)).toMatch(/no test ran|no tests ran/i);
+    expect(outputOf(result)).toContain("x.scenario.js");
+    expect(outputOf(result)).toContain("b.test.js");
+    expect(outputOf(result)).toMatch(REASON_RE);
+  }
+});
+
+it("refuses a workspace retry when the second package has a syntax error and preserves the recorded contract", async () => {
+  workspaceSetup();
+  put(WORKSPACE_UNRUN, BODY_SCENARIO); git("add", WORKSPACE_UNRUN); git("commit", "-qm", "initial test");
+  const before = JSON.stringify({ card: CARD, ranBy: "agy", red: "verified", files: [{ path: WORKSPACE_UNRUN, sha256: sha(BODY_SCENARIO) }] });
+  put(CONTRACT, before); put(".karajan/findings.md", "MARKER_FINDING\n");
+  const calls = [];
+  const result = await runCard({ [WORKSPACE_TEST]: BODY_SYNTAX }, workspaceRunner("broken", calls), { retry: true, taskFile: join(repo, ".karajan/findings.md") });
+  expect(calls).toContain(join(repo, "packages/b"));
+  expect(result.ok).toBe(false);
+  expect(read(CONTRACT)).toBe(before);
+});

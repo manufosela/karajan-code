@@ -135,3 +135,18 @@ describe("classify go", () => {
     expect(round.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: other })]));
   });
 });
+
+it.each([[false, "panic: broken teardown"], [true, "panic: broken teardown"], [false, "fatal error: stack overflow"], [true, "fatal error: stack overflow"]])("refuses a package teardown failure after test results (shared file: %s, output: %s)", (shared, failure) => {
+  const red = "calc/red_test.go", main = shared ? red : "calc/main_test.go", pkg = "example.com/go1/calc";
+  const sources = { "go.mod": "module example.com/go1\n", [red]: `package calc\n${func("TestAssertion")}${shared ? "func TestMain(m *testing.M) { m.Run(); panic(\"broken teardown\") }\n" : ""}`, ...(shared ? {} : { [main]: "package calc\nfunc TestMain(m *testing.M) { m.Run(); panic(\"broken teardown\") }\n" }) };
+  const files = [...new Set([red, main])];
+  const { tests } = chooseRunner({ pkg: null, has: () => true, source: (p) => sources[p] ?? "" }, files);
+  const report = [GO.assertion, JSON.stringify({ Action: "output", Package: pkg, Output: "FAIL\n" }), JSON.stringify({ Action: "output", Package: pkg, Output: `${failure}\n` }), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
+  for (const selected of [files, ...files.map((f) => [f])]) {
+    const run = { runner: "go", exitCode: 1, report, files: selected, tests };
+    expect(classify(run).verdict).toBe("unverified");
+    const round = classifyRound(run);
+    expect(round.verdict).toBe("unverified");
+    expect(round.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: main })]));
+  }
+});

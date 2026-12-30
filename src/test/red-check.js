@@ -428,13 +428,17 @@ function classifySwift({ exitCode, report, files, types }) {
 /** HU-6250: a file its package's failed test binary left with no result (a TestMain or an init that panics or exits, a test that exits) was run
  * and broke: judged as before, never unrun. One with no Test function only when no test of its package gave a result. */
 const binaryDied = (pkg, file) => ({ verdict: "unverified", reason: `go: ${pkg} failed with no result for ${file} (did its test binary die in a TestMain, an init or a test that exits?)` });
+/** HU-6250: a test binary that died outside its tests (a TestMain that panics after m.Run, too) is a hook that throws: no file of its package
+ * proves a red, whatever results its tests gave. Limit: a TestMain that only exits non-zero after m.Run leaves no trace in the events. */
+const diedOutside = (pkg, file) => ({ verdict: "unverified", reason: `go: ${pkg}'s test binary died outside its tests (in a TestMain or an init), so ${file} proves nothing` });
 /** Only the file's own top-level tests count. A panic leaves it unverified, not an error (as an exception does in every
  * other runner): it also aborts the binary, so the tests after it get no event. */
-function judgeGo(file, { pkg, names, constrained, ignored }, { tests, unbuilt, reported, failedPackages }) {
+function judgeGo(file, { pkg, names, constrained, ignored }, { tests, unbuilt, reported, failedPackages, died }) {
   if (ignored) return unrunVerdict(`go: ${file} is ignored by the go tool (its name starts with . or _)`);
   if (constrained) return { verdict: "unverified", reason: `go: ${file} has build constraints, so kj cannot tell whether it was built` };
   if (unbuilt.has(pkg)) return { verdict: "unverified", reason: `go: ${file} does not build (does it use code the card has not written yet?)` };
   if (!reported.has(pkg)) return notBuilt("go", file); // HU-6250: go test stopped before its package (a file of the run does not load): judged as before
+  if (died.has(pkg)) return diedOutside(pkg, file);
   const own = tests.filter((t) => t.pkg === pkg && names.includes(t.test));
   if (!own.length && failedPackages.has(pkg) && (names.length || !tests.some((t) => t.pkg === pkg))) return binaryDied(pkg, file);
   if (!names.length) return unrunVerdict(`go: ${file} has no Test function for go test to run`); // HU-6250: why it never ran
