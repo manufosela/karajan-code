@@ -6,7 +6,6 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { matchesGlob } from "./stack-roots.js";
 
 const VERSION_LITERAL = /^[0-9][0-9.x]*$/;
 const NODE_VERSION_LINE = /^\s*node-version:\s*['"]?([^'"\s#]+)['"]?\s*(?:#.*)?$/gm;
@@ -63,12 +62,15 @@ const TAKES_VALUE = /^--(?:exclude|project|ignore|dir|grep|testNamePattern|testP
 // npm, pnpm, yarn and bun run one script, by its name (`bun test` is bun's own runner); the other three several, by patterns.
 const SCRIPT_RUNNER = /\b(?:(npm|pnpm|yarn|bun(?! test(?!\S)))|npm-run-all|run-s|run-p)(?=\s([^;&|()]+))/g;
 
+// A segment of a script's name is no path: it is compared whole, and "*" is any text inside it.
+const segmentPattern = (part) => new RegExp(`^${part.split("*").map((text) => text.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`)).join(".*")}$`);
+
 /** Whether an npm-run-all pattern takes a script, by the segments between ":": `*` stays in one, `**` is any number of them. */
 function matchesPattern(pattern, name) {
   const segments = name.split(":");
   const counts = pattern.split(":").reduce((soFar, part) => { // how many segments the parts so far can take, the fewest first
     if (part === "**") return [...segments.keys(), segments.length].filter((count) => count >= soFar[0]);
-    return soFar.filter((count) => count < segments.length && matchesGlob(segments[count], part)).map((count) => count + 1);
+    return soFar.filter((count) => count < segments.length && segmentPattern(part).test(segments[count])).map((count) => count + 1);
   }, [0]);
   return counts.includes(segments.length);
 }

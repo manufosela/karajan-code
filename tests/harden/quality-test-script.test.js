@@ -37,6 +37,11 @@ const endToEnd = [
 ];
 
 describe("quality test script selection (HU-6336)", () => {
+  it.each([["run-s unit", "unit/e2e", "test"], ["run-s unit:*", "unit:web/e2e", "test:unit"]])
+  ("matches script names and wildcard segments: %s", (test, name, expected) => {
+    setup({ test, unit: "vitest run", [name]: "playwright test", "test:unit": "vitest run" });
+    expect(detectTestScript(dir)).toBe(expected);
+  });
   it.each([
     ["npm run unit -- --grep '*'", "test"], ["pnpm run unit e2e", "test"],
     ["run-s unit e2e", "test:unit"], ["run-p unit:*", "test"],
