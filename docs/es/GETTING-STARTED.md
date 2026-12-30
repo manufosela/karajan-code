@@ -181,7 +181,11 @@ Qué instala (según el stack detectado):
   100 caracteres + bloqueo de atribución a IA — POSIX puro, sin Node), pre-push
   tests + guardia de identidad, post-merge reindex. **Comandos nativos por
   lenguaje** (`go vet`/`ruff`/`npm`…), de modo que endurecer un repo Go o Python
-  nunca convierte a Node en dependencia de commit.
+  nunca convierte a Node en dependencia de commit. El paso de formato del
+  pre-commit no escribe nada: ejecuta `format:check`; si no existe, un script
+  `format` que solo comprueba, o un `prettier --write` sin nada más, convertido en
+  `--check`. Cualquier otro script `format` deja fuera el paso, y `kj harden` dice
+  qué script añadir.
 - **Config**: `.editorconfig`, `commitlint.config.js` y lint/formato por lenguaje
   (`eslint` con la lista negra de APIs ES2025 obsoletas + `prettier` en JS/TS,
   `ruff.toml` en Python, `.golangci.yml` en Go). En un monorepo fullstack cada
