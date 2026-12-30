@@ -47,6 +47,7 @@ import { printManualSteps } from "../harden/manual-steps.js";
 import { detectTestFramework } from "../utils/project-detect.js";
 import { ensureIdentity } from "../identity/bootstrap.js";
 import { commitContractReviewed, contractChanges } from "../environment/contract-commit.js";
+import { withoutKjRules } from "../environment/contract-generated.js";
 import { reviewContractCommit } from "../harden/contract-review.js";
 import { recordPendingSeal } from "../harden/pending-seal.js";
 
@@ -257,7 +258,10 @@ export async function hardenCommand({
     let notified = false;
     const notifyWritten = () => { if (notified) return; notified = true; onWritten(); };
     const reviewStaged = ({ indexFile }) => { notifyWritten(); return reviewContractCommit({ projectDir, indexFile, say: (line) => logger.info?.(line), review: contractReview }); };
-    out.contract = await commitContractReviewed({ projectDir, before: dirtyBefore, baseBranch, reviewStaged });
+    // HU-6294: the rules files an earlier kj left loose and untouched are kj's; the person's are named, left out.
+    const rules = await withoutKjRules(projectDir, dirtyBefore);
+    for (const line of rules.leftOut) logger.warn?.(`⚠ kj harden: ${line}`);
+    out.contract = await commitContractReviewed({ projectDir, before: rules.dirty, baseBranch, reviewStaged });
     notifyWritten();
     if (out.contract.committed) {
       logger.info?.(`kj harden: contract committed by kj, ${out.contract.files.length} generated file(s)`);

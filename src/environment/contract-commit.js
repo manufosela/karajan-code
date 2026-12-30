@@ -40,6 +40,10 @@ export const CONTRACT_PATHS = [
   // KJC-BUG-0346: kj env install wires kj_rag_query as a native tool here; a clone
   // without it loses the tool. Only committed when kj changed it in this run.
   ".mcp.json",
+  // HU-6294: the rules kj init writes travel with the repo, as the team's own state (ADR 0032, gate-gitignore.js).
+  ".karajan/coder-rules.md",
+  ".karajan/review-rules.md",
+  ".karajan/atril.lock.json",
 ];
 
 const FRESH_MESSAGE = "chore(bootstrap): el contrato del método, para que quien clone lo herede";
