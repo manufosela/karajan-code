@@ -6,6 +6,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { matchesGlob } from "./stack-roots.js";
 
 const VERSION_LITERAL = /^[0-9][0-9.x]*$/;
 const NODE_VERSION_LINE = /^\s*node-version:\s*['"]?([^'"\s#]+)['"]?\s*(?:#.*)?$/gm;
@@ -52,13 +53,59 @@ export function detectNodeVersion({ projectDir, appDir, root = "." }) {
   return found.size === 1 && VERSION_LITERAL.test(only) ? { version: only } : null;
 }
 
-/** "test" | "test:unit" | null, from the scripts of package.json. */
-export function detectTestScript(appDir) {
-  const pkg = readPackageJson(appDir);
-  if (!pkg) return "test"; // no package.json yet (fresh repo): today's behavior
-  const scripts = pkg.scripts;
-  return ["test", "test:unit"].find((name) => scripts?.[name]) ?? null;
+// HU-6336: tools that need a browser, a device, a server or emulators: a plain runner cannot pass them.
+const END_TO_END = /(?:^|[\s"'/])(?:playwright|cypress|start-server-and-test|wdio|detox|nightwatch)(?=[\s"'@]|$)|\bfirebase\b[^&|;]*\bemulators:exec\b/;
+// npm, pnpm, yarn and bun run one script, by its name (`bun test` is bun's own runner); the other three several, by patterns.
+const SCRIPT_RUNNER = /\b(?:(npm|pnpm|yarn|bun(?! test(?!\S)))|npm-run-all|run-s|run-p)(?=\s([^;&|()]+))/g;
+
+/** Whether an npm-run-all pattern takes a script, by the segments between ":": `*` stays in one, `**` is any number of them. */
+function matchesPattern(pattern, name) {
+  const segments = name.split(":");
+  const counts = pattern.split(":").reduce((soFar, part) => { // how many segments the parts so far can take, the fewest first
+    if (part === "**") return [...segments.keys(), segments.length].filter((count) => count >= soFar[0]);
+    return soFar.filter((count) => count < segments.length && matchesGlob(segments[count], part)).map((count) => count + 1);
+  }, [0]);
+  return counts.includes(segments.length);
 }
+
+/** The names of the package.json scripts that a command runs: an option, or what follows `--`, is no name. */
+function calledScripts(command, scripts) {
+  return [...command.matchAll(SCRIPT_RUNNER)].flatMap(([, single, args]) => {
+    const words = args.replace(/^\s*(?:-.*?\s)?run(?:-script)?\s/, "") // drops the manager's own `run` and the options before it
+      .replaceAll(/(["'])([^\s"']+)\s.*?\1/g, "$2") // and the arguments in a quoted "unit -- --watch"
+      .split(/\s--(?=\s|$)/)[0].split(/[\s"']+/).filter((word) => /^[^-]/.test(word));
+    return Object.keys(scripts).filter((name) => (single ? name === words[0] : words.some((word) => matchesPattern(word, name))));
+  });
+}
+
+/** Whether a script calls an end to end tool itself or through the scripts it runs, followed to the end. */
+function runsEndToEnd(name, scripts) {
+  const reached = new Set([name]); // the loop also visits the names it adds, each one once: a cycle ends
+  for (const script of reached) {
+    const command = String(scripts[script]);
+    if (END_TO_END.test(command)) return true;
+    for (const called of calledScripts(command, scripts)) reached.add(called);
+  }
+  return false;
+}
+
+/** `{ script: "test" | "test:unit" | null }` and why: the normal case, "test", as `info`; anything else as a `note`. */
+function chooseTestScript(appDir) {
+  const pkg = readPackageJson(appDir);
+  if (!pkg) return { script: "test" }; // no package.json yet (fresh repo): today's behavior
+  const scripts = pkg.scripts ?? {};
+  const present = ["test", "test:unit"].filter((name) => scripts[name]);
+  const script = present.find((name) => !runsEndToEnd(name, scripts)) ?? null;
+  if (script === "test") return { script, info: 'kj-quality: runs the "test" script' };
+  const endToEnd = present.find((name) => runsEndToEnd(name, scripts));
+  const why = endToEnd ? `"${endToEnd}" runs end to end tests` : 'there is no "test" script';
+  if (script) return { script, note: `kj-quality: runs "${script}" because ${why}` };
+  if (!endToEnd) return { script, note: "kj-quality: no test or test:unit script; the workflow runs no tests" };
+  return { script, note: `kj-quality: ${why}; the workflow runs no tests, add a "test:unit" script with the unit tests` };
+}
+
+/** "test" | "test:unit" | null, from the scripts of package.json. */
+export const detectTestScript = (appDir) => chooseTestScript(appDir).script;
 
 // KJC-BUG-0529 (#3661, part 2): the PHP version the PHP Quality workflow installs.
 const PHP_VERSION = /^\d+\.\d+$/;
@@ -168,12 +215,12 @@ export function phpInputs({ appDir }) {
   return { options: { phpVersion }, note };
 }
 
-/** The inputs for qualityWorkflowFor's options plus the notes naming what kj assumed. */
+/** The inputs for qualityWorkflowFor's options plus the notes naming what kj assumed; `info` is no assumption, only told. */
 export function qualityInputs({ projectDir, appDir, root }) {
   const nodeVersion = detectNodeVersion({ projectDir, appDir, root });
-  const testScript = detectTestScript(appDir);
+  const { script: testScript, note: testNote, info } = chooseTestScript(appDir);
   const notes = [];
   if (!nodeVersion) notes.push("kj-quality: no Node version found in .nvmrc, .node-version, engines or your workflows; using 22");
-  if (!testScript) notes.push("kj-quality: no test or test:unit script; the workflow runs no tests");
-  return { options: { nodeVersion, testScript }, note: notes.join("; ") };
+  if (testNote) notes.push(testNote);
+  return { options: { nodeVersion, testScript }, note: notes.join("; "), info };
 }

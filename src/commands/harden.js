@@ -416,7 +416,11 @@ function printHardenSummary({ out, result, profile, dryRun, logger }) {
   }
   for (const w of out.workflows) {
     logger.info?.(`  • ${w.file}: ${w.action}`);
-    if (w.note) logger.warn?.(`⚠ ${w.note}`);
+    if (w.info) logger.info?.(`    ${w.info}`);
+    // HU-6336: deferring to the repo's own CI is the expected outcome, not a warning.
+    if (!w.note) continue;
+    if (w.action === "deferred" || w.action === "removed") logger.info?.(`    ${w.note}`);
+    else logger.warn?.(`⚠ ${w.note}`);
   }
   for (const g of out.guidelines) printGuideline(g, logger);
   // KJC-TSK-1504: an old agent file is gone; say where its words went.

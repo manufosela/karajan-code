@@ -192,6 +192,8 @@ Qué instala (según el stack detectado):
   lenguaje recibe su config dentro de su propia carpeta.
 - **Workflows de CI**: gate de atribución a IA, workflow Quality por stack y
   (en `strict`/paquetes publicables) shrink-budget + pack-smoke.
+  Si tu propia CI ya ejecuta los tests, kj no añade el workflow Quality; si
+  `test` lanza herramientas end to end, el workflow ejecuta `test:unit`, o ninguno.
 - **Guías para agentes**: un conjunto de reglas destilado, sembrado en
   `AGENTS.md` y `CLAUDE.md` (migrando limpiamente cualquier bloque heredado).
 

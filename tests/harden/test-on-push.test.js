@@ -18,6 +18,28 @@ function writeWorkflow(content) {
   fs.writeFileSync(path.join(dir, ".github", "workflows", "ci.yml"), content);
 }
 
+describe("package manager test scripts (HU-6336)", () => {
+  it.each([
+    "pnpm run test", "pnpm run test:unit", "pnpm run -s test:unit",
+    "pnpm --filter web run test:unit", "yarn run test:unit", "bun run test",
+    "bun run test:unit", "pnpm run test:ci", "npm run test:unit", "pnpm test:unit",
+    "pnpm test:coverage", "yarn test:cov", "bun test:integration", "pnpm run test:coverage",
+  ])("recognises the own CI command %s", (cmd) => {
+    writeWorkflow(`jobs:\n  t:\n    steps:\n      - run: ${cmd}\n`);
+    expect(runsTests(cmd)).toBe(true);
+    expect(ownTestWorkflow(dir)).toBe("ci.yml");
+  });
+
+  it.each(["pnpm run test:e2e", "yarn run test:watch", "pnpm test:e2e", "yarn test:watch",
+    "pnpm test:ui", "pnpm run test:types", "pnpm run build:test", "pnpm run latest", "pnpm add test:unit"])(
+    "does not count %s", (cmd) => {
+      writeWorkflow(`jobs:\n  t:\n    steps:\n      - run: ${cmd}\n`);
+      expect(runsTests(cmd)).toBe(false);
+      expect(ownTestWorkflow(dir)).toBeNull();
+    },
+  );
+});
+
 describe("ciRunsTests", () => {
   it("true when a workflow runs a test command", () => {
     writeWorkflow("jobs:\n  test:\n    steps:\n      - run: npm test\n");

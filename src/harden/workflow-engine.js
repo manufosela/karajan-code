@@ -147,14 +147,15 @@ function rootQuality(projectDir, { dir: root = ".", language = null }) {
   else if (language === "gradle") inputs = gradleInputs({ appDir }); // HU-4037
   else if (language === "swift") inputs = swiftInputs({ appDir }); // HU-4067
   const wf = qualityWorkflowFor(language, detectPackageManager(appDir), hasLintScript(appDir), root, inputs?.options);
-  return wf ? { root, wf, note: inputs?.note } : null;
+  return wf ? { root, wf, note: inputs?.note, info: inputs?.info } : null;
 }
 
 /** HU-4049: one job per stack root with a template; a single one is the workflow it always was. */
 function qualityFor(projectDir, roots) {
   const perRoot = roots.map((r) => rootQuality(projectDir, r)).filter(Boolean);
   const note = perRoot.map((q) => q.note).filter(Boolean).join(" ");
-  return { quality: perRoot.length > 1 ? multiRootQualityWorkflow(perRoot) : (perRoot[0]?.wf ?? null), note };
+  const info = [...new Set(perRoot.map((q) => q.info).filter(Boolean))].join(" "); // HU-6336: said once, not per root
+  return { quality: perRoot.length > 1 ? multiRootQualityWorkflow(perRoot) : (perRoot[0]?.wf ?? null), note, info };
 }
 
 /** HU-4278: a workflow that installs kj, kept untouched. Unreadable registry: harden's own warning says why. */
@@ -212,7 +213,7 @@ function qualityPlan(projectDir, roots, requiredChecks) {
 }
 
 /** One kj workflow written or refreshed in place; one the repo wrote itself (no marker) is skipped. */
-function upsertWorkflow({ wf, target, label, dir, dryRun, qualityNoteText }) {
+function upsertWorkflow({ wf, target, label, dir, dryRun, qualityNoteText, qualityInfo }) {
   const exists = existsSync(target);
   const source = exists ? readFileSync(target, "utf8") : "";
   if (exists && !source.includes(`kj:managed:${wf.blockId}`)) return { file: label, action: "skipped" };
@@ -239,7 +240,8 @@ function upsertWorkflow({ wf, target, label, dir, dryRun, qualityNoteText }) {
   const movesTrigger = wf.blockId === "wf-policy" && action !== "unchanged" && /^\s*pull_request:\s*$/m.test(source);
   const qualityNote = wf.blockId === "wf-quality" ? qualityNoteText : "";
   const note = movesTrigger ? POLICY_TRIGGER_MOVE_NOTE : qualityNote;
-  return { file: label, action, ...(note ? { note } : {}) };
+  const info = wf.blockId === "wf-quality" ? qualityInfo : "";
+  return { file: label, action, ...(note ? { note } : {}), ...(info ? { info } : {}) };
 }
 
 export function installWorkflows({
@@ -257,7 +259,7 @@ export function installWorkflows({
 } = {}) {
   const dir = join(projectDir, WORKFLOWS_DIR);
   const pm = detectPackageManager(projectDir);
-  const { quality, note: qualityNoteText, defersTo } = qualityPlan(projectDir, roots, requiredChecks);
+  const { quality, note: qualityNoteText, info: qualityInfo, defersTo } = qualityPlan(projectDir, roots, requiredChecks);
   const mut = mutation ? mutationWorkflowFor(language, pm) : null;
   // PL-C: el tier C solo existe donde el proyecto DECLARA policy. Versión a
   // pinear: la plumbeada por el CLI (SEA) o la propia; "latest" es último
@@ -287,7 +289,7 @@ export function installWorkflows({
       results.push(leftAsIs(label, wf.file, published, minOf(wf.file)));
       continue;
     }
-    results.push(upsertWorkflow({ wf, target, label, dir, dryRun, qualityNoteText }));
+    results.push(upsertWorkflow({ wf, target, label, dir, dryRun, qualityNoteText, qualityInfo }));
   }
   if (defersTo) results.push(deferQuality(projectDir, defersTo, dryRun));
   return { dryRun, workflows: results };
