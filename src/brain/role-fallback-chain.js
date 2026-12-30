@@ -13,6 +13,7 @@
  */
 import { createAgent as defaultCreateAgent } from "../agents/index.js";
 import { resolveRole } from "../config/role-resolver.js";
+import { agentDefaultModel } from "../utils/model-selector.js";
 
 /** A chain longer than this is a config smell, not a plan. */
 export const MAX_CHAIN_LINKS = 5;
@@ -94,7 +95,8 @@ export function buildRoleFallbackChain({ config, role, agentMethod = "runTask", 
   // always was — every agent kept a private retry that dropped the pinned
   // model and tried again. Making it the chain's tail puts that step where the
   // user can see it, after the candidates they declared and never before.
-  if (!primary.model) return declared;
+  // HU-6329: a primary on that very default has no such step: it would run the model that just failed again.
+  if (!primary.model || primary.model === agentDefaultModel(primary.provider)) return declared;
   const tailKey = keyOf(primary.provider, null);
   if (seen.has(tailKey)) return declared;
   seen.add(tailKey);

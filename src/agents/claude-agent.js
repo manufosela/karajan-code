@@ -2,6 +2,7 @@ import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
 import { recordQuota } from "../usage/quota-record.js";
 import { createLogger } from "../utils/logger.js";
+import { claudeAlias } from "../models/claude-newest.js";
 import { agentDefaultModel } from "../utils/model-selector.js";
 
 /**
@@ -101,6 +102,10 @@ function extractUsageFromStreamJson(raw) {
   }
   return null;
 }
+
+/** HU-6329: the model that ran in place of a refused one: the full id the answer names for the alias, else the alias; {} without one. */
+const substitution = ({ modelAlias: alias }, usage) =>
+  alias ? { substituteModel: usage?.model?.includes(alias) ? usage.model : alias } : {};
 
 /**
  * Normalize Claude's output payload to a flat array of event objects.
@@ -385,6 +390,11 @@ export class ClaudeAgent extends BaseAgent {
     return super.getRoleModel(role) ?? CLAUDE_DEFAULT_MODEL;
   }
 
+  /** HU-6329: by the id alone, whoever wrote it: a newest id has the alias of its family, any other model none. */
+  modelAlias(model) {
+    return claudeAlias(model);
+  }
+
   async runTask(task) {
     const role = task.role || "coder";
     const model = this.getRoleModel(role);
@@ -425,7 +435,7 @@ export class ClaudeAgent extends BaseAgent {
       keepQuota(raw);
       const output = extractTextFromStreamJson(raw);
       const usage = extractUsageFromStreamJson(raw);
-      return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage };
+      return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage, ...substitution(res, usage) };
     }
 
     // Without streaming, use json output to get structured response via stderr
@@ -435,7 +445,7 @@ export class ClaudeAgent extends BaseAgent {
     keepQuota(raw);
     const output = extractTextFromStreamJson(raw);
     const usage = extractUsageFromStreamJson(raw);
-    return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage };
+    return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage, ...substitution(res, usage) };
   }
 
   async _reviewTaskExec(task, model, role) {
@@ -456,6 +466,6 @@ export class ClaudeAgent extends BaseAgent {
     const raw = pickOutput(res);
     keepQuota(raw);
     const usage = extractUsageFromStreamJson(raw);
-    return { ok: res.exitCode === 0, output: raw, error: res.exitCode === 0 ? "" : raw, exitCode: res.exitCode, ...usage };
+    return { ok: res.exitCode === 0, output: raw, error: res.exitCode === 0 ? "" : raw, exitCode: res.exitCode, ...usage, ...substitution(res, usage) };
   }
 }
