@@ -160,6 +160,8 @@ it.each([
   ["panic with goroutine fields", ["cleaning up... panic: runtime error: invalid memory address or nil pointer dereference\n", "[signal SIGSEGV: segmentation violation]\n", "\n", "goroutine 1 gp=0xc0 m=0 mp=0xa0 [running]:\n"]],
   ["runtime abort", ["FAIL\n", "SIGABRT: abort\n", "PC=0x46a2c1 m=0 sigcode=18446744073709551610\n", "\n", "goroutine 1 gp=0xc0000061c0 m=0 mp=0x5a1e60 [running]:\n"]],
   ["runtime abort after an open output line", ["FAIL\n", "cleaning up... SIGABRT: abort\n", "PC=0x46a2c1 m=0 sigcode=18446744073709551610\n", "\n", "goroutine 1 gp=0xc0000061c0 m=0 mp=0x5a1e60 [running]:\n"]],
+  ["windows exception", ["FAIL\n", "Exception 0xc0000005 0x0 0x0 0x7ffb1c2d3e4f\n", "PC=0x7ffb1c2d3e4f\n", "signal arrived during external code execution\n", "\n"]],
+  ["windows exception after an open output line", ["FAIL\n", "cleaning up... Exception 0xc0000005 0x0 0x0 0x7ffb1c2d3e4f\n", "PC=0x7ffb1c2d3e4f\n", "\n"]],
   ["multiline panic after an open output line", ["cleaning up... panic: first line\n", "second line\n", "\n", "goroutine 1 [running]:\n"]],
   ["killed binary", ["signal: killed\n"]],
 ])("rejects TestMain %s after results, with a normal failure control", (_label, output) => {
@@ -200,6 +202,8 @@ const crash = ["goroutine 1 [running]:", "example.com/go1/calc.TestMain(0xc0)", 
 const at = (path) => ["goroutine 1 [running]:", "example.com/go1/calc.dumpStacks(0x1)", `\t${path}:2 +0x45`];
 
 it.each([
+  ["signal text in a diagnostic", "red", () => ["server stopped: signal: killed"]],
+  ["program counter text in a diagnostic", "red", () => ["PC=0x10 is where the emulator stopped"]],
   ["bare debug stack", "red", () => stack],
   ["debug stack after diagnostics", "red", (path) => [...logs, ...stack]],
   ["pprof stack after diagnostics", "red", (path) => [...logs, "goroutine 1 [running]:", "runtime/pprof.writeGoroutineStacks({0x573ac0, 0xc000106018})", "\t/usr/local/go/src/runtime/pprof/pprof.go:743 +0x6a"]],

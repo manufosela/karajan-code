@@ -67,13 +67,15 @@ const RESULTS = new Set(["pass", "fail", "skip"]);
 const NOT_BUILT = /\[(?:build|setup) failed\]/;
 const SETUP_FAILED = /^FAIL\t(\S+) \[setup failed\]\s*$/;
 // HU-6250: how the output tells a test binary that died: the Go runtime's words at the start of a line (a panic, a fatal error, or the `PC=` line it
-// prints for a signal it dies of, as an abort or a crash in C code), or the whole line go test prints for one a signal killed. Inside a line, the words
-// of a panic or a fatal error may follow what a TestMain left open or be its own ("... without panic: ..."): there only a crash's trace after them
-// tells, however many lines come between, as a panic's message may have many (before go 1.23 the runtime does not indent them). A test's own death is
-// told on the test, so one told outside every test is a TestMain's (before or after m.Run) or an init's.
-const DIED = /^(?:panic: |fatal error: |PC=0x[\da-f]+ m=\d+ sigcode=)/;
+// prints for a signal it dies of, as an abort or a crash in C code, which for a Windows exception holds the address alone), or the whole line go test
+// prints for one a signal killed. Inside a line, the words of a panic or a fatal error may follow what a TestMain left open or be its own ("... without
+// panic: ..."): there only a crash's trace after them tells, however many lines come between, as a panic's message may have many (before go 1.23 the
+// runtime does not indent them). A test's own death is told on the test, so one told outside every test is a TestMain's (before or after m.Run) or an init's.
+const DIED = /^(?:panic: |fatal error: |PC=0x[\da-f]+(?: m=\d+ sigcode=|\n?$))/;
 // os.ProcessState's words for a process a signal ended, as go test prints them: the name Go gives the signal on Linux or macOS (`signal <n>` for one
 // with no name), then ` (core dumped)` when the system dumped its core. Nothing else: a TestMain that prints "signal: cleanup complete" is no signal.
+// Limit: after a line the TestMain left open they read as its own words about a child it stopped ("server stopped: signal: killed"), and nothing in the
+// events tells one from the other, so they count only on a line of their own.
 const SIGNALS = ["hangup", "interrupt", "quit", "illegal instruction", "trace/breakpoint trap", "trace/BPT trap", "aborted", "abort trap", "EMT trap",
   "bus error", "floating point exception", "killed", "user defined signal 1", "user defined signal 2", "segmentation fault", "broken pipe",
   "alarm clock", "terminated", "stack fault", "CPU time limit exceeded", "cputime limit exceeded", "file size limit exceeded",
@@ -86,7 +88,7 @@ const BLANK = /^\s*$/;
 const STACK_PRINTER = /^runtime\/(?:debug\.Stack|pprof\.writeGoroutineStacks)\(/;
 // The panics the runtime raises itself (as of go 1.25), at a line of any kind: every other is a call to `panic`, which Go lets no file rename.
 const RAISED = /panic: (?:runtime error: |interface conversion: |runtime: |makechan: |assignment to entry in nil map|close of (?:nil|closed) channel|send on closed channel)/;
-const CHAINED = /^\tpanic: |\[recovered\b/; // the runtime's words for a panic that broke while another one was being handled: it prints both
+const CHAINED = /(?:^\tpanic: |\[recovered\b)/; // the runtime's words for a panic that broke while another one was being handled: it prints both
 const STACK_CALL = /\bStack\((?:\w+(?:\[:\])?, \w+\)|\s*$)/; // runtime.Stack under any import, with arguments on that line that raise nothing themselves
 const FRAME_LINE = /^\t(.+\.go):(\d+)/;
 const SOURCE_LIMIT = 1024 * 1024; // bytes
