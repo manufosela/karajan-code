@@ -3,13 +3,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { treeChanges, treeStamp } from "../usage/tree-lines.js";
 import { readContract } from "../test/contract.js";
 import { TEST_FILE } from "../review/diff-facts.js";
 import { parseLoose, walk } from "../steward/phantom-coverage.js";
 import { appendCardEvent, readCardEvents } from "./card-events.js";
+import { SUBMODULE_DIFF_ARG, SUBMODULE_TREE_ARG } from "../utils/git-diff-format.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 
@@ -63,8 +64,8 @@ export function entryOf(file) {
   } catch { return null; }
 }
 
-/** Each path that differs from HEAD (untracked ones too, kj's own state aside), with its entry. */
-export const treeSnapshot = (projectDir) => new Map(treeChanges(projectDir, "HEAD").map((c) => [c.path, entryOf(join(projectDir, c.path))]));
+/** Each path that differs from HEAD (untracked ones too, kj's own state aside; a submodule with edits inside too, whatever the repo ignores), with its entry. */
+export const treeSnapshot = (projectDir) => new Map(treeChanges(projectDir, "HEAD", { submodules: SUBMODULE_TREE_ARG }).map((c) => [c.path, entryOf(join(projectDir, c.path))]));
 
 /** The paths whose bytes, mode or type differ between a snapshot and the tree now. */
 export function changedSince(projectDir, before) {
@@ -86,11 +87,12 @@ export function leftUnchanged(projectDir, before) {
   try { return before.head === headOf(projectDir) && !changedSince(projectDir, before.files).length; } catch { return false; }
 }
 /** The staged diff, the one a verdict is tied to. */
-export const stagedDiff = (projectDir) => git(projectDir, "diff", "--cached");
+export const stagedDiff = (projectDir) => git(projectDir, "diff", SUBMODULE_DIFF_ARG, "--cached");
 const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.solomon())?.outcome ?? null;
 
 /** The state a hop leaves: the tree, the index, the commit HEAD is at (a commit empties the first two, but is progress), Solomon's last ruling in the chain and the hop's own dispute (HU-5937), new input for the next step even over the same tree. */
-const fingerprintOf = (projectDir, hops, dispute = null) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops), dispute]));
+// HU-6259: a split hop's paths that wait are part of its state: the review of its first part leaves the same index and is no repeat, a split that leaves the same first part again is.
+const fingerprintOf = (projectDir, hops, dispute = null, waiting = null) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops), dispute, ...(waiting ? [waiting] : [])]));
 
 /** A hop exempt from the same-state check: on the way to the commit or out of it (a commit is progress), or a hand-over of review threads, which kj pr stops once a thread went round twice. */
 const progresses = (cardId, hop, next, extra) => next === "commit" || hop.command === CYCLE_COMMANDS.commit(cardId) || Boolean(extra.threads);
@@ -104,11 +106,74 @@ function deletionDone(projectDir, missing) {
 }
 
 /** Stages the paths by name, literally (no glob), never all at once. A deletion already staged or committed has nothing left to add; any other missing path still fails. */
-export function stageByName(projectDir, paths) {
+export function stageByName(projectDir, paths, { force = false } = {}) {
   const missing = paths.filter((p) => !fs.existsSync(join(projectDir, p)));
   const done = missing.length ? deletionDone(projectDir, missing) : new Set();
   const todo = paths.filter((p) => !done.has(p));
-  if (todo.length) execFileSync("git", ["--literal-pathspecs", "add", "--", ...todo], { cwd: projectDir, stdio: "pipe" });
+  if (todo.length) execFileSync("git", ["--literal-pathspecs", "add", ...(force ? ["-f"] : []), "--", ...todo], { cwd: projectDir, stdio: "pipe" });
+}
+
+/** HU-6259: what HEAD records at this very path: "tree" (a folder, mode 040000), "gitlink" (a submodule's commit, mode 160000), "file", or null (nothing). */
+function headEntryKind(projectDir, path) {
+  const [entry = ""] = gitLiteral(projectDir, "ls-tree", "-z", "HEAD", "--", path).split("\0").filter(Boolean);
+  const [meta, ...listed] = entry.split("\t");
+  if (listed.join("\t") !== path) return null;
+  return { "040000": "tree", "160000": "gitlink" }[meta.split(" ")[0]] ?? "file";
+}
+
+/** HU-6259: git takes the folder for a repository of its own, at its top level, with a commit checked out; never one above it (the ceiling) nor one the environment names (a git hook exports GIT_DIR). Any failure is a no. */
+function isGitlinkDir(abs) {
+  try {
+    const real = fs.realpathSync(abs);
+    const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(real) };
+    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"]) delete env[name];
+    const out = execFileSync("git", ["-C", real, "rev-parse", "--show-toplevel", "--verify", "HEAD"], { stdio: "pipe", encoding: "utf8", env }).trim().split("\n");
+    return out.length === 2 && fs.realpathSync(out[0]) === real && /^[0-9a-f]{40,64}$/.test(out[1]);
+  } catch { return false; }
+}
+
+/**
+ * HU-6259: a path that is a folder on disk, read by the path itself (lstat: a link to one is a file for git), blocks: git would stage what it holds, with -f its ignored files too.
+ * Only a submodule is exempt, one HEAD records at that path as a gitlink and the disk holds as a repository with a commit checked out; a new one stops for the person to stage by name.
+ */
+function blockedFolder(projectDir, path) {
+  const abs = join(projectDir, path);
+  if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) return false;
+  return !(headEntryKind(projectDir, path) === "gitlink" && isGitlinkDir(abs));
+}
+
+/** HU-6259: stages the paths by name with the parts of the card's split that wait; those alone go in with -f, as the person staged them even when git ignores them. A path git cannot stage stops the chain, named, and so does a folder that blocks (blockedFolder: any folder on disk but a submodule HEAD records): nothing of it is staged. */
+export function stageWithWaiting(projectDir, cardId, paths) {
+  const waiting = waitingPaths(projectDir, cardId);
+  stageByName(projectDir, [...new Set(paths)].filter((p) => !waiting.includes(p)));
+  try {
+    const folders = waiting.filter((p) => blockedFolder(projectDir, p));
+    if (folders.length) throw new Error(`now a folder on disk, kj stages nothing inside it: ${folders.join(", ")}; stage by name what the next part takes, then run kj review --staged --cycle`);
+    stageByName(projectDir, waiting, { force: true });
+  } catch (err) {
+    throw new Error(`kj could not stage the parts of the split that wait (${waiting.join(", ")}): ${String(err.stderr ?? err.message).trim()}`, { cause: err });
+  }
+}
+
+/** HU-6259: takes the paths out of the index by name, literally; the working copy keeps every byte (never a discard). */
+export function unstageByName(projectDir, paths) {
+  if (paths.length) execFileSync("git", ["--literal-pathspecs", "restore", "--staged", "--", ...paths], { cwd: projectDir, stdio: "pipe" });
+}
+
+/**
+ * HU-6259: the paths the card's last split left out of the index that still differ from HEAD: the parts still to commit. git is asked for them by name, ignored or not: they are the person's choice.
+ * The split recorded a file (or a submodule): once HEAD records a folder at that very path (a tree), the person committed its replacement and it is settled for good, left out before the disk or git is asked, whatever the disk holds there later (that folder, a file or nothing).
+ * Of the rest, one waits while git tells a difference at it or under it, or while it is a folder that blocks (blockedFolder: an empty one too), which git is not asked about (a broken submodule fails its diff)
+ * and stageWithWaiting stops on, named: a new submodule waits so until the person stages it by name and it is committed.
+ * A submodule waits while another commit is checked out in it, whatever the repo's ignore settings say (ignore = all too), never for dirt inside it (SUBMODULE_DIFF_ARG).
+ */
+export function waitingPaths(projectDir, cardId) {
+  const recorded = readCardEvents(projectDir, cardId).findLast((e) => e.waiting)?.waiting ?? [];
+  const waiting = recorded.filter((p) => headEntryKind(projectDir, p) !== "tree");
+  const asked = waiting.filter((p) => !blockedFolder(projectDir, p));
+  const named = (...args) => (asked.length ? gitLiteral(projectDir, ...args, "--", ...asked).split("\0").filter(Boolean) : []);
+  const differ = [...named("diff", "--name-only", "--no-renames", SUBMODULE_DIFF_ARG, "-z", "HEAD"), ...named("ls-files", "--others", "-z")];
+  return waiting.filter((p) => !asked.includes(p) || differ.some((d) => d === p || d.startsWith(`${p}/`)));
 }
 
 /** The tester's files of the card, as kj recorded them (none without a contract). */
@@ -187,7 +252,7 @@ function workedBy(hop, { ranBy, ranModel }) {
  */
 export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = null, stop = null, launch = launchStep, extra = {}, env = {} }) {
   const chain = currentChain(projectDir, cardId);
-  const fingerprint = fingerprintOf(projectDir, [...chain, hop], extra.dispute ?? null);
+  const fingerprint = fingerprintOf(projectDir, [...chain, hop], extra.dispute ?? null, extra.waiting ?? null);
   const twice = next && !progresses(cardId, hop, next, extra) && chain.some((e) => e.command === hop.command && e.fingerprint === fingerprint);
   const halt = twice ? anomaly(`the card is in the same state twice after ${hop.command}: this chain makes no progress`) : stop;
   const { base } = [...readCardEvents(projectDir, cardId), hop].findLast((e) => e.base !== undefined) ?? {};

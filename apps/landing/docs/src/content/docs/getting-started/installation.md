@@ -7,6 +7,8 @@ description: How to install Karajan Code.
 You are reading the docs for the v3 headless pipeline. Karajan v4 attaches to the AI agent you already work with — start at [Install (v4)](/docs/v4/install/).
 :::
 
+Karajan v4 installs whole, on purpose. What it installs and why: [Why Karajan installs whole](/docs/v4/why-whole/).
+
 ## Requirements
 
 The `kj` binary bundles its own runtime, but it **orchestrates external tools** — it doesn't install them. After installing, run `kj doctor` to check your machine.
@@ -86,8 +88,8 @@ If only one agent is installed, `kj init` automatically assigns it to both coder
 After the wizard completes, it creates:
 
 - **`~/.karajan/kj.config.yml`** — Main configuration file (or `$KJ_HOME/kj.config.yml`)
-- **`review-rules.md`** — Default review guidelines (in your project directory)
-- **`coder-rules.md`** — Default coder guidelines (in your project directory)
+- **`.karajan/review-rules.md`**: your project's review rules. Every `kj review` reads it from the base branch (an edit counts once merged) and adds it to the reviewer's rules, never above security, the verdict format or the role's rules. While it is still the text `kj init` writes, it is ignored
+- **`.karajan/coder-rules.md`**: default coder guidelines (in your project directory)
 
 If SonarQube is enabled, the wizard also starts a Docker container (`karajan-sonarqube`) and provides instructions to generate your SonarQube token.
 

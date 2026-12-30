@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { createNoopLogger } from "../_fixtures/loggers.js";
 import { baseAgentConfig } from "../_fixtures/agents.js";
@@ -326,17 +327,17 @@ describe("ClaudeAgent", () => {
       expect(args).toContain(model);
     });
 
-    // KJC-TSK-0914: with no model declared, claude runs on claude-opus-5-5; what the user declares wins.
-    it.each([["coder", "runTask"], ["reviewer", "reviewTask"]])("%s without a declared model runs on claude-opus-5-5", async (role, method) => {
+    // KJC-TSK-0914: with no model declared, claude uses the shared default; what the user declares wins.
+    it.each([["coder", "runTask"], ["reviewer", "reviewTask"]])("%s without a declared model runs on the shared default", async (role, method) => {
       await new ClaudeAgent("claude", baseConfig, logger)[method]({ prompt: "t", role });
       const args = runCommand.mock.calls[0][1];
-      expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5");
+      expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-6");
     });
 
     it("a model of another family declared for the role is dropped, and the default applies", async () => {
       await new ClaudeAgent("claude", cfg("coder", "gpt-5.6-terra"), logger).runTask({ prompt: "t", role: "coder" });
       const args = runCommand.mock.calls[0][1];
-      expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5");
+      expect(args[args.indexOf("--model") + 1]).toBe(CLAUDE_NEWEST.opus);
     });
   });
 

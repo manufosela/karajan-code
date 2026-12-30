@@ -21,6 +21,7 @@ import { ensureGitRepo } from "./init.js";
 import { initCommand } from "./init.js";
 import { envInstallCommand } from "./env.js";
 import { commitContractReviewed, contractChanges } from "../environment/contract-commit.js";
+import { personsChanges } from "../environment/contract-ownership.js";
 import { reviewContractCommit } from "../harden/contract-review.js";
 import { runStartScript, START_SCRIPT_CONTRACT } from "../start/project-script.js";
 import { isPersonalMode } from "../harden/personal-mode.js";
@@ -61,7 +62,8 @@ export async function bootstrapCommand({ config = {}, logger = console, flags = 
   }
   say("git", hadRepo ? "already" : "done", hadRepo ? "ya existía" : "creado, sin commit todavía");
   // What is dirty NOW is the person's: kj commits only what it generates below.
-  const before = contractChanges(projectDir);
+  // HU-6277: except what a stopped kj env install wrote and nobody has changed since (by content).
+  const before = personsChanges(projectDir, contractChanges(projectDir));
 
   // 2. The project's own configuration.
   const hasConfig = existsSync(join(projectDir, ".karajan", "kj.config.yml"));

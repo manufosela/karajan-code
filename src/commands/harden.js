@@ -26,6 +26,7 @@ import { migrationLine } from "../environment/agents-md.js";
 import { commitConventionOf } from "../gates/summary.js";
 import { detectRulesync, maybeRulesyncGenerate } from "../utils/rulesync.js";
 import { agentGuide } from "../harden/agent-guide.js";
+import { checkSteps, leftOutNote } from "../harden/check-only-script.js";
 import { commandsForLanguage } from "../harden/hook-commands.js";
 import { hookTestCommands } from "../harden/hook-test-commands.js";
 import { makefileCommands, makefileNotes } from "../harden/makefile-targets.js";
@@ -47,15 +48,16 @@ import { printManualSteps } from "../harden/manual-steps.js";
 import { detectTestFramework } from "../utils/project-detect.js";
 import { ensureIdentity } from "../identity/bootstrap.js";
 import { commitContractReviewed, contractChanges } from "../environment/contract-commit.js";
+import { withoutKjRules } from "../environment/contract-generated.js";
 import { reviewContractCommit } from "../harden/contract-review.js";
 import { recordPendingSeal } from "../harden/pending-seal.js";
 
 // How each package manager runs a package.json script in a hook (`bun test` is bun's own runner, not the script).
 export const HOOK_RUNNERS = {
-  npm: { run: (s) => `npm run -s ${s}`, test: "npm test" },
-  pnpm: { run: (s) => `pnpm run -s ${s}`, test: "pnpm test" },
-  yarn: { run: (s) => `yarn run ${s}`, test: "yarn test" },
-  bun: { run: (s) => `bun run ${s}`, test: "bun run test" },
+  npm: { run: (s) => `npm run -s ${s}`, test: "npm test", exec: "npx" },
+  pnpm: { run: (s) => `pnpm run -s ${s}`, test: "pnpm test", exec: "pnpm exec" },
+  yarn: { run: (s) => `yarn run ${s}`, test: "yarn test", exec: "yarn" },
+  bun: { run: (s) => `bun run ${s}`, test: "bun run test", exec: "bunx" },
 };
 
 const JS_TEST_CMD = {
@@ -82,8 +84,7 @@ export async function resolveCmds(projectDir, language, scope = {}) {
       // KJC-BUG-0450 (#2789): the project's own package manager, as the workflows use it.
       const pm = HOOK_RUNNERS[detectPackageManager(projectDir)] ?? HOOK_RUNNERS.npm;
       if (scripts.lint) cmds.lint = pm.run("lint");
-      if (scripts["format:check"]) cmds.format = pm.run("format:check");
-      else if (scripts.format) cmds.format = pm.run("format");
+      Object.assign(cmds, checkSteps(scripts, pm));
       if (scripts.test) cmds.test = pm.test;
     } catch {
       /* unreadable package.json → fall back to framework detection */
@@ -106,9 +107,18 @@ export async function resolveHookCmds(projectDir, roots, scope = {}) {
   const perRoot = await Promise.all(roots.map(async ({ dir, language }) => {
     const found = await resolveCmds(join(projectDir, dir), language);
     const steps = Object.fromEntries(HOOK_STEPS.filter((s) => found[s] && !pinned[s]).map((s) => [s, found[s]]));
-    return { dir, language, ...steps, ...(found.testNote && { testNote: found.testNote }) };
+    return { dir, language, ...steps, ...(found.testNote && { testNote: found.testNote }), ...(found.leftOut && { leftOut: found.leftOut }) };
   }));
   return { ...pinned, roots: perRoot };
+}
+
+/** HU-6335: says each format step left out, unless a pin or a Makefile target gave it a command; `leftOut` never reaches the seal. */
+function sayFormatLeftOut(cmds, logger) {
+  for (const site of cmds.roots ?? [cmds]) {
+    const step = site.leftOut;
+    if (step && !site[step] && !cmds[step]) logger.warn?.(`⚠ kj harden: ${leftOutNote(step, site.dir)}`);
+    delete site.leftOut;
+  }
 }
 
 /**
@@ -149,6 +159,8 @@ export async function hardenCommand({
   contractBefore = null,
   fetchFn = fetch,
   contractReview = undefined, // HU-4316: injectable reviewer of the contract commit
+  onWriting = () => {}, // HU-6277: told right before kj's first write (kj env install's journal)
+  onWritten = () => {}, // HU-6277: and once its files are written, before their review
   uninstallTransversal = false,
   logger = console,
 } = {}) {
@@ -203,6 +215,7 @@ export async function hardenCommand({
   const scope = personal ? { config: false, ci: false, guidelines: false } : { config, ci, guidelines };
   const roots = detectStackRoots(projectDir, { only: onlyDirs, exclude: excludeDirs });
   const cmds = await resolveHookCmds(projectDir, roots, { only: onlyDirs, exclude: excludeDirs });
+  sayFormatLeftOut(cmds, logger);
   // KJC-TSK-0647: CI already running the suite per PR ⇒ pre-push drops its
   // test command (false-red source under local parallelism); opt back in
   // via package.json kj.harden.test_on_push.
@@ -225,6 +238,7 @@ export async function hardenCommand({
   const hookCmds = hookTestCommands(cmds, await pinnedCommands(projectDir));
   // HU-5032: resolved once; the workflows pin it and, on a base with no judges yet, it is the judge.
   const pin = scope.ci && profile !== "minimal" ? await resolveKjPin({ projectDir, fetchFn }) : null;
+  onWriting();
   let result;
   try {
     result = await installSupervisor({ projectDir, profile, cmds: hookCmds,dryRun, baseBranch, commitConvention, commitSupervisor, sandbox, pin, personal, logger });
@@ -250,8 +264,15 @@ export async function hardenCommand({
     // KJC-BUG-0609: a repo never kj-init'ed has no block at all; kj's runtime (.karajan/traces) stayed untracked.
     else if ((await ensureContractBlockPresent(projectDir)).changed) logger.info?.("kj harden: .gitignore .karajan block written");
     // HU-4361: the contract diff is reviewed BEFORE the commit, so the review gate finds its verdict.
-    const reviewStaged = ({ indexFile }) => reviewContractCommit({ projectDir, indexFile, say: (line) => logger.info?.(line), review: contractReview });
-    out.contract = await commitContractReviewed({ projectDir, before: dirtyBefore, baseBranch, reviewStaged });
+    // HU-6277: onWritten once, when its files are all written (and formatted): as the review starts, else when a commit with none returns.
+    let notified = false;
+    const notifyWritten = () => { if (notified) return; notified = true; onWritten(); };
+    const reviewStaged = ({ indexFile }) => { notifyWritten(); return reviewContractCommit({ projectDir, indexFile, say: (line) => logger.info?.(line), review: contractReview }); };
+    // HU-6294: the rules files an earlier kj left loose and untouched are kj's; the person's are named, left out.
+    const rules = await withoutKjRules(projectDir, dirtyBefore);
+    for (const line of rules.leftOut) logger.warn?.(`⚠ kj harden: ${line}`);
+    out.contract = await commitContractReviewed({ projectDir, before: rules.dirty, baseBranch, reviewStaged });
+    notifyWritten();
     if (out.contract.committed) {
       logger.info?.(`kj harden: contract committed by kj, ${out.contract.files.length} generated file(s)`);
       if (out.contract.review.command) logger.info?.(`kj harden: the contract commit has no verdict yet. Run later: ${out.contract.review.command}`);

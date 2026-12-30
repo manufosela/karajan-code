@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { resolveBin } from "../agents/resolve-bin.js";
 import { getDefaultModelTiers, overlayTable, REVIEWER_MODEL_BY_TIER } from "../utils/model-selector.js";
 
-// Claude's aliases follow the latest model: they never propose nor retire (ADR 0074).
+// The aliases claude's CLI takes: one a person pins is not retired. kj has no list of Claude's models to compare with, so
+// the ids of its table (CLAUDE_NEWEST, updated by hand) are neither proposed nor retired (HU-6328).
 export const CLAUDE_ALIASES = ["haiku", "sonnet", "opus"];
 
 export function readCodexModels(env = process.env) {

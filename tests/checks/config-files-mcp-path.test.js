@@ -2,13 +2,15 @@
 // ~/.claude.json whose server path no longer exists (the CONNECTION_CLOSED a
 // temp-prefix verify install leaves behind) and repair it: re-point to this
 // install's server, or drop a dead entry when the standalone binary has none.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { getConfigFileChecks, inLinkedWorktree, karajanMcpServerPath, repairKarajanMcpPath } from "../../src/checks/config-files.js";
-import { STRATEGY } from "../../src/checks/types.js";
+import * as configFiles from "../../src/checks/config-files.js";
+const { getConfigFileChecks, inLinkedWorktree, karajanMcpServerPath, repairKarajanMcpPath } = configFiles;
+import { runChecks } from "../../src/checks/runner.js";
+import { STATUS, STRATEGY } from "../../src/checks/types.js";
 
 describe("stale karajan-mcp path check (KJC-BUG-0172)", () => {
   // The runner never remediates a WARN check whose strategy is PROMPT
@@ -102,5 +104,103 @@ describe("repairKarajanMcpPath (KJC-BUG-0171)", () => {
 
   it("returns null when there is nothing to repair", () => {
     expect(repairKarajanMcpPath({ mcpServers: {} }, "/x/src/mcp/server.js", () => true)).toBeNull();
+  });
+});
+
+// HU-6284: a kj doctor running from a linked worktree never repairs ~/.claude.json, even for a dead non-lane entry.
+describe("createStaleMcpPathCheck — HU-6284", () => {
+  const savedHome = process.env.HOME;
+  let tmpRoot, claudeJsonPath, installServer, noServerPath, laneServer, registeredLaneServer, deadNonLanePath;
+
+  beforeEach(() => {
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "kj-mcp-hu6284-"));
+    const fakeHome = path.join(tmpRoot, "home");
+    fs.mkdirSync(fakeHome, { recursive: true });
+    process.env.HOME = fakeHome;
+    claudeJsonPath = path.join(fakeHome, ".claude.json");
+    installServer = path.join(tmpRoot, "installed-kj", "src", "mcp", "server.js");
+    fs.mkdirSync(path.join(tmpRoot, "installed-kj", ".git"), { recursive: true });
+    fs.mkdirSync(path.dirname(installServer), { recursive: true });
+    fs.writeFileSync(installServer, "// installed\n");
+    noServerPath = path.join(tmpRoot, "standalone-kj", "src", "mcp", "server.js");
+    deadNonLanePath = path.join(tmpRoot, "gone-install", "src", "mcp", "server.js");
+    const makeLane = (name) => {
+      const dir = path.join(tmpRoot, "repo", ".kj", "worktrees", name);
+      const srv = path.join(dir, "src", "mcp", "server.js");
+      fs.mkdirSync(path.dirname(srv), { recursive: true });
+      fs.writeFileSync(path.join(dir, ".git"), `gitdir: ../../../.git/worktrees/${name}\n`);
+      fs.writeFileSync(srv, "// lane\n");
+      return srv;
+    };
+    laneServer = makeLane("HU-6284");
+    registeredLaneServer = makeLane("other-lane");
+  });
+
+  afterEach(() => {
+    if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome;
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  const writeClaude = (serverPath) => {
+    const raw = `${JSON.stringify({ mcpServers: { "karajan-mcp": { command: "node", args: [serverPath], env: { MARKER_KEEP: "1" } }, keep: { args: ["/k.js"] } } }, null, 2)}\n`;
+    fs.writeFileSync(claudeJsonPath, raw);
+    return raw;
+  };
+
+  it("warns without remediation and leaves ~/.claude.json untouched when path is dead and kj runs from a lane", async () => {
+    expect(typeof configFiles.createStaleMcpPathCheck).toBe("function");
+    const original = writeClaude(deadNonLanePath);
+    const detected = await configFiles.createStaleMcpPathCheck({ correct: laneServer }).detect();
+    const text = [detected.detail, detected.fix].filter(Boolean).join("\n");
+    expect(detected.ok).toBe(false);
+    expect(detected.severity).toBe("warn");
+    expect(detected.extra).toBeUndefined();
+    expect(text).toMatch(/no longer exists|dead/i);
+    expect(text).toMatch(/installed kj/i);
+    expect(text).toMatch(/not from a lane/i);
+    const report = await runChecks([configFiles.createStaleMcpPathCheck({ correct: laneServer })], { config: {} });
+    expect(report.checks[0].status).toBe(STATUS.WARN);
+    expect(fs.readFileSync(claudeJsonPath, "utf8")).toBe(original);
+  });
+
+  it("re-points a dead entry when kj runs outside a lane and has a server", async () => {
+    expect(typeof configFiles.createStaleMcpPathCheck).toBe("function");
+    writeClaude(deadNonLanePath);
+    const report = await runChecks([configFiles.createStaleMcpPathCheck({ correct: installServer })], { config: {} });
+    expect(report.checks[0].status).toBe(STATUS.FIXED);
+    expect(JSON.parse(fs.readFileSync(claudeJsonPath, "utf8")).mcpServers["karajan-mcp"].args).toEqual([installServer]);
+  });
+
+  it("removes a dead entry when kj runs outside a lane and has no server", async () => {
+    expect(typeof configFiles.createStaleMcpPathCheck).toBe("function");
+    writeClaude(deadNonLanePath);
+    const report = await runChecks([configFiles.createStaleMcpPathCheck({ correct: noServerPath })], { config: {} });
+    expect(report.checks[0].status).toBe(STATUS.FIXED);
+    const updated = JSON.parse(fs.readFileSync(claudeJsonPath, "utf8"));
+    expect(updated.mcpServers["karajan-mcp"]).toBeUndefined();
+    expect(updated.mcpServers.keep).toBeDefined();
+  });
+
+  it("warns without repairing when registered path is in a lane and kj runs from a lane", async () => {
+    expect(typeof configFiles.createStaleMcpPathCheck).toBe("function");
+    const original = writeClaude(registeredLaneServer);
+    const detected = await configFiles.createStaleMcpPathCheck({ correct: laneServer }).detect();
+    expect(detected.ok).toBe(false);
+    expect(detected.severity).toBe("warn");
+    expect(detected.extra).toBeUndefined();
+    const report = await runChecks([configFiles.createStaleMcpPathCheck({ correct: laneServer })], { config: {} });
+    expect(report.checks[0].status).toBe(STATUS.WARN);
+    expect(fs.readFileSync(claudeJsonPath, "utf8")).toBe(original);
+  });
+
+  it("warns and repairs when registered path is in a lane and kj runs outside a lane", async () => {
+    expect(typeof configFiles.createStaleMcpPathCheck).toBe("function");
+    writeClaude(registeredLaneServer);
+    const detected = await configFiles.createStaleMcpPathCheck({ correct: installServer }).detect();
+    expect(detected.ok).toBe(false);
+    expect(detected.severity).toBe("warn");
+    const report = await runChecks([configFiles.createStaleMcpPathCheck({ correct: installServer })], { config: {} });
+    expect(report.checks[0].status).toBe(STATUS.FIXED);
+    expect(JSON.parse(fs.readFileSync(claudeJsonPath, "utf8")).mcpServers["karajan-mcp"].args).toEqual([installServer]);
   });
 });

@@ -5,6 +5,7 @@
  * A loose conversation comment does not count, so it is never used.
  */
 import { runCommand } from "../utils/process.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { diffHash, latestVerdictWhere } from "./verdict-store.js";
 import { isCleanMerge } from "./clean-merge.js";
 import { commitBaseline, mergeBindingHolds } from "./merge-scope.js";
@@ -41,7 +42,7 @@ async function ownRange(projectDir, sha, run) {
  * the range's review counts only as such a range of the commit (rangeApprovalOf).
  */
 async function verdictOf(projectDir, sha, run) {
-  const res = await run("git", ["-C", projectDir, "diff", `${sha}^`, sha]);
+  const res = await run("git", ["-C", projectDir, "diff", SUBMODULE_DIFF_ARG, `${sha}^`, sha]);
   if (res.exitCode !== 0 || !res.stdout) return null;
   const itself = (await ownRange(projectDir, sha, run)) ?? {};
   return latestVerdictWhere(projectDir, diffHash(res.stdout), (r) => r.range === undefined || rangeBindingHolds(r, itself));
@@ -59,7 +60,7 @@ async function rangeApprovalOf(projectDir, sha, later, run) {
   if (parent.exitCode !== 0) return null;
   for (const to of later) {
     if ((await run("git", ["-C", projectDir, "merge-base", "--is-ancestor", sha, to])).exitCode !== 0) continue;
-    const res = await run("git", ["-C", projectDir, "diff", `${sha}^..${to}`]);
+    const res = await run("git", ["-C", projectDir, "diff", SUBMODULE_DIFF_ARG, `${sha}^..${to}`]);
     // HU-6153: a fix that undoes the commit leaves no net diff; only the binding to the two commits counts then, and `to` is a descendant.
     if (res.exitCode !== 0 || (!res.stdout && to === sha)) continue;
     const bound = { from: parent.stdout.trim(), to };
@@ -93,7 +94,7 @@ export async function approvedVerdictOf(projectDir, sha, run, later = []) {
  */
 async function heldAtHead(projectDir, files, sha, head, run) {
   if (!head || files.length === 0) return files;
-  const res = await run("git", ["-C", projectDir, "diff", "--name-status", "--no-renames", "--diff-filter=D", "--end-of-options", sha, head, "--"]);
+  const res = await run("git", ["-C", projectDir, "diff", SUBMODULE_DIFF_ARG, "--name-status", "--no-renames", "--diff-filter=D", "--end-of-options", sha, head, "--"]);
   if (res.exitCode !== 0) throw new Error(`git cannot tell which files the PR's head ${head.slice(0, 7)} holds: ${(res.stderr || "").trim()}`);
   const gone = new Set((res.stdout || "").split("\n").filter((line) => line.startsWith("D\t")).map((line) => line.slice(2).trim()));
   return files.filter((file) => !gone.has(file));
@@ -104,7 +105,7 @@ async function heldAtHead(projectDir, files, sha, head, run) {
  * (HU-5201: never the PR's own). HU-6153: given the PR's `head`, only those its tree still holds (heldAtHead), for publishing and verifying alike.
  */
 export async function commitFiles(projectDir, sha, run, base = "", from = `${sha}^`, head = "") {
-  const res = await run("git", ["-C", projectDir, "diff", "--name-only", LIVE_FILTER, from, sha]);
+  const res = await run("git", ["-C", projectDir, "diff", "--name-only", SUBMODULE_DIFF_ARG, LIVE_FILTER, from, sha]);
   if (res.exitCode !== 0) throw new Error(`git diff --name-only ${sha.slice(0, 7)} failed: ${(res.stderr || "").trim()}`);
   const files = await heldAtHead(projectDir, (res.stdout || "").split("\n").map((f) => f.trim()).filter(Boolean), sha, head, run);
   // KJC-BUG-0624 (#4486): generated as the commit gate judges it, a config kj writes included,

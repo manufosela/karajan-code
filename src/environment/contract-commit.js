@@ -40,15 +40,36 @@ export const CONTRACT_PATHS = [
   // KJC-BUG-0346: kj env install wires kj_rag_query as a native tool here; a clone
   // without it loses the tool. Only committed when kj changed it in this run.
   ".mcp.json",
+  // HU-6294: the rules kj init writes travel with the repo, as the team's own state (ADR 0032, gate-gitignore.js).
+  ".karajan/coder-rules.md",
+  ".karajan/review-rules.md",
+  ".karajan/atril.lock.json",
 ];
 
 const FRESH_MESSAGE = "chore(bootstrap): el contrato del método, para que quien clone lo herede";
 const REGEN_MESSAGE = "chore(kj): el contrato del método, generado por kj";
 
+// HU-6302: what the prepare-commit-msg hook appends to a subject on a card's branch (src/harden/hook-templates.js):
+// a space and the branch's card id, upper case, between parentheses.
+const CARD_STAMP = /^ \([A-Z][A-Z0-9]{1,9}(?:-[A-Z][A-Z0-9]{1,9})*-\d{1,6}\)$/;
+
+/** HU-6302: one of kj's two messages, bare or with the hook's card stamp; anything else after it is not kj's. */
+const isKjMessage = (subject) =>
+  [REGEN_MESSAGE, FRESH_MESSAGE].some((message) => subject.startsWith(message) && (subject === message || CARD_STAMP.test(subject.slice(message.length))));
+
+/**
+ * HU-6302: kj's own contract commit, told apart from the card's work: kj's message and nothing but
+ * contract files. A person's commit of a contract file (another message) or a kj-worded commit that
+ * carries a file outside the contract is the card's.
+ * @param {{subject: string, files: string[]}} commit
+ */
+export const isKjContractCommit = ({ subject, files }) =>
+  isKjMessage(subject) && files.length > 0 && files.every(isContract);
+
 const runner = (projectDir, env) => (args) => execFileSync("git", ["-C", projectDir, ...args], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
 // KJC-BUG-0289: the lint/format/commit configs harden generates sit at the root
 // or under a stack root (a fullstack monorepo is hardened on every side).
-const isContract = (file) =>
+export const isContract = (file) =>
   CONTRACT_PATHS.some((p) => (p.endsWith("/") || p.endsWith("-") ? file.startsWith(p) : file === p)) || GENERATED_CONFIG_FILES.has(basename(file));
 /** The supervisor's files: the hooks and their provenance, sealed by the human (ADR 0009). */
 const isSupervisor = (file) => file.startsWith(".karajan/hooks/") || file === ".karajan/supervisor-provenance.json";
@@ -141,6 +162,17 @@ const commitStaged = (git, { files, message }) => git(["commit", "--only", "-m",
 function commitByHand(files) {
   const quoted = files.map((f) => "'" + f.replaceAll("'", String.raw`'\''`) + "'").join(" ");
   return `Commit these generated files on a branch yourself: git add -- ${quoted} && kj review --staged && git commit -m "chore(kj): el contrato del método, generado por kj"`;
+}
+
+/**
+ * HU-6277: of the contract files kj left uncommitted, those a commit by hand may carry (the
+ * supervisor's and the sealed configs wait for the seal), with that commit's command.
+ * @returns {{files: string[], command: string}|null} null when none is left for a hand commit
+ */
+export function handCommitOf(projectDir, files) {
+  const declared = sealedFilesOf(projectDir);
+  const own = files.filter((file) => isUnsealedContract(file, declared));
+  return own.length > 0 ? { files: own, command: commitByHand(own) } : null;
 }
 
 /** KJC-BUG-0302 / KJC-BUG-0522: the files stay in the working tree, not staged, so the seal can still run; the reason names the way to commit them. */

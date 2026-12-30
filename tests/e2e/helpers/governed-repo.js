@@ -7,7 +7,8 @@
  * NODE_ENV are dropped too: kj relaxes some gates under a test runner, and a person has none.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { removeFolder } from "../../_helpers/remove-folder.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,5 +69,5 @@ export function makeGovernedRepo() {
   writeFileSync(join(repo, ".gitignore"), "node_modules/\n");
   git("add", "package.json", ".gitignore");
   git("commit", "-q", "-m", "chore: init");
-  return { repo, env, git, kj, cleanup: () => rmSync(work, { recursive: true, force: true }) };
+  return { repo, env, git, kj, cleanup: () => removeFolder(work) };
 }

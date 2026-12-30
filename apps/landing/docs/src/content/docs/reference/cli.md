@@ -47,7 +47,7 @@ kj init [options]
 
 **What it does:**
 - Creates `~/.karajan/kj.config.yml` with sensible defaults
-- Creates `review-rules.md` and `coder-rules.md` in the project
+- Creates `.karajan/review-rules.md` and `.karajan/coder-rules.md` in the project. Every `kj review` reads `review-rules.md` from the base branch and adds it to the reviewer's rules, never above security, the verdict format or the role's rules; while it is still the text `kj init` writes, it is ignored
 - Detects available AI agents and guides selection
 - Starts SonarQube Docker container if enabled
 - Auto-appends `.kj/`, `.agent/`, `.scannerwork/` to the project `.gitignore` if missing (v1.57.2+)

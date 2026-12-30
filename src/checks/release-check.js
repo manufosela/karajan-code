@@ -64,7 +64,9 @@ async function policyRangeCheck(projectDir) {
     // every version cut after a human `kj harden --commit`, by its own seal.
     // KJC-BUG-0259: the history is judged on what is versioned (hooks, provenance);
     // the machine-local guards were verified when the seal was reviewed.
-    const sup = liftSealedSupervisorViolations({ projectDir, violations: raw, trackedOnly: true });
+    // HU-6308: an unsigned critical seal is judged against the last tag, the base
+    // that tells a release's kj pin bump from any other change.
+    const sup = liftSealedSupervisorViolations({ projectDir, violations: raw, trackedOnly: true, ...(tag ? { base: tag } : {}) });
     const violations = setup ? await withoutSetupInstalls(projectDir, setup, sup.violations) : sup.violations;
     const hard = violations.filter((v) => v.enforcement === "deny");
     const skipped = prScoped.size > 0 ? `; ${prScoped.size} diff-threshold invariant(s) skipped (PR-scoped)` : "";

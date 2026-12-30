@@ -1,11 +1,12 @@
 // Resilient provider/model fallback for the `kj audit` CLI (KJC-BUG-0094).
 // The CLI audit calls AuditRole.executeWithDeterministic directly, bypassing
 // the orchestrator's recovery paths, so a dead configured model (e.g. an
-// inherited "claude-fable-5") killed the command. The LLM phase now tries:
+// inherited one no longer served) killed the command. The LLM phase now tries:
 // configured provider+model → same provider default model → remaining known
 // providers. First success wins; the deterministic context is reused.
 import { resolveRole } from "../config.js";
 import { AuditRole } from "../roles/audit-role.js";
+import { agentDefaultModel } from "../utils/model-selector.js";
 
 const KNOWN_PROVIDERS = ["claude", "codex", "agy"];
 
@@ -14,7 +15,8 @@ export function buildAuditFallbackCandidates(config) {
   const effective = resolveRole(config, "audit");
   const primary = effective.provider || "claude";
   const candidates = [{ provider: primary, model: effective.model ?? null }];
-  if (effective.model) candidates.push({ provider: primary, model: null });
+  // HU-6329: the default is no second candidate when the first one already ran it.
+  if (effective.model && effective.model !== agentDefaultModel(primary)) candidates.push({ provider: primary, model: null });
   for (const p of KNOWN_PROVIDERS) {
     if (p !== primary) candidates.push({ provider: p, model: null });
   }

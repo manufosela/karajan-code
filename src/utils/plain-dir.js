@@ -43,6 +43,21 @@ function enterPart(part, shown, create) {
   return true;
 }
 
+/** name, opened by bare name in the directory kj is in, never through a link (O_NOFOLLOW) nor waiting on a FIFO (O_NONBLOCK): its descriptor only when fstat says it is a regular file. */
+export function openPlainFile(name, flags) {
+  const fd = fs.openSync(name, flags | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  let plain = false;
+  try { plain = fs.fstatSync(fd).isFile(); } finally { if (!plain) fs.closeSync(fd); }
+  if (plain) return fd;
+  throw Object.assign(new Error(`${name} is not a plain file: kj neither reads nor writes a FIFO or a device`), { code: "ENOTPLAINFILE" });
+}
+
+/** HU-6277: the text of name, read by bare name in the directory kj is in through openPlainFile (ELOOP for a link, ENOTPLAINFILE for a FIFO). */
+export function readPlainFile(name) {
+  const fd = openPlainFile(name, fs.constants.O_RDONLY);
+  try { return fs.readFileSync(fd, "utf8"); } finally { fs.closeSync(fd); }
+}
+
 /**
  * The card's lock, created exclusively by bare name in the directory kj is in (one already there, or a link, stops this run); its descriptor
  * stays open until the card is freed and gives the identity that later proves the lock is this run's.

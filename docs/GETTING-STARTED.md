@@ -60,7 +60,7 @@ npm install -g @karajan-family/code
 
 Verify:
 ```bash
-kj --version    # 5.62.0
+kj --version    # 5.62.2
 kj doctor       # Check environment
 ```
 
@@ -182,7 +182,10 @@ What it installs (per the detected stack):
   100-char cap + AI-attribution block — pure POSIX, no Node), pre-push tests +
   git-identity guard, post-merge reindex. **Native commands per language**
   (`go vet`/`ruff`/`npm`…), so hardening a Go or Python repo never makes Node a
-  commit-time dependency.
+  commit-time dependency. The pre-commit's format step writes nothing: it runs
+  `format:check`; without one, a `format` script that is a known check, or a lone
+  `prettier --write` turned into `--check`. Any other `format` script leaves the
+  step out, and `kj harden` says which script to add.
 - **Config**: `.editorconfig`, `commitlint.config.js`, and per-language
   lint/format (`eslint` with the ES2025 deprecated-API blacklist + `prettier`
   for JS/TS, `ruff.toml` for Python, `.golangci.yml` for Go). In a fullstack

@@ -203,9 +203,11 @@ When a task runs as several HUs, each HU's coder runs on the model its tier call
 
 | HU tier | First iteration (claude) | After a failed iteration |
 |---------|--------------------------|--------------------------|
-| trivial | `haiku`, effort `low` | `opus`, effort `max` |
-| standard | `sonnet`, effort `medium` | `opus`, effort `max` |
-| deep | the usual model | `opus`, effort `max` |
+| trivial | `claude-haiku-5-5`, effort `low` | `claude-opus-5-6`, effort `max` |
+| standard | `claude-sonnet-5-6`, effort `medium` | `claude-opus-5-6`, effort `max` |
+| deep | `claude-opus-5-6`, claude's default effort | `claude-opus-5-6`, effort `max` |
+
+A role that runs on claude with no model declared uses `claude-opus-5-6`. kj passes full ids because the `opus`, `sonnet` and `haiku` aliases of the claude CLI do not always follow the newest version. An alias you declare yourself reaches claude exactly as you wrote it. When your account does not have `claude-opus-5-6`, `claude-sonnet-5-6` or `claude-haiku-5-5`, kj says so once and goes on with the alias of its family, even if you declared that id yourself; any other model you declare is never swapped for an alias.
 
 `kj plan` writes each HU's `coder_model` from its tier, and you can change it on the HU Board: the run uses yours. Only the coder is routed; the reviewer and Solomon keep their model. A model you chose always wins (`roles.coder.model`, `--coder-model`, `model_profile`, `model_routing.fixed.coder`). Effort applies to claude only.
 

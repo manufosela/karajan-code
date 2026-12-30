@@ -30,6 +30,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { removeFolder } from "./_helpers/remove-folder.js";
 
 const MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 h
 
@@ -43,7 +44,8 @@ export default function setup() {
   const runDir = fs.mkdtempSync(path.join(root, "karajan-vitest-run-"));
   for (const k of TMP_KEYS) process.env[k] = runDir;
   return () => {
-    fs.rmSync(runDir, { recursive: true, force: true });
+    // HU-6285: the RAG index that kj starts in the background may still write in a test's home (ENOTEMPTY): try again.
+    removeFolder(runDir);
     for (const k of TMP_KEYS) {
       if (previous[k] === undefined) delete process.env[k];
       else process.env[k] = previous[k];

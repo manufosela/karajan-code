@@ -4,9 +4,9 @@ import { resolveRole } from "../config/role-resolver.js";
 import { loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
 import { GATE_REVIEWERS } from "../review/gate-reviewers.js";
 import { diffHash } from "../review/verdict-store.js";
-import { unstagedPaths } from "../usage/tree-lines.js";
+import { stagedPaths, unstagedPaths } from "../usage/tree-lines.js";
 import { readCardEvents } from "./card-events.js";
-import { anomaly, contractPaths, CYCLE_COMMANDS, cycleHop, human, stageByName, stagedDiff, stepOrAnomaly } from "./card-cycle.js";
+import { anomaly, contractPaths, CYCLE_COMMANDS, cycleHop, human, stageByName, stagedDiff, stepOrAnomaly, unstageByName } from "./card-cycle.js";
 
 const OFF_CYCLE = { lane: "--lane", range: "--range", check: "--check", installGate: "--install-gate", prune: "--prune", thirdParty: "--third-party", publishPr: "--publish-pr", verifyPr: "--verify-pr" };
 /** --cycle goes on from the staged diff of the card's own lane, whose events and next step it writes: refused with a flag that runs anything else, and in kj review without --staged, before the flags pick what runs. */
@@ -46,11 +46,25 @@ async function afterRejection(projectDir, cardId, record) {
   return loop.length >= SOLOMON_AFTER_REJECTIONS ? { next: "solomon" } : retryRoute(projectDir, cardId, record, issues);
 }
 
-/** Where a verdict goes: the commit when approved, an anomaly when a gate refused before any reviewer read the diff, else its findings' way. */
+/**
+ * HU-6259: a size refusal kj can split in whole files: once no staged path differs from its working copy, the rest leaves the index
+ * by name (the working copy keeps it) and the first part goes to the review again; the hop records the paths that wait.
+ */
+function splitRoute(projectDir, { first, rest }) {
+  const unstaged = new Set(unstagedPaths(projectDir));
+  const mixed = stagedPaths(projectDir).filter((path) => unstaged.has(path));
+  if (mixed.length) return { stop: anomaly(`kj cannot split the oversized staged diff: these staged files also have changes that are not staged, their index and working copy differ: ${mixed.join(", ")}. Stage them whole or set those changes aside, then run kj review --staged --cycle`) };
+  unstageByName(projectDir, rest);
+  return { outcome: `refused for size, split: ${first.join(", ")} first`, next: "review", extra: { waiting: rest } };
+}
+
+/** Where a verdict goes: the commit when approved, a split when the size gate proposes one, an anomaly when a gate refused before any reviewer read the diff, else its findings' way. */
 async function afterReview(projectDir, cardId, record) {
   if (record.verdict === "approved") return { next: "commit" };
+  if (record.reviewer === "pr-size" && record.proposal) return splitRoute(projectDir, record.proposal);
   const byGate = GATE_REVIEWERS.has(record.reviewer) || record.reviewer === "card-flow";
-  return byGate ? { stop: anomaly(`${record.reviewer} refused: ${record.issues?.[0]?.description ?? "no reason given"}`) } : afterRejection(projectDir, cardId, record);
+  const why = [record.issues?.[0]?.description ?? "no reason given", ...(record.split ?? [])].join("; ");
+  return byGate ? { stop: anomaly(`${record.reviewer} refused: ${why}`) } : afterRejection(projectDir, cardId, record);
 }
 
 export async function cycleReview({ config, deps = {}, cardId, run }) {
@@ -59,9 +73,9 @@ export async function cycleReview({ config, deps = {}, cardId, run }) {
   const hop = { command: CYCLE_COMMANDS.review(cardId), agent, model };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const record = await run();
-    const route = await afterReview(projectDir, cardId, record);
+    const { outcome = record.verdict, ...route } = await afterReview(projectDir, cardId, record);
     const worked = { ranBy: record.reviewer, ranModel: record.model };
-    return { ...record, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked, hop: { ...hop, outcome: record.verdict }, ...route }) };
+    return { ...record, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked, hop: { ...hop, outcome }, ...route }) };
   } });
 }
 

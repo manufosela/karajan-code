@@ -13,7 +13,7 @@ export function pinsOf(fileConfig) {
   return typeof reviewerModel === "string" && reviewerModel ? [...roles, { role: "reviewer", model: reviewerModel }] : roles;
 }
 
-/** A pin judged against its agent's list; claude pins that are full ids are not judged (they follow the latest). */
+/** A pin judged against its agent's list; claude pins that are full ids are not judged (kj has no list of Claude's models). */
 function isRetired(agent, model, offeredByAgent) {
   const offered = offeredByAgent[agent];
   if (!offered) return false;

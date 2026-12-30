@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 // KJC-TSK-0701 (MR-D): the coder of each HU runs on its tier's model and effort,
 // climbs to the most capable one after a failed iteration, and never overrides
 // a model the user chose.
@@ -50,8 +51,8 @@ describe("userChoice", () => {
 
 describe("routeCoder", () => {
   it("gives a trivial or standard HU its tier's model and effort", () => {
-    expect(routeCoder({ tier: "trivial", attempt: 1, config: config() })).toMatchObject({ model: "haiku", effort: "low", escalated: false });
-    expect(routeCoder({ tier: "standard", attempt: 1, config: config() })).toMatchObject({ model: "sonnet", effort: "medium", escalated: false });
+    expect(routeCoder({ tier: "trivial", attempt: 1, config: config() })).toMatchObject({ model: CLAUDE_NEWEST.haiku, effort: "low", escalated: false });
+    expect(routeCoder({ tier: "standard", attempt: 1, config: config() })).toMatchObject({ model: CLAUDE_NEWEST.sonnet, effort: "medium", escalated: false });
   });
 
   it("leaves a deep HU on the usual model and effort", () => {
@@ -60,14 +61,14 @@ describe("routeCoder", () => {
 
   it("climbs to the most capable model after a failed iteration", () => {
     for (const tier of ["trivial", "standard", "deep"]) {
-      expect(routeCoder({ tier, attempt: 2, config: config() }), tier).toMatchObject({ model: "opus", effort: "max", escalated: true });
+      expect(routeCoder({ tier, attempt: 2, config: config() }), tier).toMatchObject({ model: CLAUDE_NEWEST.opus, effort: "max", escalated: true });
     }
   });
 
   it("follows the coder's provider and gives effort only to claude", () => {
     const codex = config({ coder: "codex" });
     expect(routeCoder({ tier: "trivial", attempt: 1, config: codex })).toMatchObject({ model: "gpt-6-luna", effort: null });
-    expect(routeCoder({ tier: "trivial", attempt: 1, config: { ...codex, roles: { coder: { provider: "claude", model: null } } } })).toMatchObject({ model: "haiku", effort: "low" });
+    expect(routeCoder({ tier: "trivial", attempt: 1, config: { ...codex, roles: { coder: { provider: "claude", model: null } } } })).toMatchObject({ model: CLAUDE_NEWEST.haiku, effort: "low" });
   });
 
   it("never routes over a model the user chose, nor with routing off", () => {

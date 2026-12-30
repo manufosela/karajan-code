@@ -388,7 +388,7 @@ async function deterministicOnlyAudit(ctx) {
 
 /**
  * KJC-BUG-0094: resilient fallback — if the configured provider/model
- * is down (e.g. an inherited model like "claude-fable-5" is offline),
+ * is down (e.g. an inherited model no longer served),
  * degrade to the provider default, then to the next installed provider,
  * reusing the deterministic context so no static analysis is re-run.
  */

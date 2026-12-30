@@ -4,6 +4,7 @@
  * still in progress (commits outside origin/<base>, active in the last days)
  * whose changes share files with what the commit stages. A warning, never a block.
  */
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { runCommand } from "../utils/process.js";
 
 const MAX_AGE_DAYS = 14;
@@ -30,7 +31,7 @@ export async function branchOverlaps({ projectDir, stagedFiles, base = "main", n
   const overlaps = [];
   for (const { branch, author } of candidates) {
     if (Number(await git(["rev-list", "--count", `${baseRef}..${branch}`])) === 0) continue;
-    const files = ((await git(["diff", "--name-only", `${baseRef}...${branch}`])) ?? "").split("\n").filter((f) => staged.has(f));
+    const files = ((await git(["diff", SUBMODULE_DIFF_ARG, "--name-only", `${baseRef}...${branch}`])) ?? "").split("\n").filter((f) => staged.has(f));
     if (files.length > 0) overlaps.push({ branch, author, files });
   }
   return overlaps;

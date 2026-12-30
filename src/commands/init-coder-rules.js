@@ -37,13 +37,16 @@ async function readTemplate() {
   }
 }
 
+/** HU-6294: the rules kj generates today for this project (its stack, and `base` as the base branch). */
+export async function renderProjectCoderRules({ base, projectDir }) {
+  const { language } = await detectProjectStack(projectDir);
+  return renderCoderRules(await readTemplate(), { base, isJs: JS_LANGUAGES.has(language) });
+}
+
 export async function ensureCoderRules(coderRulesPath, { config, projectDir, logger }) {
   if (await exists(coderRulesPath)) return;
-  const { language } = await detectProjectStack(projectDir);
-  const content = renderCoderRules(await readTemplate(), {
-    base: baseBranchFrom({ config, projectDir, logger, announce: false, label: "kj init" }),
-    isJs: JS_LANGUAGES.has(language)
-  });
+  const base = baseBranchFrom({ config, projectDir, logger, announce: false, label: "kj init" });
+  const content = await renderProjectCoderRules({ base, projectDir });
   await fs.writeFile(coderRulesPath, content, "utf8");
   logger.info("Created .karajan/coder-rules.md");
 }

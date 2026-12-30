@@ -57,6 +57,7 @@ export default defineConfig({
 								label: 'Start here', translations: { es: 'Empieza aquí' },
 								items: [
 									{ label: 'Install', slug: 'v4/install', translations: { es: 'Instalación' } },
+									{ label: 'Why it installs whole', slug: 'v4/why-whole', translations: { es: 'Por qué se instala entero' } },
 									{ label: 'Work with your agent', slug: 'v4/working-with-your-agent', translations: { es: 'Trabaja con tu agente' } },
 								],
 							},

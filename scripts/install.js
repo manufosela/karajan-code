@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { tomlPath } from "./toml-value.js";
+import { insideLinkedWorktree } from "./linked-worktree.js";
 
 const rl = readline.createInterface({ input, output });
 const REGISTRY_PATH = path.join(os.homedir(), ".karajan", "instances.json");
@@ -834,11 +835,15 @@ async function main() {
     reviewerFallback: settings.reviewerFallback
   });
 
+  // HU-6284: a lane's server is never registered for the machine's agents.
+  const inLane = insideLinkedWorktree(rootDir);
+  if (inLane) console.log("karajan-mcp: not registered from a git worktree (a lane); the global MCP keeps pointing at the installed kj");
+
   let claudePath = "";
-  if (settings.setupMcpClaude) claudePath = await setupClaudeMcp({ rootDir, kjHome: settings.kjHome });
+  if (settings.setupMcpClaude && !inLane) claudePath = await setupClaudeMcp({ rootDir, kjHome: settings.kjHome });
 
   let codexPath = "";
-  if (settings.setupMcpCodex) codexPath = await setupCodexMcp({ rootDir, kjHome: settings.kjHome });
+  if (settings.setupMcpCodex && !inLane) codexPath = await setupCodexMcp({ rootDir, kjHome: settings.kjHome });
 
   if (settings.setupChromeDevtools) await setupChromeDevtoolsMcp();
 

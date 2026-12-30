@@ -23,13 +23,41 @@ export const PINS = [
   ["diff.renames", "true"],
   ["diff.relative", "false"],
   ["color.diff", "false"],
+  // HU-6314: diff.submodule=log or diff prints the submodule's commits instead of its Subproject lines.
+  ["diff.submodule", "short"],
 ];
+
+// HU-6314: a pin of diff.ignoreSubmodules is not enough: submodule.<name>.ignore (.gitmodules or the
+// config) wins over it, and only the command line option wins over both. Every diff a verdict hashes,
+// the reviewer reads or a hash is compared with takes it: a moved submodule commit always shows, the
+// files edited inside a submodule never do. HU-6315: so does what kj measures, publishes or splits.
+export const SUBMODULE_DIFF_ARG = "--ignore-submodules=dirty";
+// HU-6315: the edits inside a submodule show as the person's settings say (withMovedSubmodules), except to what watches an
+// agent (a coder's tree stamp, the card cycle's snapshot): it takes this one, so work left there is never taken for no change.
+export const SUBMODULE_TREE_ARG = "--ignore-submodules=none";
+
+/**
+ * HU-6315: a list of the tree for the person (what kj pr and kj commit refuse on, a card's lists): `ask(options)` lists it
+ * with no option, so their settings say whether the edits inside a submodule show, and with SUBMODULE_DIFF_ARG, so a moved
+ * one always does; joined, each path once (pathOf names an entry's path). An `ask` that answers promises gets a promise.
+ */
+export function withMovedSubmodules(ask, pathOf = (entry) => entry) {
+  const once = (lists) => [...Map.groupBy(lists.flat(), pathOf).values()].map(([first]) => first);
+  const lists = [ask([]), ask([SUBMODULE_DIFF_ARG])];
+  return lists.every(Array.isArray) ? once(lists) : Promise.all(lists).then(once);
+}
 const PINNED = "KJ_GIT_DIFF_PINNED";
+
+/** HU-6314: whether the last entries of `env`'s config are these pins; the flag alone survives a child that reset GIT_CONFIG_COUNT. */
+function holdsPins(env, count) {
+  const from = count - PINS.length;
+  return from >= 0 && PINS.every(([key, value], i) => env[`GIT_CONFIG_KEY_${from + i}`] === key && env[`GIT_CONFIG_VALUE_${from + i}`] === value);
+}
 
 /** Pin git's diff headers to a/ and b/ for every git that inherits `env`; idempotent. */
 export function pinGitDiffFormat(env = process.env) {
-  if (env[PINNED]) return env;
   const count = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
+  if (env[PINNED] && holdsPins(env, count)) return env;
   PINS.forEach(([key, value], i) => {
     env[`GIT_CONFIG_KEY_${count + i}`] = key;
     env[`GIT_CONFIG_VALUE_${count + i}`] = value;

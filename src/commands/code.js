@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import { renameOldRefused } from "../test/refused-run.js";
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
@@ -28,6 +27,7 @@ import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { linesSince, treeLines, treeDiff } from "../usage/tree-lines.js";
 import { unsealedNotice } from "../harden/pending-seal.js";
 import { diffFacts, factLine } from "../review/diff-facts.js";
+import { readCoderRules } from "../utils/coder-rules.js";
 import { contractDrift, contractFilesChangedSinceHead, contractSection, roundSection, createdTestFiles, followContractRenames, readContract, workingTreeFiles } from "../test/contract.js";
 import { followMergedContract } from "../test/merged-contract.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
@@ -112,7 +112,7 @@ async function runCode({ task, config, logger, flags, deps = {} }) {
     logger.info(`Coder (${coderRole.provider}) starting... model: ${routed.reason}`);
     runLog.logText(`[coder] provider=${coderRole.provider} model=${routed.route?.model ?? "declared"}`);
     const coder = traceActivity(createAgent(coderRole.provider, routed.config, logger), { name: coderRole.provider, role: "coder", projectDir, logger, config: routed.config });
-    const coderRules = await readCoderRules(config);
+    const coderRules = await readCoderRules(config, logger);
     // The method's first invariant is that the RAG answers before you assume.
     // The session asks on the coder's behalf: a subprocess coder cannot run
     // `kj rag query` itself, so it used to guess the codebase instead.
@@ -258,19 +258,6 @@ function reportCoderResult(result, { brief, logger }) {
     logger.warn(result.error);
   }
   logger.info(`Coder completed (exit ${result.exitCode})`);
-}
-
-/** The configured coder rules; when that path is missing, coder-rules.md; null with neither. */
-async function readCoderRules(config) {
-  if (!config.coder_rules) return null;
-  try {
-    return await fs.readFile(config.coder_rules, "utf8");
-  } catch { /* configured coder_rules path not found — try fallback */ }
-  try {
-    return await fs.readFile("coder-rules.md", "utf8");
-  } catch { /* no coder rules file */
-    return null;
-  }
 }
 
 /** HU-4619: counts the tree before the coder runs, so its call records only the lines it wrote. */

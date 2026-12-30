@@ -6,7 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { commitContract, commitContractReviewed, commitFailureReason, contractChanges } from "../../src/environment/contract-commit.js";
+import * as contractCommit from "../../src/environment/contract-commit.js";
+const { commitContract, commitContractReviewed, commitFailureReason, contractChanges, handCommitOf } = contractCommit;
 
 let dir;
 const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
@@ -286,5 +287,98 @@ describe("commitFailureReason", () => {
 
   it("uses the error message when git printed nothing", () => {
     expect(commitFailureReason({ stdout: "", stderr: "", message: "Command failed" })).toBe("Command failed");
+  });
+});
+
+describe("handCommitOf", () => {
+  it("returns unsealed contract files with the hand commit command and excludes sealed and non-contract paths", () => {
+    write(".karajan/policy.yml", "version: 1\nsealed_files: [.mcp.json]\n");
+    const res = handCommitOf(dir, [
+      "AGENTS.md",
+      ".gitignore",
+      ".karajan/hooks/pre-commit",
+      ".karajan/supervisor-provenance.json",
+      ".github/workflows/kj-policy.yml",
+      ".karajan/rules.yml",
+      ".mcp.json",
+      "src/app.js",
+    ]);
+    expect(res).not.toBeNull();
+    expect(res.files).toEqual(["AGENTS.md", ".gitignore"]);
+    expect(res.command).toContain("git add -- 'AGENTS.md' '.gitignore'");
+    expect(res.command).toContain("kj review --staged");
+    expect(res.command).toContain("git commit");
+  });
+
+  it("returns null when no unsealed contract file remains", () => {
+    expect(handCommitOf(dir, [])).toBeNull();
+    expect(handCommitOf(dir, [".karajan/hooks/pre-commit", ".karajan/rules.yml", "src/app.js"])).toBeNull();
+  });
+});
+
+describe("isKjContractCommit", () => {
+  it("accepts kj's regenerated contract commit when every file is a contract path", () => {
+    expect(typeof contractCommit.isKjContractCommit).toBe("function");
+    expect(contractCommit.isKjContractCommit({
+      subject: "chore(kj): el contrato del método, generado por kj",
+      files: ["CLAUDE.md", ".karajan/review-gate", ".claude/skills/kj-run/SKILL.md", ".github/workflows/kj-policy.yml", "packages/api/ruff.toml"],
+    })).toBe(true);
+  });
+
+  it("accepts kj's bootstrap contract commit when every file is a contract path", () => {
+    expect(typeof contractCommit.isKjContractCommit).toBe("function");
+    expect(contractCommit.isKjContractCommit({
+      subject: "chore(bootstrap): el contrato del método, para que quien clone lo herede",
+      files: [".karajan/review-gate", "AGENTS.md"],
+    })).toBe(true);
+  });
+
+  it("rejects a commit with kj's contract message that also carries a file outside the contract", () => {
+    expect(typeof contractCommit.isKjContractCommit).toBe("function");
+    expect(contractCommit.isKjContractCommit({
+      subject: "chore(kj): el contrato del método, generado por kj",
+      files: ["CLAUDE.md", "src/outside.js"],
+    })).toBe(false);
+  });
+
+  it("rejects a commit of contract files whose message is not kj's own", () => {
+    expect(typeof contractCommit.isKjContractCommit).toBe("function");
+    expect(contractCommit.isKjContractCommit({
+      subject: "docs: update CLAUDE.md for MARKER_CARD",
+      files: ["CLAUDE.md"],
+    })).toBe(false);
+    expect(contractCommit.isKjContractCommit({
+      subject: "chore(kj): el contrato del método",
+      files: ["CLAUDE.md"],
+    })).toBe(false);
+  });
+
+  it("rejects a commit with kj's message when no files changed", () => {
+    expect(typeof contractCommit.isKjContractCommit).toBe("function");
+    expect(contractCommit.isKjContractCommit({
+      subject: "chore(kj): el contrato del método, generado por kj",
+      files: [],
+    })).toBe(false);
+  });
+
+  it("accepts kj's contract commit stamped with a card id, and rejects trailing text", () => {
+    expect(contractCommit.isKjContractCommit({ subject: "chore(kj): el contrato del método, generado por kj (HU-0001)", files: ["CLAUDE.md"] })).toBe(true);
+    expect(contractCommit.isKjContractCommit({ subject: "chore(kj): el contrato del método, generado por kj (BB-3904)", files: ["CLAUDE.md"] })).toBe(true);
+    expect(contractCommit.isKjContractCommit({ subject: "chore(kj): el contrato del método, generado por kj (KJC-TSK-0692)", files: ["CLAUDE.md"] })).toBe(true);
+    expect(contractCommit.isKjContractCommit({ subject: "chore(kj): el contrato del método, generado por kj y mis cambios", files: ["CLAUDE.md"] })).toBe(false);
+    expect(contractCommit.isKjContractCommit({ subject: "chore(kj): el contrato del método, generado por kj (HU-0001) more", files: ["CLAUDE.md"] })).toBe(false);
+  });
+
+  it("recognizes coder-rules.md, review-rules.md, and atril.lock.json as contract files (isContract)", () => {
+    for (const file of [".karajan/coder-rules.md", ".karajan/review-rules.md", ".karajan/atril.lock.json"]) {
+      expect(contractCommit.isContract(file)).toBe(true);
+    }
+  });
+
+  it("accepts kj's contract commit carrying only coder-rules.md, review-rules.md, and atril.lock.json", () => {
+    expect(contractCommit.isKjContractCommit({
+      subject: "chore(kj): el contrato del método, generado por kj",
+      files: [".karajan/coder-rules.md", ".karajan/review-rules.md", ".karajan/atril.lock.json"],
+    })).toBe(true);
   });
 });

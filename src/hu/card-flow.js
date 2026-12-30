@@ -5,11 +5,13 @@ import { createHash } from "node:crypto";
 import { bytesAt, contractDrift, insideProject, intactSkeleton, readContract, testFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { diffHash, isSolomonApproval, loadVerdict } from "../review/verdict-store.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { SOLOMON_AFTER_REJECTIONS, branchOf, currentLoop } from "../review/correction-rounds.js";
 import { reviewRecords } from "../review/review-events.js";
 import { taskTypeOf } from "./card-task-type.js";
 import { withoutPendingSeal } from "../harden/pending-seal.js";
 import { cardSplitting } from "./card-split.js";
+import { isKjContractCommit } from "../environment/contract-commit.js";
 
 export const CARD_STATES = Object.freeze([
   "new", "tests_written", "red_checked", "red_again", "code_written", "rejected_1", "rejected_2", "rejected_3",
@@ -145,11 +147,25 @@ export function countingRef(projectDir, base) {
   return known(base) ? base : null;
 }
 
-/** The card's commits since base, counted from countingRef; a base kj cannot find throws. */
+// HU-6302: the commits ahead of ref as { subject, files }, one per commit (a merge carries no files).
+// --no-renames: a rename lists its source too, so a file moved into the contract is not read as contract only.
+function commitsWithFiles(projectDir, ref) {
+  const out = git(projectDir, ["log", "--format=%x01%s", "--name-only", "--no-renames", `${ref}..HEAD`]);
+  return out.split("\x01").filter(Boolean).map((block) => {
+    const [subject, ...files] = block.split("\n");
+    return { subject, files: files.filter(Boolean) };
+  });
+}
+
+/**
+ * The card's commits since base, counted from countingRef; a base kj cannot find throws.
+ * HU-6302: kj's own contract commit is not the card's work, so it is not counted here (the size, the review and
+ * the pull request read the whole range themselves).
+ */
 export function commitsAheadOf(projectDir, base) {
   const ref = countingRef(projectDir, base);
   if (!ref) throw new Error(`base branch ${base} not found: cannot tell what the card committed`);
-  return Number(git(projectDir, ["rev-list", "--count", `${ref}..HEAD`]).trim());
+  return commitsWithFiles(projectDir, ref).filter((commit) => !isKjContractCommit(commit)).length;
 }
 
 // HU-6279: the card's own commits (merges of the base aside) since the round's head. A head git no longer knows, or one
@@ -235,7 +251,7 @@ function heldByBase(projectDir, ref, contract) {
 }
 
 async function stagedVerdict(projectDir) {
-  const staged = git(projectDir, ["diff", "--cached"]);
+  const staged = git(projectDir, ["diff", SUBMODULE_DIFF_ARG, "--cached"]);
   return staged.trim() ? loadVerdict(projectDir, diffHash(staged)) : null;
 }
 

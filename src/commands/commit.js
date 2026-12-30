@@ -11,6 +11,7 @@ import { COMMITER_ROLE, writeCommitMessage } from "../hu/commit-writer.js";
 import { readOnlyRoleRunner } from "../brain/read-only-role.js";
 import { identityEnv, resolveRunIdentity } from "../git/run-identity.js";
 import { diffHash } from "../review/verdict-store.js";
+import { SUBMODULE_DIFF_ARG, withMovedSubmodules } from "../utils/git-diff-format.js";
 import { cycleCommit } from "../hu/card-cycle-steps.js";
 import { runRecordedTests } from "./test-author.js";
 import { stagedSizeRefusal } from "./review-gate.js";
@@ -20,7 +21,7 @@ const git = (projectDir, args, env = {}) => execFileSync("git", args, { ...RUN, 
 const lines = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean);
 const outputOf = (err) => [err.stdout, err.stderr].map((text) => String(text ?? "").trim()).filter(Boolean).join("\n") || err.message;
 const fail = (message) => { throw new Error(`kj commit: ${message}`); };
-const stagedDiff = (projectDir) => git(projectDir, ["diff", "--cached"]);
+const stagedDiff = (projectDir) => git(projectDir, ["diff", SUBMODULE_DIFF_ARG, "--cached"]);
 
 /** Runs fn on a temporary file holding text, removed after, whatever fn does. */
 function withTempFile(text, fn) {
@@ -41,8 +42,8 @@ function mergeInProgress(projectDir) {
 /** The index is the reviewed diff: a merge in progress, or a reviewed file with unstaged changes, refuses. */
 function assertIndexIsTheReview(projectDir) {
   if (mergeInProgress(projectDir)) fail("a merge is in progress, and git writes that message: git commit --no-edit");
-  const unstaged = new Set(lines(git(projectDir, ["diff", "--name-only", "--no-renames"])));
-  const dirty = lines(git(projectDir, ["diff", "--cached", "--name-only", "--no-renames"])).filter((path) => unstaged.has(path));
+  const unstaged = new Set(withMovedSubmodules((options) => lines(git(projectDir, ["diff", ...options, "--name-only", "--no-renames"]))));
+  const dirty = lines(git(projectDir, ["diff", SUBMODULE_DIFF_ARG, "--cached", "--name-only", "--no-renames"])).filter((path) => unstaged.has(path));
   if (dirty.length > 0) fail(`reviewed files have changes that are not staged: ${dirty.join(", ")}. Stage and review them again, or drop them`);
 }
 
@@ -79,7 +80,7 @@ function commitIndex(projectDir, text, identity) {
 function assertCommittedIsReviewed(projectDir, reviewedHash, before) {
   const full = git(projectDir, ["rev-parse", "HEAD"]).trim(); // read once: the take-back expects this commit, never a HEAD that moved after it
   const sha = git(projectDir, ["rev-parse", "--short", full]).trim();
-  if (diffHash(git(projectDir, ["diff", `${full}^`, full])) === reviewedHash) return sha;
+  if (diffHash(git(projectDir, ["diff", `${full}^`, full, SUBMODULE_DIFF_ARG])) === reviewedHash) return sha;
   try { git(projectDir, ["update-ref", "HEAD", before, full]); } catch (err) {
     fail(`commit ${sha} is not the reviewed diff: a hook changed it, and HEAD moved meanwhile so kj could not take it back:\n${outputOf(err)}`);
   }

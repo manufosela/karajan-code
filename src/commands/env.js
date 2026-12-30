@@ -22,7 +22,9 @@ import { reviewGateCommand } from "./review-gate.js";
 import { join } from "node:path";
 import { openProjectStore, projectDbPath } from "../rag/project-store.js";
 import { maybeRulesyncGenerate } from "../utils/rulesync.js";
-import { commitContractReviewed, contractChanges } from "../environment/contract-commit.js";
+import { commitContractReviewed, contractChanges, handCommitOf } from "../environment/contract-commit.js";
+import { withoutKjRules } from "../environment/contract-generated.js";
+import { personsChanges, recordOwned, writeJournal } from "../environment/contract-ownership.js";
 import { reviewContractCommit } from "../harden/contract-review.js";
 import { migrationLine } from "../environment/agents-md.js";
 import { isPersonalMode, PERSONAL_ENV_NOTICE } from "../harden/personal-mode.js";
@@ -114,7 +116,7 @@ function boardBlocked(result, config, projectDir) {
  * nothing to stop it. env install now does them itself, idempotently.
  * @returns {Promise<boolean>} true when the install must stop
  */
-async function enforcementBlocked(result, config, projectDir) {
+async function enforcementBlocked(result, config, projectDir, journal) {
   if (!existsSync(join(projectDir, ".git"))) {
     pend(result,
       [{ tool: "git", action: "needs-user", reason: "the enforcement gates live in git hooks — run `git init` (Karajan's guarantees do not exist without git)" }],
@@ -122,7 +124,7 @@ async function enforcementBlocked(result, config, projectDir) {
     return true;
   }
   try {
-    const h = await hardenCommand({ projectDir, logger: console });
+    const h = await hardenCommand({ projectDir, logger: console, onWriting: journal.begin, onWritten: journal.end }).finally(journal.end);
     if (h?.ok === false) throw new Error(h.error || "kj harden failed");
     // KJC-BUG-0188: a headless harden never binds an identity by itself, and
     // it must not. Blocking here beats the Sentinel denying every git and gh
@@ -133,7 +135,7 @@ async function enforcementBlocked(result, config, projectDir) {
         { retry: "kj env install", why: "this clone has no declared identity, and kj never binds one on its own" });
       return true;
     }
-    const gate = await reviewGateCommand({ config, flags: { installGate: true } });
+    const gate = await journal.step(() => reviewGateCommand({ config, flags: { installGate: true } }));
     for (const line of gate?.lines ?? []) console.log(line); // HU-6246: the install's own lines, as before
     // KJC-BUG-0447: a gate no hook runs is decorative; never call it active.
     if (!gate?.enforced) throw new Error("the review gate is declared but no pre-commit hook runs it");
@@ -231,32 +233,54 @@ export async function envInstallCommand({ config = null, logger = null, flags = 
   const projectDir = config?.projectDir || process.cwd();
   const personal = await isPersonalMode(projectDir); // HU-5202: read before anything is written
   // KJC-BUG-0273: what is dirty NOW is the person's; kj commits only what it generates below.
-  const dirtyBefore = contractChanges(projectDir);
+  // HU-6277: except what an earlier, stopped run wrote and nobody has changed since (by content).
+  const changes = contractChanges(projectDir);
+  const dirtyBefore = personsChanges(projectDir, changes);
+  const journal = writeJournal(projectDir, changes); // HU-6277: only what kj's own steps write becomes kj's
   config = await withChosenBoard(config, projectDir);
 
-  const result = personal ? { files: [], target: flags.target || "all", migrated: [] } : await writeTeamFiles({ config, projectDir, flags });
-  if (personal) console.log(PERSONAL_ENV_NOTICE);
-  await completeInstall({ result, config, projectDir, logger, flags, dirtyBefore, personal });
-  return result;
+  let finished = false; // HU-6277: what kj wrote is recorded also when a step throws, and that error reaches the caller unchanged
+  try {
+    const result = personal ? { files: [], target: flags.target || "all", migrated: [] } : await journal.step(() => writeTeamFiles({ config, projectDir, flags }));
+    if (personal) console.log(PERSONAL_ENV_NOTICE);
+    finished = await completeInstall({ result, config, projectDir, logger, flags, dirtyBefore, personal, journal });
+    return result;
+  } finally {
+    if (!personal) await leaveOwnership({ projectDir, journal, finished }).catch((err) => console.log(`⚠ kj could not record the contract files it left (${err.message}): the next kj env install reads them as yours`));
+  }
 }
 
-async function completeInstall({ result, config, projectDir, logger, flags, dirtyBefore, personal }) {
+/**
+ * HU-6277: what kj's steps wrote and left uncommitted, still as they left it, is recorded as kj's, so the next run
+ * commits it and the first card leaves it out. A run stopped (exit 3) before its commit names those files and their commit.
+ */
+async function leaveOwnership({ projectDir, journal, finished }) {
+  const left = journal.stillWritten();
+  const hand = finished ? null : handCommitOf(projectDir, left);
+  if (hand) console.log(`⚠ the contract kj wrote is NOT committed yet: ${hand.files.join(", ")}. kj env install commits it once it finishes, off the base branch. ${hand.command}`);
+  await recordOwned(projectDir, left, journal.written);
+}
+
+/** @returns {Promise<boolean>} true when the install reached its contract commit (finishInstall) */
+async function completeInstall({ result, config, projectDir, logger, flags, dirtyBefore, personal, journal }) {
   // KJC-TSK-0711 — RAG as a native tool: agents use what is in their
   // toolbox, so the official path must be cheaper than the grep shortcut.
   try {
-    installProjectMcp({ projectDir, logger: console, personal });
+    await journal.step(() => installProjectMcp({ projectDir, logger: console, personal }));
   } catch (err) {
     console.log(`⚠ could not wire kj-rag-mcp: ${err.message}`);
   }
 
-  if (boardBlocked(result, config, projectDir)) return;
-  if (flags.enforce !== false && await enforcementBlocked(result, config, projectDir)) return;
+  if (boardBlocked(result, config, projectDir)) return false;
+  if (flags.enforce !== false && await enforcementBlocked(result, config, projectDir, journal)) return false;
   if (flags.rag !== false) await ensureRagIndex({ result, config, projectDir, logger });
-  if (result.exitCode !== PENDING_EXIT_CODE) await finishInstall({ result, config, projectDir, dirtyBefore, personal });
+  if (result.exitCode === PENDING_EXIT_CODE) return false;
+  await finishInstall({ result, config, projectDir, dirtyBefore, personal, journal });
+  return true;
 }
 
 /** Privacy onboarding, the contract commit and the method printed into the running session. */
-async function finishInstall({ result, config, projectDir, dirtyBefore, personal }) {
+async function finishInstall({ result, config, projectDir, dirtyBefore, personal, journal }) {
   // KJC-TSK-0707 (PV-D) — privacy onboarding rides the install: kj asks,
   // kj writes the denylist. Best-effort (stubbed in the SEA binary).
   try {
@@ -268,8 +292,13 @@ async function finishInstall({ result, config, projectDir, dirtyBefore, personal
   // KJC-BUG-0273: the contract is kj's to commit. Left to the agent, its own
   // PR-size rules forbid a 1200-line commit of generated files and it stops.
   // HU-6246: reviewed before its commit, as kj harden's: the hook gates it once kj init committed the marker.
-  const reviewStaged = ({ indexFile }) => reviewContractCommit({ projectDir, indexFile, say: (line) => console.log(line) });
-  const contract = await commitContractReviewed({ projectDir, before: dirtyBefore, baseBranch: baseBranchFrom({ config, projectDir, label: "kj env" }), personal, reviewStaged });
+  // HU-6277: out too, what no longer holds the bytes kj's steps left (edited during the RAG index, say); prettier's reformat is kj's step, up to the review.
+  const reviewStaged = ({ indexFile }) => { journal.end(); return reviewContractCommit({ projectDir, indexFile, say: (line) => console.log(line) }); };
+  // HU-6294: and the rules files an earlier kj left loose and untouched are kj's; the person's are named, left out.
+  const rules = await withoutKjRules(projectDir, dirtyBefore.union(contractChanges(projectDir).difference(new Set(journal.stillWritten()))));
+  for (const line of rules.leftOut) console.log(`⚠ kj env: ${line}`);
+  const before = rules.dirty;
+  const contract = await journal.step(() => commitContractReviewed({ projectDir, before, baseBranch: baseBranchFrom({ config, projectDir, label: "kj env" }), personal, reviewStaged }));
   if (contract.committed) console.log(`✓ contract committed by kj: ${contract.files.length} generated file(s), nothing for the agent to commit`);
   // The reason names the commit to make by hand: kj env install again would not commit these files (KJC-BUG-0273).
   else if (!personal && !contract.reason.startsWith("nothing")) {

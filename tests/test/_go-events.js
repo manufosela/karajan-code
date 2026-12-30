@@ -3,13 +3,13 @@ const event = (Action, pkg, Test, Output) => JSON.stringify({ Action, Package: `
 const join = (...lines) => lines.join("\n");
 
 export const GO = {
-  assertion: join(event("output", "calc", "TestAssertion", "    red_test.go:7: Add(1, 1) = 2, want 3\n"), event("fail", "calc", "TestAssertion")),
-  fatal: event("fail", "calc", "TestFatal"),
+  assertion: join(event("output", "calc", "TestAssertion", "    red_test.go:7: Add(1, 1) = 2, want 3\n"), event("fail", "calc", "TestAssertion"), event("fail", "calc")),
+  fatal: join(event("fail", "calc", "TestFatal"), event("fail", "calc")),
   passes: event("pass", "calc", "TestPasses"),
   skipped: event("skip", "calc", "TestSkipped"),
-  subtest: join(event("fail", "calc", "TestSub/case_one"), event("fail", "calc", "TestSub")),
-  panics: join(event("output", "calc", "TestPanics", "panic: boom [recovered]\n"), event("fail", "calc", "TestPanics")),
-  subPanics: join(event("output", "calc", "TestSub/case_one", "panic: boom [recovered]\n"), event("fail", "calc", "TestSub/case_one"), event("fail", "calc", "TestSub")),
+  subtest: join(event("fail", "calc", "TestSub/case_one"), event("fail", "calc", "TestSub"), event("fail", "calc")),
+  panics: join(event("output", "calc", "TestPanics", "panic: boom [recovered]\n"), event("fail", "calc", "TestPanics"), event("fail", "calc")),
+  subPanics: join(event("output", "calc", "TestSub/case_one", "panic: boom [recovered]\n"), event("fail", "calc", "TestSub/case_one"), event("fail", "calc", "TestSub"), event("fail", "calc")),
   // `package dup` and `package dup_test` both declaring TestSame
   twice: join(event("fail", "dup", "TestSame"), event("pass", "dup", "TestSame")),
   buildFailed: join("# example.com/go1/other", "other/other_test.go:5:2: undefined: Sub",

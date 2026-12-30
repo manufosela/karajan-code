@@ -1,3 +1,4 @@
+import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 // KJC-TSK-1070 (MR-D2): the route of each HU reaches its coder. The HU's
 // coder_model (kj plan fills it from the tier; the user may change it on the
 // board) drives the first iteration, and a failed one climbs to the top model.
@@ -16,7 +17,7 @@ describe("the HU's coder_model", () => {
   it("drives the first iteration and gives way to the top model after a failure", () => {
     expect(routeCoder({ tier: "trivial", huModel: "sonnet", attempt: 1, config: config() })).toMatchObject({ model: "sonnet", effort: "low" });
     expect(routeCoder({ tier: "deep", huModel: "sonnet", attempt: 1, config: config() })).toMatchObject({ model: "sonnet", effort: null });
-    expect(routeCoder({ tier: "trivial", huModel: "sonnet", attempt: 2, config: config() })).toMatchObject({ model: "opus", escalated: true });
+    expect(routeCoder({ tier: "trivial", huModel: "sonnet", attempt: 2, config: config() })).toMatchObject({ model: CLAUDE_NEWEST.opus, escalated: true });
   });
 });
 
@@ -25,8 +26,9 @@ describe("applyCoderRoute", () => {
     const lane = config();
     const info = vi.fn();
     applyCoderRoute({ laneConfig: lane, story: { id: "HU-1", complexity: { tier: "trivial" } }, attempt: 1, config: config(), logger: { info } });
-    expect(lane.coder_route).toEqual({ model: "haiku", effort: "low" });
-    expect(info.mock.calls[0][0]).toMatch(/HU-1.*haiku/);
+    expect(lane.coder_route).toEqual({ model: CLAUDE_NEWEST.haiku, effort: "low" });
+    expect(info.mock.calls[0][0]).toContain(`HU-1`);
+    expect(info.mock.calls[0][0].indexOf(CLAUDE_NEWEST.haiku)).toBeGreaterThan(info.mock.calls[0][0].indexOf("HU-1"));
     applyCoderRoute({ laneConfig: lane, story: { id: "HU-1", complexity: { tier: "deep" } }, attempt: 1, config: config(), logger: { info } });
     expect(lane.coder_route).toBeNull();
   });
