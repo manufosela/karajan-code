@@ -52,11 +52,13 @@ export function detectNodeVersion({ projectDir, appDir, root = "." }) {
   return found.size === 1 && VERSION_LITERAL.test(only) ? { version: only } : null;
 }
 
-// HU-6336: tools that need a browser, a device, a server or emulators: a plain runner cannot pass them.
-const END_TO_END = /^(?:[^=]*\/)?(?:playwright|cypress|start-server-and-test|wdio|detox|nightwatch)(?=@|$)/;
+// HU-6336: tools that need a browser, a device, a server or emulators: a plain runner cannot pass them. A bare name counts anywhere but
+// as an option's value; one with a path, only from a `bin` or `.bin` folder or where a command starts (not `vitest run tests/playwright`).
+const END_TO_END = /^(?:(?:[^=]*\/)?\.?bin\/)?(?:playwright|cypress|start-server-and-test|wdio|detox|nightwatch)(?=@|$)/;
 const EMULATORS = /\bfirebase\b[^&|;]*\bemulators:exec\b/;
 // A script's words, without their quotes. A separator is one too: what follows it starts a command, it is no option's value.
 const WORD = /[^\s;&|()`"']+|[;&|()`\n]/g;
+const BEFORE_COMMAND = /^(?:[;&|()`\n]|npx|pnpx|bunx|exec|x|env|cross-env)?$/; // the word a command follows; none before the first one
 // Right after one of these options, a tool's name is its value. The limit: an argument after any other is taken for a run; kj harden says so.
 const TAKES_VALUE = /^--(?:exclude|project|ignore|dir|grep|testNamePattern|testPathIgnorePatterns)=?$/; // they surely take a value
 // npm, pnpm, yarn and bun run one script, by its name (`bun test` is bun's own runner); the other three several, by patterns.
@@ -93,13 +95,20 @@ function calledScripts(command, scripts) {
 const COMMAND = /(?:\\.|"(?:\\.|[^"\\])*"|'[^']*'|[^\\"';&|()`\n])+/g;
 const PRINTS_ONLY = /^\s*(?:echo|printf)(?!\S)(?!.*(?:\$\(|`))/s; // with "$(" or a backtick inside its quotes, it runs something
 
+/** Whether a command starts after these words: options ("--yes", a lone "--") and assignments ("CI=1") do not tell, the nearest other word does. */
+const startsCommand = (before) => BEFORE_COMMAND.test(before.findLast((word) => !/^(?:-|\w+=)/.test(word)) ?? "");
+
+/** Whether a word runs an end to end tool, by the words before it: where a command starts, the folder of the tool does not matter. */
+const runsTool = (word, i, words) => !TAKES_VALUE.test(words[i - 1] ?? "")
+  && END_TO_END.test(startsCommand(words.slice(0, i)) ? word.replace(/^[^=]*\//, "") : word); // with "=" it is an assignment, not a path
+
 /** Whether a script calls an end to end tool itself or through the scripts it runs, followed to the end. */
 function runsEndToEnd(name, scripts) {
   const reached = new Set([name]); // the loop also visits the names it adds, each one once: a cycle ends
   for (const script of reached) {
     const command = String(scripts[script]).replaceAll(COMMAND, (call) => (PRINTS_ONLY.test(call) ? "" : call));
     const words = command.match(WORD) ?? [];
-    if (EMULATORS.test(command) || words.some((word, i) => END_TO_END.test(word) && !TAKES_VALUE.test(words[i - 1] ?? ""))) return true;
+    if (EMULATORS.test(command) || words.some(runsTool)) return true;
     for (const called of calledScripts(command, scripts)) reached.add(called);
   }
   return false;

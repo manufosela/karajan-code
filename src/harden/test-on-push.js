@@ -18,7 +18,7 @@ import { parse as parseYaml } from "yaml";
 // suffix counts there. npm's `-w` always takes a value, pnpm's never: one read both ways backtracks for ever.
 const NPM_OPTIONS = String.raw`(?:(?:-s|--silent|(?:-w|--workspace)[= ][\w@./][\w@./-]*) )*`;
 const PM_OPTIONS = String.raw`(?:(?:-s|--silent|-w|--filter[= ][\w@./-]+) )*`;
-const PM_UNIT_TEST = String.raw`(?:npm ${NPM_OPTIONS}(?:run ${NPM_OPTIONS})?|(?:pnpm|yarn|bun) ${PM_OPTIONS}(?:run ${PM_OPTIONS})?)test(?::(?:unit|ci|cov|coverage))?(?![\w:-])`;
+const PM_UNIT_TEST = String.raw`(?:npm ${NPM_OPTIONS}(?:run ${NPM_OPTIONS})?|(?:pnpm|yarn|bun) ${PM_OPTIONS}(?:run ${PM_OPTIONS})?)test(?::(?:unit|ci|cov|coverage))?(?!\S)`;
 
 const TEST_STEP = new RegExp(
   String.raw`^(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b`

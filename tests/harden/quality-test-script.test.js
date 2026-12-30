@@ -36,6 +36,12 @@ const endToEnd = [
   ...["vitest run\nplaywright test", "vitest run\r\nplaywright test", "npx --no-install playwright test",
     "bunx --bun playwright test", "npm exec -w web -- playwright test", "pnpm --filter web exec playwright test"].map((cmd) => [cmd, {}]),
   ['concurrently "vite" "cypress run"', {}], ["./node_modules/.bin/playwright test", {}],
+  ...["node_modules/.bin/cypress run", "../../node_modules/.bin/playwright test"].map((cmd) => [cmd, {}]),
+  ...["/usr/local/bin/playwright test", "$HOME/.local/bin/cypress run"].map((cmd) => [cmd, {}]),
+  ...["./tools/playwright test", "./scripts/cypress run", "vitest run && ./tools/playwright test",
+    "npx ./tools/playwright test"].map((cmd) => [cmd, {}]),
+  ...["npx --no-install ./tools/playwright test", "npm exec --yes -- ./tools/playwright test", "bunx --bun ./tools/cypress run"].map((cmd) => [cmd, {}]),
+  ...["CI=true ./tools/playwright test", "CI=1 DEBUG=pw npx --yes ./tools/cypress run", "cross-env CI=1 ./tools/playwright test"].map((cmd) => [cmd, {}]),
 ];
 
 describe("quality test script selection (HU-6336)", () => {
@@ -49,11 +55,14 @@ describe("quality test script selection (HU-6336)", () => {
     ["echo 'playwright test is apart' && vitest run", "test"], ["printf 'npm run test:e2e\\n'; vitest run", "test"],
     ["echo starting && npm run test:e2e", "test:unit"],
     ["npm run unit -- --grep '*'", "test"], ["pnpm run unit e2e", "test"],
+    ...["npm run unit -- --coverage tests/playwright", "npm run unit -- tests/cypress"].map((cmd) => [cmd, "test"]),
     ["run-s unit e2e", "test:unit"], ["run-p unit:*", "test"],
     ["run-p unit:**", "test:unit"], ["npm run *", "test"],
     ["vitest run --exclude cypress", "test"], ['vitest run --exclude "cypress"', "test"],
     ["vitest run --exclude=cypress", "test"], ["vitest run --project !playwright", "test"],
     ["vitest run --exclude '**/cypress/**'", "test"],
+    ...["vitest run tests/playwright", "vitest run ./cypress", "jest src/detox/", "node scripts/playwright"].map((cmd) => [cmd, "test"]),
+    ...["npx vitest run --coverage tests/playwright", "npx --yes vitest ./cypress"].map((cmd) => [cmd, "test"]),
     ...["--exclude", "--project", "--ignore", "--dir", "--grep", "--testNamePattern", "--testPathIgnorePatterns"]
       .map((option) => [`vitest run ${option} cypress`, "test"]),
   ])("distinguishes script arguments and patterns: %s", (test, expected) => {
