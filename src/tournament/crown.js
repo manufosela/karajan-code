@@ -15,6 +15,8 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { runOneShotReview } from "../review/one-shot-review.js";
+import { projectReviewRules } from "../review/project-review-rules.js";
+import { baseBranchFrom } from "../config/base-branch.js";
 import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 
 const execFileAsync = promisify(execFile);
@@ -33,6 +35,8 @@ async function defaultReview({ lane, task, config, logger }) {
       config: { ...config, projectDir: lane },
       logger,
       projectDir: lane,
+      // HU-6296: the project's review rules of the base branch, as kj review gives them.
+      projectRules: await projectReviewRules({ projectDir: lane, config, base: `origin/${baseBranchFrom({ config, projectDir: lane, announce: false })}`, say: (line) => logger?.info?.(line) }),
     });
     return { ok: record.verdict === "approved", ...record };
   } catch (err) {

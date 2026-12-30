@@ -65,6 +65,15 @@ kj review "Refactoriza el helper de retry a async/await"
 
 Qué pasa: diriges la iteración tú mismo — coder escribe una vez, reviewer juzga una vez, tú decides si re-correr. El loop de `kj run`, desempaquetado.
 
+## Las reglas de revisión de tu proyecto
+
+Cada `kj review` (staged, `--range` y cada tanda de un diff grande) le da al reviewer el fichero que nombra `review_rules`, `.karajan/review-rules.md` por defecto, en una sección propia tras las reglas de kj.
+
+- Se lee de la **rama base**, también su ruta cuando la da el `.karajan/kj.config.yml` del proyecto, así que un cambio en cualquiera de los dos cuenta una vez mergeado. Un diff que lo edita se juzga con la versión de la base, y al reviewer se le dice que la edición es parte del diff.
+- **Se suma** a las reglas del reviewer y nunca las levanta: los hallazgos de seguridad se siguen informando y siguen bloqueando, el veredicto mantiene su formato y las reglas del rol de reviewer siguen valiendo.
+- Mientras siga siendo el texto que escribe `kj init`, se ignora.
+- Una ruta propia que la rama base no tiene imprime una línea que la nombra, y también cualquier ruta, incluida la de por defecto, donde la base tenga una carpeta, un enlace simbólico o un submódulo en vez de un fichero; la revisión sigue sin reglas del proyecto.
+
 ## Cómo funciona por dentro
 
 `kj review` es el rol reviewer sacado del loop. El punto de diseño es que el juicio del reviewer tiene **valor independiente del coder**: a un diff no le importa si lo produjo un humano o un agente, y la rúbrica (¿satisface el intent, es correcto, lo que está mal es estructural o cosmético) aplica idénticamente. Exponerlo standalone significa que la calidad de review de Karajan está disponible para PRs humanas, no solo output de agentes — y hace legible el loop de `kj run`, porque puedes correr sus dos mitades (`kj code`, `kj review`) a mano y ver exactamente qué automatiza el loop.

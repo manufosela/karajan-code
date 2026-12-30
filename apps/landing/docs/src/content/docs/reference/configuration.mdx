@@ -25,8 +25,8 @@ coder: claude                  # AI agent that writes code
 reviewer: codex                # AI agent that reviews code
 review_mode: standard          # Review strictness profile
 max_iterations: 5              # Max coder-reviewer loop iterations
-review_rules: ./review-rules.md   # Path to custom review rules
-coder_rules: ./coder-rules.md     # Path to custom coder rules
+review_rules: ./.karajan/review-rules.md   # Project review rules, read from the base branch
+coder_rules: ./.karajan/coder-rules.md     # Path to custom coder rules
 base_branch: main              # Git base branch for diffs
 max_budget_usd: null           # Max budget in USD (null = unlimited)
 ```
@@ -37,8 +37,8 @@ max_budget_usd: null           # Max budget in USD (null = unlimited)
 | `reviewer` | string | `codex` | Agent CLI name for code review |
 | `review_mode` | enum | `standard` | `paranoid` \| `strict` \| `standard` \| `relaxed` \| `custom` |
 | `max_iterations` | number | `5` | Maximum coder-reviewer loop iterations (1-20) |
-| `review_rules` | string | `./review-rules.md` | Path to reviewer instruction file |
-| `coder_rules` | string | `./coder-rules.md` | Path to coder instruction file |
+| `review_rules` | string | `./.karajan/review-rules.md` | The project's review rules. Every `kj review` reads the file from the base branch (an edit counts once merged) and adds it to the reviewer's rules; it never overrides security findings, the verdict format or the reviewer role's rules. Ignored while it is still the text `kj init` writes. A path of your own that the base branch lacks prints one line, and the review goes on without project rules |
+| `coder_rules` | string | `./.karajan/coder-rules.md` | Path to coder instruction file |
 | `base_branch` | string | `main` | Git branch used for diff comparison |
 | `max_budget_usd` | number \| null | `null` | Estimated session budget cap in USD (based on API-equivalent pricing). `null` = unlimited |
 
@@ -709,13 +709,13 @@ Plugins are loaded from all locations (not first-wins):
 
 <project>/
 ├── .karajan/                         # Project-level overrides
+│   ├── review-rules.md               # Review rules, read from the base branch
+│   ├── coder-rules.md                # Coder guidelines
 │   ├── roles/                        # Project role instructions
 │   │   └── reviewer.md
 │   └── plugins/                      # Project plugins
 │       └── my-plugin.js
-├── .karajan.yml                      # Project pricing overrides
-├── coder-rules.md                    # Coder guidelines
-└── review-rules.md                   # Review guidelines
+└── .karajan.yml                      # Project pricing overrides
 ```
 
 ---
