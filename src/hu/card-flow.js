@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { bytesAt, contractDrift, insideProject, readContract, testFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { diffHash, isSolomonApproval, loadVerdict } from "../review/verdict-store.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { SOLOMON_AFTER_REJECTIONS, branchOf, currentLoop } from "../review/correction-rounds.js";
 import { reviewRecords } from "../review/review-events.js";
 import { taskTypeOf } from "./card-task-type.js";
@@ -249,7 +250,7 @@ function heldByBase(projectDir, ref, contract) {
 }
 
 async function stagedVerdict(projectDir) {
-  const staged = git(projectDir, ["diff", "--cached"]);
+  const staged = git(projectDir, ["diff", SUBMODULE_DIFF_ARG, "--cached"]);
   return staged.trim() ? loadVerdict(projectDir, diffHash(staged)) : null;
 }
 

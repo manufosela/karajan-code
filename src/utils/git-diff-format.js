@@ -23,13 +23,27 @@ export const PINS = [
   ["diff.renames", "true"],
   ["diff.relative", "false"],
   ["color.diff", "false"],
+  // HU-6314: diff.submodule=log or diff prints the submodule's commits instead of its Subproject lines.
+  ["diff.submodule", "short"],
 ];
+
+// HU-6314: a pin of diff.ignoreSubmodules is not enough: submodule.<name>.ignore (.gitmodules or the
+// config) wins over it, and only the command line option wins over both. Every diff a verdict hashes,
+// the reviewer reads or a hash is compared with takes it: a moved submodule commit always shows, the
+// files edited inside a submodule never do.
+export const SUBMODULE_DIFF_ARG = "--ignore-submodules=dirty";
 const PINNED = "KJ_GIT_DIFF_PINNED";
+
+/** HU-6314: whether the last entries of `env`'s config are these pins; the flag alone survives a child that reset GIT_CONFIG_COUNT. */
+function holdsPins(env, count) {
+  const from = count - PINS.length;
+  return from >= 0 && PINS.every(([key, value], i) => env[`GIT_CONFIG_KEY_${from + i}`] === key && env[`GIT_CONFIG_VALUE_${from + i}`] === value);
+}
 
 /** Pin git's diff headers to a/ and b/ for every git that inherits `env`; idempotent. */
 export function pinGitDiffFormat(env = process.env) {
-  if (env[PINNED]) return env;
   const count = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
+  if (env[PINNED] && holdsPins(env, count)) return env;
   PINS.forEach(([key, value], i) => {
     env[`GIT_CONFIG_KEY_${count + i}`] = key;
     env[`GIT_CONFIG_VALUE_${count + i}`] = value;

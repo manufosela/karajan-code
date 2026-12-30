@@ -5,6 +5,7 @@
  * A loose conversation comment does not count, so it is never used.
  */
 import { runCommand } from "../utils/process.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { diffHash, latestVerdictWhere } from "./verdict-store.js";
 import { isCleanMerge } from "./clean-merge.js";
 import { commitBaseline, mergeBindingHolds } from "./merge-scope.js";
@@ -41,7 +42,7 @@ async function ownRange(projectDir, sha, run) {
  * the range's review counts only as such a range of the commit (rangeApprovalOf).
  */
 async function verdictOf(projectDir, sha, run) {
-  const res = await run("git", ["-C", projectDir, "diff", `${sha}^`, sha]);
+  const res = await run("git", ["-C", projectDir, "diff", SUBMODULE_DIFF_ARG, `${sha}^`, sha]);
   if (res.exitCode !== 0 || !res.stdout) return null;
   const itself = (await ownRange(projectDir, sha, run)) ?? {};
   return latestVerdictWhere(projectDir, diffHash(res.stdout), (r) => r.range === undefined || rangeBindingHolds(r, itself));
@@ -59,7 +60,7 @@ async function rangeApprovalOf(projectDir, sha, later, run) {
   if (parent.exitCode !== 0) return null;
   for (const to of later) {
     if ((await run("git", ["-C", projectDir, "merge-base", "--is-ancestor", sha, to])).exitCode !== 0) continue;
-    const res = await run("git", ["-C", projectDir, "diff", `${sha}^..${to}`]);
+    const res = await run("git", ["-C", projectDir, "diff", SUBMODULE_DIFF_ARG, `${sha}^..${to}`]);
     // HU-6153: a fix that undoes the commit leaves no net diff; only the binding to the two commits counts then, and `to` is a descendant.
     if (res.exitCode !== 0 || (!res.stdout && to === sha)) continue;
     const bound = { from: parent.stdout.trim(), to };

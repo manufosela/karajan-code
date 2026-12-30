@@ -15,6 +15,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { runOneShotReview } from "../review/one-shot-review.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -24,7 +25,7 @@ const defaultExec = async (cmd, args, { cwd }) => {
 };
 
 async function defaultReview({ lane, task, config, logger }) {
-  const { stdout: diff } = await execFileAsync("git", ["diff", "--cached"], { cwd: lane, maxBuffer: 64 * 1024 * 1024 });
+  const { stdout: diff } = await execFileAsync("git", ["diff", SUBMODULE_DIFF_ARG, "--cached"], { cwd: lane, maxBuffer: 64 * 1024 * 1024 });
   try {
     const record = await runOneShotReview({
       diff,

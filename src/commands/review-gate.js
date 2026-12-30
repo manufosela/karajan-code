@@ -32,6 +32,7 @@ import { SIGNERS_FILE, verifyRosterChange } from "../harden/roster.js";
 import { checkTestsWithCode } from "../review/tests-with-code.js";
 import { generatedFiles, generatedForPrompt } from "../review/linguist-generated.js";
 import { baseDiffReader } from "../review/base-diff.js";
+import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
 import { summarizeGeneratedFiles } from "../review/prompt-diff.js";
 import { loadPrivacyList, scanText } from "../privacy/scan.js";
 import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
@@ -154,7 +155,7 @@ async function rawGit(args) {
 }
 
 async function rawDiff(range, extraArgs = []) {
-  return rawGit(range ? ["diff", range, ...extraArgs] : ["diff", "--cached", ...extraArgs]);
+  return rawGit(range ? ["diff", SUBMODULE_DIFF_ARG, range, ...extraArgs] : ["diff", SUBMODULE_DIFF_ARG, "--cached", ...extraArgs]);
 }
 
 /** The file as the reviewed diff leaves it. */

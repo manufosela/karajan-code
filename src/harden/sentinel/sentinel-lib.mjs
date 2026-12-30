@@ -289,7 +289,10 @@ export const DIFF_PINS = [
   ["diff.renames", "true"],
   ["diff.relative", "false"],
   ["color.diff", "false"],
+  ["diff.submodule", "short"],
 ];
+// HU-6314/HU-6316: the same as git-diff-format.js: submodule.<name>.ignore wins over any config pin, only this wins over both.
+export const SUBMODULE_DIFF_ARG = "--ignore-submodules=dirty";
 export const stagedVerdict = (dir) => {
   const git = (args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   // No commit yet (or no repo): no committed marker exists. A git error fails closed.
@@ -298,7 +301,7 @@ export const stagedVerdict = (dir) => {
   if (marker.status !== 0) return { gate: true, state: "unknown" };
   if (!marker.stdout.trim()) return { gate: false };
   const top = git(["rev-parse", "--show-toplevel"]).stdout?.trim();
-  const diff = git([...DIFF_PINS.flatMap(([key, value]) => ["-c", `${key}=${value}`]), "diff", "--cached"]);
+  const diff = git([...DIFF_PINS.flatMap(([key, value]) => ["-c", `${key}=${value}`]), "diff", SUBMODULE_DIFF_ARG, "--cached"]);
   if (!top || diff.status !== 0) return { gate: true, state: "unknown" };
   if (!diff.stdout.trim()) return { gate: true, state: "empty" };
   const hash = createHash("sha256").update(diff.stdout.trimEnd(), "utf8").digest("hex");
