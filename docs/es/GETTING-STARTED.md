@@ -185,7 +185,10 @@ Qué instala (según el stack detectado):
   pre-commit no escribe nada: ejecuta `format:check`; si no existe, un script
   `format` que solo comprueba, o un `prettier --write` sin nada más, convertido en
   `--check`. Cualquier otro script `format` deja fuera el paso, y `kj harden` dice
-  qué script añadir.
+  qué script añadir. El paso de lint ejecuta primero `lint:check`; si no existe,
+  a un script `lint` con un flag de corrección conocido (`--fix`, `--write`…) se
+  le quita el flag cuando es un solo comando, o el paso queda fuera con una línea
+  que lo dice. Un script `lint` que escribe sin ningún flag no se detecta.
 - **Config**: `.editorconfig`, `commitlint.config.js` y lint/formato por lenguaje
   (`eslint` con la lista negra de APIs ES2025 obsoletas + `prettier` en JS/TS,
   `ruff.toml` en Python, `.golangci.yml` en Go). En un monorepo fullstack cada

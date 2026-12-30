@@ -83,7 +83,6 @@ export async function resolveCmds(projectDir, language, scope = {}) {
       const scripts = JSON.parse(readFileSync(pkgPath, "utf8")).scripts ?? {};
       // KJC-BUG-0450 (#2789): the project's own package manager, as the workflows use it.
       const pm = HOOK_RUNNERS[detectPackageManager(projectDir)] ?? HOOK_RUNNERS.npm;
-      if (scripts.lint) cmds.lint = pm.run("lint");
       Object.assign(cmds, checkSteps(scripts, pm));
       if (scripts.test) cmds.test = pm.test;
     } catch {
@@ -112,11 +111,12 @@ export async function resolveHookCmds(projectDir, roots, scope = {}) {
   return { ...pinned, roots: perRoot };
 }
 
-/** HU-6335: says each format step left out, unless a pin or a Makefile target gave it a command; `leftOut` never reaches the seal. */
-function sayFormatLeftOut(cmds, logger) {
+/** HU-6335: says each step left out, unless a pin or a Makefile target gave it a command; `leftOut` never reaches the seal. */
+function sayLeftOut(cmds, logger) {
   for (const site of cmds.roots ?? [cmds]) {
-    const step = site.leftOut;
-    if (step && !site[step] && !cmds[step]) logger.warn?.(`⚠ kj harden: ${leftOutNote(step, site.dir)}`);
+    for (const step of site.leftOut ?? []) {
+      if (!site[step] && !cmds[step]) logger.warn?.(`⚠ kj harden: ${leftOutNote(step, site.dir)}`);
+    }
     delete site.leftOut;
   }
 }
@@ -215,7 +215,7 @@ export async function hardenCommand({
   const scope = personal ? { config: false, ci: false, guidelines: false } : { config, ci, guidelines };
   const roots = detectStackRoots(projectDir, { only: onlyDirs, exclude: excludeDirs });
   const cmds = await resolveHookCmds(projectDir, roots, { only: onlyDirs, exclude: excludeDirs });
-  sayFormatLeftOut(cmds, logger);
+  sayLeftOut(cmds, logger);
   // KJC-TSK-0647: CI already running the suite per PR ⇒ pre-push drops its
   // test command (false-red source under local parallelism); opt back in
   // via package.json kj.harden.test_on_push.
