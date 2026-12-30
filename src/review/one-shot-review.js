@@ -28,7 +28,7 @@ import { reportUnparseableVerdict } from "./unparseable-verdict.js";
 import { contractMarkProblems, verdictSchemaProblems } from "./verdict-schema.js";
 import { detectWorkspace } from "./workspace.js";
 import { branchOf } from "./correction-rounds.js";
-import { candidateStatus, pickQuotaFallback, formatCandidateMenu, reviewerFailureMessage } from "./reviewer-fallback.js";
+import { candidateStatus, pickQuotaFallback, formatCandidateMenu, judgedError, reviewerFailureMessage, withOwnError } from "./reviewer-fallback.js";
 import { recordRoleActing } from "./active-panel.js";
 import { authorOf, autoFallbackOn, outOfQuota, quotaAnswerOf, reviewerChain, sameAiMark, unknownFamilyOf, withoutLegacyPin } from "./reviewer-backups.js";
 import { projectFileReader, splitFindings, unanchoredNote } from "./unanchored-findings.js";
@@ -238,7 +238,8 @@ export async function runOneShotReview({
     // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.
     const account = accountLabel(who, { env });
     logger?.info?.(`kj review: host=${hostAgent || "none"} → reviewer=${who} (${crossLabel(who, cfg, panel)})${account ? ` [${account}]` : ""}`);
-    return traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf: verdictWordOf });
+    const answer = await traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf: verdictWordOf });
+    return withOwnError(answer, prompt); // HU-6307: quota and sign-in are judged on the reviewer's own error
   };
 
   // HU-4837: every question to the reviewer, the one asked again included, fails over the same
@@ -256,7 +257,7 @@ export async function runOneShotReview({
       : walked;
     const activeReviewer = link.provider;
     if (!result?.ok) {
-      throw new Error(reviewerFailureMessage(activeReviewer, result?.error, { account: accountLabel(activeReviewer, { env }) }));
+      throw new Error(reviewerFailureMessage(activeReviewer, result?.error, { account: accountLabel(activeReviewer, { env }), ownError: judgedError(result) }));
     }
     // A third-party review stores nothing, the panel included.
     if (persist) recordActive({ role: "reviewer", declared: reviewer, acting: activeReviewer });

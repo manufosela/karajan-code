@@ -10,7 +10,7 @@ import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { effectiveFamily, resolveRole } from "../config/role-resolver.js";
 import { runningFamily, twoFamilies } from "../config/same-ai.js";
-import { hasQuotaStatus, isQuotaExhausted } from "./reviewer-fallback.js";
+import { hasQuotaStatus, isQuotaExhausted, judgedError } from "./reviewer-fallback.js";
 
 export { runningFamily }; // HU-6163: shared with the tester and kj init in same-ai.js; the review's readers keep this path
 
@@ -21,7 +21,7 @@ export function quotaAnswerOf(err) {
 }
 
 /** True when the answer failed for lack of quota or a rate limit, told by its type, its structured status or code (HU-6023), or its message. */
-export const outOfQuota = (answer) => !answer?.ok && (Boolean(answer?.thrown) || hasQuotaStatus(answer) || isQuotaExhausted(answer?.error));
+export const outOfQuota = (answer) => !answer?.ok && (Boolean(answer?.thrown) || hasQuotaStatus(answer) || isQuotaExhausted(judgedError(answer)));
 
 /** False with reviewer_options.auto_fallback: false, which turns every reviewer failover off: no backup, no candidate. */
 export const autoFallbackOn = (config) => config?.reviewer_options?.auto_fallback ?? true;
