@@ -208,8 +208,8 @@ const PUSH_HOST = [
 // KJC-BUG-0459: a per-account gh (gh-tribbu, ADR 0040) as the credential helper is the account
 // git pushes as. The accounts guide makes gh-<account> use ~/.config/gh-<account>: read it.
 // KJC-BUG-0550 (#3834): the hook runs under set -e; a lookup that finds nothing must not end it.
-const HELPER_HOSTS = [
-  "  kj_helper=$(git config --get-urlmatch credential.helper https://github.com 2>/dev/null || true)",
+const helperHosts = (url) => [
+  `  kj_helper=$(git config --get-urlmatch credential.helper ${url} 2>/dev/null || true)`,
   '  case "$kj_helper" in',
   "    '!'*/gh-*' auth git-credential'*|'!'gh-*' auth git-credential'*)",
   '      kj_ghbin=${kj_helper#!}; kj_ghbin=${kj_ghbin%% *}',
@@ -225,12 +225,11 @@ const HOSTS_BY_DESTINATION = [
   '  case "$kj_host" in',
   "    github.com|ssh.github.com)",
   `      kj_host=github.com; kj_on=; kj_flag=; kj_tip='${HELPER_TIP}'`,
-  ...HELPER_HOSTS.map((line) => `    ${line}`),
   "      ;;",
-  "    *)",
-  '      kj_on=" on $kj_host"; kj_flag=" --hostname $kj_host"; kj_tip=',
-  `      awk -v h="$kj_host:" 'index($0,h)==1{f=1} END{exit !f}' "$kj_hosts" 2>/dev/null || kj_declared_gh= ;;`,
+  `    *) kj_on=" on $kj_host"; kj_flag=" --hostname $kj_host"; kj_tip= ;;`,
   "  esac",
+  ...helperHosts('"https://$kj_host"'),
+  `  [ "$kj_host" = github.com ] || awk -v h="$kj_host:" 'index($0,h)==1{f=1} END{exit !f}' "$kj_hosts" 2>/dev/null || kj_declared_gh=`,
 ];
 
 /** The pre-push check of the gh session: by destination host, or github.com's alone (before 5.62.3). */
@@ -242,7 +241,7 @@ function ghSessionCheck(byHost) {
   return [
     "  kj_declared_gh=$(sed -n 's/^gh_user:[[:space:]]*//p' .karajan/identity.local.yml | head -n1)",
     '  kj_hosts="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"',
-    ...(byHost ? HOSTS_BY_DESTINATION : HELPER_HOSTS),
+    ...(byHost ? HOSTS_BY_DESTINATION : helperHosts("https://github.com")),
     `  kj_active_gh=$(${block}{f=1;next} f&&/^[^[:space:]]/{f=0} f&&/^[[:space:]]*user:/{sub(/^[[:space:]]*user:[[:space:]]*/,"");print;exit}' "$kj_hosts" 2>/dev/null || true)`,
     '  if [ -n "$kj_declared_gh" ] && [ "$kj_active_gh" != "$kj_declared_gh" ]; then',
     `    echo "kj harden: identity lock — gh session is \${kj_active_gh:-none}${where} but this clone is declared as $kj_declared_gh — run: gh auth switch${flag} --user $kj_declared_gh${tip}"; exit 1`,

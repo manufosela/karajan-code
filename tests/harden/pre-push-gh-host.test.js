@@ -13,7 +13,7 @@ const run = (url, hosts = github("other"), alias = "github.com", input = "", noS
   if (!noSsh) writeFileSync(join(bin, "ssh"), `#!/bin/sh\n[ "$1" = -G ] || exit 1\necho 'hostname ${alias}'\n`, { mode: 0o755 });
   else rmSync(join(bin, "ssh"), { force: true });
   return spawnSync("/bin/sh", [join(dir, "pre-push"), "origin", ...(url === undefined ? [] : [url])], {
-    cwd: dir, input, encoding: "utf8", env: { ...process.env, PATH: bin, GH_CONFIG_DIR: ghDir, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    cwd: dir, input, encoding: "utf8", env: { ...process.env, PATH: bin, GH_CONFIG_DIR: ghDir, XDG_CONFIG_HOME: dir, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
   });
 };
 
@@ -52,6 +52,28 @@ describe("pre-push gh session follows the destination host", () => {
     expect(denied.status).not.toBe(0);
     expect(denied.stdout).toContain("other");
     expect(run(url, github("other")).status).toBe(0);
+  });
+
+  it("uses the destination's credential helper hosts, including absent hosts", () => {
+    const url = "https://ghe.example.com/a/b";
+    mkdirSync(join(dir, "gh-work"));
+    execFileSync("git", ["config", "credential.https://ghe.example.com.helper", "!gh-work auth git-credential"], { cwd: dir });
+    writeFileSync(join(dir, "gh-work", "hosts.yml"), enterprise("someone"));
+    expect(run(url, enterprise("other")).status).toBe(0);
+    writeFileSync(join(dir, "gh-work", "hosts.yml"), enterprise("other"));
+    expect(run(url, enterprise("someone")).status).not.toBe(0);
+    writeFileSync(join(dir, "gh-work", "hosts.yml"), github("other"));
+    expect(run(url, enterprise("other")).status).toBe(0);
+  });
+
+  it("does not use a credential helper configured for another host", () => {
+    mkdirSync(join(dir, "gh-work"));
+    writeFileSync(join(dir, "gh-work", "hosts.yml"), github("other") + enterprise("other"));
+    execFileSync("git", ["config", "credential.https://github.com.helper", "!gh-work auth git-credential"], { cwd: dir });
+    expect(run("https://ghe.example.com/a/b", enterprise("someone")).status).toBe(0);
+    execFileSync("git", ["config", "--unset", "credential.https://github.com.helper"], { cwd: dir });
+    execFileSync("git", ["config", "credential.https://ghe.example.com.helper", "!gh-work auth git-credential"], { cwd: dir });
+    expect(run("https://github.com/a/b", github("someone")).status).toBe(0);
   });
 
   it("accepts the declared github.com session", () => {

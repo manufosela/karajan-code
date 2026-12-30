@@ -58,7 +58,7 @@ describe("TEMPLATE_SINCE", () => {
   });
 
   it.each([["pre-commit", "5.62.0", "fc664f254cc4898e5efcc04dcb5c0d15735758a7e596fa26b36d25d2f6156b01"],
-    ["pre-push", "5.62.3", "f4687a7ee6342abbda4a4eeda8c9c3ba22c22a674e5334b15bc9827f58d2db06"],
+    ["pre-push", "5.62.3", "8a44bf848ff77b0760e754b7954be45772c0cdb87924ce74eacc0c1a62aab976"],
     ["post-merge", "5.61.0", "2d7962bff9be5d505bb3b6a5fbabe1935ff80226941c286503974f5dda9bd98e"]])("pins the %s template that exists since kj %s", (hook, since, hash) => {
     expect(TEMPLATE_SINCE[hook]).toBe(since);
     expect(sha256(renderCanonicalHook(hook, {}))).toBe(hash);
