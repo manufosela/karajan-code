@@ -56,21 +56,25 @@ export function detectNodeVersion({ projectDir, appDir, root = "." }) {
 const END_TO_END = /^(?:[^=]*\/)?(?:playwright|cypress|start-server-and-test|wdio|detox|nightwatch)(?=@|$)/;
 const EMULATORS = /\bfirebase\b[^&|;]*\bemulators:exec\b/;
 // A script's words, without their quotes. A separator is one too: what follows it starts a command, it is no option's value.
-const WORD = /[^\s;&|()"']+|[;&|()\n]/g;
+const WORD = /[^\s;&|()`"']+|[;&|()`\n]/g;
 // Right after one of these options, a tool's name is its value. The limit: an argument after any other is taken for a run; kj harden says so.
 const TAKES_VALUE = /^--(?:exclude|project|ignore|dir|grep|testNamePattern|testPathIgnorePatterns)=?$/; // they surely take a value
 // npm, pnpm, yarn and bun run one script, by its name (`bun test` is bun's own runner); the other three several, by patterns.
-const SCRIPT_RUNNER = /\b(?:(npm|pnpm|yarn|bun(?! test(?!\S)))|npm-run-all|run-s|run-p)(?=\s([^;&|()]+))/g;
+const SCRIPT_RUNNER = /\b(?:(npm|pnpm|yarn|bun(?! test(?!\S)))|npm-run-all|run-s|run-p)(?=\s([^;&|()`]+))/g;
 
-// A segment of a script's name is no path: it is compared whole, and "*" is any text inside it.
-const segmentPattern = (part) => new RegExp(`^${part.split("*").map((text) => text.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`)).join(".*")}$`);
+// A segment of a script's name is no path: it is compared whole, and "*" is any text inside it. The pieces around each "*" come
+// one after another; the ":" at both ends, which no segment contains, keeps the first and the last one in their place.
+const matchesSegment = (part, segment) => `:${part}:`.split("*").reduce((rest, piece) => {
+  const at = rest === null ? -1 : rest.indexOf(piece);
+  return at === -1 ? null : rest.slice(at + piece.length); // null: a piece is missing
+}, `:${segment}:`) !== null;
 
 /** Whether an npm-run-all pattern takes a script, by the segments between ":": `*` stays in one, `**` is any number of them. */
 function matchesPattern(pattern, name) {
   const segments = name.split(":");
   const counts = pattern.split(":").reduce((soFar, part) => { // how many segments the parts so far can take, the fewest first
     if (part === "**") return [...segments.keys(), segments.length].filter((count) => count >= soFar[0]);
-    return soFar.filter((count) => count < segments.length && segmentPattern(part).test(segments[count])).map((count) => count + 1);
+    return soFar.filter((count) => count < segments.length && matchesSegment(part, segments[count])).map((count) => count + 1);
   }, [0]);
   return counts.includes(segments.length);
 }
@@ -85,11 +89,15 @@ function calledScripts(command, scripts) {
   });
 }
 
+// A script's commands: the text between its separators; one inside quotes does not count. What echo and printf print is no command.
+const COMMAND = /(?:\\.|"(?:\\.|[^"\\])*"|'[^']*'|[^\\"';&|()`\n])+/g;
+const PRINTS_ONLY = /^\s*(?:echo|printf)(?!\S)(?!.*(?:\$\(|`))/s; // with "$(" or a backtick inside its quotes, it runs something
+
 /** Whether a script calls an end to end tool itself or through the scripts it runs, followed to the end. */
 function runsEndToEnd(name, scripts) {
   const reached = new Set([name]); // the loop also visits the names it adds, each one once: a cycle ends
   for (const script of reached) {
-    const command = String(scripts[script]);
+    const command = String(scripts[script]).replaceAll(COMMAND, (call) => (PRINTS_ONLY.test(call) ? "" : call));
     const words = command.match(WORD) ?? [];
     if (EMULATORS.test(command) || words.some((word, i) => END_TO_END.test(word) && !TAKES_VALUE.test(words[i - 1] ?? ""))) return true;
     for (const called of calledScripts(command, scripts)) reached.add(called);

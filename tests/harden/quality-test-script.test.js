@@ -27,6 +27,8 @@ const endToEnd = [
   ["npm run test:unit && npm run test:e2e", { "test:e2e": "playwright test" }],
   ["npm run test:all", { "test:all": "npm run test:e2e", "test:e2e": "playwright test" }],
   ["run-p test:*", { "test:e2e": "playwright test" }],
+  ['echo "$(playwright test)"', {}],
+  ["echo `npm run test:e2e`", { "test:e2e": "playwright test" }],
   ["npx playwright test", {}], ["cross-env CI=1 cypress run", {}],
   ["dotenv -- playwright test", {}], ["xvfb-run cypress run", {}],
   ...['"playwright" test', "xvfb-run -a cypress run", "npx --no playwright test",
@@ -43,6 +45,9 @@ describe("quality test script selection (HU-6336)", () => {
     expect(detectTestScript(dir)).toBe(expected);
   });
   it.each([
+    ['vitest run && echo "For browser tests use npm run test:e2e"', "test"],
+    ["echo 'playwright test is apart' && vitest run", "test"], ["printf 'npm run test:e2e\\n'; vitest run", "test"],
+    ["echo starting && npm run test:e2e", "test:unit"],
     ["npm run unit -- --grep '*'", "test"], ["pnpm run unit e2e", "test"],
     ["run-s unit e2e", "test:unit"], ["run-p unit:*", "test"],
     ["run-p unit:**", "test:unit"], ["npm run *", "test"],
@@ -52,7 +57,7 @@ describe("quality test script selection (HU-6336)", () => {
     ...["--exclude", "--project", "--ignore", "--dir", "--grep", "--testNamePattern", "--testPathIgnorePatterns"]
       .map((option) => [`vitest run ${option} cypress`, "test"]),
   ])("distinguishes script arguments and patterns: %s", (test, expected) => {
-    setup({ test, unit: "vitest run", e2e: "playwright test", "unit:web:e2e": "playwright test", "test:unit": "vitest run" });
+    setup({ test, unit: "vitest run", e2e: "playwright test", "test:e2e": "playwright test", "unit:web:e2e": "playwright test", "test:unit": "vitest run" });
     expect(detectTestScript(dir)).toBe(expected);
   });
 
