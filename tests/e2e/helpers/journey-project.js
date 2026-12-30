@@ -26,6 +26,7 @@ const ENV_KEEP = new Set([
   "PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "TERM", "CI",
   "NODE_OPTIONS", "GIT_CONFIG_GLOBAL", "KARAJAN_HOME", "KJ_NO_UPDATE_CHECK",
   "KJ_FAKE_ORIGIN", "KJ_JOURNEY_FILES", "KJ_JOURNEY_LOG",
+  "KJ_REAL_CURL", "GIT_ALLOW_PROTOCOL", "npm_config_offline",
 ]);
 
 export async function makeJourneyProject() {
@@ -49,6 +50,10 @@ export async function makeJourneyProject() {
   }
 
   isolatePath(p);
+  fs.unlinkSync(path.join(bin, "curl"));
+  for (const name of ["curl", "wget"]) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_TOOL}" "${name}" "$@"\n`, { mode: 0o755 });
+  }
   delete p.env.KJ_NO_CONTRACT_REVIEW;
   delete p.env.VITEST_WORKER_ID;
   Object.assign(p.env, {
@@ -58,6 +63,9 @@ export async function makeJourneyProject() {
     KJ_FAKE_ORIGIN: sonar.url,
     KJ_JOURNEY_FILES: filesDir,
     KJ_JOURNEY_LOG: logFile,
+    KJ_REAL_CURL: findOnHost("curl"),
+    GIT_ALLOW_PROTOCOL: "file",
+    npm_config_offline: "true",
     NODE_OPTIONS: [p.env.NODE_OPTIONS, `--import=${OFFLINE}`].filter(Boolean).join(" "),
   });
   for (const key of Object.keys(p.env)) {

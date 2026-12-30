@@ -40,8 +40,17 @@ afterAll(() => p?.cleanup());
 describe.sequential("new user journey from empty folder to first commit", () => {
   it("1. sets up the project on a work branch leaving only pending-seal files uncommitted", step(async () => {
     p.git("checkout", "-q", "-b", "chore/setup");
+    const curl = await p.shell("command -v curl");
+    expect(curl.stdout.trim()).toBe(path.join(p.root, "bin", "curl"));
+    expect(fs.lstatSync(curl.stdout.trim()).isSymbolicLink()).toBe(false);
+    const offline = await p.run("curl", ["https://example.invalid/"]);
+    expect(offline.status).toBe(6);
+    expect(offline.output).toContain("Could not resolve host");
+    expect(p.calls().filter((call) => call.name === "curl").at(-1)?.argv).toEqual(["https://example.invalid/"]);
     const init = await p.run("kj", ["init"]);
     expect(init.status, init.output).toBe(0);
+    expect(p.calls().filter((call) => call.name === "curl").length, init.output).toBeGreaterThan(1);
+    expect(init.output).toMatch(/RTK install (?:failed|command succeeded but rtk binary not found)/i);
     if (/kj identity set/i.test(init.output)) {
       const id = await p.run("kj", ["identity", "set", "--gh", "scenario-user", "--email", "scenario@test.local"]);
       expect(id.status, id.output).toBe(0);
