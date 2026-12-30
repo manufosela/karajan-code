@@ -1,7 +1,7 @@
 // HU-5332: which runner runs the tester's files, and whether its report proves they fail before the code exists. Pure: nothing runs here.
 // vitest, jest, pytest (HU-5340), PHPUnit (HU-5603), Maven and Gradle (HU-5604), Dart and Flutter (HU-5607), Swift packages (HU-5606), Go (HU-5608), mocha and node:test (HU-5611), rspec (HU-5610), .NET (HU-5609) are each read from their own failure format.
 import { existsSync, readdirSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readDartTests } from "./dart-report.js";
 import { goRunner, readGoTests } from "./go-report.js";
@@ -18,6 +18,26 @@ function psr4(composer) {
   const map = { ...composer.autoload?.["psr-4"] };
   for (const [prefix, dirs] of Object.entries(composer["autoload-dev"]?.["psr-4"] ?? {})) map[prefix] = prefix in map ? [map[prefix], dirs].flat() : dirs;
   return map;
+}
+// HU-6250: a PHP file's comments and strings, in one pass so neither hides the other (`#[` opens an attribute, no comment). Limit: a heredoc reads as code.
+const PHP_NOISE = /\/\*[\s\S]*?\*\/|(?:\/\/|#(?!\[)).*$|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"/gm;
+// a namespace's declaration (`namespace A\B;`, `namespace A\B {`, the global `namespace {`) or a named class's: never `new class`, `X::class`, `$x->class`, `$class`
+const PHP_DECLARATION = /\bnamespace\b(?:\s+([A-Za-z_][\w\\]*))?\s*[;{]|(?<![$>:]\s*|\bnew\s+)\bclass\s+([A-Za-z_]\w*)/gi;
+/** HU-6250: the full names of the classes a PHP file declares, each in the namespace declared before it. */
+function phpClasses(code) {
+  const names = [];
+  let space = "";
+  for (const [, declared = "", cls] of code.replaceAll(PHP_NOISE, " ").matchAll(PHP_DECLARATION)) {
+    if (cls) names.push(space ? `${space}\\${cls}` : cls);
+    else space = declared;
+  }
+  return names;
+}
+/** HU-6250: with the classes each file declares (`source` gives its text), so a data provider PHPUnit says is invalid is told to its file when the report has no test of it. */
+function phpunitRunner(composer, source, files, reportFile) {
+  const runner = { name: "phpunit", command: "vendor/bin/phpunit", args: ["--do-not-cache-result", "--log-junit", reportFile, ...asArgs(files)], autoload: psr4(composer) };
+  const declared = files.map((file) => [file, phpClasses(source(file))]).filter(([, names]) => names.length);
+  return declared.length ? { ...runner, classes: Object.fromEntries(declared) } : runner;
 }
 
 const JVM_SOURCE = /^(?:(.*?)\/)?src\/([^/]+)\/(?:java|kotlin)\/(?:.*\/)?([^/]+)\.(?:java|kt)$/;
@@ -126,7 +146,7 @@ export function chooseRunner({ pkg = null, python = "", composer = null, has = (
   // first: a PHP project may also have vitest for its front end
   // no result cache: phpunit.xml may ask for one, and kj test refuses a run that changes files
   // PHPUnit 10+ runs every file given; PHPUnit 9 runs only the first, and the others come out unverified, never red
-  if (isPhpunit(composer, files)) return { name: "phpunit", command: "vendor/bin/phpunit", args: ["--do-not-cache-result", "--log-junit", reportFile, ...asArgs(files)], autoload: psr4(composer) };
+  if (isPhpunit(composer, files)) return phpunitRunner(composer, source, files, reportFile);
   if (hasDep(pkg, "vitest")) return vitestRunner(files, reportFile);
   if (hasDep(pkg, "jest")) return { name: "jest", command: "npx", args: ["jest", "--ci", "--json", `--outputFile=${reportFile}`, "--runTestsByPath", ...asArgs(files)] };
   const mochaOrNode = mochaOrNodeRunner(pkg, files, reportFile);
@@ -289,6 +309,39 @@ function judgeError(file, { classname, message, text }, root) {
 const casesOf = (file, cases, root) => cases.filter((t) => t.file && resolve(root, t.file) === resolve(root, file));
 /** The files of the test classes whose suite the report holds (PHPUnit's carry their file), resolved from `root`. */
 const classSuites = (xml, root) => new Set([...xml.matchAll(/<testsuite\b([^>]*)>/g)].map(([, attrs]) => attributes(attrs).file).filter(Boolean).map((file) => resolve(root, file)));
+/** HU-6250: the test classes, by their full name, with a data provider PHPUnit says is invalid (it throws, it does not exist): their other tests may still have run. */
+const invalidProviders = (output) => [...new Set([...output.matchAll(/The data provider .*?specified for ([^\s:]+)::\S+ is invalid/g)].map(([, name]) => name))];
+/** HU-6250: the classes the report names for each file (resolved from `root`): its class suites' names and its testcases' classes, as PHPUnit writes them. */
+function reportedClasses(xml, root) {
+  const named = [...xml.matchAll(/<(testsuite|testcase)\b([^>]*)>/g)].map(([, tag, attrs]) => {
+    const { file, name, class: cls, classname } = attributes(attrs);
+    return { file, name: tag === "testsuite" ? name : cls ?? classname?.replaceAll(".", "\\") };
+  });
+  return Map.groupBy(named.filter((n) => n.file && n.name && !n.name.includes("::")), (n) => resolve(root, n.file));
+}
+/** Whether two names can be one class: the same, or one is the other without its namespace, as a report may write it. */
+const sameClass = (a, b) => a === b || a.endsWith(`\\${b}`) || b.endsWith(`\\${a}`);
+/** Whether class `name` can be the one PHPUnit finds in `file` (relative to the project) by the path alone: named as the file, as PHPUnit finds a
+ * file's class, and each directory of the file, from the last, names the namespace's segment at its place, case aside, while the namespace lasts. */
+function pathFits(name, file) {
+  const [short, ...spaces] = name.split("\\").toReversed();
+  const dirs = file.split(/[\\/]/).slice(0, -1).toReversed();
+  return short === basename(file, ".php") && dirs.every((dir, i) => i >= spaces.length || dir.toLowerCase() === spaces[i].toLowerCase());
+}
+/** HU-6250: whether a file holds the class `name`: one its source declares (`declared`, by file), or the class the report names for it. When it names
+ * none (no test of it ran), never a class the report names for another file, else a file Composer's PSR-4 map gives the class when it maps it, else
+ * one whose path fits its namespace: never by the file's name alone, so a class of the same name in another namespace is never this file's. */
+const holdsClass = (known, root, autoload, declared) => (file, name) => {
+  if (declared[file]?.includes(name)) return true; // PHPUnit loads the file itself: its class need not fit its path nor Composer's map
+  const own = known.get(resolve(root, file));
+  if (own) return own.some((n) => sameClass(n.name, name));
+  if ([...known.values()].flat().some((n) => n.name === name)) return false;
+  const tried = psr4Files(name, root, autoload);
+  return tried.length ? tried.includes(resolve(root, file)) : pathFits(name, relative(root, resolve(root, file)));
+};
+/** HU-6250: a file whose class has such a provider proves nothing, whatever its testcases gave, as a setup that failed beside them; else null. */
+const badProvider = (invalid, holds, file) => (invalid.some((name) => holds(file, name))
+  ? { verdict: "unverified", reason: `phpunit: a data provider of ${file} is invalid (does it throw or not exist?), so ${file} proves nothing` } : null);
 /** Every file Composer's PSR-4 lookup tries for class `name`, in its order: each matching prefix, longest first, then each of its directories. */
 const psr4Files = (name, root, autoload) => Object.keys(autoload).filter((p) => name.startsWith(p)).toSorted((a, b) => b.length - a.length)
   .flatMap((p) => [autoload[p]].flat().map((dir) => resolve(root, dir, `${name.slice(p.length).replaceAll("\\", "/")}.php`)));
@@ -309,12 +362,17 @@ const notBuilt = (runner, file) => withoutMark(notRun(runner, file));
 /** HU-6250: a file with no result in a run whose report or output says something failed outside the tests that gave one (a crash, a failed setup
  * or teardown, an error no test owns) was run and broke: judged as before, as notBuilt does, never as a file the runner left unrun. */
 const unrunUnlessBroken = (broken, verdict) => (broken ? withoutMark(verdict) : verdict);
+/** HU-6250: a run whose test process stopped before it ended (it crashed, exited or was killed, in a teardown too) proves no red nor green,
+ * whatever results a file gave before it stopped; any other verdict stands. */
+const ifStopped = (stopped, runner, file, verdict) => (stopped && ["red", "green"].includes(verdict.verdict)
+  ? { verdict: "unverified", reason: `${runner}'s test process stopped before the run ended (did it crash or exit?), so ${file} proves nothing` } : verdict);
 const jvmOutside = (runner, file) => unrunVerdict(`${file} is outside src/<source set>/java or kotlin, where ${runner} looks for tests`);
-/** A passed run (exit 0) is green only when every file has a passed test: one the report lacks never ran (unverified), a skipped-only one is an error. */
-function judgePassed(runner, files, ownCases) {
+/** A passed run (exit 0) is green only when every file has a passed test: one the report lacks never ran (unverified), a skipped-only one is an error.
+ * `before` gives a file's verdict before its testcases are judged, null to judge them. */
+function judgePassed(runner, files, ownCases, before) {
   const verdicts = files.map((file) => {
     const own = ownCases(file);
-    return own.length ? judge(file, 0, count(own, (t) => t.outcome === "passed")) : notRun(runner, file);
+    return before(file) ?? (own.length ? judge(file, 0, count(own, (t) => t.outcome === "passed")) : notRun(runner, file));
   });
   return blockingPassed(verdicts) ?? GREEN;
 }
@@ -379,18 +437,21 @@ function classifyJunit({ runner, exitCode, report, files, root, autoload, classe
   const jvm = runner in JVM;
   const cases = jvm ? [] : readTestcases(report);
   const ownCases = (file) => (jvm ? classCases(classes[file], fileCases(runner, file, report)) : casesOf(file, cases, root));
+  const invalid = jvm ? [] : invalidProviders(output);
+  const holds = jvm ? null : holdsClass(reportedClasses(report, root), root, autoload, classes);
+  const before = (file) => badProvider(invalid, holds, file); // HU-6250: a PHPUnit class with an invalid data provider, before its testcases
   // a JVM build may exit 0 with failed tests (ignoreFailures, testFailureIgnore): only its report tells
-  if (exitCode === 0 && !jvm) return judgePassed(runner, files, ownCases);
+  if (exitCode === 0 && !jvm) return judgePassed(runner, files, ownCases, before);
   // every PHPUnit <failure> is an assertion; an <error> is any other exception (setUp's too)
   const rules = jvm ? { asserted: (t) => JVM_ASSERTION.test(exceptionOf(t)), missingOf: () => null }
     : { asserted: (t) => t.outcome === "failure", missingOf: (t, file) => missingClass(t, file, root, autoload) };
   // HU-6250: a class missing from its module's report was not run; it did not build or its test JVM died only when the output says its module's build
   // failed, also when a sibling class of the module wrote the report
   const failedIn = jvm && buildFailed(runner, output, classes);
-  const taken = !jvm && classSuites(report, root); // HU-6250: PHPUnit writes a class's suite before its before-class methods: one with no testcase was stopped there
+  const taken = jvm ? null : classSuites(report, root); // HU-6250: PHPUnit writes a class's suite before its before-class methods: one with no testcase was stopped there
   const broken = (file) => (jvm ? failedIn(jvmFile(file).module, Boolean(fileReport(runner, file, report))) : taken.has(resolve(root, file)));
   const absent = (file) => unrunUnlessBroken(broken(file), notRun(runner, file));
-  const verdicts = files.map((file) => (jvm && !classes[file] ? jvmOutside(runner, file) : judgeJunit(file, ownCases(file), absent(file), rules)));
+  const verdicts = files.map((file) => (jvm && !classes[file] ? jvmOutside(runner, file) : before(file) ?? judgeJunit(file, ownCases(file), absent(file), rules)));
   return byExit(exitCode, verdicts);
 }
 /** A run judged from its report whatever the exit code. "the run passed" only when it did and every file is green;
@@ -413,37 +474,45 @@ function notLoaded(file, { errors }) {
   const why = lines[lines.findIndex((l) => l.startsWith("Failed to load")) + 1] ?? lines[0];
   return { verdict: "unverified", reason: `${file} failed to load (does it compile?): ${why}` };
 }
-function judgeDart(file, own, runner) {
+function judgeDart(file, own, runner, stopped) {
   const broken = own.find((t) => isLoad(t) && t.result === "error");
   if (broken) return notLoaded(file, broken);
   const visible = own.filter((t) => !isLoad(t));
-  if (!visible.length) return notRun(runner, file);
+  if (!visible.length) return unrunUnlessBroken(stopped, notRun(runner, file));
   const failed = visible.filter((t) => t.result === "failure" || t.result === "error");
   if (!failed.every(dartAsserted)) return untold(file);
-  return judge(file, failed.length, count(visible, (t) => t.result === "success" && !t.skipped));
+  return ifStopped(stopped, runner, file, judge(file, failed.length, count(visible, (t) => t.result === "success" && !t.skipped)));
 }
 function classifyDart({ runner, exitCode, report, files, root }) {
   const tests = readDartTests(report);
+  const stopped = tests.some((t) => t.result === undefined); // HU-6250: a test, a setUpAll or a tearDownAll that started and never ended (one that exits): the process stopped there
   const ownTests = (file) => tests.filter((t) => t.path && resolve(root, t.path) === resolve(root, file));
-  return byExit(exitCode, files.map((file) => judgeDart(file, ownTests(file), runner)));
+  return byExit(exitCode, files.map((file) => judgeDart(file, ownTests(file), runner, stopped)));
 }
 /** A failed Swift test is an assertion only when it has issues and every one is (XCTest's, or Swift Testing's). */
 const SWIFT_ASSERTION = /^(?:XCT\w+ failed|failed - |Expectation failed:|Issue recorded)/;
 const swiftAsserted = ({ issues }) => issues.length > 0 && issues.every((issue) => SWIFT_ASSERTION.test(issue));
-/** HU-6250: Swift's runtime and SwiftPM say the test process crashed; XCTest names each class's suite that failed. A file with no result in a
- * crashed run, or whose suite failed with no test of it reported (a class setUp), was run and broke. */
-const SWIFT_CRASHED = /Fatal error:|Exited with (?:unexpected )?signal code/;
+/** HU-6250: Swift's runtime and SwiftPM say the test process crashed; one that exits or is killed says nothing, but a suite or a test run it started
+ * has no end. XCTest names each class's suite that failed. A file with no result in a run that died, or whose suite failed with no test of it
+ * reported (a class setUp), was run and broke; one with results proves nothing in a run that died (a class tearDown that crashes). Each line is
+ * told as its runner prints it, at the start of a line, never by what a test prints inside one (an assertion's message may hold the same words):
+ * the runtime's fatal error (after its file and line in a debug build), SwiftPM's error for a process a signal ended, XCTest's suite lines and
+ * Swift Testing's run lines (after the symbol it starts them with, any platform's). */
+const SWIFT_CRASHED = /^(?:[^\s:]+:\d+: )?Fatal error\b|^(?:error: )?Exited with (?:unexpected )?signal code\b/m;
+const SWIFT_STARTED = /^(?:Test Suite '[^'\n]+' started\b|(?:[^\s\p{L}\p{N}] )?Test run started\b)/gmu;
+const SWIFT_ENDED = /^(?:Test Suite '[^'\n]+' (?:passed|failed)\b|(?:[^\s\p{L}\p{N}] )?Test run with \d+ tests?\b)/gmu;
+const swiftDied = (output) => SWIFT_CRASHED.test(output) || [...output.matchAll(SWIFT_STARTED)].length > [...output.matchAll(SWIFT_ENDED)].length;
 const failedSuites = (output) => new Set([...output.matchAll(/^Test Suite '([^']+)' failed\b/gm)].map(([, name]) => name));
-function judgeSwift(file, own, broken) {
-  if (!own.length) return unrunUnlessBroken(broken, notRun("swift", file));
+function judgeSwift(file, own, died, suiteFailed) {
+  if (!own.length) return unrunUnlessBroken(died || suiteFailed, notRun("swift", file));
   const failed = own.filter((t) => t.result === "failed");
   if (!failed.every(swiftAsserted)) return untold(file);
-  return judge(file, failed.length, count(own, (t) => t.result === "passed"));
+  return ifStopped(died, "swift", file, judge(file, failed.length, count(own, (t) => t.result === "passed")));
 }
 function classifySwift({ exitCode, report, files, types }) {
   const testsOf = swiftTests(report, Object.values(types));
-  const [crashed, failed] = [SWIFT_CRASHED.test(report.output), failedSuites(report.output)];
-  return byExit(exitCode, files.map((file) => judgeSwift(file, testsOf(types[file]), crashed || failed.has(types[file].split(".").at(-1)))));
+  const [died, failed] = [swiftDied(report.output), failedSuites(report.output)];
+  return byExit(exitCode, files.map((file) => judgeSwift(file, testsOf(types[file]), died, failed.has(types[file].split(".").at(-1)))));
 }
 /** HU-6250: a file its package's failed test binary left with no result (a TestMain or an init that panics or exits, a test that exits) was run
  * and broke: judged as before, never unrun. One with no Test function only when no test of its package gave a result. */
@@ -574,15 +643,19 @@ function rspecOutsideError(messages, counted = 0) {
   const line = outside?.trim().split("\n")[0] ?? "no message in the report";
   return { verdict: "unverified", reason: `rspec reported an error outside the examples (a before(:all)/after(:all) hook or similar): ${line}` };
 }
+/** HU-6250: an example that started and never ended (one that exits), or a report with no summary (a formatter that broke), stopped the run there.
+ * Limit: a before(:context) or after(:context) hook that only exits leaves no trace in the report. */
+const rspecStopped = (examples, summary) => !summary || examples.some((e) => !e.status);
 function judgeRspec(file, root, { examples = [], messages = [], summary }) {
   const broken = rspecLoadError(file, root, messages) ?? rspecOutsideError(messages, summary?.errors_outside_of_examples_count);
   if (broken) return broken;
   const own = examples.filter((e) => resolve(root, e.file_path) === resolve(root, file));
   if (!own.length && summary?.errors_outside_of_examples_count) return { verdict: "unverified", reason: `rspec stopped before running ${file} (another file failed to load)` };
-  if (!own.length) return notRun("rspec", file);
+  const stopped = rspecStopped(examples, summary);
+  if (!own.length) return unrunUnlessBroken(stopped, notRun("rspec", file));
   const failed = own.filter((e) => e.status === "failed");
   if (!failed.every((e) => RSPEC_ASSERTIONS.has(e.exception?.class))) return untold(file);
-  return judge(file, failed.length, count(own, (e) => e.status === "passed"));
+  return ifStopped(stopped, "rspec", file, judge(file, failed.length, count(own, (e) => e.status === "passed")));
 }
 // HU-6250: pytest.exit() stopped the run, which only the console (`output`) says: a file left with no result then was taken, not unrun
 const PYTEST_EXITED = /_pytest\.outcomes\.Exit: /;

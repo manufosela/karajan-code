@@ -251,20 +251,31 @@ async function askRed({ projectDir, base, failing, drifted, cardBase, ...run }) 
   const ask = (more) => redAndUnchanged({ ...run, projectDir, base, failing, ...more });
   if (start === base) return ask();
   const fromStart = await ask({ inHeadCopy: true, copyOf: start });
-  if (fromStart.error) return fromStart;
+  if (refuses(fromStart)) return fromStart;
   const others = failing.filter((p) => !drifted.includes(p));
-  const asToday = others.length ? await ask({ failing: others }) : null;
-  if (asToday?.error) return asToday;
-  const merged = asToday ? { ...asToday, red: mergedRed([fromStart.red, asToday.red]) } : fromStart;
-  if (asToday && asToday.red !== "green") return merged; // HU-6262: other tests of the round fail on the present code, or kj could not tell: the coder's work, passesNow is not asked
+  const asToday = others.length ? await ask({ failing: others, deps: { ...run.deps, partOfRound: true } }) : null;
+  if (asToday && refuses(asToday)) return asToday;
+  const merged = oneSelection(run.logger, [fromStart, asToday].filter(Boolean));
+  if (merged.error || (asToday && !asToday.noneRan && asToday.red !== "green")) return merged; // HU-6262: other tests of the round fail on the present code, or kj could not tell: the coder's work, passesNow is not asked
   const now = await passesNow({ ask, base, deps: run.deps, drifted: failing.filter((p) => drifted.includes(p)) });
   return now.error ? now : { ...merged, ...now };
+}
+// HU-6250: the two runs ask red of one selection: one that ran none of its files refuses nothing and is set aside, as a runner is in mergedRuns, and
+// the selection ran none only when neither run ran a file (its first refusal, else its first verdict): only then are the contract's other tests asked.
+const refuses = (ran) => Boolean(ran.error) && !ran.noneRan;
+function oneSelection(logger, runs) {
+  const ran = runs.filter((r) => !r.noneRan);
+  if (!ran.length) return runs.find((r) => r.error) ?? runs[0];
+  const red = mergedRed(ran.map((r) => r.red));
+  return { ...ran.at(-1), red: red === "green" && ran.length < runs.length ? unverified(logger, NEVER_GREEN).status : red };
 }
 // HU-6262: the drifted tests asked once more on the present code, a copy of the commit the tester started from (a committed card's), never the tree, a green allowed.
 // They pass: true; the runner could not judge the run (no runner, no report, a failure that is no assertion): "unjudged". Either way nothing for a coder.
 // A runner's refusal says green by data (HU-6041); an error without it (the run changed files, or kj could not make the copy) is refused, as askRed's other runs are.
+// HU-6250: a run that ran none of them (not collected on the present code) only says they are unjudged there, its refusal too: the red stands.
 async function passesNow({ ask, base, deps, drifted }) {
-  const now = await ask({ failing: drifted, inHeadCopy: true, copyOf: base, deps: { ...deps, allowGreen: true, strictGreen: false, greenFromStart: false } });
+  const now = await ask({ failing: drifted, inHeadCopy: true, copyOf: base, deps: { ...deps, allowGreen: true, strictGreen: false, greenFromStart: false, partOfRound: true } });
+  if (now.noneRan) return { passesNow: "unjudged" };
   if (now.error && typeof now.green !== "boolean") return { error: now.error };
   return now.red === "verified" ? {} : { passesNow: now.red === "green" || "unjudged" };
 }
@@ -454,7 +465,7 @@ async function checkRed({ projectDir, cwd = projectDir, paths: asked, logger, de
     if (red.error && !red.noneRan) return withUnrunNote(logger, unrun, red); // HU-6250: a runner that ran none of its files refuses nothing before every runner has run
     runs.push(red);
   }
-  return withUnrunNote(logger, unrun, mergedRuns(logger, runs));
+  return withUnrunNote(logger, unrun, mergedRuns(logger, runs), deps.partOfRound);
 }
 // HU-6250: as within one runner (classifyRound), the runners that ran a file give the round's verdict and one that ran none of its files is set
 // aside, its files named; never for a green, as a file that never ran is never green. Only when no runner ran a file is the round noneRan.
@@ -464,15 +475,17 @@ function mergedRuns(logger, runs) {
   const [status, aside] = [mergedRed(ran.map((r) => r.status)), ran.length < runs.length];
   const kept = ran.find((r) => r.refusal); // HU-6235: a green from the start holds only when every runner's files are green
   if (kept && (status !== "green" || aside)) return refused(logger, kept.refusal);
-  return status === "green" && aside ? unverified(logger, "some of the tester's files did not run, and a file that never ran is never green") : { status };
+  return status === "green" && aside ? unverified(logger, NEVER_GREEN) : { status };
 }
+const NEVER_GREEN = "some of the tester's files did not run, and a file that never ran is never green";
 /** HU-6250: no runner ran any of its files: the first refusal, else the first runner's unverified verdict, said only now. */
 function noneRanRound(logger, runs) {
   const first = runs.find((r) => r.error) ?? runs[0];
   return first.error ? refused(logger, first) : { ...unverified(logger, first.reason), noneRan: true };
 }
-/** HU-6250: the files a runner did not run, named once for the round: "no test ran" only when no runner ran any of its files. */
-const withUnrunNote = (logger, unrun, result) => { if (unrun.length) logger.warn(unrunNote(unrun, Boolean(result.noneRan))); return result; };
+/** HU-6250: the files a runner did not run, named once for the round: "no test ran" only when no runner ran any of its files, never of a run that
+ * asks only part of the round's (`part`: a retry's on the present code). */
+const withUnrunNote = (logger, unrun, result, part = false) => { if (unrun.length) logger.warn(unrunNote(unrun, Boolean(result.noneRan) && !part)); return result; };
 // HU-6014: unverified when a runner could not tell; green only when every runner's files pass (an add-tests card's tests:
 // only it gets green); else verified: a runner saw a red, failing tests the card's code still owes, whatever passes beside them.
 // HU-6158: a retry's two runs merge the same way.

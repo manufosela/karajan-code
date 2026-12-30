@@ -62,9 +62,38 @@ const RESULTS = new Set(["pass", "fail", "skip"]);
 // never a file go left unrun. go 1.24 tells a setup failure in an event; before, it is a line of text among the events.
 const NOT_BUILT = /\[(?:build|setup) failed\]/;
 const SETUP_FAILED = /^FAIL\t(\S+) \[setup failed\]\s*$/;
-// HU-6250: the Go runtime's words for a test binary that died, a panic or a fatal error. A test's own is told on the test, so one told
-// outside every test is a TestMain's (before or after m.Run) or an init's.
-const DIED = /^(?:panic|fatal error): /;
+// HU-6250: how the output tells a test binary that died: the Go runtime's words (a panic, a fatal error) at the start of a line, or the whole line
+// go test prints for one a signal killed; words that follow a line left open only when, past the lines the runtime prints after them in their package's output (a
+// [signal line, tab-indented ones: a nested panic, since go 1.23 the rest of the message), come the blank line it always prints (before go 1.23, a
+// message's own last newline adds one), then its trace. runtime/debug.Stack prints none: a TestMain that prints "... without panic: ..." and then
+// a stack, as a goroutine stack anywhere else, is a diagnostic, never a death. A test's own is told on the test, so one told outside every test is
+// a TestMain's (before or after m.Run) or an init's. Limit: before go 1.23, a message of many lines after a line left open is not told, as the
+// runtime does not indent its next lines.
+const DIED = /^(?:panic: |fatal error: )/;
+// os.ProcessState's words for a process a signal ended, as go test prints them: the name Go gives the signal on Linux or macOS (`signal <n>` for one
+// with no name), then ` (core dumped)` when the system dumped its core. Nothing else: a TestMain that prints "signal: cleanup complete" is no signal.
+const SIGNALS = ["hangup", "interrupt", "quit", "illegal instruction", "trace/breakpoint trap", "trace/BPT trap", "aborted", "abort trap", "EMT trap",
+  "bus error", "floating point exception", "killed", "user defined signal 1", "user defined signal 2", "segmentation fault", "broken pipe",
+  "alarm clock", "terminated", "stack fault", "CPU time limit exceeded", "cputime limit exceeded", "file size limit exceeded",
+  "filesize limit exceeded", "virtual timer expired", "profiling timer expired", "I/O possible", "power failure", "bad system call", String.raw`signal \d+`];
+const KILLED = new RegExp(String.raw`^signal: (?:${SIGNALS.join("|")})(?: \(core dumped\))?\n?$`);
+const RUNTIME_WORDS = /(?:panic|fatal error): /;
+const TRACE = /^(?:goroutine \d+ (?:\w+=\S+ )*\[|runtime stack:)/;
+const BETWEEN = /^(?:\[signal |\t)/;
+const BLANK = /^\s*$/;
+/** Whether the line at `i` holds the runtime's words, then (past its [signal and tab-indented lines) the blank line and the trace it prints. */
+function tracedAt(lines, i) {
+  if (!RUNTIME_WORDS.test(lines[i])) return false;
+  const blank = lines.findIndex((line, j) => j > i && !BETWEEN.test(line));
+  const trace = lines.findIndex((line, j) => j > blank && !BLANK.test(line));
+  return blank > i && BLANK.test(lines[blank]) && TRACE.test(lines[trace] ?? "");
+}
+const dies = (lines) => lines.some((line, i) => DIED.test(line) || KILLED.test(line) || tracedAt(lines, i));
+/** HU-6250: the packages whose test binary died outside its tests, told package by package from the output no test owns, in its order. */
+function diedPackages(outside) {
+  const byPackage = Map.groupBy(outside, (e) => e.Package);
+  return new Set([...byPackage].filter(([, own]) => dies(own.map((e) => String(e.Output)))).map(([pkg]) => pkg));
+}
 
 /** The run's tests as { pkg, test, result, output (its subtests' included) }, the packages that did not build, the ones it reported on, the ones that failed
  * and the ones whose test binary died outside its tests. */
@@ -76,7 +105,7 @@ export function readGoTests(report) {
   const reported = new Set(events.map((e) => e.Package).filter(Boolean)); // HU-6250: go test stopped before a package it never reports on (a file does not load)
   // HU-6250: a package whose test binary failed, by a test or by what ran before or between its tests (a TestMain or an init that panics or exits)
   const failedPackages = new Set(events.filter((e) => !e.Test && e.Action === "fail").map((e) => e.Package));
-  const died = new Set(printed.filter((e) => !e.Test && DIED.test(String(e.Output))).map((e) => e.Package)); // HU-6250: even after its tests gave their results
+  const died = diedPackages(printed.filter((e) => !e.Test)); // HU-6250: even after its tests gave their results
   const outputOf = ({ Package, Test }) => printed.filter((e) => e.Package === Package && (e.Test === Test || e.Test?.startsWith(`${Test}/`))).map((e) => String(e.Output));
   const tests = events.filter((e) => e.Test && RESULTS.has(e.Action)).map((e) => ({ pkg: e.Package, test: e.Test, result: e.Action, output: outputOf(e) }));
   return { tests, unbuilt, reported, failedPackages, died };

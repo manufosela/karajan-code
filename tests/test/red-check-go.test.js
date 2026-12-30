@@ -150,3 +150,60 @@ it.each([[false, "panic: broken teardown"], [true, "panic: broken teardown"], [f
     expect(round.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: main })]));
   }
 });
+
+it.each([
+  ["panic after an open output line", ["cleaning up... panic: runtime error: invalid memory address or nil pointer dereference\n", "[signal SIGSEGV: segmentation violation]\n", "\n", "goroutine 1 [running]:\n"]],
+  ["panic with goroutine fields", ["cleaning up... panic: runtime error: invalid memory address or nil pointer dereference\n", "[signal SIGSEGV: segmentation violation]\n", "\n", "goroutine 1 gp=0xc0 m=0 mp=0xa0 [running]:\n"]],
+  ["killed binary", ["signal: killed\n"]],
+])("rejects TestMain %s after results, with a normal failure control", (_label, output) => {
+  const red = "calc/red_test.go", main = "calc/main_test.go", pkg = "example.com/go1/calc";
+  const tests = { [red]: { pkg, names: ["TestAssertion"] }, [main]: { pkg, names: [] } };
+  const events = (lines) => [GO.assertion, ...lines.map((Output) => JSON.stringify({ Action: "output", Package: pkg, Output })), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
+  const run = { runner: "go", exitCode: 1, files: [red, main], tests };
+  for (const files of [[red, main], [red], [main]]) {
+    const broken = { ...run, files, report: events(output) };
+    expect(classify(broken).verdict).toBe("unverified");
+    expect(classifyRound(broken).verdict).toBe("unverified");
+    expect(classifyRound(broken).unrun ?? []).toEqual([]);
+  }
+  const control = classifyRound({ ...run, report: events(["FAIL\n"]) });
+  expect(control.verdict).toBe("red");
+  expect(control.unrun).toEqual([expect.objectContaining({ file: main, reason: expect.any(String) })]);
+});
+
+it.each(["signal: killed", "signal: killed (core dumped)", "signal: segmentation fault", "signal: signal 34"])("distinguishes Go's %s from a TestMain diagnostic", (signal) => {
+  const red = "calc/red_test.go", main = "calc/main_test.go", pkg = "example.com/go1/calc";
+  const tests = { [red]: { pkg, names: ["TestAssertion"] }, [main]: { pkg, names: [] } };
+  const report = (line) => [GO.assertion, JSON.stringify({ Action: "output", Package: pkg, Output: `${line}\n` }), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
+  const run = { runner: "go", exitCode: 1, files: [red, main], tests };
+  const control = { ...run, report: report("signal: cleanup complete") };
+  expect(classify({ ...control, files: [red] }).verdict).toBe("red");
+  expect(classifyRound(control).verdict).toBe("red");
+  expect(classifyRound(control).unrun).toEqual([expect.objectContaining({ file: main, reason: expect.any(String) })]);
+  const broken = { ...run, report: report(signal) };
+  expect(classify(broken).verdict).toBe("unverified");
+  expect(classifyRound(broken).verdict).toBe("unverified");
+  expect(classifyRound(broken).unrun ?? []).toEqual([]);
+});
+
+it("accepts a diagnostic stack without a panic after TestMain runs", () => {
+  const red = "calc/red_test.go", main = "calc/main_test.go", pkg = "example.com/go1/calc";
+  const tests = { [red]: { pkg, names: ["TestAssertion"] }, [main]: { pkg, names: [] } };
+  const stack = ["goroutine 1 [running]:\n", "runtime/debug.Stack()\n", "\t/usr/local/go/src/runtime/debug/stack.go:26 +0x5e\n", "example.com/go1/calc.TestMain(0xc0)\n", "\t/p/calc/main_test.go:8 +0x25\n"];
+  const events = (lines) => lines.map((Output) => JSON.stringify({ Action: "output", Package: pkg, Output }));
+  const report = [GO.assertion, ...events(stack), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
+  const run = { runner: "go", exitCode: 1, report, files: [red, main], tests };
+  const round = classifyRound(run);
+  expect(round.verdict).toBe("red");
+  expect(round.unrun).toEqual([expect.objectContaining({ file: main, reason: expect.any(String) })]);
+  expect(classify({ ...run, files: [red] }).verdict).toBe("red");
+  expect(classifyRound({ ...run, files: [red] }).verdict).toBe("red");
+  const diagnosticReport = [GO.assertion, ...events(["cleanup finished without panic: releasing resources\n", ...stack]), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
+  expect(classifyRound({ ...run, report: diagnosticReport }).verdict).toBe("red");
+  expect(classify({ ...run, files: [red], report: diagnosticReport }).verdict).toBe("red");
+  const crashStack = ["\n", "goroutine 1 [running]:\n", "example.com/go1/calc.TestMain(0xc0)\n", "\t/p/calc/main_test.go:8 +0x25\n"];
+  const panicReport = [GO.assertion, ...events(["cleanup: panic: broken\n", ...crashStack]), JSON.stringify({ Action: "fail", Package: pkg })].join("\n");
+  const panic = { ...run, files: [red], report: panicReport };
+  expect(classify(panic).verdict).toBe("unverified");
+  expect(classifyRound(panic).verdict).toBe("unverified");
+});

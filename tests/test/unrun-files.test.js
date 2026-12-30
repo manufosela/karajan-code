@@ -1,7 +1,7 @@
 // HU-6250: unit tests for unrun test file tracking and round classification.
 import { describe, expect, it, vi } from "vitest";
 import { goRunner } from "../../src/test/go-report.js";
-import { classify, classifyRound } from "../../src/test/red-check.js";
+import { chooseRunner, classify, classifyRound } from "../../src/test/red-check.js";
 import { unrunNote, unrunSummary, unrunVerdict, withoutMark, withoutUnrun } from "../../src/test/unrun-files.js";
 
 describe("unrunVerdict and withoutMark", () => {
@@ -350,5 +350,167 @@ describe("classifyRound", () => {
       expect(round.reason).toContain("tests/BTest.php");
       expect(round.unrun).toEqual([{ file: "tests/BTest.php", reason: "phpunit's report has no test for tests/BTest.php" }]);
     }
+  });
+});
+
+describe("interrupted runner lifecycle", () => {
+  const root = "/p";
+  it.each([false, true])("refuses a namespaced PHPUnit invalid provider with only App autoloaded (reversed: %s)", (reversed) => {
+    const broken = "tests/BrokenTest.php", red = "tests/RedTest.php";
+    const sources = {
+      [broken]: "<?php\nnamespace Tests\\Unit;\nfinal class BrokenTest extends \\PHPUnit\\Framework\\TestCase { #[\\PHPUnit\\Framework\\Attributes\\DataProvider('cases')] public function testX(): void {} }\n",
+      [red]: "<?php\nfinal class RedTest extends \\PHPUnit\\Framework\\TestCase { public function testRed(): void { $this->fail('failure'); } }\n",
+    };
+    const composer = { "require-dev": { "phpunit/phpunit": "^10.5" }, autoload: { "psr-4": { "App\\": "src/" } } };
+    const report = `<testsuite><testcase name="testRed" file="${root}/${red}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">failure</failure></testcase></testsuite>`;
+    const files = reversed ? [red, broken] : [broken, red];
+    const runner = chooseRunner({ composer, source: (file) => sources[file] ?? "", reportFile: "/p/report.xml" }, files);
+    expect(runner.name).toBe("phpunit");
+    expect(runner.classes[broken]).toContain("Tests\\Unit\\BrokenTest");
+    const round = classifyRound({ runner: runner.name, classes: runner.classes, autoload: runner.autoload, files, root, report, exitCode: 2, output: "The data provider specified for Tests\\Unit\\BrokenTest::testX is invalid" });
+    expect(round.verdict).toBe("unverified");
+    expect(round.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: broken })]));
+  });
+  it.each(["suite", "testing"])("does not call an interrupted Swift %s unrun", (kind) => {
+    const a = "Tests/CalcTests/RedTests.swift", b = "Tests/CalcTests/ZBrokenTests.swift";
+    const red = "Test Case '-[CalcTests.RedTests testRed]' started.\n/p/RedTests.swift:5: error: -[CalcTests.RedTests testRed] : XCTAssertEqual failed: 1 != 2\nTest Case '-[CalcTests.RedTests testRed]' failed (0.001 seconds).\n";
+    const start = kind === "suite" ? "Test Suite 'Selected tests' started at 2026-01-01.\nTest Suite 'ZBrokenTests' started at 2026-01-01.\n" : "Test run started.\n";
+    const end = kind === "suite" ? "Test Suite 'ZBrokenTests' passed (0.001 seconds).\nTest Suite 'Selected tests' failed (0.001 seconds).\n" : "Test run with 0 tests passed after 0.001 seconds.\n";
+    const run = { runner: "swift", exitCode: 1, files: [a, b], types: { [a]: "CalcTests.RedTests", [b]: "CalcTests.ZBrokenTests" }, root };
+    const broken = { ...run, report: { output: red + start } };
+    expect(classify(broken).verdict).toBe("unverified");
+    expect(classifyRound(broken).verdict).toBe("unverified");
+    expect(classifyRound(broken).unrun ?? []).toEqual([]);
+    const control = classifyRound({ ...run, report: { output: red + start + end } });
+    expect(control.verdict).toBe("red");
+    expect(control.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+  it.each(["dart", "flutter"])("detects an unfinished %s tearDownAll", (runner) => {
+    const a = "test/a_test.dart", b = "test/b_test.dart";
+    const events = [{ type: "suite", suite: { id: 1, path: a } }, { type: "testStart", test: { id: 1, suiteID: 1, name: "red" } }, { type: "error", testID: 1, error: "Expected: <2>", isFailure: true }, { type: "testDone", testID: 1, result: "failure", skipped: false, hidden: false }, { type: "testStart", test: { id: 2, suiteID: 1, name: "(tearDownAll)" } }];
+    const report = (xs) => xs.map((e) => JSON.stringify(e)).join("\n");
+    const run = { runner, exitCode: 1, files: [a, b], root, report: report(events) };
+    expect(classify(run).verdict).toBe("unverified");
+    expect(classifyRound(run).verdict).toBe("unverified");
+    expect(classifyRound(run).unrun ?? []).toEqual([]);
+    const control = classifyRound({ ...run, report: report([...events, { type: "testDone", testID: 2, result: "success", skipped: false, hidden: true }]) });
+    expect(control.verdict).toBe("red");
+    expect(control.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+  it.each(["The data provider specified for App\\Tests\\BTest::testB is invalid", "The data provider App\\Tests\\BTest::cases specified for App\\Tests\\BTest::testB is invalid"])("detects PHPUnit invalid provider: %s", (output) => {
+    const a = "tests/ATest.php", b = "tests/BTest.php";
+    const report = `<testsuite><testcase name="testA" file="${root}/${a}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">x</failure></testcase></testsuite>`;
+    const run = { runner: "phpunit", exitCode: 1, files: [a, b], root, report, output };
+    expect(classify(run).verdict).toBe("unverified");
+    expect(classifyRound(run).verdict).toBe("unverified");
+    expect(classifyRound(run).unrun ?? []).toEqual([]);
+    const control = classifyRound({ ...run, output: "" });
+    expect(control.verdict).toBe("red");
+    expect(control.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+  it("refuses an invalid PHPUnit data provider even when another test in the same class fails or passes", () => {
+    const file = "tests/ATest.php";
+    const output = "The data provider specified for App\\Tests\\ATest::testWithData is invalid";
+    const report = (result) => `<testsuite name="ATest" file="${root}/${file}"><testcase name="testOther" file="${root}/${file}">${result}</testcase></testsuite>`;
+    const run = { runner: "phpunit", files: [file], root, output };
+    const failed = { ...run, exitCode: 1, report: report('<failure type="PHPUnit\\Framework\\ExpectationFailedException">failed</failure>') };
+    const passed = { ...run, exitCode: 0, report: report("") };
+    expect(classify(failed).verdict).toBe("unverified");
+    expect(classifyRound(failed).verdict).toBe("unverified");
+    expect(classify(passed).verdict).not.toBe("green");
+    expect(classifyRound(passed).verdict).not.toBe("green");
+  });
+  it.each(["suite", "class", "classname"])("distinguishes same-named PHPUnit classes by report %s", (kind) => {
+    const unit = "tests/Unit/UserTest.php", integration = "tests/Integration/UserTest.php";
+    const unitClass = "Tests\\Unit\\UserTest", integrationClass = "Tests\\Integration\\UserTest";
+    const suite = (file, cls, result) => kind === "suite"
+      ? `<testsuite name="${cls}" file="${root}/${file}"><testcase name="testUser" file="${root}/${file}">${result}</testcase></testsuite>`
+      : `<testsuite><testcase name="testUser" ${kind}="${cls}" file="${root}/${file}">${result}</testcase></testsuite>`;
+    const report = `<testsuites>${suite(unit, unitClass, "")}${suite(integration, integrationClass, '<failure type="PHPUnit\\Framework\\ExpectationFailedException">failed</failure>')}</testsuites>`;
+    const output = `The data provider specified for ${unitClass}::testWithData is invalid`;
+    const run = { runner: "phpunit", exitCode: 1, report, output, root };
+    expect(classify({ ...run, files: [integration] }).verdict).toBe("red");
+    expect(classifyRound({ ...run, files: [integration] }).verdict).toBe("red");
+    expect(classify({ ...run, files: [unit] }).verdict).toBe("unverified");
+    expect(classifyRound({ ...run, files: [unit] }).verdict).toBe("unverified");
+    const both = { ...run, files: [unit, integration] };
+    expect(classify(both).verdict).toBe("unverified");
+    expect(classifyRound(both).verdict).toBe("unverified");
+    expect(classifyRound(both).unrun ?? []).toEqual([]);
+  });
+  it("does not assign another namespace's invalid provider to an uncollected PHPUnit file", () => {
+    const b = "tests/B/ExampleTest.php", red = "tests/RedTest.php";
+    const report = `<testsuite><testcase name="testRed" file="${root}/${red}"><failure type="PHPUnit\\Framework\\ExpectationFailedException">failed</failure></testcase></testsuite>`;
+    const run = { runner: "phpunit", exitCode: 1, files: [b, red], root, report, output: "The data provider specified for A\\ExampleTest::testExample is invalid" };
+    const result = classifyRound(run);
+    expect(result.verdict).toBe("red");
+    expect(result.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+  it("keeps a completed XCTest failure red when its message contains Test run started", () => {
+    const file = "Tests/CalcTests/RedTests.swift";
+    const output = "Test Suite 'RedTests' started at 2026-01-01.\nTest Case '-[CalcTests.RedTests testRed]' started.\n/p/RedTests.swift:5: error: -[CalcTests.RedTests testRed] : XCTAssertEqual failed: Test run started\nTest Case '-[CalcTests.RedTests testRed]' failed (0.001 seconds).\nTest Suite 'RedTests' failed (0.001 seconds).\n";
+    const run = { runner: "swift", exitCode: 1, files: [file], types: { [file]: "CalcTests.RedTests" }, root, report: { output } };
+    expect(classifyRound(run).verdict).toBe("red");
+  });
+  it("detects an unfinished RSpec example and a broken formatter", () => {
+    const a = "spec/a_spec.rb", b = "spec/b_spec.rb";
+    const red = { status: "failed", file_path: `./${a}`, exception: { class: "RSpec::Expectations::ExpectationNotMetError", message: "fail" } };
+    const unfinished = { status: "", file_path: `./${a}` };
+    const run = { runner: "rspec", exitCode: 1, files: [a, b], root, report: { examples: [red, unfinished], summary: { errors_outside_of_examples_count: 0 } } };
+    expect(classify(run).verdict).toBe("unverified");
+    expect(classifyRound(run).verdict).toBe("unverified");
+    expect(classifyRound(run).unrun ?? []).toEqual([]);
+    const empty = { ...run, report: {} };
+    expect(classify(empty).verdict).toBe("unverified");
+    expect(classifyRound(empty).verdict).toBe("unverified");
+    expect(classifyRound(empty).noneRan).not.toBe(true);
+    const control = classifyRound({ ...run, report: { ...run.report, examples: [red, { ...unfinished, status: "passed" }] } });
+    expect(control.verdict).toBe("red");
+    expect(control.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+});
+
+describe("interrupted lifecycle in the selected file", () => {
+  const root = "/p";
+  it.each(["dart", "flutter"])("refuses an unfinished %s tearDownAll after a failure", (runner) => {
+    const file = "test/a_test.dart";
+    const events = [{ type: "suite", suite: { id: 1, path: file } }, { type: "testStart", test: { id: 1, suiteID: 1, name: "red" } }, { type: "error", testID: 1, error: "Expected: <2>", isFailure: true }, { type: "testDone", testID: 1, result: "failure", skipped: false, hidden: false }, { type: "testStart", test: { id: 2, suiteID: 1, name: "(tearDownAll)" } }];
+    const report = (items) => items.map((item) => JSON.stringify(item)).join("\n");
+    const run = { runner, exitCode: 1, files: [file], root, report: report(events) };
+    expect(classify(run).verdict).toBe("unverified");
+    expect(classifyRound(run).verdict).toBe("unverified");
+    expect(classifyRound(run).unrun ?? []).toEqual([]);
+    const control = { ...run, report: report([...events, { type: "testDone", testID: 2, result: "success", skipped: false, hidden: true }]) };
+    expect(classify(control).verdict).toBe("red");
+    expect(classifyRound(control).verdict).toBe("red");
+  });
+
+  it.each(["fatal teardown", "unfinished suite"])("refuses Swift %s after a failure", (kind) => {
+    const file = "Tests/CalcTests/RedTests.swift";
+    const red = "Test Case '-[CalcTests.RedTests testRed]' started.\n/p/RedTests.swift:5: error: -[CalcTests.RedTests testRed] : XCTAssertEqual failed: 1 != 2\nTest Case '-[CalcTests.RedTests testRed]' failed (0.001 seconds).\n";
+    const start = "Test Suite 'RedTests' started at 2026-01-01.\n";
+    const end = "Test Suite 'RedTests' failed (0.001 seconds).\n";
+    const run = { runner: "swift", exitCode: 1, files: [file], types: { [file]: "CalcTests.RedTests" }, root, report: { output: start + red + (kind === "fatal teardown" ? "Fatal error: broken teardown\n" : "") } };
+    expect(classify(run).verdict).toBe("unverified");
+    expect(classifyRound(run).verdict).toBe("unverified");
+    expect(classifyRound(run).unrun ?? []).toEqual([]);
+    const control = { ...run, report: { output: start + red + end } };
+    expect(classify(control).verdict).toBe("red");
+    expect(classifyRound(control).verdict).toBe("red");
+  });
+
+  it.each(["unfinished example", "missing summary"])("refuses RSpec with %s after a failure", (kind) => {
+    const file = "spec/a_spec.rb";
+    const red = { status: "failed", file_path: `./${file}`, exception: { class: "RSpec::Expectations::ExpectationNotMetError", message: "fail" } };
+    const completed = { status: "passed", file_path: `./${file}` };
+    const summary = { errors_outside_of_examples_count: 0 };
+    const report = kind === "unfinished example" ? { examples: [red, { ...completed, status: "" }], summary } : { examples: [red, completed] };
+    const run = { runner: "rspec", exitCode: 1, files: [file], root, report };
+    expect(classify(run).verdict).toBe("unverified");
+    expect(classifyRound(run).verdict).toBe("unverified");
+    expect(classifyRound(run).unrun ?? []).toEqual([]);
+    const control = { ...run, report: { examples: [red, completed], summary } };
+    expect(classify(control).verdict).toBe("red");
+    expect(classifyRound(control).verdict).toBe("red");
   });
 });

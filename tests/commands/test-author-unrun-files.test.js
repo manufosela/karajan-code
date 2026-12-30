@@ -419,3 +419,56 @@ it("refuses a workspace retry when the second package has a syntax error and pre
   expect(result.ok).toBe(false);
   expect(read(CONTRACT)).toBe(before);
 });
+
+it.each([
+  ["start hook failure", "hook", "red", "unverified"],
+  ["start red and today passes", "red", "pass", "verified"],
+  ["start red and today does not collect the drifted test", "red", "none", "verified"],
+  ["today syntax failure", "none", "syntax", "refused"],
+  ["today hook failure", "none", "hook", "unverified"],
+  ["today changed tests red", "none", "changed-red", "verified"],
+  ["only recorded test red", "none", "red", "verified"],
+])("retry committed code: %s", async (_label, start, today, expected) => {
+  const a = "tests/changed.test.js", recorded = RED_JS;
+  const original = BODY_RED.replace("MARKER_RED", "MARKER_ORIGINAL");
+  const changed = BODY_RED.replace("MARKER_RED", "MARKER_CHANGED");
+  put(a, original); put(recorded, BODY_RED); git("add", a, recorded); git("commit", "-qm", "record tests");
+  git("branch", "-f", "main", "HEAD"); git("checkout", "-qb", "card-hu6250");
+  put("src/app.js", "// MARKER_COMMITTED_CODE\n"); git("add", "src/app.js"); git("commit", "-qm", "card code");
+  put(a, changed);
+  const before = JSON.stringify({ card: CARD, ranBy: "agy", red: "verified", files: [{ path: a, sha256: sha(original) }, { path: recorded, sha256: sha(BODY_RED) }] });
+  put(CONTRACT, before); put(".karajan/findings.md", "MARKER_FINDING\n");
+  const calls = [];
+  const result = await runCard({ [SCENARIO_X]: BODY_SCENARIO }, ({ args, cwd }) => {
+    calls.push({ args, cwd });
+    const first = cwd !== repo && !readFileSync(join(cwd, "src/app.js"), "utf8").includes("MARKER_COMMITTED_CODE");
+    const mode = first ? start : today;
+    let entries = [];
+    if (mode === "red") entries = [vitestRed(cwd, first ? a : recorded)];
+    if (mode === "hook") entries = [vitestEntry(cwd, first ? a : SCENARIO_X, [{ status: "failed", failureMessages: ["Error: beforeAll hook failed"] }])];
+    if (mode === "syntax") entries = [vitestEntry(cwd, SCENARIO_X, [], { status: "failed", message: "SyntaxError: Unexpected token" }), vitestRed(cwd, recorded)];
+    if (mode === "pass") entries = [vitestEntry(cwd, a, [{ status: "passed" }])];
+    if (mode === "changed-red") entries = [vitestRed(cwd, a), vitestRed(cwd, SCENARIO_X), vitestEntry(cwd, recorded, [{ status: "passed" }])];
+    entries = entries.filter((entry) => args.some((arg) => join(cwd, arg) === entry.name));
+    writeVitestReport(args, entries);
+    return { exitCode: mode === "pass" && entries.length ? 0 : 1, output: "" };
+  }, { retry: true, taskFile: join(repo, ".karajan/findings.md") });
+  expect(calls.some((call) => call.cwd !== repo)).toBe(true);
+  expect(calls.some((call) => call.cwd === repo)).toBe(true);
+  if (expected === "refused") {
+    expect(result.ok).toBe(false);
+    expect(read(CONTRACT)).toBe(before);
+  } else {
+    expect(result.red).toBe(expected);
+    expect(JSON.parse(read(CONTRACT)).red).toBe(expected);
+  }
+  if (start === "red" && today === "pass") {
+    expect(outputOf(result)).toContain("x.scenario.js");
+    expect(outputOf(result)).toMatch(/not run|did not run/i);
+    expect(outputOf(result)).not.toMatch(/no test ran/i);
+  }
+  if (start === "red" && today === "none") {
+    expect(result.ok).toBe(true);
+    expect(JSON.parse(read(CONTRACT)).passesNow).toBe("unjudged");
+  }
+});
