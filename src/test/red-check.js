@@ -335,7 +335,7 @@ function fileReport(runner, file, report) { // HU-6250: its text, none when its 
 const fileCases = (runner, file, report) => readTestcases(fileReport(runner, file, report) ?? "");
 // HU-6250: a build step that failed before the tests ran (a compiler, the dependencies, the test JVM), as the output tells it. Gradle names each
 // failed task with its project's path, Maven a failed goal's project, not its directory. A test JVM that did not start or died fails the test task
-// or goal too and writes no report: one failed only by its tests when the build says so, never by default.
+// or goal too and writes no report, or only the classes' that reported before it died: one failed only by its tests when the build says so, never by default.
 const GRADLE_FAILED = /(?:Execution failed for|Could not determine the dependencies of) task '(:[^']*)'/g; // the task's path, `:<project path>:<task>`
 const GRADLE_TEST_TASKS = new Set(["test", "testDebugUnitTest", "connectedDebugAndroidTest"]);
 const MAVEN_FAILED = /^\[ERROR\] Failed to execute goal (?:(\S+) \([^)]*\) )?on project /gm;
@@ -344,23 +344,27 @@ const failuresIn = (output, pattern) => [...output.matchAll(pattern)].map((found
 const gradleModule = ([, path]) => path.split(":").slice(1, -1).join("/"); // the task's project, as its module's directory
 /** A failed test task collected no test only when Gradle says so: its `--tests` filter matched nothing. */
 const foundNoTest = ([, path], said) => GRADLE_TEST_TASKS.has(path.split(":").at(-1)) && /No tests found/.test(said);
-/** Surefire's test goal failed by its tests only when Maven says so and nothing of its fork ("The forked VM terminated", "Error occurred in starting fork"). */
-const surefireTestsFailed = ([, goal], said) => Boolean(goal?.endsWith(":test")) && /There are test failures/.test(said) && !/\bfork/i.test(said);
-/** How each build names a failure, its module (null: untold) and whether the failure is the tests' own, never a build that failed. */
+/** How surefire says its forked test JVM did not start, died or timed out: a word such as a report path's `/fork/` or a class `ForkTest` says none of it. */
+const SUREFIRE_FORK_FAILED = /The forked VM terminated|Error occurred in starting fork|There was an error in the forked process|There was a timeout (?:or other error )?in the fork|SurefireBooterForkException|Crashed tests:/;
+/** Surefire's test goal failed by its tests only when Maven says so and does not say its forked JVM failed. */
+const surefireTestsFailed = ([, goal], said) => Boolean(goal?.endsWith(":test")) && /There are test failures/.test(said) && !SUREFIRE_FORK_FAILED.test(said);
+/** How each build names a failure, its module (null: untold), whether the failure is the tests' own, never a build that failed, and whether
+ * its tests alone failed it (Gradle's "There were failing tests"; Maven's such goal is already the tests' own). */
 const BUILD_FAILURES = {
-  gradle: { pattern: GRADLE_FAILED, moduleOf: gradleModule, byTests: foundNoTest },
-  maven: { pattern: MAVEN_FAILED, moduleOf: () => null, byTests: surefireTestsFailed },
+  gradle: { pattern: GRADLE_FAILED, moduleOf: gradleModule, byTests: foundNoTest, testsAlone: (_, said) => /There were failing tests/.test(said) },
+  maven: { pattern: MAVEN_FAILED, moduleOf: () => null, byTests: surefireTestsFailed, testsAlone: surefireTestsFailed },
 };
-/** The modules ("" the root) whose build the output says failed; null for a failed Maven goal, its module untold. */
-function failedModules(runner, output) {
-  const { pattern, moduleOf, byTests } = BUILD_FAILURES[runner];
-  return failuresIn(output, pattern).filter(({ found, said }) => !byTests(found, said)).map(({ found }) => moduleOf(found));
+/** The build failures the output tells, each as its module ("" the root; null for a failed Maven goal, its module untold) and whether its tests alone failed it. */
+function buildFailures(runner, output) {
+  const { pattern, moduleOf, byTests, testsAlone } = BUILD_FAILURES[runner];
+  return failuresIn(output, pattern).filter(({ found, said }) => !byTests(found, said)).map(({ found, said }) => ({ module: moduleOf(found), testsAlone: testsAlone(found, said) }));
 }
-/** Whether a module's build failed: in it, or in a module no file of the run is in (one it may depend on, or one kj cannot tell). */
+/** Whether a module's build failed: in it, or in a module no file of the run is in (one it may depend on, or one kj cannot tell). HU-6250: for a module
+ * that wrote a report (`reported`), its tests failing alone is no failed build; any other failure is, a test JVM that died after a sibling class reported. */
 function buildFailed(runner, output, classes) {
-  const failed = failedModules(runner, output);
+  const failed = buildFailures(runner, output);
   const asked = new Set(Object.keys(classes).map((file) => jvmFile(file).module));
-  return (module) => failed.some((m) => m === module || !asked.has(m));
+  return (module, reported) => failed.some((f) => (f.module === module || !asked.has(f.module)) && !(reported && f.testsAlone));
 }
 /** Maven's, Gradle's and PHPUnit's reports: whose testcases are a file's, and what its failures mean. */
 function classifyJunit({ runner, exitCode, report, files, root, autoload, classes, output = "" }) {
@@ -372,9 +376,10 @@ function classifyJunit({ runner, exitCode, report, files, root, autoload, classe
   // every PHPUnit <failure> is an assertion; an <error> is any other exception (setUp's too)
   const rules = jvm ? { asserted: (t) => JVM_ASSERTION.test(exceptionOf(t)), missingOf: () => null }
     : { asserted: (t) => t.outcome === "failure", missingOf: (t, file) => missingClass(t, file, root, autoload) };
-  // HU-6250: a module that wrote no report did not run the file; it did not build it only when the output says its build failed
+  // HU-6250: a class missing from its module's report was not run; it did not build or its test JVM died only when the output says its module's build
+  // failed, also when a sibling class of the module wrote the report
   const failedIn = jvm && buildFailed(runner, output, classes);
-  const absent = (file) => (failedIn && !fileReport(runner, file, report) && failedIn(jvmFile(file).module) ? notBuilt(runner, file) : notRun(runner, file));
+  const absent = (file) => (failedIn && failedIn(jvmFile(file).module, Boolean(fileReport(runner, file, report))) ? notBuilt(runner, file) : notRun(runner, file));
   const verdicts = files.map((file) => (jvm && !classes[file] ? jvmOutside(runner, file) : judgeJunit(file, ownCases(file), absent(file), rules)));
   return byExit(exitCode, verdicts);
 }

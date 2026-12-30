@@ -117,6 +117,27 @@ describe("classifyRound", () => {
     ...over,
   });
 
+  it("keeps Maven red when the report path contains fork and a class is absent", () => {
+    const a = "src/test/java/com/ex/ATest.java", b = "src/test/java/com/ex/BTest.java";
+    // The directory contains only TEST-com.ex.ATest.xml.
+    const report = { "target/surefire-reports": '<testsuite><testcase classname="com.ex.ATest" name="red"><failure type="org.opentest4j.AssertionFailedError">fail</failure></testcase></testsuite>' };
+    const output = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project x: There are test failures.\n[ERROR] Please refer to /work/fork/target/surefire-reports for the individual test results.";
+    const round = classifyRound({ runner: "maven", exitCode: 1, report, output, files: [a, b], classes: { [a]: "com.ex.ATest", [b]: "com.ex.BTest" }, root });
+    expect(round.verdict).toBe("red");
+    expect(round.unrun).toEqual([expect.objectContaining({ file: b, reason: expect.any(String) })]);
+  });
+
+  it.each([
+    ["maven", "target/surefire-reports", "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project x: There are test failures.\n[ERROR] The forked VM terminated without properly saying goodbye. VM crash or System.exit called?"],
+    ["gradle", "build/test-results/test", "Execution failed for task ':test'.\n> Process 'Gradle Test Executor 1' finished with non-zero exit value 1"],
+  ])("refuses a %s round when the test process crashes after a sibling class reports", (runner, dir, output) => {
+    const a = "src/test/java/com/ex/ATest.java", b = "src/test/java/com/ex/BTest.java";
+    const report = { [dir]: '<testsuite><testcase classname="com.ex.ATest" name="red"><failure type="org.opentest4j.AssertionFailedError">fail</failure></testcase></testsuite>' };
+    const round = classifyRound({ runner, exitCode: 1, report, output, files: [a, b], classes: { [a]: "com.ex.ATest", [b]: "com.ex.BTest" }, root });
+    expect(round.verdict).toBe("unverified");
+    expect(round.unrun ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ file: b })]));
+  });
+
   it.each([
     ["gradle", "Execution failed for task ':b:test'.\n> Process 'Gradle Test Executor 2' finished with non-zero exit value 1"],
     ["maven", "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project b: The forked VM terminated without properly saying goodbye"],
