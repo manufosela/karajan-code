@@ -355,7 +355,7 @@ Drop this at `.github/PULL_REQUEST_TEMPLATE.md` in the root of each repo:
 ## Checklist
 
 - [ ] PR is atomic (single feature, fix, or refactor)
-- [ ] Under ~200 LOC net (or `large-pr-justified` label with rationale)
+- [ ] Each commit with up to 200 net lines of code and up to 400 of tests (a larger change goes in more commits)
 - [ ] Linked ticket: <!-- e.g. <card-id> -->
 ```
 

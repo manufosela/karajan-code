@@ -231,7 +231,7 @@ Dentro de la sesión no hay ninguno (ADR 0015): ningún gate lee una bandera que
 | --- | --- |
 | Una regla que se dispara mal | tu usuario corrige `.karajan/policy.yml` por PR |
 | El bloqueo del Steward no debe parar el trabajo | tu usuario pone `method_gates.steward` en `inform` |
-| Una PR grande está justificada | la etiqueta `large-pr-justified` de tu usuario, que juzga la CI |
+| Un cambio no cabe en un commit | más commits en la misma PR: el tamaño se mide por commit, no por PR |
 | Un falso positivo de privacidad | la lista `allow` de `~/.karajan/privacy.yml` |
 | Un cruce entre carriles, o saltarse un hook | tu usuario, en su propia terminal |
 | Apagar el Sentinel entero | tu usuario arranca el anfitrión con `KJ_SENTINEL_OFF=1` |

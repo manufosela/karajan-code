@@ -355,7 +355,7 @@ Pon esto en `.github/PULL_REQUEST_TEMPLATE.md` en la raíz de cada repo:
 ## Checklist
 
 - [ ] PR atómica (una sola feature, fix o refactor)
-- [ ] Bajo ~200 LOC netas (o label `large-pr-justified` con justificación)
+- [ ] Cada commit con hasta 200 líneas netas de código y hasta 400 de tests (un cambio mayor va en más commits)
 - [ ] Ticket enlazado: <!-- ej. <card-id> -->
 ```
 
