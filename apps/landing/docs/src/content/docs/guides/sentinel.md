@@ -231,7 +231,7 @@ There is none inside the session (ADR 0015): no gate reads a flag the agent can 
 | --- | --- |
 | A rule that misfires | your user fixes `.karajan/policy.yml` by PR |
 | The Steward block must not stop work | your user sets `method_gates.steward` to `inform` |
-| A large PR is justified | your user's `large-pr-justified` label, judged in CI |
+| A change is bigger than one commit allows | more commits in the same PR: the size binds each commit, not the PR |
 | A privacy false positive | the `allow` list of `~/.karajan/privacy.yml` |
 | A crossing between lanes, or a skipped hook | your user, in their own terminal |
 | Switch the whole Sentinel off | your user starts the host with `KJ_SENTINEL_OFF=1` |

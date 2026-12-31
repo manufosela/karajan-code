@@ -50,6 +50,7 @@ import { join } from "node:path";
 import { installSentinelLocally, verifyExitCode, verifyReportLines, verifySentinelScripts, resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { runGuard } from "../harden/sentinel-guards.js";
 import { boardGate } from "../review/board-pending.js";
+import { issueLookup, localCardIds } from "../hu/board-lookup.js";
 import { panelDeviation } from "../environment/panel.js";
 import { detectHostAgent } from "../utils/agent-detect.js";
 import { listRules } from "../rules/inventory.js";
@@ -60,12 +61,24 @@ import { rulesDecide } from "../commands/rules-decide.js";
 import { rulesReview } from "../commands/rules-review.js";
 import { rulesCompileBrief } from "../commands/rules-compile.js";
 import { rethrowIfDeletedCwd } from "../utils/cwd-state.js";
+import { retiredModelPins, retiredPinLine, uncheckedPinsLine } from "../models/retired-pins.js";
 
 /** Says why kj did not bring the HU Board up: a note for an external board, an error (exit 1) for a disabled one. */
 function reportBoardRefusal({ level, message }, logger) {
   if (level === "warn") { console.log(message); return; }
   logger.error(message);
   process.exitCode = 1;
+}
+
+/** HU-6297: the retired pinned models, on stderr; a failed check is one line and never changes the exit code. */
+async function warnRetiredModels() {
+  const say = (line) => process.stderr.write(`${line}\n`);
+  try {
+    const { pins, notes } = await retiredModelPins(process.cwd());
+    [...pins.map(retiredPinLine), ...notes].forEach(say);
+  } catch (err) {
+    say(uncheckedPinsLine(err));
+  }
 }
 
 /**
@@ -965,13 +978,17 @@ export function registerMeta(program, { pkgVersion }) {
     .description("Decide which pending board moves actually block: a card still being delivered in another open PR is carried, everything else blocks; exit 2 = blocked")
     .requiredOption("--session <id>", "Host session id whose pending moves are evaluated")
     .option("--json", "Machine-readable result")
-    .action((flags) => {
-      const res = boardGate({ projectDir: resolveSentinelRoot(), sessionId: flags.session });
+    .action(async (flags) => {
+      const projectDir = resolveSentinelRoot();
+      // HU-6370: a local card may have a pull request's number; null (plans not read) keeps the doubt.
+      const localCards = await localCardIds(projectDir).catch(() => null);
+      const res = boardGate({ projectDir, sessionId: flags.session, localCards, ...(await issueLookup(projectDir)) });
       if (flags.json) process.stdout.write(`${JSON.stringify(res)}\n`);
       else {
         for (const c of res.carried) console.log(`ℓ board-sync: ${c.card} ${c.why} — se moverá al cerrarla`);
         for (const r of res.resolved ?? []) console.log(`ℓ board-sync: ${r.card}: ${r.why}`);
         for (const h of res.heldElsewhere ?? []) console.log(`ℓ board-sync: ${h.card}: ${h.why}`);
+        for (const n of res.notCards ?? []) console.log(`ℓ board-sync: ${n.card}: ${n.why}`);
       }
       process.exitCode = res.blocking.length > 0 ? 2 : 0;
     });
@@ -1313,13 +1330,18 @@ export function registerMeta(program, { pkgVersion }) {
       const { performSelfUpdate } = await import("../utils/update-check.js");
       const result = await performSelfUpdate({ currentVersion: pkgVersion });
       if (!result.ok) process.exit(1);
+      // An install runs `migrate` with the new kj, which says them itself.
+      if (result.alreadyLatest || result.newerThanRegistry || result.manual) await warnRetiredModels();
     });
 
   // HU-5558: kj update runs it with the kj it just installed, so the new kj's migrations run.
   program
     .command("migrate", { hidden: true })
     .description("Run the pending migrations on the Karajan home and every project it governs")
-    .action(() => migrateGoverned());
+    .action(async () => {
+      await migrateGoverned();
+      await warnRetiredModels();
+    });
 
   program
     .command("board [action]")

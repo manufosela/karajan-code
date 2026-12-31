@@ -108,7 +108,7 @@ The declaration lives in `.karajan/identity.local.yml` and is never tracked. Wit
 
 - the Sentinel stops `gh` (and per-account wrappers such as `gh-<account>`) when no identity is declared or the active account is not the declared one;
 - the pre-commit hook checks the author and committer email;
-- the pre-push hook checks every commit it is about to send.
+- the pre-push hook checks every commit it is about to send, and the `gh` session of the host the push goes to: github.com, or another host with its own block in gh's `hosts.yml`. A push anywhere else skips the session check.
 
 There is no escape: if the identity is wrong, you switch accounts, not the lock.
 
@@ -119,5 +119,6 @@ The engine behind all of this is its own package in the Karajan family. It knows
 ## See also
 
 - [The gates](/docs/v4/gates/): the review gate and the other git gates.
+- [Coordination patterns](/docs/v4/coordination-patterns/): how the agents work together, and which patterns kj leaves out.
 - [The Sentinel](/docs/guides/sentinel/): what it stops at tool time, and why.
 - [Hardening against AI](/docs/guides/hardening-against-ai/): what an agent cannot weaken.

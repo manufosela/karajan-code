@@ -293,7 +293,7 @@ export async function cardState({ projectDir, cardId, base = "main", pr = null }
     renamedPaths,
     skeletonPaths: contract ? intactSkeleton(projectDir, contract) : [],
     unreviewedFiles,
-    splitting: await cardSplitting(projectDir, unreviewedFiles),
+    splitting: await cardSplitting(projectDir, unreviewedFiles, cardId),
     verdict: await stagedVerdict(projectDir),
     rejections: loop.length,
     commitsAhead,

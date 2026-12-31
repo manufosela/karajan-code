@@ -1,10 +1,11 @@
 // HU-5923 (ADR 0090, ADR 0087): what kj test and kj code launch next by their outcome (kj review and kj solomon: card-cycle-rulings.js).
-// kj test → kj code, or the review when the tree holds the card's code (kj code --retry first, while a rejection has findings left for the
+// kj test → kj code (kj test --retry on a test that cannot run, kj code --retry on one that fails, HU-6366), or the review when the tree holds the card's code (kj code --retry first, while a rejection has findings left for the
 // coder); kj code → kj review --staged of the files it changed, kj test --retry on an export gap, or kj solomon on a dispute;
 // kj commit (HU-5936) → kj code while the card's recorded tests fail, else the pull request.
 import { readGap } from "../commands/export-gap.js";
 import { resolveRole, resolveTester } from "../config/role-resolver.js";
 import { checkCardFirst } from "../review/card-first.js";
+import { diffTestsGate } from "../review/diff-tests-gate.js";
 import { branchOf } from "../review/correction-rounds.js";
 import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
 import { diffHash } from "../review/verdict-store.js";
@@ -17,6 +18,7 @@ import { assertStep, prOf } from "./step-gate.js";
 import { cardBranch } from "./card-branch.js";
 import { HU_BOARD_ID } from "./board-lookup.js";
 import { takeTestRequests } from "./card-cycle-test-requests.js";
+import { cannotRun, redRoundRoute, splitRedTests, toTester } from "./card-cycle-red-tests.js";
 import { COMMITER_ROLE } from "./commit-writer.js";
 import { readPrState } from "./next-command.js";
 import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stageWithWaiting, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot, waitingPaths } from "./card-cycle.js";
@@ -52,17 +54,18 @@ function disputeRoute(projectDir, cardId, dispute, by, model) {
   return { outcome: `dispute against the ${dispute.against}`, next: thread ? "pr" : "solomon", extra: { dispute: { ...dispute, by, ...ran } } };
 }
 
-/** Solomon's ruling on a test dispute, for the side that applies it (the tester on a retry, the coder after), or null; a chain's start does not hide it. */
+/** Solomon's ruling on a test dispute or (HU-6366, no target) on the card's red tests, for the side that applies it (the tester on a retry, the coder after), or null; a chain's start does not hide it. */
 export function rulingNote(projectDir, cardId) {
   const ruling = readCardEvents(projectDir, cardId).findLast((e) => !e.start)?.testRuling;
-  return ruling ? `## Solomon's ruling on the coder's dispute of ${ruling.target ?? "the tests"}\n${ruling.outcome}: ${ruling.reasoning}` : null;
+  const on = ruling?.target ? `the coder's dispute of ${ruling.target}` : "the card's red tests";
+  return ruling ? `## Solomon's ruling on ${on}\n${ruling.outcome}: ${ruling.reasoning}` : null;
 }
 
 /** Whether a change is a note, a text file git does not track: nobody's work until someone stages it (a new JSON is no note, it may be config). */
 const isNote = ({ status, path }, staged) => status === "A" && !staged.has(path) && /\.(?:md|txt|rst|adoc)$/i.test(path);
 
 /** The implementation the tree changes or deletes (no note, and no test file by the rule kj code's checks use, HU-5953), and the part of it with changes that are not staged. */
-function codeIn(projectDir, cardId) {
+export function codeIn(projectDir, cardId) {
   const staged = new Set(stagedPaths(projectDir));
   const changed = withoutPendingSeal(projectDir, treeChanges(projectDir, "HEAD").filter((c) => !isNote(c, staged)).map((c) => c.path)); // HU-6213
   const tests = new Set(testFiles([...workingTreeFiles(projectDir), ...changed], readContract(projectDir, cardId)));
@@ -114,7 +117,7 @@ function handedAtHead(projectDir, cardId) {
 }
 
 /** Where the tester's delivery goes: the coder while a rejection has findings left for it; with no code in the tree, the coder on a verified red, or the review on an add-tests card's green or on a red whose tests pass on the present code (HU-6262); else the review of the card's code. */
-async function afterTester({ projectDir, cardId, config, base, res }) {
+async function afterTester({ projectDir, cardId, config, base, res, diffTests = diffTestsGate, runTests }) {
   if (coderPending(projectDir, cardId)) return { next: "code_retry" }; // the tester's files stay unstaged: kj code --retry finds the rejection by the staged diff
   const { code } = codeIn(projectDir, cardId);
   if (!code.length) {
@@ -127,8 +130,14 @@ async function afterTester({ projectDir, cardId, config, base, res }) {
   const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the repository's implementation changes (${code.join(", ")}) to ${cardId} nor launch their review: ${foreign}`) };
   stageWithWaiting(projectDir, cardId, [...res.files.map((f) => f.path), ...(res.retired ?? [])]); // kj recorded them as the card's: staged even when unstaged code stops the chain; HU-6259: with the parts of a split that wait
-  return unlessUnstaged(cardId, "review", codeIn(projectDir, cardId).unstaged);
+  const route = unlessUnstaged(cardId, "review", codeIn(projectDir, cardId).unstaged);
+  if (route.stop) return route;
+  // HU-6366: the code is in the tree, so the round's tests run here: red ones never wait for the review to refuse them.
+  return (await redRoundRoute({ projectDir, files: res.files.map((f) => f.path), diffTests, runTests })) ?? route;
 }
+
+/** HU-6366: a tester's retry refused because its tests cannot run goes back to the tester with that error; any other refusal stops. */
+const refusedRound = (flags, error) => (flags.retry && cannotRun(error) ? toTester(splitRedTests(error)) : { stop: anomaly(error) });
 
 export async function cycleTest({ config, flags, deps = {}, run }) {
   const [projectDir, cardId] = [config?.projectDir || process.cwd(), flags.card];
@@ -137,7 +146,7 @@ export async function cycleTest({ config, flags, deps = {}, run }) {
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const res = await run();
     const disputed = res.ok && res.dispute ? disputeRoute(projectDir, cardId, res.dispute, res.ranBy ?? agent, res.ranModel) : null; // HU-5937: the tester disputes a thread as the coder does
-    const { outcome: said, ...route } = disputed ?? (res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res }) : { stop: anomaly(res.error) });
+    const { outcome: said, ...route } = disputed ?? (res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res, diffTests: deps.diffTests, runTests: deps.runTests }) : refusedRound(flags, res.error));
     const written = res.greenFromStart ? "tests written, they pass from the start: the code already meets the card" : `tests written, red ${res.red}`; // HU-6237
     const outcome = said ?? (res.ok ? written : "failed");
     return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };

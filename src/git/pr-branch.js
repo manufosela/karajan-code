@@ -4,7 +4,10 @@
  * verdict, and pushes, with the hooks on, the very commit it checked, from the very base origin still names when it pushes.
  */
 import { SUBMODULE_DIFF_ARG, withMovedSubmodules } from "../utils/git-diff-format.js";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { shellQuote } from "../docs/index-first.js";
 import { runCommand } from "../utils/process.js";
 import { identityEnv } from "./run-identity.js";
 import { approvedVerdictOf } from "../review/publish-pr.js";
@@ -83,18 +86,74 @@ async function wantsMerge(projectDir, branch, upstream) {
   return lines(await gitOk(projectDir, ["rev-list", "--merges", `${upstream}..HEAD`])).length > 0;
 }
 
-async function abortConflict(projectDir, mode, res) {
-  const conflicted = lines(await gitOk(projectDir, ["diff", "--name-only", "--diff-filter=U"]));
+/**
+ * HU-6355: what git runs for each driver name: its own `text` and `union`, and the configured ones as they are (the last value wins). The
+ * name CHANGELOG.md has, when this clone has no driver for it, merges as text, as in git. `binary` is left out: that file is never merged.
+ */
+async function mergeCommands(projectDir) {
+  // `git merge-file` exits 255 on binary content, and git would stop with no file named: 1 is the conflict its own drivers give.
+  const mergeText = (option = "") => `git merge-file${option} --marker-size=%L %A %O %B || exit 1`;
+  // `unspecified`, `set` or `unset` when the attribute names no driver: git looks none of them up.
+  const given = (await gitOk(projectDir, ["check-attr", "-z", "merge", "--", "CHANGELOG.md"])).split("\0")[2];
+  const commands = new Map([[given, mergeText()], ["text", mergeText()], ["union", mergeText(" --union")]]);
+  commands.delete("binary");
+  const configured = await git(projectDir, ["config", "-z", "--get-regexp", String.raw`^merge\..*\.driver$`]);
+  if (configured.exitCode > 1) throw new Error(`git config failed: ${outputOf(configured)}`); // 1: none is configured
+  // An empty command is a conflict for git, which cannot run it; inside a shell it would pass for a merge.
+  for (const [, name, command] of configured.stdout.matchAll(/merge\.([^\0\n]*)\.driver\n([^\0]*)\0/g)) commands.set(name, command || "false");
+  return commands;
+}
+
+/**
+ * HU-6355: runs `fn` with the git options that hand CHANGELOG.md to kj's merge driver, and the paths it solved. git reads one global
+ * attributes file, so the person's own goes first in kj's: their drivers and filters stay.
+ */
+async function withChangelogDriver(projectDir, mode, fn) {
+  const dir = mkdtempSync(join(tmpdir(), "kj-merge-"));
+  try {
+    const [attributes, log] = [join(dir, "attributes"), join(dir, "solved")];
+    const { stdout } = await git(projectDir, ["config", "--type=path", "--get", "core.attributesFile"]);
+    const own = stdout.trim() || join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "git", "attributes");
+    writeFileSync(attributes, `${existsSync(own) ? readFileSync(own, "utf8") : ""}\nCHANGELOG.md merge=kjchangelog\n`);
+    writeFileSync(log, "");
+    const command = [process.execPath, join(import.meta.dirname, "changelog-driver.js"), log].map((part) => shellQuote(part).replaceAll("%", "%%"));
+    const driver = [...command, "%O %A %B %P", mode].join(" ");
+    // By name: a merge attribute of the project outweighs the global file, and git looks for the driver it names in the config before its own.
+    const named = [...await mergeCommands(projectDir)].map(([name, own]) => [name, `case %P in CHANGELOG.md|*/CHANGELOG.md) ${driver} ;; *) ${own}\n;; esac`]);
+    const drivers = [...named, ["kjchangelog", driver]].flatMap(([name, run]) => ["-c", `merge.${name}.driver=${run}`]);
+    return await fn(["-c", `core.attributesFile=${attributes}`, ...drivers], () => lines(readFileSync(log, "utf8")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The file with the lines its conflict markers span, read before the abort takes them away; a submodule is a folder and has none. */
+function conflictAt(root, file) {
+  const path = join(root, file);
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return file;
+  const spans = [];
+  for (const [i, line] of readFileSync(path, "utf8").split("\n").entries()) {
+    if (line.startsWith("<<<<<<<")) spans.push(`line ${i + 1}`);
+    else if (line.startsWith(">>>>>>>") && spans.length > 0) spans.push(`${spans.pop()}-${i + 1}`);
+  }
+  return spans.length > 0 ? `${file} (${spans.join(", ")})` : file;
+}
+
+async function abortConflict(projectDir, mode, res, solved) {
+  const conflicted = (await gitOk(projectDir, ["diff", "--name-only", "-z", "--diff-filter=U"])).split("\0").filter(Boolean); // -z: unquoted, as on disk
+  const root = await gitOk(projectDir, ["rev-parse", "--show-toplevel"]);
+  const named = [...new Set([...conflicted, ...solved])].map((file) => conflictAt(root, file));
   await gitOk(projectDir, [mode, "--abort"]);
-  const files = conflicted.length > 0 ? conflicted.join(", ") : outputOf(res);
-  return new Error(`the ${mode} onto the fresh base conflicts in ${files}; aborted, the branch is as it was: a person or the coder resolves them`);
+  const stop = conflicted.length > 0 ? `conflicts in ${named.join(", ")}` : `failed: ${outputOf(res)}`;
+  return new Error(`the ${mode} onto the fresh base ${stop}; aborted, the branch is as it was: a person or the coder resolves them`);
 }
 
 /**
  * With rebase.updateRefs on, a rebase also moves every other local branch that points into the rebased commits: kj moves only the
- * task's. Turned off by config, which any git takes: before 2.38 git refuses the option --no-update-refs.
+ * task's. Turned off by config, which any git takes: before 2.38 git refuses the option --no-update-refs. HU-6355: --merge, as
+ * rebase.backend=apply patches by context and asks no merge driver; --quiet, as its progress would cover what kj says of a failure.
  */
-const REBASE = ["-c", "rebase.updateRefs=false", "rebase"];
+const REBASE = ["-c", "rebase.updateRefs=false", "rebase", "--merge", "--quiet"];
 
 /** @returns {Promise<{moved: "none"|"rebase"|"merge"}>} */
 export async function bringBase({ projectDir, base, identity }) {
@@ -103,10 +162,12 @@ export async function bringBase({ projectDir, base, identity }) {
   const { branch } = await assertBranchReady({ projectDir, base });
   const mode = (await wantsMerge(projectDir, branch, upstream)) ? "merge" : "rebase";
   const args = mode === "merge" ? ["merge", "--no-ff", "--no-edit", upstream] : [...REBASE, upstream];
-  const res = await git(projectDir, args, identityEnv(identity));
-  if (res.exitCode === 0) return { moved: mode };
-  if (await operationInProgress(projectDir)) throw await abortConflict(projectDir, mode, res);
-  throw new Error(`git ${mode} ${upstream} failed: ${outputOf(res)}`);
+  return withChangelogDriver(projectDir, mode, async (options, solved) => {
+    const res = await git(projectDir, [...options, ...args], identityEnv(identity));
+    if (res.exitCode === 0) return { moved: mode };
+    if (await operationInProgress(projectDir)) throw await abortConflict(projectDir, mode, res, solved());
+    throw new Error(`git ${mode} ${upstream} failed: ${outputOf(res)}`);
+  });
 }
 
 /**

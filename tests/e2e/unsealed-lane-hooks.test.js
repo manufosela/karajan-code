@@ -8,6 +8,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
+import { removeFolder } from "../_helpers/remove-folder.js";
 import { hardenCommand } from "../../src/commands/harden.js";
 import { huCommand } from "../../src/commands/hu.js";
 import { branchSize } from "../../src/commands/pr-size.js";
@@ -46,7 +47,7 @@ beforeEach(async () => {
   await huCommand({ config: { projectDir: dir }, action: "add", args: ["MARKER_E2E"], flags: { id: "HU-1", ac: "Given MARKER_AC", tier: "trivial" } });
 });
 
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); removeFolder(root); });
 
 describe("HU-6214 e2e: unsealed lane hooks and seal merge", () => {
   it("gives the lane main's hooks with clean status and zero size, enforces gates, and merges cleanly once sealed", async () => {
@@ -101,7 +102,7 @@ describe("HU-6214 e2e: unsealed lane hooks and seal merge", () => {
     gitIn(lane, "add", "src/after.js");
     expect(runGit(lane, "commit", "-m", "feat: after seal").status).not.toBe(0);
 
-    const committedLane = (await worktreeCommand({ config: { projectDir: dir }, action: "start", args: ["HU-2-committed"], flags: {} })).path;
+    const committedLane = (await worktreeCommand({ config: { projectDir: dir }, action: "start", args: ["committed-lane"], flags: {} })).path;
     expect(gitIn(committedLane, "status", "--porcelain", "--untracked-files=all")).toBe("");
     expect(gitIn(committedLane, "ls-files", "--", ".karajan/hooks/pre-commit").trim()).toBe(".karajan/hooks/pre-commit");
   });
@@ -114,7 +115,7 @@ describe("HU-6214 e2e: unsealed lane hooks and seal merge", () => {
     fs.chmodSync(postCommit, 0o755);
     fs.writeFileSync(helper, "#!/bin/sh\necho MARKER_HELPER\n", { mode: 0o644 });
     fs.appendFileSync(prePush, "# MARKER_CUSTOM_PUSH\n");
-    const lane = (await worktreeCommand({ config: { projectDir: dir }, action: "start", args: ["HU-3-harden"], flags: {} })).path;
+    const lane = (await worktreeCommand({ config: { projectDir: dir }, action: "start", args: ["harden-lane"], flags: {} })).path;
     const hooks = ["pre-commit", "prepare-commit-msg", "commit-msg", "pre-push", "post-merge"].map((h) => `.karajan/hooks/${h}`);
     expect(fs.existsSync(path.join(lane, ".karajan/hooks/.gitignore"))).toBe(true);
     await hardenCommand({ projectDir: lane, profile: "standard", guidelines: false, fetchFn: FETCH_OK, contractReview: async () => ({ status: "unavailable" }), logger });

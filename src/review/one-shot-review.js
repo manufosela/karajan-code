@@ -36,6 +36,7 @@ import { authorOf, autoFallbackOn, outOfQuota, quotaAnswerOf, reviewerChain, sam
 import { projectFileReader, splitFindings, unanchoredNote } from "./unanchored-findings.js";
 import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 import { batchDiff, MAX_REVIEW_BATCHES } from "./diff-batches.js";
+import { printable } from "../trust/sensitive.js";
 
 // Cross-AI preference when the configured reviewer IS the host or the panel coder, or runs a model of their family.
 const CROSS_ORDER = ["codex", "claude", "agy", "opencode", "aider"];
@@ -341,7 +342,7 @@ async function reviewEach(batches, reviewText) {
 /** HU-4944: facts about files a batch does not show make the reviewer reject it as an incomplete diff. */
 function factsBlockFor(facts, batch) {
   if (!batch) return formatDiffFacts(facts);
-  const note = `This prompt shows batch ${batch.index} of ${batch.total} (files: ${batch.files.join(", ")}); the diff's other files are reviewed in other prompts.`;
+  const note = `This prompt shows batch ${batch.index} of ${batch.total} (files: ${batch.files.map(printable).join(", ")}); the diff's other files are reviewed in other prompts.`;
   return formatDiffFacts(facts.filter((f) => !f.file || batch.files.includes(f.file)), note);
 }
 
@@ -359,7 +360,7 @@ const UNREVIEWED = {
 
 const unreviewedIssue = (file, n, reason) => ({
   id: `unreviewed-${n + 1}`, severity: "high", category: "correctness", file, line: 1,
-  ...UNREVIEWED[reason](file),
+  ...UNREVIEWED[reason](printable(file)),
 });
 
 const minConfidence = (values) => {

@@ -5,7 +5,7 @@
 import { describe, expect, it, afterAll } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,7 @@ import { addSigner, canonicalPayload } from "../../src/harden/phone-sign.js";
 import { verifyPrReview } from "../../src/review/verify-pr.js";
 import { runCommand } from "../../src/utils/process.js";
 import { CHALLENGE } from "../_fixtures/passkey.js";
+import { removeFolder } from "../_helpers/remove-folder.js";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const { version: CURRENT } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -44,7 +45,7 @@ const bin = join(work, "bin");
 mkdirSync(bin);
 writeFileSync(join(bin, "gh"), FAKE_GH);
 chmodSync(join(bin, "gh"), 0o755);
-afterAll(() => rmSync(work, { recursive: true, force: true }));
+afterAll(() => removeFolder(work));
 
 function makeRepo(name, ownCi) {
   const repo = join(work, name);

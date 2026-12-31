@@ -185,7 +185,11 @@ What it installs (per the detected stack):
   commit-time dependency. The pre-commit's format step writes nothing: it runs
   `format:check`; without one, a `format` script that is a known check, or a lone
   `prettier --write` turned into `--check`. Any other `format` script leaves the
-  step out, and `kj harden` says which script to add.
+  step out, and `kj harden` says which script to add. The lint step runs
+  `lint:check` first; without it, a `lint` script with a known fixing flag
+  (`--fix`, `--write`…) has the flag removed when it is one plain command, or the
+  step is left out with a line. A `lint` script that writes without a flag is not
+  detected.
 - **Config**: `.editorconfig`, `commitlint.config.js`, and per-language
   lint/format (`eslint` with the ES2025 deprecated-API blacklist + `prettier`
   for JS/TS, `ruff.toml` for Python, `.golangci.yml` for Go). In a fullstack
@@ -194,6 +198,8 @@ What it installs (per the detected stack):
   (on `strict`/publishable packages) shrink-budget + pack-smoke. Add
   `--mutation` to also seed an opt-in nightly mutation job (see
   [`kj mutate`](#mutation-testing--kj-mutate) below) — never a PR gate.
+  When your own CI already runs the tests, kj adds no Quality workflow; when
+  `test` runs end to end tools, the workflow runs `test:unit`, or no tests.
 - **Agent guidelines**: a distilled rule set seeded into `AGENTS.md` and
   `CLAUDE.md` (migrating any legacy block cleanly).
 

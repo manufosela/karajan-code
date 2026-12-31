@@ -9,6 +9,7 @@ import { splitWaiting } from "../hu/card-split.js";
 import { syncMerged } from "../hu/board-sync.js";
 import { readContract } from "../test/contract.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
+import { resolveCardContext } from "../prompts/card-context.js";
 import { unsealedNotice, withoutPendingSeal } from "../harden/pending-seal.js";
 import { alreadyMetOf, describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../hu/next-command.js";
 
@@ -22,6 +23,13 @@ function refuseForeign({ foreign, flags, log }) {
   return next;
 }
 
+/** The card's statement and criteria, or null when kj cannot read them (an external card, or one the board lacks). */
+async function cardTextOf(projectDir, cardId) {
+  const card = await resolveCardContext({ projectDir, ref: cardId }).catch(() => null);
+  if (!card || card.external) return null;
+  return [card.section, ...[...(card.acceptanceTests ?? []), ...(card.tests ?? [])].map((t) => t.content)].join("\n");
+}
+
 /** `runGh` runs gh with the given args and resolves its stdout; left out, the real gh in projectDir. */
 export async function nextCommand({ config, flags = {}, log = console.log, runGh } = {}) {
   const projectDir = config?.projectDir || process.cwd();
@@ -32,13 +40,13 @@ export async function nextCommand({ config, flags = {}, log = console.log, runGh
   // A warning from the lookup means the PR is unknown: the steps that rest on it get no command.
   const { pr, warning } = await readPrState(projectDir, runGh);
   const state = await cardState({ projectDir, cardId: flags.card, base, pr });
-  const { user, pendingHandoffs } = await userTurn(projectDir);
+  const { user, pendingHandoffs } = await userTurn(projectDir, { readCardText: () => cardTextOf(projectDir, flags.card) });
   // Only a tests_written card is retried on its tester contract: what the retry needs is read for it alone.
   const tester = state === "tests_written" ? await testerContract(projectDir, flags.card) : null;
   const outside = state === "code_written" ? withoutPendingSeal(projectDir, unstagedPaths(projectDir)) : []; // HU-6213
   const alreadyMet = alreadyMetOf(projectDir, flags.card, state); // HU-6236
   const redUnverified = state === "red_again" && readContract(projectDir, flags.card)?.red === "unverified"; // HU-6262
-  const waiting = await splitWaiting(projectDir, state, outside); // HU-6282
+  const waiting = await splitWaiting(projectDir, state, outside, flags.card); // HU-6282
   const described = describeNext(state, flags.card, { pr, user, prUnknown: warning !== null, base, tester, outside, waiting, alreadyMet, redUnverified });
   // HU-5834: a merged card is done on its boards with its commits and PR; what a board did not take is one more warning.
   const warnings = [warning, ...(state === "merged" ? await syncMerged({ projectDir, cardId: flags.card, base, pr, config, runGh }) : [])].filter(Boolean);

@@ -42,6 +42,7 @@ import { mirrorVendor } from "./vendor-mirror.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cycleTest, disputeIn, rulingNote } from "../hu/card-cycle-steps.js";
 import { headOf } from "../hu/card-cycle.js";
+import { redTestsNote } from "../hu/card-cycle-red-tests.js";
 import { sideFindings } from "../review/retry-brief.js";
 import { requestNote } from "../hu/card-cycle-test-requests.js";
 import { knownTaskType, taskTypeOf } from "../hu/card-task-type.js";
@@ -63,7 +64,7 @@ const isTestFile = (path) => isConventionalTest(path) || testDirsAbove(path).len
 /** HU-5923 (ADR 0090): with --cycle the step writes its hop and launches the next one by its outcome. */
 export async function testAuthorCommand(args) {
   assertLaneHooks(args.config?.projectDir || process.cwd()); // HU-6214: no tests are written in a lane its hooks do not guard
-  return args.flags?.cycle ? cycleTest({ ...args, run: () => runTestAuthor(args) }) : runTestAuthor(args);
+  return args.flags?.cycle ? cycleTest({ ...args, deps: { runTests: roundRunner(args), ...args.deps }, run: () => runTestAuthor(args) }) : runTestAuthor(args);
 }
 async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   const d = { ...DEFAULT_DEPS, ...deps };
@@ -99,7 +100,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
   if (!card.acceptanceTests?.length) return refuse(logger, "the card has no acceptance criteria: write them first");
   const threads = flags.cycle && flags.retry ? await testerThreads(projectDir, card.huId) : null; // HU-5937: the PR's threads handed to the tester
   if (threads?.refusal) return refuse(logger, threads.refusal);
-  const note = flags.cycle ? [rulingNote(projectDir, card.huId), requestNote(projectDir, card.huId), threads?.note].filter(Boolean).join("\n\n") || null : null; // HU-5923: Solomon's ruling on a test dispute is the tester's findings
+  const note = flags.cycle ? [rulingNote(projectDir, card.huId), requestNote(projectDir, card.huId), redTestsNote(projectDir, card.huId), threads?.note].filter(Boolean).join("\n\n") || null : null; // HU-5923: Solomon's ruling on a test dispute is the tester's findings
   const prior = flags.retry ? await retryInput({ projectDir, cardId: card.huId, taskFile: flags.taskFile, drop, note }) : null;
   if (prior?.error) return refuse(logger, prior.error);
   const first = flags.retry ? { text: null } : readFirstNote(flags.taskFile); // HU-6006: on a first run --task-file is the orchestrating agent's note for the tester
@@ -477,13 +478,13 @@ function mergedRuns(logger, runs) {
   const kept = ran.find((r) => r.refusal); // HU-6235: a green from the start holds only when every runner's files are green
   if (kept && (status !== "green" || aside)) return refused(logger, kept.refusal);
   const unbuilt = status === "unverified" && ran.some((r) => r.unbuilt); // HU-6134: unverified as the tests do not build
-  return status === "green" && aside ? unverified(logger, NEVER_GREEN) : { status, ...(unbuilt && { unbuilt }) };
+  return status === "green" && aside ? unverified(logger, NEVER_GREEN) : { status, reason: ran.find((r) => r.reason)?.reason, ...(unbuilt && { unbuilt }) };
 }
 const NEVER_GREEN = "some of the tester's files did not run, and a file that never ran is never green";
 /** HU-6250: no runner ran any of its files: the first refusal, else the first runner's unverified verdict, said only now. */
 function noneRanRound(logger, runs) {
   const first = runs.find((r) => r.error) ?? runs[0];
-  return first.error ? refused(logger, first) : { ...unverified(logger, first.reason), noneRan: true };
+  return first.error ? refused(logger, first) : { ...unjudged(logger, first.reason), noneRan: true };
 }
 /** HU-6250: the files a runner did not run, named once for the round: "no test ran" only when no runner ran any of its files, never of a run that
  * asks only part of the round's (`part`: a retry's on the present code). */
@@ -497,6 +498,13 @@ function mergedRed(statuses) {
 }
 /** HU-5936: the card's recorded tests run as kj test proves them red, a passing run read file by file: { status: green | verified (some fail) | unverified } or { error }. */
 export const runRecordedTests = ({ projectDir, paths, logger }) => checkRed({ projectDir, paths, logger, deps: { ...DEFAULT_DEPS, allowGreen: true } });
+/** HU-6366: the same run for the tester's step of a cycle, with the last lines it printed as `output`: the task of who has to fix those tests. */
+const roundRunner = ({ logger, deps }) => async ({ projectDir, paths }) => {
+  const [d, printed] = [{ ...DEFAULT_DEPS, ...deps, allowGreen: true }, []];
+  const runTestFiles = (run) => { const ran = d.runTestFiles(run); printed.push(ran.output); return ran; };
+  const res = await checkRed({ projectDir, paths, logger, deps: { ...d, runTestFiles } });
+  return { ...res, output: lastLines(printed.join("\n"), 40) };
+};
 async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, nameUnrun, logger, deps }) { // one runner's run over the files it runs, from cwd; a module the tests import and the card creates must be in boundary, the project's root (HU-5620); HU-6250: nameUnrun takes the files it did not run
   const dir = fs.mkdtempSync(join(os.tmpdir(), "kj-red-check-"));
   try {
@@ -524,7 +532,7 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, nameUnr
     if (unrun) nameUnrun(unrun); // HU-6250: the files that ran give the verdict, the others are named with their reason
     if (noneRan && !offline.length) return setAside({ verdict, reason, output }); // HU-6250: checkRed judges it once every runner has run; HU-5605: with no device, unverified
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
-    if (verdict === "unverified") return { ...unverified(logger, reason), ...(UNBUILT.test(reason) && { unbuilt: true }) };
+    if (verdict === "unverified") return { ...unjudged(logger, reason), ...(UNBUILT.test(reason) && { unbuilt: true }) };
     if (verdict === "green" && allowGreen) return offline.length ? { status: "unverified" } : addTestsRun(logger, files.map((file) => judge([file])), exitCode); // HU-6014: an add-tests card's tests may pin code that already works; one that never ran tells nothing
     const green = verdict === "green"; // HU-6041: said by data, so a retry can name the files it asked red of
     const refusal = { error: green ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}`, green, output: lastLines(output) };
@@ -544,7 +552,7 @@ const refused = (logger, { output, ...refusal }) => { logger.error(output); retu
 function addTestsRun(logger, verdicts, exitCode) { // green needs a successful exit too: a file nobody asked for may have failed
   if (verdicts.every((v) => v.verdict === "green")) return exitCode === 0 ? { status: "green" } : unverified(logger, `the runner exited unsuccessfully (exit ${exitCode}) although the requested files pass`);
   const untold = verdicts.find((v) => v.verdict !== "green" && v.verdict !== "red");
-  return untold ? unverified(logger, untold.reason) : { status: "verified" };
+  return untold ? unjudged(logger, untold.reason) : { status: "verified" };
 }
 function noRunner(paths, has, list) {
   if (paths.every((p) => p.endsWith(".swift")) && !has("Package.swift")) return "an Xcode project needs macOS and xcodebuild, which kj does not run yet";
@@ -578,6 +586,7 @@ function reportsIn({ root, dir, since, logger }) { // the TEST-*.xml this run wr
 }
 const UNBUILT = /code the card has not written yet/; // HU-6134: the reasons classify gives a test file that does not build
 const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${why}.`); return { status: "unverified" }; };
+const unjudged = (logger, reason) => ({ ...unverified(logger, reason), reason }); // HU-6366: a run that proved nothing, with what its report says: the card's cycle reads whether a file did not load
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 const readSource = (file) => { try { return readText(file); } catch { return ""; } }; // unreadable: no package to read
 const listDir = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } }; // unreadable: no project to find

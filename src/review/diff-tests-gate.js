@@ -5,7 +5,7 @@ import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { runCommand } from "../utils/process.js";
 import { playwrightMatcher } from "./playwright-specs.js";
-import { canonical, FAILED, PASSED, runWithEvidence } from "./vitest-evidence.js";
+import { canonical, FAILED, PASSED, runWithEvidence, unprovenLine } from "./vitest-evidence.js";
 import { detectTestFramework, TEST_PATTERNS_BY_LANGUAGE } from "../utils/project-detect.js";
 
 const TAIL_LINES = 40;
@@ -86,7 +86,7 @@ function packagePrefix(projectDir, file) {
 }
 
 /** The test files grouped by package, groups and files in order of first appearance. */
-function groupByPackage(projectDir, files) {
+export function groupByPackage(projectDir, files) {
   const groups = new Map();
   for (const file of files) {
     const prefix = packagePrefix(projectDir, file);
@@ -149,10 +149,10 @@ const isRed = (outcome) => outcome.result.exitCode !== 0;
 const unproven = ({ group, evidence }) =>
   group.repoFiles.map((file, i) => ({ file, state: evidence?.states[i] })).filter(({ state }) => state && state !== PASSED);
 
-const stateLines = (outcomes) => outcomes.flatMap(unproven).map(({ file, state }) => `${file}: ${state}`);
+const stateLines = (outcome) => unproven(outcome).map(({ file, state }) => `${file}: ${state}`);
 
 /** Whether a red run's report proves that a file failed: only then can the run name fewer files than it ran. */
-const reportNamesFailure = ({ evidence }) => Boolean(evidence?.hasReport) && evidence.states.includes(FAILED);
+const reportNamesFailure = ({ evidence }) => Boolean(evidence?.hasReport) && evidence.states.some((state) => state.startsWith(FAILED));
 
 /** The files a red run names: those its report does not prove passed, or every file when it proves no failure. */
 function namedFiles(red) {
@@ -164,26 +164,28 @@ function namedFiles(red) {
 const provenPassed = (red) =>
   reportNamesFailure(red) ? red.group.files.filter((_, i) => red.evidence.states[i] === PASSED) : [];
 
-function redLines(reds) {
-  if (reds.length === 0) return [];
-  const files = reds.flatMap(namedFiles);
-  const summary = `${files.length} test file(s) of the diff fail with ${runnerNames(reds)}: ${files.join(", ")}`;
-  const states = stateLines(reds.filter((red) => red.evidence?.hasReport));
-  return [summary, ...states, ...reds.map((red) => outputTail(red.result, provenPassed(red)))];
+function redLines(red) {
+  const files = namedFiles(red);
+  const summary = `${files.length} test file(s) of the diff fail with ${red.runner.name}: ${files.join(", ")}`;
+  return [summary, ...(red.evidence?.hasReport ? stateLines(red) : []), outputTail(red.result, provenPassed(red))];
 }
 
 /** Exit 0 without evidence: the files and their states, on the one line kj prints; the console output proves nothing. */
-function unprovenLines(outcomes) {
-  const lines = stateLines(outcomes);
-  return lines.length > 0 ? [`${lines.length} test file(s) of the diff without evidence of passing: ${lines.join("; ")}`] : [];
+function unprovenLines(outcome) {
+  const files = unproven(outcome);
+  return files.length > 0 ? [unprovenLine(files)] : [];
 }
 
-/** The rejection, or null when every run is green and proven. */
+/** A package's finding, or null when its run is green and proven: a failed listing of its own is then for the note. */
+function findingOf(outcome) {
+  const lines = isRed(outcome) ? redLines(outcome) : unprovenLines(outcome);
+  return lines.length > 0 ? { severity: "high", description: [outcome.listingFailure, ...lines].filter(Boolean).join("\n") } : null;
+}
+
+/** The rejection, or null when every run is green and proven. One finding per package (HU-6366): a runner names its files from their package, and another package may have a test at the same path. */
 function failure(ran) {
-  const lines = [...redLines(ran.filter(isRed)), ...unprovenLines(ran.filter((outcome) => !isRed(outcome)))];
-  if (lines.length === 0) return null;
-  const description = [...listingFailures(ran), ...lines].join("\n");
-  return { rejection: { verdict: "rejected", reviewer: "diff-tests", issues: [{ severity: "high", description }] }, note: null };
+  const issues = ran.map(findingOf).filter(Boolean);
+  return issues.length > 0 ? { rejection: { verdict: "rejected", reviewer: "diff-tests", issues }, note: null } : null;
 }
 
 function passedNotes(ran) {
@@ -213,12 +215,22 @@ function successNote(outcomes) {
   return notes.join("; ");
 }
 
-/** Runs the diff's test files from their own package: red or unproven rejects, the rest goes on with a note. */
-export async function diffTestsGate({ projectDir, liveFiles, detect = detectTestFramework, run = runCommand }) {
+/** The files of a package none of whose files ran: the gate knows no runner for them, or its runner's config leaves them all out. */
+const unrunFiles = ({ group, skipped, unincluded = [] }) => (skipped ? group.repoFiles : unincluded);
+
+/**
+ * Runs the diff's test files from their own package: red or unproven rejects, the rest goes on with a note.
+ * `withUnrun` also gives `unrun`, the files of each package that ran none, for a caller that has another runner for them (HU-6366), and says why in the
+ * note of a rejection too. One left out beside files of its package that ran is only named, as in kj test's round (HU-6250): it may have a config of its own.
+ */
+export async function diffTestsGate({ projectDir, liveFiles, detect = detectTestFramework, run = runCommand, withUnrun = false }) {
   const files = diffTestFiles(liveFiles);
   if (files.length === 0) return { rejection: null, note: null };
   const detectGroup = detectorFor(projectDir, detect);
   const outcomes = [];
   for (const group of groupByPackage(projectDir, files)) outcomes.push(await runGroup(group, detectGroup, run));
-  return failure(outcomes.filter((outcome) => outcome.runner)) ?? { rejection: null, note: successNote(outcomes) };
+  const result = failure(outcomes.filter((outcome) => outcome.runner)) ?? { rejection: null, note: successNote(outcomes) };
+  if (!withUnrun) return result;
+  const noneRan = outcomes.filter((outcome) => !outcome.runner);
+  return { ...result, note: result.note ?? (successNote(noneRan) || null), unrun: noneRan.flatMap(unrunFiles) };
 }

@@ -108,7 +108,7 @@ La declaración vive en `.karajan/identity.local.yml` y nunca se trackea. Con el
 
 - el Sentinel para `gh` (y los envoltorios por cuenta, como `gh-<cuenta>`) cuando no hay identidad declarada o la cuenta activa no es la declarada;
 - el hook pre-commit comprueba el email del autor y del committer;
-- el hook pre-push comprueba cada commit que va a enviar.
+- el hook pre-push comprueba cada commit que va a enviar, y la sesión de `gh` del host al que va el push: github.com, u otro host con su propio bloque en el `hosts.yml` de gh. Un push a cualquier otro sitio no comprueba la sesión.
 
 No hay escape: si la identidad está mal, se cambia de cuenta, no el bloqueo.
 
@@ -119,5 +119,6 @@ El motor que hay detrás es un paquete propio de la familia Karajan. Conoce tres
 ## Ver también
 
 - [Los gates](/docs/es/v4/gates/): el gate de revisión y los demás gates de git.
+- [Patrones de coordinación](/docs/es/v4/coordination-patterns/): cómo trabajan juntos los agentes y qué patrones deja fuera kj.
 - [El Sentinel](/docs/es/guides/sentinel/): qué para al usar herramientas, y por qué.
 - [Blindar frente a IA](/docs/es/guides/hardening-against-ai/): lo que un agente no puede debilitar.

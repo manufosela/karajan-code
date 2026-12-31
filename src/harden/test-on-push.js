@@ -14,11 +14,22 @@ import { parse as parseYaml } from "yaml";
 
 // HU-5885: make/docker/other runners count too. The new names must end the word
 // (no `make test-data`). `pytest-cov` still matches: that is the original `\b` behaviour.
+// HU-6336: a package manager's run of a unit test script, with `run` or options before the name; no other
+// suffix counts there. npm's `-w` always takes a value, pnpm's never: one read both ways backtracks for ever.
+const NPM_OPTIONS = String.raw`(?:(?:-s|--silent|(?:-w|--workspace)[= ][\w@./][\w@./-]*) )*`;
+const PM_OPTIONS = String.raw`(?:(?:-s|--silent|-w|--filter[= ][\w@./-]+) )*`;
+const PM_UNIT_TEST = String.raw`(?:npm ${NPM_OPTIONS}(?:run ${NPM_OPTIONS})?|(?:pnpm|yarn|bun) ${PM_OPTIONS}(?:run ${PM_OPTIONS})?)test(?::(?:unit|ci|cov|coverage))?(?!\S)`;
+
 const TEST_STEP = new RegExp(
   String.raw`^(npm (run )?test|vitest|jest|pytest|go test|phpunit|cargo test)\b`
   + String.raw`|^(make (tests?|check)|(composer|pnpm|yarn|bun|mix|swift|dotnet) test|mvn (test|verify)`
-  + String.raw`|gradle test|gradlew test|pest|rspec|ctest|tox|nox)(?![\w-])`,
+  + String.raw`|gradle test|gradlew test|pest|rspec|ctest|tox|nox)(?![\w-])`
+  + `|^${PM_UNIT_TEST}`,
 );
+
+// HU-6336: without `run`, pnpm, yarn and bun count every other suffix (`pnpm test:integration`) but these,
+// which surely are no unit run: an end to end script, `test:watch`, `test:ui`. npm keeps what it always counted.
+const NO_UNIT_SCRIPT = /^(?:pnpm|yarn|bun) test:(?:(?:[\w:-]+:)?(?:e2e|end-to-end)\b|(?:watch|ui)(?![\w:-]))/;
 
 // A package install line names a runner without running it (`pip install nox`).
 const INSTALL_LINE = new RegExp(
@@ -63,14 +74,15 @@ const NON_EXECUTION_OPTION = /(?:^|\s)(?:--notest|--collect-only|--co|--listTest
 
 const countsAsTestStep = (segment) => {
   const command = commandPosition(segment);
-  return !INSTALL_LINE.test(segment) && TEST_STEP.test(command) && !NON_EXECUTION_OPTION.test(command);
+  if (INSTALL_LINE.test(segment) || NO_UNIT_SCRIPT.test(command)) return false;
+  return TEST_STEP.test(command) && !NON_EXECUTION_OPTION.test(command);
 };
 
 const lineRunsTests = (line) => line.replace(COMMENT, "").split(SHELL_SEPARATOR).some(countsAsTestStep);
 
 // A trailing backslash continues the command on the next line (`pip install \` + `pytest`
 // is one install): the shell drops the pair. Trailing blanks and CRLF are tolerated.
-const LINE_CONTINUATION = /\\[ \t]*\r?\n/g;
+export const LINE_CONTINUATION = /\\[ \t]*\r?\n/g;
 
 const isMapping = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
