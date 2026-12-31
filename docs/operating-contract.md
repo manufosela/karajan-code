@@ -6,6 +6,20 @@ The rule above all of them: an issue that asks for the opposite of a decision in
 
 Each decision names the code that enforces it and the test that proves it, so the contract is never only words.
 
+## What Karajan is
+
+Karajan governs the agents that develop software. It provides the method, the guides, the tools and the checks, and it lets nothing in that has not passed them. The code is written by each user's own agents, coordinated by the user's own agent. Karajan guarantees the process and the evidence that the process was followed; whether the code is right depends on those agents. The decision is recorded in [ADR 0091](../.karajan/adrs/0091-karajan-governs-the-agents-that-develop-software-and-a-request-is-tested-against-that-definition.md).
+
+## The test for a request
+
+Test every new request with these three questions, in order:
+
+1. Does it set a rule, give information or check something? Then it is Karajan.
+2. Does it work the same when the step is launched by another agent or by a person? If not, it is execution, and it must be optional.
+3. Does it make up for something one agent lacks, or is it one user's taste? Then it goes in that user's configuration or in a skill, not in Karajan.
+
+A request that goes against the definition is raised before any work starts, with what it implies. Then either it is not done, or the change to the definition is made on purpose, in the same places where the definition is written: this document and ADR 0091.
+
 ## Decision 1: working with people who do not use kj
 
 Decided on 2026-11-21.
