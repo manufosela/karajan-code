@@ -37,6 +37,7 @@ vi.mock("../../src/review/gate-gitignore.js", () => ({
   ensureContractBlockPresent: vi.fn(async () => ({ changed: false })),
   ensureGateTrackable: vi.fn(async () => ({ changed: false })),
   excludeLocalArtifacts: vi.fn(async () => undefined),
+  excludeUncommittedBlock: vi.fn(async () => ({ changed: false, added: [] })),
   PERSONAL_EXCLUDES: [],
 }));
 

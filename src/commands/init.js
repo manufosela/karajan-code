@@ -7,7 +7,7 @@ import { sonarUp, checkVmMaxMapCount } from "../sonar/manager.js";
 import { ollamaUp, waitForOllamaReady, normalizeOllamaConfig } from "../rag/ollama-manager.js";
 import { checkOllamaCapability, pullOllamaModel } from "../rag/ollama-capability.js";
 import { exists, ensureDir } from "../utils/fs.js";
-import { ensureContractBlockPresent, ensureGateTrackable, excludeLocalArtifacts, PERSONAL_EXCLUDES } from "../review/gate-gitignore.js";
+import { ensureContractBlockPresent, ensureGateTrackable, excludeLocalArtifacts, excludeUncommittedBlock, PERSONAL_EXCLUDES } from "../review/gate-gitignore.js";
 import { getKarajanHome } from "../utils/paths.js";
 import { getTemplatesRoot } from "../utils/templates-root.js";
 import { detectAvailableAgents, detectHostAgent } from "../utils/agent-detect.js";
@@ -1011,6 +1011,7 @@ export async function initCommand({ logger, flags = {}, rerun = undefined }) {
     hardenState = "no-git";
     logger.warn("Quality harness NOT installed: this is not a git repository and `git init` failed — Karajan's guarantees live in git hooks. Fix git, then run `kj harden`.");
   }
+  if (!hardened && !personal) await excludeUncommittedBlock(process.cwd()); // HU-6392: kj harden does it after its contract commit
   // ADR 0075: kj harden above already named the two manual steps; without it, init names them.
   if (!hardened) await printManualSteps({ projectDir: process.cwd(), logger });
   // HU-5206: opt-in and per project, so after the repository exists.
