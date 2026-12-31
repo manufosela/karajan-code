@@ -30,6 +30,7 @@ import { onlyTestsAlreadyMet } from "../hu/card-flow.js";
 import { readContract } from "../test/contract.js";
 import { cyclePr } from "../hu/card-cycle-pr.js";
 import { arbitrateThreadDispute } from "../review/solomon-arbitration.js";
+import { commitSizeNote } from "../review/commit-size-note.js";
 import { rangeVerdict } from "../review/retry-findings.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
@@ -185,7 +186,9 @@ async function awaitHead({ gh, projectDir, pr, sha, wait }) {
 
 /** HU-5937: the open pull request's review threads, answered and resolved once their side dealt with them; in the card's cycle, with the open ones never handed over (`fresh`). */
 async function tendThreads({ projectDir, card, open, config, deps, gh, cycle }) {
-  const askSolomon = deps.askSolomon ?? (({ thread, position }) => arbitrateThreadDispute({ config, projectDir, thread, position }));
+  const readPr = async () => ({ baseRefName: open.baseRefName, headRefOid: await ok(gh, "git", ["-C", projectDir, "rev-parse", "HEAD"]) }); // the head kj just pushed
+  const sizesFor = (thread) => commitSizeNote({ projectDir, config, threads: [thread], readPr }); // HU-6393
+  const askSolomon = deps.askSolomon ?? (async (asked) => arbitrateThreadDispute({ config, projectDir, ...asked, sizes: await sizesFor(asked.thread) }));
   const settled = await atStep("threads", () => settleThreads({ projectDir, cardId: card.huId, pr: open.number, author: open.author?.login, run: gh, askSolomon }));
   const handed = handOvers(readCardEvents(projectDir, card.huId));
   const all = await atStep("threads", () => openThreads({ projectDir, pr: open.number, author: open.author?.login, run: gh, outdated: true }));

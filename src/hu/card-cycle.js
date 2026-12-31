@@ -90,7 +90,7 @@ export function leftUnchanged(projectDir, before) {
 export const stagedDiff = (projectDir) => git(projectDir, "diff", SUBMODULE_DIFF_ARG, "--cached");
 const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.solomon())?.outcome ?? null;
 
-/** The state a hop leaves: the tree, the index, the commit HEAD is at (a commit empties the first two, but is progress), Solomon's last ruling in the chain and the hop's own dispute (HU-5937), new input for the next step even over the same tree. */
+/** The state a hop leaves: the tree, the index, the commit HEAD is at (a commit empties the first two, but is progress), Solomon's last ruling in the chain and the hop's own dispute (HU-5937) or thread it cannot fix (HU-6393), new input for the next step even over the same tree. */
 // HU-6259: a split hop's paths that wait are part of its state: the review of its first part leaves the same index and is no repeat, a split that leaves the same first part again is.
 const fingerprintOf = (projectDir, hops, dispute = null, waiting = null) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops), dispute, ...(waiting ? [waiting] : [])]));
 
@@ -252,7 +252,7 @@ function workedBy(hop, { ranBy, ranModel }) {
  */
 export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = null, stop = null, launch = launchStep, extra = {}, env = {} }) {
   const chain = currentChain(projectDir, cardId);
-  const fingerprint = fingerprintOf(projectDir, [...chain, hop], extra.dispute ?? null, extra.waiting ?? null);
+  const fingerprint = fingerprintOf(projectDir, [...chain, hop], extra.dispute ?? extra.cannotFix ?? null, extra.waiting ?? null);
   const twice = next && !progresses(cardId, hop, next, extra) && chain.some((e) => e.command === hop.command && e.fingerprint === fingerprint);
   const halt = twice ? anomaly(`the card is in the same state twice after ${hop.command}: this chain makes no progress`) : stop;
   const { base } = [...readCardEvents(projectDir, cardId), hop].findLast((e) => e.base !== undefined) ?? {};

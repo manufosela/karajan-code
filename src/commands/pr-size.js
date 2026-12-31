@@ -96,6 +96,15 @@ async function commitSize(projectDir, { sha, parent, merge, extraParents }) {
   return measure(projectDir, rows, async (path) => git(projectDir, ["show", `${sha}:${path}`]), sha);
 }
 
+/** HU-6393: the size of each commit of base..head, merges included, oldest first: `{ short, merge, codeNet, testNet, ... }`. */
+export async function commitSizes({ projectDir = process.cwd(), base = "main", head = "HEAD" } = {}) {
+  const { ref } = resolveBase(projectDir, base);
+  const commits = await rangeCommits(async (args) => git(projectDir, args), `${ref}..${head}`);
+  const sizes = [];
+  for (const commit of commits) sizes.push({ short: commit.short, merge: commit.merge, ...(await commitSize(projectDir, commit)) });
+  return sizes;
+}
+
 const worst = (units, key) => Math.max(0, ...units.map((u) => u[key]));
 const total = (units, key) => units.reduce((sum, u) => sum + u[key], 0);
 
@@ -106,11 +115,8 @@ const total = (units, key) => units.reduce((sum, u) => sum + u[key], 0);
  * descendants: one the base already has, merged into the branch or criss-cross, is not the PR's.
  */
 export async function perCommitSize({ projectDir = process.cwd(), base = "main" } = {}) {
-  const { ref } = resolveBase(projectDir, base);
-  const commits = await rangeCommits(async (args) => git(projectDir, args), `${ref}..HEAD`);
-  const units = [];
-  for (const commit of commits) units.push(await commitSize(projectDir, commit));
-  units.push(await workingSize(projectDir, "HEAD", new Set()));
+  const commits = await commitSizes({ projectDir, base });
+  const units = [...commits, await workingSize(projectDir, "HEAD", new Set())];
   const peak = Object.fromEntries(["net", "codeNet", "testNet", "codeBudget", "testBudget"].map((k) => [k, worst(units, k)]));
   return { added: total(units, "added"), exempt: total(units, "exempt"), testAdded: total(units, "testAdded"), ...peak, base, commits: commits.length };
 }
