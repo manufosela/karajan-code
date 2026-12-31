@@ -21,7 +21,7 @@ import { ensureGitRepo } from "./init.js";
 import { initCommand } from "./init.js";
 import { envInstallCommand } from "./env.js";
 import { commitContractReviewed, contractChanges } from "../environment/contract-commit.js";
-import { personsChanges } from "../environment/contract-ownership.js";
+import { personsChanges, recordOwned, writeJournal } from "../environment/contract-ownership.js";
 import { reviewContractCommit } from "../harden/contract-review.js";
 import { runStartScript, START_SCRIPT_CONTRACT } from "../start/project-script.js";
 import { isPersonalMode } from "../harden/personal-mode.js";
@@ -36,6 +36,18 @@ const STEP_LABEL = {
   start: "arranque del proyecto",
 };
 
+/**
+ * HU-6389: the contract files kj init wrote and left uncommitted are recorded as kj's, as kj env install records its
+ * own, so `kj bootstrap` again on another branch commits them. A record that fails only warns, as there; in personal
+ * mode there is no contract to record.
+ */
+async function recordLeft({ projectDir, journal, logger }) {
+  try {
+    if (!(await isPersonalMode(projectDir))) await recordOwned(projectDir, journal.stillWritten(), journal.written);
+  } catch (err) {
+    logger.warn?.(`⚠ kj could not record the contract files kj init left (${err.message}): the next kj bootstrap reads them as yours`);
+  }
+}
 
 /**
  * @returns {Promise<{ok: boolean, pending: string|null, steps: Array<{name: string, status: "done"|"already"|"pending"}>}>}
@@ -63,13 +75,16 @@ export async function bootstrapCommand({ config = {}, logger = console, flags = 
   say("git", hadRepo ? "already" : "done", hadRepo ? "ya existía" : "creado, sin commit todavía");
   // What is dirty NOW is the person's: kj commits only what it generates below.
   // HU-6277: except what a stopped kj env install wrote and nobody has changed since (by content).
-  const before = personsChanges(projectDir, contractChanges(projectDir));
+  const changes = contractChanges(projectDir);
+  const before = personsChanges(projectDir, changes);
 
   // 2. The project's own configuration.
   const hasConfig = existsSync(join(projectDir, ".karajan", "kj.config.yml"));
   if (hasConfig) say("config", "already", "ya estaba");
   else {
-    const init = await (deps.init ?? initCommand)({ logger, flags: { ...flags, noInteractive: true } });
+    const journal = writeJournal(projectDir, changes);
+    const init = await journal.step(() => (deps.init ?? initCommand)({ logger, flags: { ...flags, noInteractive: true }, rerun: "kj bootstrap" }))
+      .finally(() => recordLeft({ projectDir, journal, logger }));
     if (init?.exitCode) return stop("config", "queda algo que solo puedes hacer tú, lo tienes arriba");
     say("config", "done");
   }

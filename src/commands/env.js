@@ -14,7 +14,7 @@ import { onnxConfig, persistOnnxChoice, resetEmptyStore } from "../rag/onnx-fall
 import { verifyBoardAccess } from "../environment/board-access.js";
 import { pickStateBackend } from "../environment/board-select.js";
 import { ensurePrivacyList } from "../privacy/onboarding.js";
-import { baseBranchFrom } from "../config/base-branch.js";
+import { baseBranchFrom, baseBranchSource } from "../config/base-branch.js";
 import { installProjectMcp } from "../environment/mcp-wiring.js";
 import { createWizard } from "../utils/wizard.js";
 import { hardenCommand } from "./harden.js";
@@ -116,7 +116,7 @@ function boardBlocked(result, config, projectDir) {
  * nothing to stop it. env install now does them itself, idempotently.
  * @returns {Promise<boolean>} true when the install must stop
  */
-async function enforcementBlocked(result, config, projectDir, journal) {
+async function enforcementBlocked(result, config, projectDir, journal, rerun) {
   if (!existsSync(join(projectDir, ".git"))) {
     pend(result,
       [{ tool: "git", action: "needs-user", reason: "the enforcement gates live in git hooks — run `git init` (Karajan's guarantees do not exist without git)" }],
@@ -126,7 +126,7 @@ async function enforcementBlocked(result, config, projectDir, journal) {
   try {
     // HU-6268: with no commit yet, harden leaves its files to the one first commit finishInstall makes.
     const leaveFirstCommit = !repoHasCommits(projectDir);
-    const h = await hardenCommand({ projectDir, logger: console, leaveFirstCommit, onWriting: journal.begin, onWritten: journal.end }).finally(journal.end);
+    const h = await hardenCommand({ projectDir, logger: console, leaveFirstCommit, rerun, onWriting: journal.begin, onWritten: journal.end }).finally(journal.end);
     if (h?.ok === false) throw new Error(h.error || "kj harden failed");
     // KJC-BUG-0188: a headless harden never binds an identity by itself, and
     // it must not. Blocking here beats the Sentinel denying every git and gh
@@ -252,17 +252,18 @@ export async function envInstallCommand({ config = null, logger = null, flags = 
     finished = await completeInstall({ result, config, projectDir, logger, flags, dirtyBefore, personal, journal, rerun });
     return result;
   } finally {
-    if (!personal) await leaveOwnership({ projectDir, journal, finished }).catch((err) => console.log(`⚠ kj could not record the contract files it left (${err.message}): the next kj env install reads them as yours`));
+    if (!personal) await leaveOwnership({ config, projectDir, journal, finished, rerun }).catch((err) => console.log(`⚠ kj could not record the contract files it left (${err.message}): the next kj env install reads them as yours`));
   }
 }
 
 /**
  * HU-6277: what kj's steps wrote and left uncommitted, still as they left it, is recorded as kj's, so the next run
- * commits it and the first card leaves it out. A run stopped (exit 3) before its commit names those files and their commit.
+ * commits it and the first card leaves it out. A run stopped (exit 3) before its commit names those files and their commit
+ * (HU-6389: on the base branch, this same install on another one).
  */
-async function leaveOwnership({ projectDir, journal, finished }) {
+async function leaveOwnership({ config, projectDir, journal, finished, rerun }) {
   const left = journal.stillWritten();
-  const hand = finished ? null : handCommitOf(projectDir, left);
+  const hand = finished ? null : handCommitOf(projectDir, left, { baseBranch: baseBranchSource({ config, projectDir }).branch, rerun });
   // HU-6268: with no commit yet, a commit by hand would leave the hooks and workflows out of the first one.
   if (hand && !repoHasCommits(projectDir)) console.log("⚠ the contract kj wrote is NOT committed yet: kj env install makes the first commit with all of it once it finishes");
   else if (hand) console.log(`⚠ the contract kj wrote is NOT committed yet: ${hand.files.join(", ")}. kj env install commits it once it finishes, off the base branch. ${hand.command}`);
@@ -280,7 +281,7 @@ async function completeInstall({ result, config, projectDir, logger, flags, dirt
   }
 
   if (boardBlocked(result, config, projectDir)) return false;
-  if (flags.enforce !== false && await enforcementBlocked(result, config, projectDir, journal)) return false;
+  if (flags.enforce !== false && await enforcementBlocked(result, config, projectDir, journal, rerun)) return false;
   if (flags.rag !== false) await ensureRagIndex({ result, config, projectDir, logger });
   if (result.exitCode === PENDING_EXIT_CODE) return false;
   await finishInstall({ result, config, projectDir, dirtyBefore, personal, journal, rerun });
@@ -308,7 +309,7 @@ async function finishInstall({ result, config, projectDir, dirtyBefore, personal
   const before = rules.dirty;
   const contract = await journal.step(() => commitContractReviewed({ projectDir, before, baseBranch: baseBranchFrom({ config, projectDir, label: "kj env" }), personal, reviewStaged, rerun }));
   if (contract.committed) console.log(`✓ contract committed by kj: ${contract.files.length} generated file(s), nothing for the agent to commit`);
-  // The reason names the way to commit them: on the base branch with the gate on, `rerun` again (HU-6277, HU-6389).
+  // The reason names the way to commit them: on the base branch, `rerun` again on another one (HU-6277, HU-6389).
   else if (!personal && !contract.reason.startsWith("nothing")) {
     console.log(`⚠ the contract kj generated is NOT committed (${contract.reason})`);
     // HU-6246: not a success, so kj bootstrap stops at its step 3. HU-6269: on the base branch with the

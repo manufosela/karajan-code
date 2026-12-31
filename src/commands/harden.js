@@ -162,6 +162,7 @@ export async function hardenCommand({
   onWriting = () => {}, // HU-6277: told right before kj's first write (kj env install's journal)
   onWritten = () => {}, // HU-6277: and once its files are written, before their review
   leaveFirstCommit = false, // HU-6268: only kj env install, in a repo with no commit: it makes the one first commit at its end
+  rerun = undefined, // HU-6389: only from kj env install and kj bootstrap: that command, which on another branch commits what this run leaves
   uninstallTransversal = false,
   logger = console,
 } = {}) {
@@ -274,7 +275,7 @@ export async function hardenCommand({
     for (const line of rules.leftOut) logger.warn?.(`⚠ kj harden: ${line}`);
     out.contract = leaveFirstCommit
       ? { committed: false, reason: "nothing committed by kj harden: kj env install makes the first commit" }
-      : await commitContractReviewed({ projectDir, before: rules.dirty, baseBranch, reviewStaged });
+      : await commitContractReviewed({ projectDir, before: rules.dirty, baseBranch, reviewStaged, rerun });
     notifyWritten();
     if (out.contract.committed) {
       logger.info?.(`kj harden: contract committed by kj, ${out.contract.files.length} generated file(s)`);

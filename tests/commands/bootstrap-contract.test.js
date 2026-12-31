@@ -79,7 +79,10 @@ describe("kj bootstrap × the contract commit", () => {
     const log = quiet();
     const result = await run({ logger: log });
     expect(result.pending).toBe("contract");
-    expect(log.error.mock.calls.join("\n")).toMatch(/main.*git checkout -b .*git add -- .*CLAUDE\.md/);
+    const reason = log.error.mock.calls.join("\n");
+    expect(reason).toContain("CLAUDE.md");
+    expect(reason).toContain("git checkout -b chore/kj-contract && kj bootstrap");
+    expect(reason).not.toMatch(/git add[\s\S]*git commit/);
     expect(git("log", "--format=%s").trim().split("\n")).toEqual(["chore: first"]);
   });
 });
