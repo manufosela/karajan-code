@@ -107,11 +107,22 @@ export async function testerContract(projectDir, cardId, { read = readContract, 
 // The store is shared by every worktree: only a blocking handoff registered from this one stops the card.
 const stopsHere = (projectDir) => (h) => h.blocking === true && typeof h.cwd === "string" && samePath(h.cwd, projectDir);
 
+const namesAdr = (cardText, number) => cardText === null || [...cardText.matchAll(/\bADR[\s-]?(\d+)\b/gi)].some((named) => Number(named[1]) === Number(number));
+
+/** The first proposed ADR the card names; the card is read only when some ADR is proposed (its board may be a remote one). */
+async function namedProposal(adrs, readCardText) {
+  const proposed = adrs.filter((a) => a.status === "proposed");
+  if (!proposed.length) return null;
+  const cardText = await readCardText();
+  return proposed.find((a) => namesAdr(cardText, a.number)) ?? null;
+}
+
 /**
  * What waits on the user. `user` is their turn on the card: a pending blocking handoff of this worktree, else a
- * proposed ADR, else null. `pendingHandoffs` are the other pending handoffs: they wait apart and do not stop the card.
+ * proposed ADR the card names (HU-6366; any proposed one when `readCardText` gives null, a card kj cannot read), else null.
+ * `pendingHandoffs` are the other pending handoffs: they wait apart and do not stop the card.
  */
-export async function userTurn(projectDir, { listHandoffs = readHandoffs, listAdrs = readAdrs } = {}) {
+export async function userTurn(projectDir, { listHandoffs = readHandoffs, listAdrs = readAdrs, readCardText = async () => null } = {}) {
   const pending = (await listHandoffs({ projectDir })).filter((h) => h.status === "pending");
   const handoff = pending.find(stopsHere(projectDir));
   const pendingHandoffs = pending.filter((h) => h !== handoff).map(({ id, command }) => ({ id, command }));
@@ -119,7 +130,7 @@ export async function userTurn(projectDir, { listHandoffs = readHandoffs, listAd
     const why = handoff.why ?? handoff.denial?.why ?? "a command only you can run";
     return { user: { kind: "handoff", ref: handoff.command, why }, pendingHandoffs };
   }
-  const adr = (await listAdrs(projectDir)).find((a) => a.status === "proposed");
+  const adr = await namedProposal(await listAdrs(projectDir), readCardText);
   const user = adr ? { kind: "adr", ref: `ADR ${String(adr.number).padStart(4, "0")}`, why: adr.title } : null;
   return { user, pendingHandoffs };
 }

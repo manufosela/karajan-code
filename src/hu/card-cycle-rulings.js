@@ -8,6 +8,7 @@ import { diffHash } from "../review/verdict-store.js";
 import { printable } from "../trust/sensitive.js";
 import { stagedDiffWith, stagedPaths, unstagedPaths } from "../usage/tree-lines.js";
 import { readCardEvents } from "./card-events.js";
+import { redTestsRoute } from "./card-cycle-red-tests.js";
 import { anomaly, contractPaths, CYCLE_COMMANDS, cycleHop, human, stageByName, stagedDiff, stepOrAnomaly, unstageByName, waitingPaths } from "./card-cycle.js";
 import { codeIn } from "./card-cycle-steps.js";
 
@@ -70,10 +71,11 @@ function splitRoute(projectDir, { first, rest }, why) {
 /** The gates that propose a split in whole files, and what each refuses the diff for. */
 const SPLIT_GATES = { "pr-size": "size", "prompt-size": "the reviewer prompts" };
 
-/** Where a verdict goes: the commit when approved, a split when the size gate proposes one, an anomaly when a gate refused before any reviewer read the diff, else its findings' way. */
+/** Where a verdict goes: the commit when approved, a split when the size gate proposes one, red tests their own way, an anomaly when a gate refused before any reviewer read the diff, else its findings' way. */
 async function afterReview(projectDir, cardId, record) {
   if (record.verdict === "approved") return { next: "commit" };
   if (Object.hasOwn(SPLIT_GATES, record.reviewer) && record.proposal) return splitRoute(projectDir, record.proposal, SPLIT_GATES[record.reviewer]);
+  if (record.reviewer === "diff-tests") return redTestsRoute(projectDir, record);
   const byGate = GATE_REVIEWERS.has(record.reviewer) || record.reviewer === "card-flow";
   const why = [record.issues?.[0]?.description ?? "no reason given", ...(record.split ?? [])].join("; ");
   return byGate ? { stop: anomaly(`${record.reviewer} refused: ${why}`) } : afterRejection(projectDir, cardId, record);
