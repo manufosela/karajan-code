@@ -50,11 +50,12 @@ function judge(pin, tables) {
   return [{ ...pin, replacement: found.find(Boolean) ?? null, reason: record?.reason ?? null }];
 }
 
-/** @returns {Promise<{pins: object[], notes: string[]}>} the retired pins of configPins, with `replacement` and `reason`. */
+/** @returns {Promise<{pins: object[], notes: string[]}>} the retired pins of configPins, each once, on its first `agent` that retired it, with `replacement` and `reason`. */
 export async function retiredModelPins(projectDir = process.cwd()) {
   const homes = codexHomes().map(migrationsOf);
   const tables = homes.map((home) => home.table).filter(Boolean);
-  const pins = (await configPins(projectDir)).flatMap((pin) => judge(pin, tables));
+  const pins = (await configPins(projectDir))
+    .flatMap(({ agents, ...pin }) => agents.flatMap((agent) => judge({ ...pin, agent }, tables)).slice(0, 1));
   return { pins, notes: homes.map((home) => home.note).filter(Boolean) };
 }
 

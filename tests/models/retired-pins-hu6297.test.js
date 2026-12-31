@@ -62,6 +62,51 @@ describe("retired pinned models", () => {
     write(globalFile, config); migrations(codex);
     expect(await retiredModelPins(project)).toMatchObject({ pins: [{ file: globalFile, key, agent: "codex", model, replacement }], notes: [] });
   });
+  it("checks a fixed reviewer against the HU router's paired codex agent", async () => {
+    write(globalFile, { coder: "claude", reviewer: "agy", model_routing: { fixed: { reviewer: model } } }); migrations(codex);
+    expect(await retiredModelPins(project)).toMatchObject({ pins: [{ file: globalFile, key: "model_routing.fixed.reviewer", agent: "codex", model, replacement }] });
+  });
+  it("attributes a global fixed coder pin to its own file's coder", async () => {
+    write(globalFile, { coder: "claude", model_routing: { fixed: { coder: model } } });
+    write(projectFile, { coder: "codex" }); recordDeadModel({ provider: "claude", model });
+    expect(await retiredModelPins(project)).toMatchObject({ pins: [{ file: globalFile, key: "model_routing.fixed.coder", agent: "claude", model }] });
+  });
+  it("does not assign an overridden global fixed coder pin to the project coder", async () => {
+    write(globalFile, { coder: "opencode", model_routing: { fixed: { coder: model } } });
+    write(projectFile, { coder: "codex", model_routing: { fixed: { coder: "MARKER_current_model" } } }); migrations(codex);
+    expect(await retiredModelPins(project)).toEqual({ pins: [], notes: [] });
+  });
+  it.each([
+    ["fallback", { provider: "codex", model }, "roles.reviewer.fallback.model"],
+    ["nested fallback", { provider: "opencode", fallback: { provider: "codex", model } }, "roles.reviewer.fallback.fallback.model"],
+  ])("checks the %s on its own provider", async (_label, fallback, key) => {
+    write(projectFile, { roles: { reviewer: { fallback } } }); migrations(codex);
+    expect(await retiredModelPins(project)).toMatchObject({ pins: [{ file: projectFile, key, agent: "codex", model, replacement }] });
+  });
+  it.each([
+    ["fallback", { provider: "codex" }, { model }, "roles.reviewer.fallback.model"],
+    ["nested fallback", { provider: "opencode", fallback: { provider: "codex" } }, { fallback: { model } }, "roles.reviewer.fallback.fallback.model"],
+  ])("inherits the global provider for a project %s model", async (_label, globalFallback, projectFallback, key) => {
+    write(globalFile, { roles: { reviewer: { fallback: globalFallback } } });
+    write(projectFile, { roles: { reviewer: { fallback: projectFallback } } }); migrations(codex);
+    expect(await retiredModelPins(project)).toMatchObject({ pins: [{ file: projectFile, key, agent: "codex", model, replacement }] });
+  });
+  it.each([
+    ["fallback on opencode", { provider: "opencode", model }],
+    ["nested fallback on opencode", { provider: "codex", fallback: { provider: "opencode", model } }],
+    ["fallback without a provider", { model }],
+    ["nested fallback without a provider", { provider: "codex", fallback: { model } }],
+  ])("does not apply codex migrations to %s", async (_label, fallback) => {
+    write(projectFile, { roles: { reviewer: { fallback } } }); migrations(codex);
+    expect(await retiredModelPins(project)).toEqual({ pins: [], notes: [] });
+  });
+  it("reports a fixed pin only once when two agents retired it", async () => {
+    write(globalFile, { coder: "claude", reviewer: "agy", model_routing: { fixed: { reviewer: model } } });
+    recordDeadModel({ provider: "agy", model }); recordDeadModel({ provider: "codex", model });
+    const result = await retiredModelPins(project);
+    expect(result.pins).toHaveLength(1);
+    expect(result.pins[0]).toMatchObject({ file: globalFile, key: "model_routing.fixed.reviewer", model });
+  });
   it("reports remembered dead models with no known replacement", async () => {
     write(globalFile, role()); recordDeadModel({ provider: "codex", model, reason: "retired" });
     expect(await retiredModelPins(project)).toMatchObject({ pins: [{ file: globalFile, key: "roles.reviewer.model", agent: "codex", model, replacement: null, reason: "retired" }], notes: [] });

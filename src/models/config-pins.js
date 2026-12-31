@@ -4,7 +4,11 @@ import { getConfigPath, getProjectConfigPath, loadConfig, resolveRole } from "..
 import { DEFAULTS } from "../config/defaults.js";
 import { getLocalConfigPath, loadGlobalConfigFile, loadLocalConfig, loadProjectConfig, mergeDeep } from "../config/loader.js";
 import { stripOwnProviderPrefix } from "../config/role-resolver.js";
+import { recommendModelsForHu } from "../hu/model-router.js";
 import { CLAUDE_ALIASES } from "./radar.js";
+
+const FIXED = "model_routing.fixed.";
+const HU_LEVELS = ["trivial", "simple", "medium", "complex"];
 
 /** The pins one config file declares: [{ role, model }] from roles.<role>.model and reviewer_options.model. */
 export function pinsOf(fileConfig) {
@@ -29,13 +33,22 @@ const textEntries = (object) => Object.entries(object ?? {}).filter(([, value]) 
 const tableEntries = (role, prefix, table) => Object.entries(table ?? {}).flatMap(([agent, levels]) =>
   textEntries(levels).map(([level, raw]) => ({ agent, role, key: `${prefix}.${agent}.${level}`, raw })));
 
-/** Every model one file sets: { role, key, raw }, plus `agent` when the setting is per provider. */
-function declaredIn(fileConfig) {
-  const roles = Object.entries(fileConfig?.roles ?? {})
-    .map(([role, value]) => ({ role, key: `roles.${role}.model`, raw: value?.model }));
+/** A role's backups, each on the provider its link names here, else in the merged config; one with none ends the chain, as kj runs it. */
+function backupsOf(role, link, merged, key = `roles.${role}.fallback`) {
+  const agent = link?.provider ?? merged?.provider;
+  if (!link || !agent) return [];
+  return [{ agent, role, key: `${key}.model`, raw: link.model }, ...backupsOf(role, link.fallback, merged?.fallback, `${key}.fallback`)];
+}
+
+/** Every model one file sets: { role, key, raw }, plus `agent` when the setting names its provider. */
+function declaredIn(fileConfig, config) {
+  const roles = Object.entries(fileConfig?.roles ?? {}).flatMap(([role, value]) => [
+    { role, key: `roles.${role}.model`, raw: value?.model },
+    ...backupsOf(role, value?.fallback, config.roles?.[role]?.fallback),
+  ]);
   const options = ["coder", "reviewer"].flatMap((role) => [
     { role, key: `${role}_options.model`, raw: fileConfig?.[`${role}_options`]?.model },
-    { role, key: `model_routing.fixed.${role}`, raw: fileConfig?.model_routing?.fixed?.[role] },
+    { role, key: `${FIXED}${role}`, raw: fileConfig?.model_routing?.fixed?.[role] },
   ]);
   return [
     ...roles,
@@ -49,22 +62,37 @@ function declaredIn(fileConfig) {
 const agentOf = (fileConfig, config, role) =>
   resolveRole({ [role]: fileConfig[role], roles: { [role]: fileConfig.roles?.[role] } }, role).provider ?? resolveRole(config, role).provider;
 
+/** The agents of the HUs that take this fixed model: the router pairs them, so their reviewer is not always the panel's. */
+function routedAgents({ role, raw }, config) {
+  const coderProvider = config.roles?.coder?.provider || config.coder; // as planHuModels reads it
+  return HU_LEVELS.map((complexity) => recommendModelsForHu({ complexity, coderProvider, config }))
+    .filter((hu) => hu[`${role}_model`] === raw)
+    .map((hu) => hu[`${role}_provider`]);
+}
+
+/** Every agent a setting's model may go to: the one it names, else its role's and, for a fixed model, the HUs'. */
+function agentsOf(entry, fileConfig, config) {
+  if (entry.agent) return [entry.agent];
+  const routed = entry.key.startsWith(FIXED) ? routedAgents(entry, config) : [];
+  return [...new Set([agentOf(fileConfig, config, entry.role), ...routed])];
+}
+
 /** The name the agent receives: the legacy options and the fixed models go as written, the rest lose "provider/" as resolveRole decides. */
 function modelOf({ agent, role, key, raw }, fileConfig, config) {
-  if (key.endsWith("_options.model") || key.startsWith("model_routing.fixed.")) return raw;
+  if (key.endsWith("_options.model") || key.startsWith(FIXED)) return raw;
   const provider = agent ?? fileConfig.roles?.[role]?.provider ?? config.roles?.[role]?.provider;
   return stripOwnProviderPrefix({ model: raw, provider });
 }
 
-const pinsIn = (file, fileConfig, config) => declaredIn(fileConfig).map((entry) => ({
-  agent: entry.agent ?? agentOf(fileConfig, config, entry.role),
+const pinsIn = (file, fileConfig, config) => declaredIn(fileConfig, config).map((entry) => ({
+  agents: agentsOf(entry, fileConfig, config),
   model: modelOf(entry, fileConfig, config),
   role: entry.role,
   key: entry.key,
   file,
 }));
 
-/** Every pin of the global, project and member's own files: [{ agent, model, role, key, file }]. It only reads them. */
+/** Every pin of the global, project and member's own files: [{ agents, model, role, key, file }]. It only reads them. */
 export async function configPins(projectDir = process.cwd()) {
   const files = [
     [getConfigPath(), await loadGlobalConfigFile()],
