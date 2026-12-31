@@ -318,7 +318,13 @@ export const boardGate = (sid, pend) => {
   if (!pend.length) return { blocking: [], carried: [] };
   const bg = runKj(["sentinel", "board-gate", "--session", sid, "--json"], { cwd: ROOT, encoding: "utf8" });
   if (!bg.error && (bg.status === 0 || bg.status === 2)) {
-    try { const d = JSON.parse(bg.stdout); return { blocking: d.blocking || [], carried: d.carried || [], reason: d.reason || "" }; } catch { /* unreadable: as always */ }
+    try {
+      const d = JSON.parse(bg.stdout);
+      // HU-6370: what kj pruned (settled), and which of it was never a card (notCards).
+      const notCards = d.notCards || [];
+      const settled = [...(d.resolved || []), ...(d.heldElsewhere || []), ...notCards].map((r) => r.card);
+      return { blocking: d.blocking || [], carried: d.carried || [], reason: d.reason || "", notCards, settled };
+    } catch { /* unreadable: as always */ }
   }
   return { blocking: pend, carried: [] };
 };

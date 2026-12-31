@@ -93,12 +93,16 @@ function heldByAnother(issue, me) {
   return logins.join(", ");
 }
 
-/** @returns {{kind: "done"} | {kind: "held", holder: string} | null} one `gh issue view` per card. */
+/** HU-6370: `gh issue view` answers for a pull request too, and its url says so. */
+const isPullRequest = (issue) => /\/pull\/\d+$/.test(issue.url ?? "");
+
+/** @returns {{kind: "done"} | {kind: "pull"} | {kind: "held", holder: string} | null} one `gh issue view` per card. */
 function sharedBoardFact(run, card, me) {
   const m = /^HU-(\d+)$/.exec(card ?? "");
   if (!m) return null;
   try {
-    const issue = JSON.parse(run("gh", ["issue", "view", m[1], "--json", "state,labels,assignees"]));
+    const issue = JSON.parse(run("gh", ["issue", "view", m[1], "--json", "url,state,labels,assignees"]));
+    if (isPullRequest(issue)) return { kind: "pull" };
     if (isDone(issue)) return { kind: "done" };
     const holder = heldByAnother(issue, me);
     return holder ? { kind: "held", holder } : null;
@@ -121,11 +125,12 @@ export function boardGate({ projectDir = process.cwd(), sessionId = "default", d
   const facts = all.map((p) => { const card = String(p.card ?? "").toUpperCase(); return { card, fact: sharedBoardFact(run, card, me) }; });
   const resolved = facts.filter((f) => f.fact?.kind === "done").map(({ card }) => ({ card, why: "ya está en done en el board compartido" }));
   const heldElsewhere = facts.filter((f) => f.fact?.kind === "held").map(({ card, fact }) => ({ card, holder: fact.holder, why: `la mueve su titular (${fact.holder})` }));
-  const settled = [...resolved, ...heldElsewhere].map((r) => r.card);
+  const notCards = facts.filter((f) => f.fact?.kind === "pull").map(({ card }) => ({ card, why: "es una pull request y no una card, no hay nada que mover" }));
+  const settled = [...resolved, ...heldElsewhere, ...notCards].map((r) => r.card);
   // Pruned where the hooks keep it, so the Stop gate (which reads the state) stops holding the turn.
   if (settled.length > 0) (deps.prune ?? ((sid, cards) => prunePendingMoves(projectDir, sid, cards)))(sessionId, settled);
   const pendings = all.filter((p) => !settled.includes(String(p.card ?? "").toUpperCase()));
-  const withResolved = (res) => ({ ...res, ...(resolved.length > 0 && { resolved }), ...(heldElsewhere.length > 0 && { heldElsewhere }) });
+  const withResolved = (res) => ({ ...res, ...(resolved.length > 0 && { resolved }), ...(heldElsewhere.length > 0 && { heldElsewhere }), ...(notCards.length > 0 && { notCards }) });
   if (pendings.length === 0) return withResolved({ blocking: [], carried: [] });
   let open = null;
   try { open = JSON.parse(run("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefName"])); } catch { /* fail closed */ }

@@ -972,6 +972,7 @@ export function registerMeta(program, { pkgVersion }) {
         for (const c of res.carried) console.log(`ℓ board-sync: ${c.card} ${c.why} — se moverá al cerrarla`);
         for (const r of res.resolved ?? []) console.log(`ℓ board-sync: ${r.card}: ${r.why}`);
         for (const h of res.heldElsewhere ?? []) console.log(`ℓ board-sync: ${h.card}: ${h.why}`);
+        for (const n of res.notCards ?? []) console.log(`ℓ board-sync: ${n.card}: ${n.why}`);
       }
       process.exitCode = res.blocking.length > 0 ? 2 : 0;
     });
