@@ -119,5 +119,6 @@ The engine behind all of this is its own package in the Karajan family. It knows
 ## See also
 
 - [The gates](/docs/v4/gates/): the review gate and the other git gates.
+- [Coordination patterns](/docs/v4/coordination-patterns/): how the agents work together, and which patterns kj leaves out.
 - [The Sentinel](/docs/guides/sentinel/): what it stops at tool time, and why.
 - [Hardening against AI](/docs/guides/hardening-against-ai/): what an agent cannot weaken.
