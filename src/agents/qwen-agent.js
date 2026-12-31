@@ -1,5 +1,6 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
+import { timeoutOf } from "./call-limits.js";
 
 /**
  * Extract `usageMetadata` (with `cachedContentTokenCount`) from stdout. qwen emits
@@ -65,6 +66,6 @@ export class QwenAgent extends BaseAgent {
       timeout: task.timeoutMs
     });
     const usage = extractUsage(res.stdout) ?? extractUsage(res.stderr);
-    return { ok: res.exitCode === 0, output: res.stdout, error: res.stderr, exitCode: res.exitCode, ...usage };
+    return { ok: res.exitCode === 0, output: res.stdout, error: res.stderr, exitCode: res.exitCode, ...usage, ...timeoutOf(res) };
   }
 }

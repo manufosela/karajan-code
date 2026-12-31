@@ -1,5 +1,6 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
+import { timeoutOf } from "./call-limits.js";
 
 /**
  * Try to extract an OpenAI-style `usage` JSON block from codex stdout.
@@ -105,6 +106,6 @@ export class CodexAgent extends BaseAgent {
     const usage = extractCodexTokens(res.stdout);
     // HU-5414: the usage record names the model; codex's stderr banner says it when none was passed.
     const ran = model || /^model:\s*(\S+)/m.exec(res.stderr ?? "")?.[1] || null;
-    return { ok: res.exitCode === 0, output: res.stdout, error: res.stderr, exitCode: res.exitCode, model: ran, ...usage };
+    return { ok: res.exitCode === 0, output: res.stdout, error: res.stderr, exitCode: res.exitCode, model: ran, ...usage, ...timeoutOf(res) };
   }
 }

@@ -1,4 +1,5 @@
 import { AgentRole } from "./agent-role.js";
+import { ONE_SHOT_POLICY } from "../brain/one-shot-policy.js";
 import { buildDiscoverPrompt, parseDiscoverOutput } from "../prompts/discover.js";
 
 function pluralize(count, singular, plural) {
@@ -46,13 +47,14 @@ export class DiscoverRole extends AgentRole {
     const mode = typeof input === "object" ? input?.mode || "gaps" : "gaps";
     const context = typeof input === "object" ? input?.context || null : null;
 
-    const provider = this.resolveProvider();
-    const agent = this.createAgentInstance(provider);
+    const declared = this.resolveProvider();
+    const agent = this.createAgentInstance(declared);
 
     const prompt = buildDiscoverPrompt({ task, instructions: this.instructions, mode, context });
-    const runArgs = { prompt, role: "discover" };
+    const runArgs = { prompt };
     if (onOutput) runArgs.onOutput = onOutput;
-    const result = await agent.runTask(runArgs);
+    const result = await this.runWithBackups(agent, declared, runArgs, { policy: ONE_SHOT_POLICY });
+    const provider = result.provider ?? declared; // who answered: the backup, when it took over
 
     if (!result.ok) {
       return {

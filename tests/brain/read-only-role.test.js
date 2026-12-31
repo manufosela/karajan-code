@@ -25,11 +25,11 @@ describe("readOnlyRoleRunner", () => {
     const ownRes = await readOnlyRoleRunner({
       roles: { coder: { provider: "claude" }, commiter: { provider: "codex", model: "MARKER_OWN_MODEL" } },
     }, "commiter")({ prompt: "MARKER_PROMPT_1" });
-    expect(own.reviewTask).toHaveBeenCalledWith({ prompt: "MARKER_PROMPT_1", role: "commiter" });
+    expect(own.reviewTask).toHaveBeenCalledWith({ prompt: "MARKER_PROMPT_1", role: "commiter", silenceTimeoutMs: 1200000, timeoutMs: 1800000 });
     expect(ownRes).toEqual({ output: "MARKER_OWN_OUT", provider: "codex", model: "MARKER_OWN_MODEL" });
 
     const coderRes = await readOnlyRoleRunner({ roles: { coder: { provider: "claude" } } }, "card-writer")({ prompt: "MARKER_PROMPT_2" });
-    expect(coder.reviewTask).toHaveBeenCalledWith({ prompt: "MARKER_PROMPT_2", role: "card-writer" });
+    expect(coder.reviewTask).toHaveBeenCalledWith({ prompt: "MARKER_PROMPT_2", role: "card-writer", silenceTimeoutMs: 1200000, timeoutMs: 1800000 });
     expect(coderRes).toEqual({ output: "MARKER_CODER_OUT", provider: "claude", model: "MARKER_CODER_MODEL" });
   });
 

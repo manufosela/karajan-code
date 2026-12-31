@@ -112,7 +112,7 @@ output:
 
 # Session limits
 session:
-  max_iteration_minutes: 15
+  max_iteration_minutes: 30
   max_total_minutes: 120
   # Hard per-run spend ceiling (USD-equivalent). The run stops with a summary
   # when exceeded; resume with `kj resume`. Set to null to remove the cap.

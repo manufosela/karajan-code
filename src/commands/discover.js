@@ -1,6 +1,8 @@
 import { createAgent } from "../agents/index.js";
+import { callLimits } from "../agents/call-limits.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveRole } from "../config.js";
+import { buildRoleFallbackChain } from "../brain/role-fallback-chain.js";
 import { withBrainRecovery } from "../brain/with-brain-recovery.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
 import { buildDiscoverPrompt, parseDiscoverOutput } from "../prompts/discover.js";
@@ -77,8 +79,9 @@ export async function discoverCommand({ task, config, logger, mode, json }) {
     let result;
     try {
       result = await withBrainRecovery({
-        agent, taskArgs: { prompt, onOutput: progress.onOutput, role: "discover" },
+        agent, taskArgs: { prompt, onOutput: progress.onOutput, role: "discover", ...callLimits(config) },
         role: "discover", provider: discoverRole.provider, logger,
+        fallback: buildRoleFallbackChain({ config, role: "discover", logger }),
       });
       progress.finish(result.ok ? "done" : (result.action || "failed"));
     } catch (err) { progress.finish("failed"); throw err; }

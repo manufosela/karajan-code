@@ -14,8 +14,8 @@ const printable = (text) => [...String(text)]
   .map((ch) => { const code = ch.codePointAt(0); return code < 32 || (code >= 127 && code < 160) ? " " : ch; })
   .join("").replaceAll(/\s+/g, " ").trim();
 
-// Errors only, to stderr: the agent's progress lines must never mix into the results on stdout.
-const lazyAsk = async (prompt) => panelAsk({ config: (await loadConfig()).config, logger: createLogger("error") })(prompt);
+// Warnings and errors only, to stderr: the agent's progress lines must never mix into the results on stdout.
+const lazyAsk = async (prompt) => panelAsk({ config: (await loadConfig()).config, logger: createLogger("warn") })(prompt);
 
 const TOP_HITS = 10;
 

@@ -2,10 +2,12 @@
 import fs from "node:fs";
 import { join } from "node:path";
 import { createAgent } from "../agents/index.js";
+import { backupMayRun, callLimits, whyGone } from "../agents/call-limits.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { resolveCardContext } from "../prompts/card-context.js";
 import { resolveRole } from "../config/role-resolver.js";
-import { withRoleModel } from "../brain/role-fallback-chain.js";
+import { repeatedAi } from "../config/same-ai.js";
+import { orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { isQuotaExhausted, judgedError, withOwnError } from "../review/reviewer-fallback.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { agentAnswerText, parseMaybeJsonString } from "../review/parser.js";
@@ -89,7 +91,7 @@ async function debate({ config, logger, deps, card, panel, notebook }) {
     append(notebook, `## Round ${round}\n`);
     let agreed = true;
     for (const signerOf of panel) {
-      const turn = await askTurn({ config, logger, deps, card, signerOf, notebook });
+      const turn = await askTurn({ config, logger, deps, card, panel, signerOf, notebook });
       if (turn.error) return stop(logger, notebook, card, turn.error);
       agreed = record(notebook, signerOf, turn.reply) && agreed;
     }
@@ -99,16 +101,41 @@ async function debate({ config, logger, deps, card, panel, notebook }) {
 }
 
 /** One turn under its panel role, so the adapter runs the model configured for it, always on the read-only path (reviewTask, enforced by each of READ_ONLY_PROVIDERS): what others wrote in the card or the notebook can never make it write or run a command. */
-async function askTurn({ config, logger, deps, card, signerOf, notebook }) {
+async function askTurn(turn) {
+  const { config, logger, deps, card, signerOf, notebook } = turn;
   const { role, provider, model } = signerOf;
   const agent = deps.createAgent(provider, withRoleModel(config, role, provider, model), logger);
   const prompt = buildPrompt(card, role, readNotebook(notebook));
-  const result = withOwnError(await agent.reviewTask({ prompt, role })
+  logger.info(`kj notebook: asking ${role} ${provider}, waiting for its turn`);
+  const result = withOwnError(await agent.reviewTask({ prompt, role, ...callLimits(config) })
     .catch((err) => ({ ok: false, error: err.message, quota: err instanceof AccountsExhaustedError })), prompt);
+  if (backupMayRun(result) && handOver(turn, whyGone(result))) return askTurn(turn);
   if (!result.ok) return { error: failureOf(role, provider, result) };
   const reply = parseMaybeJsonString(agentAnswerText(result.output)); // claude's stream-json and qwen's { response } envelope, unwrapped
   if (!isTurn(reply)) return { error: `the ${role}'s agent ${provider} answered without a valid notebook turn, not ${TURN_SHAPE}` };
   return { reply };
+}
+
+/** HU-6350 (ADR 0090): a signer whose agent did not answer gives its turns and its signature to its next declared backup, the ones that repeat no other signer first; false with none left. */
+function handOver(turn, why) {
+  const { config, logger, panel, signerOf, notebook } = turn;
+  const { role, provider } = signerOf;
+  const others = panel.filter((s) => s !== signerOf).map((s) => ({ ...s, as: s.role }));
+  const repeats = (name, model) => repeatedAi(name, model, others);
+  signerOf.backups ??= orderedChain(config.roles?.[role]?.fallback, repeats).ordered.map(({ link }) => link);
+  const next = signerOf.backups.shift();
+  if (!next) return false;
+  if (!READ_ONLY_PROVIDERS.includes(next.provider)) {
+    logger.warn(`⚠ ${role}'s configured backup ${next.provider} is skipped: a notebook turn runs only on ${READ_ONLY_PROVIDERS.join(", ")}, where read-only is enforced`);
+    return handOver(turn, why);
+  }
+  const repeated = repeats(next.provider, next.model);
+  const also = repeated ? `, also the ${repeated},` : "";
+  const line = `${role} ${provider} ${why} → its configured backup ${next.provider}${also} takes its turns and signs`;
+  logger.warn(`⚠ ${line}`);
+  append(notebook, `${line}\n`);
+  Object.assign(signerOf, resolveRole(withRoleModel(config, role, next.provider, next.model), role)); // with the model it runs, for its signature
+  return true;
 }
 
 /** A turn kj records: agree a boolean and each of the four lists an array of strings, none over MAX_ITEM characters. */
@@ -117,6 +144,7 @@ const isTurn = (reply) => typeof reply?.agree === "boolean"
 
 export const failureOf = (role, provider, result) => {
   const why = String(judgedError(result) || `exit ${result.exitCode}`).split("\n")[0].slice(0, 300); // HU-6307: its own error's
+  if (result.timedOut) return `the ${role}'s agent ${provider} did not answer: ${why}`;
   return result.quota || isQuotaExhausted(judgedError(result))
     ? `the ${role}'s agent ${provider} is out of quota or hit its usage limit: ${why}`
     : `the ${role}'s agent ${provider} failed: ${why}`;

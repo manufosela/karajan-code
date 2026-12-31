@@ -281,6 +281,7 @@ export function buildAskQuestion(server) {
 
 const EVENT_LOG_LEVELS = {
   "agent:stall": "warning",
+  "brain:fallback-switched": "warning",
   "agent:heartbeat": "info"
 };
 

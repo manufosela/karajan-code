@@ -137,7 +137,7 @@ roles:
 |-------|------|---------|-------------|
 | `provider` | string | — | The agent this link uses. Required. |
 | `model` | string \| null | `null` | The model for this link. `null` asks for the provider's own default. |
-| `max_wait_hours` | number | `12` | On a **quota** wall, wait rather than switch when the cooldown is shorter than this. A retired model never waits: nothing will bring it back. |
+| `max_wait_hours` | number | `12` | On a **quota** wall, wait rather than switch when the cooldown is shorter than this. A retired model never waits: nothing will bring it back. Nor does an agent that reached a time limit of [`session`](#session): the next link is asked at once, unless it is the default model appended at the end and its own provider is the one that reached the limit. |
 | `fallback` | object | none | The next link. Same shape, recursively. |
 
 Two things worth knowing, because they are not obvious:
@@ -375,7 +375,7 @@ The Git automation flow after approval: rebase (if enabled) &rarr; commit &rarr;
 
 ```yaml
 session:
-  max_iteration_minutes: 15
+  max_iteration_minutes: 30
   max_total_minutes: 120
   max_planner_minutes: 60
   max_agent_silence_minutes: 20
@@ -390,10 +390,10 @@ session:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `max_iteration_minutes` | number | `15` | Time limit per coder-reviewer cycle |
+| `max_iteration_minutes` | number | `30` | Time limit of each agent call, from start to end (`kj code`, `kj test`, `kj review`, Solomon and the rest). At the limit kj kills the agent and all it started, says which agent did not answer and for how long, and asks the next backup its role declares; with none, or when something it started may still run and change files, the command ends with an error that says so. A value that is not a positive number means the default, never no limit. `kj agent run --timeout-minutes` wins for its own call |
 | `max_total_minutes` | number | `120` | Total session time limit |
 | `max_planner_minutes` | number | `60` | Hard runtime cap for planner-only execution (`kj_plan`/`kj plan`) |
-| `max_agent_silence_minutes` | number | `20` | Kill agent run if no output is received for this many minutes |
+| `max_agent_silence_minutes` | number | `20` | Minutes an agent may go without any output. Past them kj does the same as at `max_iteration_minutes` |
 | `fail_fast_repeats` | number | `2` | Exit after N repeated identical failures |
 | `repeat_detection_threshold` | number | `2` | Iterations before detecting repeating patterns |
 | `max_sonar_retries` | number | `3` | Max SonarQube scan retries |
