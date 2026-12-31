@@ -149,7 +149,7 @@ const isRed = (outcome) => outcome.result.exitCode !== 0;
 const unproven = ({ group, evidence }) =>
   group.repoFiles.map((file, i) => ({ file, state: evidence?.states[i] })).filter(({ state }) => state && state !== PASSED);
 
-const stateLines = (outcomes) => outcomes.flatMap(unproven).map(({ file, state }) => `${file}: ${state}`);
+const stateLines = (outcome) => unproven(outcome).map(({ file, state }) => `${file}: ${state}`);
 
 /** Whether a red run's report proves that a file failed: only then can the run name fewer files than it ran. */
 const reportNamesFailure = ({ evidence }) => Boolean(evidence?.hasReport) && evidence.states.some((state) => state.startsWith(FAILED));
@@ -164,26 +164,28 @@ function namedFiles(red) {
 const provenPassed = (red) =>
   reportNamesFailure(red) ? red.group.files.filter((_, i) => red.evidence.states[i] === PASSED) : [];
 
-function redLines(reds) {
-  if (reds.length === 0) return [];
-  const files = reds.flatMap(namedFiles);
-  const summary = `${files.length} test file(s) of the diff fail with ${runnerNames(reds)}: ${files.join(", ")}`;
-  const states = stateLines(reds.filter((red) => red.evidence?.hasReport));
-  return [summary, ...states, ...reds.map((red) => outputTail(red.result, provenPassed(red)))];
+function redLines(red) {
+  const files = namedFiles(red);
+  const summary = `${files.length} test file(s) of the diff fail with ${red.runner.name}: ${files.join(", ")}`;
+  return [summary, ...(red.evidence?.hasReport ? stateLines(red) : []), outputTail(red.result, provenPassed(red))];
 }
 
 /** Exit 0 without evidence: the files and their states, on the one line kj prints; the console output proves nothing. */
-function unprovenLines(outcomes) {
-  const files = outcomes.flatMap(unproven);
+function unprovenLines(outcome) {
+  const files = unproven(outcome);
   return files.length > 0 ? [unprovenLine(files)] : [];
 }
 
-/** The rejection, or null when every run is green and proven. */
+/** A package's finding, or null when its run is green and proven: a failed listing of its own is then for the note. */
+function findingOf(outcome) {
+  const lines = isRed(outcome) ? redLines(outcome) : unprovenLines(outcome);
+  return lines.length > 0 ? { severity: "high", description: [outcome.listingFailure, ...lines].filter(Boolean).join("\n") } : null;
+}
+
+/** The rejection, or null when every run is green and proven. One finding per package (HU-6366): a runner names its files from their package, and another package may have a test at the same path. */
 function failure(ran) {
-  const lines = [...redLines(ran.filter(isRed)), ...unprovenLines(ran.filter((outcome) => !isRed(outcome)))];
-  if (lines.length === 0) return null;
-  const description = [...listingFailures(ran), ...lines].join("\n");
-  return { rejection: { verdict: "rejected", reviewer: "diff-tests", issues: [{ severity: "high", description }] }, note: null };
+  const issues = ran.map(findingOf).filter(Boolean);
+  return issues.length > 0 ? { rejection: { verdict: "rejected", reviewer: "diff-tests", issues }, note: null } : null;
 }
 
 function passedNotes(ran) {

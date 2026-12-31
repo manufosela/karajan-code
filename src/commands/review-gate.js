@@ -361,11 +361,14 @@ async function refuseByGate({ projectDir, own, gate, position }) {
   return { ...refusal, record };
 }
 
-/** HU-5497: a deterministic gate's rejection, as kj solomon's answer: no ruling skips it. */
+/** The line of a gate's finding that kj prints: its first one, which says what is refused. */
+const headline = (issue) => String(issue.description).split("\n")[0];
+
+/** HU-5497: a deterministic gate's rejection, as kj solomon's answer: no ruling skips it. HU-6366: diff-tests has a finding per package, all said. */
 const gateRefusal = (gate) => ({
   ruling: "reject",
   solomon: null,
-  reasoning: `${gate.reviewer} rejects the diff deterministically, and no ruling skips it: ${String(gate.issues[0]?.description).split("\n")[0]}`,
+  reasoning: `${gate.reviewer} rejects the diff deterministically, and no ruling skips it: ${gate.issues.map(headline).join("; ")}`,
 });
 
 /** HU-5722: the loop stopped on a card with a signed notebook: the three reports, shown to the person as they are kept. */
@@ -1449,7 +1452,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // HU-4870: the diff's own test files run before the reviewer; a red one rejects without the model.
   const diffTests = await diffTestsGate({ projectDir, liveFiles });
   if (diffTests.rejection) {
-    console.log(`✗ diff-tests: ${diffTests.rejection.issues[0].description.split("\n")[0]}`);
+    for (const issue of diffTests.rejection.issues) console.log(`✗ diff-tests: ${headline(issue)}`);
     process.exitCode = 1;
     return recorded(diffTests.rejection);
   }

@@ -8,6 +8,7 @@ import { cannotRun, redTestsNote, redTestsRoute, splitRedTests, toTester, redRou
 
 import { unprovenLine, unprovenIn } from "../../src/review/vitest-evidence.js";
 import { diffTestsGate, groupByPackage } from "../../src/review/diff-tests-gate.js";
+import { saveVerdict } from "../../src/review/verdict-store.js";
 
 const BROKEN = "tests/broken.test.js: Cannot find module 'MARKER_MISSING'";
 const FAILING = "tests/behaviour.test.js > MARKER_CASE\nAssertionError: MARKER_EXPECTED";
@@ -187,6 +188,90 @@ describe("HU-6366 red-test routing exports", () => {
     appendCardEvent(dir, "HU-6366", { redTests: { tester: BROKEN } });
     appendCardEvent(dir, "HU-6366", { redTests: { coder: FAILING } });
     expect(redTestsNote(dir, "HU-6366")).toBeNull();
+  });
+});
+
+describe("HU-6366 package-scoped findings", () => {
+  const a = "a/tests/shared.test.js";
+  const b = "b/tests/shared.test.js";
+  const setup = () => {
+    execFileSync("git", ["init", "-q", "-b", "main", dir]);
+    for (const name of ["a", "b"]) {
+      mkdirSync(join(dir, name), { recursive: true });
+      writeFileSync(join(dir, name, "package.json"), "{}");
+    }
+    execFileSync("git", ["-C", dir, "add", "."]);
+    execFileSync("git", ["-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "base"]);
+  };
+  const gate = (framework) => diffTestsGate({
+    projectDir: dir, liveFiles: [a, b], detect: async () => ({ framework }),
+    run: async (_command, args, { cwd }) => {
+      if (args.includes("--listTests") || args.includes("--filesOnly")) return { exitCode: 0, stdout: "tests/shared.test.js" };
+      const broken = cwd === join(dir, "a");
+      const report = args.find((arg) => arg.startsWith("--outputFile.json="));
+      if (report) writeFileSync(report.split("=")[1], JSON.stringify({ testResults: [{
+        name: join(cwd, "tests/shared.test.js"), status: "failed",
+        message: broken ? "Cannot find module MARKER_MISSING" : "",
+        assertionResults: broken ? [] : [{ status: "failed" }],
+      }] }));
+      return { exitCode: 1, stdout: broken
+        ? framework === "jest" ? " FAIL  tests/shared.test.js\n  ● Test suite failed to run\n    Cannot find module 'MARKER_MISSING'" : " FAIL  tests/shared.test.js [ tests/shared.test.js ]\nError: Cannot find module MARKER_MISSING"
+        : " FAIL  tests/shared.test.js > MARKER_CASE\nAssertionError: MARKER_ASSERTION" };
+    },
+  });
+  const ruling = async (issues) => saveVerdict(dir, "MARKER_RULING_DIFF", {
+    verdict: "rejected", reviewer: "diff-tests", branch: "main", issues,
+    arbitration: { ruling: "reject", solomon: "MARKER_SOLOMON" },
+  });
+
+  it.each(["jest", "vitest"])("keeps same-named files in separate %s gate findings and routes them by package", async (framework) => {
+    setup();
+    const result = await gate(framework);
+    expect(result.rejection.issues).toHaveLength(2);
+    expect(result.rejection.issues[0].description).toContain(a);
+    expect(result.rejection.issues[1].description).toContain(b);
+    const route = await redTestsRoute(dir, result.rejection);
+    expect(route.next).toBe("test_retry");
+    expect(route.extra.redTests.tester).toContain(a);
+    expect(route.extra.redTests.tester).not.toContain(b);
+    expect(route.extra.redTests.tester).toContain("MARKER_MISSING");
+    expect(route.extra.redTests.coder).toContain(b);
+    expect(route.extra.redTests.coder).not.toContain(a);
+    expect(route.extra.redTests.coder).toContain("MARKER_ASSERTION");
+  });
+
+  it.each(["gate", "runner"])("does not apply a ruling on package a to package b through the %s", async (source) => {
+    setup();
+    const result = await gate("jest");
+    await ruling([result.rejection.issues[0]]);
+    const route = source === "gate"
+      ? await redTestsRoute(dir, { issues: [result.rejection.issues[1]] })
+      : await redRoundRoute({ projectDir: dir, files: [b], diffTests: async () => ({ unrun: [b] }), runTests: async () => ({ status: "verified", output: "MARKER_ASSERTION" }) });
+    expect(route.next).toBe("code_retry");
+    expect(route.stop).toBeUndefined();
+    expect(route.extra.redTests.coder).toContain(b);
+  });
+
+  it("names every finding when a repeated ruled test stops for a person", async () => {
+    setup();
+    const result = await gate("jest");
+    const issues = result.rejection.issues.map((issue, i) => ({ ...issue, description: `${issue.description.split("\n")[0]}\n FAIL  tests/shared.test.js > MARKER_CASE\nAssertionError: MARKER_ASSERTION_${i}` }));
+    await ruling([issues[0]]);
+    const route = await redTestsRoute(dir, { issues });
+    expect(route.stop.stop).toBe("human");
+    expect(route.stop.reason).toContain(a);
+    expect(route.stop.reason).toContain(b);
+  });
+
+  it("distinguishes paths with the same suffix in one package", async () => {
+    setup();
+    const description = "2 test file(s) of the diff fail with jest: a/tests/x.test.js, a/src/tests/x.test.js\n FAIL  tests/x.test.js\n  ● Test suite failed to run\n    Cannot find module 'MARKER_MISSING'\n FAIL  src/tests/x.test.js > MARKER_CASE\nAssertionError: MARKER_ASSERTION";
+    const route = await redTestsRoute(dir, { issues: [{ description }] });
+    expect(route.next).toBe("test_retry");
+    expect(route.extra.redTests.tester).toContain("a/tests/x.test.js");
+    expect(route.extra.redTests.tester).not.toContain("a/src/tests/x.test.js");
+    expect(route.extra.redTests.coder).toContain("a/src/tests/x.test.js");
+    expect(route.extra.redTests.coder).toContain("MARKER_ASSERTION");
   });
 });
 

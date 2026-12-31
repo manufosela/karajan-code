@@ -29,18 +29,27 @@ function didNotLoad({ file, mark, test, header, lines }) {
 }
 
 const sameFile = (a, b) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
-// The gate names its red files above the output, and only they have a part in it: what a test prints of another run (its files, its gate's lines) is that test's.
-const hasPart = (file, named) => (named.length ? named.some((red) => sameFile(file, red)) : diffTestFiles([file]).length > 0);
+/**
+ * The test file a name in the output is, or undefined for one with no part in it. A finding names its red files above the output, from the project's root, and only they have a part
+ * in it: what a test prints of another run (its files, its gate's lines) is that test's. The runner names them from their package: of two that end alike, it is the closest in length.
+ */
+function fileOf(name, named) {
+  if (!named.length) return diffTestFiles([name])[0];
+  const far = (file) => Math.abs(file.length - name.length);
+  return named.filter((file) => sameFile(file, name)).toSorted((a, b) => far(a) - far(b))[0];
+}
 
-/** The gate's output cut by the test file each part is about; a text that names none is one part, read whole. */
+/** The gate's output cut by the test file each part is about, which its first line names from the project's root; a text that names none is one part, read whole. */
 function blocksOf(description) {
   const text = stripVTControlCharacters(String(description ?? ""));
   const blocks = [{ file: "", mark: "FAIL", lines: [] }];
   for (const line of text.split("\n")) {
     const unproven = text.endsWith(line) && unprovenIn(line); // the gate says it last
-    const [, mark, file, test] = FILE_HEADER.exec(line) ?? [];
+    const [, mark, name, test] = FILE_HEADER.exec(line) ?? [];
+    const file = name && fileOf(name, diffTestFiles(blocks[0].lines.join(" ").split(/,? /)));
+    const header = file ? line.replace(name, () => file) : line;
     if (unproven) blocks.push(...unproven.map((u) => ({ file: u.file, header: u.state, lines: [`${u.file}: ${u.state}`] })));
-    else if (file && hasPart(file, diffTestFiles(blocks[0].lines.join(" ").split(/,? /)))) blocks.push({ file, mark, test, header: line, lines: [line] });
+    else if (file) blocks.push({ file, mark, test, header, lines: [header] });
     else blocks.at(-1).lines.push(line);
   }
   return blocks.length > 1 ? blocks.slice(1) : blocks;
@@ -52,7 +61,7 @@ const textOf = (blocks) => blocks.map((block) => block.lines.join("\n")).join("\
 export function splitRedTests(description) {
   const blocks = blocksOf(description);
   const broken = blocks.filter(didNotLoad);
-  const isBroken = ({ file, test }) => !test && broken.some((other) => sameFile(file, other.file));
+  const isBroken = ({ file, test }) => !test && broken.some((other) => file === other.file);
   return { unrun: textOf(blocks.filter(isBroken)), failing: textOf(blocks.filter((block) => !isBroken(block))) };
 }
 
@@ -98,7 +107,10 @@ export async function redTestsRoute(projectDir, { issues }) {
   const ruled = await ruledForTests(projectDir, issues); // read before this return is counted
   await countReturn(projectDir, stagedDiff(projectDir), issues);
   const extra = { coderPending: null, redTests: { coder: output } };
-  if (ruled) return { stop: human(`the tests are red again after Solomon ruled that the coder must make them pass: ${output.split("\n")[0]}`), extra };
+  if (ruled) {
+    const named = issues.map((issue) => issue.description.split("\n")[0]).join("; "); // each finding's first line names its files
+    return { stop: human(`the tests are red again after Solomon ruled that the coder must make them pass: ${named}`), extra };
+  }
   const { loop } = await loopOfBranch(projectDir);
   return { next: loop.length >= SOLOMON_AFTER_REJECTIONS ? "solomon" : "code_retry", extra };
 }
@@ -107,14 +119,15 @@ export async function redTestsRoute(projectDir, { issues }) {
 const NOT_LOADED = /failed to load|does not exist yet or is not installed/;
 
 /**
- * One package's tests the gate did not run, run as kj test runs them: one finding with a line per file, which all share the run; none while they pass or kj cannot tell.
- * With one that does not run, the gate's note goes along: it says why the gate left it out.
+ * One package's tests the gate did not run, run as kj test runs them: one finding that names them first, as the gate's do, with a line per file, which all share the run;
+ * none while they pass or kj cannot tell. With one that does not run, the gate's note goes along: it says why the gate left it out.
  */
 async function packageIssues({ projectDir, paths, note, runTests }) {
   const { status, reason, error = NOT_LOADED.test(reason) ? reason : null, output } = await runTests({ projectDir, paths });
   if (!error && status !== "verified") return [];
-  const state = error ? `insufficient evidence: ${error}` : "its run has failed tests";
-  return [{ severity: "high", ran: !error, description: [...paths.map((file) => `${file}: ${state}`), error && note, output].filter(Boolean).join("\n") }];
+  const [verb, state] = error ? ["do not run", `insufficient evidence: ${error}`] : ["fail", "its run has failed tests"];
+  const summary = `${paths.length} test file(s) of the diff ${verb} with kj test: ${paths.join(", ")}`;
+  return [{ severity: "high", ran: !error, description: [summary, ...paths.map((file) => `${file}: ${state}`), error && note, output].filter(Boolean).join("\n") }];
 }
 
 /** Each package's tests in a run of their own, as the gate does: asked together, kj test gives the verdict of the packages whose files ran, and one that ran none is lost in it (HU-6250). */
