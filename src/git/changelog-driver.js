@@ -4,7 +4,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, readFileSync, writeFileSync } from "node:fs";
-import { addedEntries, insertEntries, leftUnreleased, linesOf, publishesVersion } from "./changelog-merge.js";
+import { addedEntries, bareHeadings, holds, insertEntries, leftUnreleased, linesOf, publishesVersion } from "./changelog-merge.js";
 
 const [log, ancestor, ours, theirs, path, mode] = process.argv.slice(2);
 // latin1 turns each byte into one character and back: the file keeps its bytes, whatever its encoding.
@@ -43,12 +43,15 @@ function merge() {
   const [from, branch, base] = (mode === "rebase" ? [start, theirs, onto] : [ancestor, ours, theirs]).map(read);
   const [[gone, added], [baseGone, baseAdded]] = [changes(from, branch), changes(from, base)];
   const publishes = (lines, indexes) => publishesVersion(lines, [...indexes].filter((i) => !from.includes(lines[i])));
-  const entries = addedEntries(branch, added);
+  const [entries, headings] = [addedEntries(branch, added), bareHeadings(branch, added)];
   const clean = mergeFile(branch, from, base);
   // What the branch adds to Unreleased, or takes out of it, changes no version the base has published since.
-  if (clean && !(publishes(base, baseAdded) && leftUnreleased(read(ours), [...entries, ...addedEntries(from, gone)]))) return true;
-  // A file both sides created (`from` is empty) has no entries to tell from the rest.
-  const onlyAdded = from.length > 1 && gone.size === 0 && (clean || baseGone.size === 0) && !publishes(branch, added);
+  const touched = [...entries, ...headings, ...addedEntries(from, gone), ...bareHeadings(from, gone)];
+  if (clean && !(publishes(base, baseAdded) && leftUnreleased(read(ours), touched))) return true;
+  // A file both sides created (`from` is empty) has no entries to tell from the rest. And only entries are placed: a heading the
+  // branch added with none below it would be lost in silence, unless the base has it in that same version.
+  const onlyAdded = from.length > 1 && gone.size === 0 && (clean || baseGone.size === 0) && !publishes(branch, added)
+    && headings.every((heading) => holds(base, heading));
   const result = onlyAdded ? insertEntries(base, entries, new Set([...baseAdded].map((i) => base[i]))) : null;
   // A stop where git saw no conflict: from nothing in common, it marks where its merge and the base differ, the lines the person is told.
   if (!result) return clean && mergeFile(read(ours), [], base);

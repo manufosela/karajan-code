@@ -87,6 +87,24 @@ async function wantsMerge(projectDir, branch, upstream) {
 }
 
 /**
+ * HU-6355: what git runs for each driver name: its own `text` and `union`, and the configured ones as they are (the last value wins). The
+ * name CHANGELOG.md has, when this clone has no driver for it, merges as text, as in git. `binary` is left out: that file is never merged.
+ */
+async function mergeCommands(projectDir) {
+  // `git merge-file` exits 255 on binary content, and git would stop with no file named: 1 is the conflict its own drivers give.
+  const mergeText = (option = "") => `git merge-file${option} --marker-size=%L %A %O %B || exit 1`;
+  // `unspecified`, `set` or `unset` when the attribute names no driver: git looks none of them up.
+  const given = (await gitOk(projectDir, ["check-attr", "-z", "merge", "--", "CHANGELOG.md"])).split("\0")[2];
+  const commands = new Map([[given, mergeText()], ["text", mergeText()], ["union", mergeText(" --union")]]);
+  commands.delete("binary");
+  const configured = await git(projectDir, ["config", "-z", "--get-regexp", String.raw`^merge\..*\.driver$`]);
+  if (configured.exitCode > 1) throw new Error(`git config failed: ${outputOf(configured)}`); // 1: none is configured
+  // An empty command is a conflict for git, which cannot run it; inside a shell it would pass for a merge.
+  for (const [, name, command] of configured.stdout.matchAll(/merge\.([^\0\n]*)\.driver\n([^\0]*)\0/g)) commands.set(name, command || "false");
+  return commands;
+}
+
+/**
  * HU-6355: runs `fn` with the git options that hand CHANGELOG.md to kj's merge driver, and the paths it solved. git reads one global
  * attributes file, so the person's own goes first in kj's: their drivers and filters stay.
  */
@@ -100,8 +118,10 @@ async function withChangelogDriver(projectDir, mode, fn) {
     writeFileSync(log, "");
     const command = [process.execPath, join(import.meta.dirname, "changelog-driver.js"), log].map((part) => shellQuote(part).replaceAll("%", "%%"));
     const driver = [...command, "%O %A %B %P", mode].join(" ");
-    const options = ["-c", `core.attributesFile=${attributes}`, "-c", `merge.kjchangelog.driver=${driver}`];
-    return await fn(options, () => lines(readFileSync(log, "utf8")));
+    // By name: a merge attribute of the project outweighs the global file, and git looks for the driver it names in the config before its own.
+    const named = [...await mergeCommands(projectDir)].map(([name, own]) => [name, `case %P in CHANGELOG.md|*/CHANGELOG.md) ${driver} ;; *) ${own}\n;; esac`]);
+    const drivers = [...named, ["kjchangelog", driver]].flatMap(([name, run]) => ["-c", `merge.${name}.driver=${run}`]);
+    return await fn(["-c", `core.attributesFile=${attributes}`, ...drivers], () => lines(readFileSync(log, "utf8")));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -4,6 +4,7 @@
  */
 const VERSION = /^##\s/;
 const SECTION = /^###\s/;
+const HEADING = /^###?\s/;
 const BULLET = /^(?:[-*+]|\d+[.)])\s/;
 const UNRELEASED = /^##\s+\[?unreleased/i;
 
@@ -25,7 +26,7 @@ export function addedEntries(lines, added) {
   const entries = [];
   let [after, open] = [null, null];
   for (const [i, { text, version, section }] of located(lines).entries()) {
-    if (/^###?\s/.test(text)) [after, open] = [null, null];
+    if (HEADING.test(text)) [after, open] = [null, null];
     else if (text.trim() && !added.has(i)) [after, open] = [after && !BULLET.test(text) ? after : text, null];
     else if (open || text.trim()) {
       if (!open || BULLET.test(text)) {
@@ -38,8 +39,16 @@ export function addedEntries(lines, added) {
   return entries.map((entry) => ({ ...entry, lines: entry.lines.slice(0, entry.lines.findLastIndex((line) => line.trim()) + 1) }));
 }
 
+/** The headings at the `added` indexes of `lines` with none of the added entries below them, each as an entry whose one line is the heading. */
+export function bareHeadings(lines, added) {
+  const entries = addedEntries(lines, added);
+  const bare = ({ version, section }) => !entries.some((entry) => entry.version === version && (section === null || entry.section === section));
+  return located(lines).filter((row, i) => added.has(i) && HEADING.test(row.text) && bare(row))
+    .map(({ text, version, section }) => ({ version, section, after: null, lines: [text] }));
+}
+
 /** Whether `lines` hold an entry whole, under its own version and section. */
-const holds = (lines, entry) => located(lines).some((row, i) =>
+export const holds = (lines, entry) => located(lines).some((row, i) =>
   row.version === entry.version && row.section === entry.section && entry.lines.every((line, j) => lines[i + j] === line));
 
 /** [start, end) of a version in `lines`, or of one section of it (null: what comes before the first); `end` is 0 when it is not there. */

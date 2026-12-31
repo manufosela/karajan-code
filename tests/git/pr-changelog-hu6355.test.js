@@ -37,6 +37,49 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
 describe.each(["rebase", "merge"])("HU-6355 bringing base by %s", (mode) => {
+  it("refuses to silently discard a newly added empty section", async () => {
+    const branch = addFixed(initial, "MARKER_BRANCH_FIXED").replace("## [5.62.1]", "### Security\n\n## [5.62.1]");
+    commit(repo, { "CHANGELOG.md": branch }); publishBranch(mode);
+    advanceBase({ "CHANGELOG.md": addFixed(initial, "MARKER_BASE_FIXED") });
+    const before = head();
+    const error = await bring().catch((err) => err);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain("CHANGELOG.md");
+    expect(head()).toBe(before);
+    expect(content()).toBe(branch);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it.each(["union", "projectdriver"])("overrides the project's %s driver only for CHANGELOG.md", async (driver) => {
+    const attributes = driver === "union" ? "*.md merge=union\nCHANGELOG.md merge=union\n" : "*.md merge=projectdriver\n";
+    const notes = "# Notes\n\nMARKER_NOTES_EXISTING\n";
+    git(repo, "checkout", "-q", "main");
+    commit(repo, { ".gitattributes": attributes, "NOTES.md": notes });
+    git(repo, "push", "-q", "origin", "main");
+    git(other, "pull", "-q", "--ff-only");
+    git(repo, "checkout", "-q", "feature");
+    git(repo, "merge", "-q", "--ff-only", "main");
+    git(repo, "config", "merge.projectdriver.driver", "printf 'MARKER_PROJECT_DRIVER\\n' > %A");
+    const branch = addFixed(initial, "MARKER_BRANCH_FIXED");
+    commit(repo, { "CHANGELOG.md": branch, "NOTES.md": notes.replace("MARKER_NOTES_EXISTING", "MARKER_BRANCH_NOTE\nMARKER_NOTES_EXISTING") });
+    publishBranch(mode);
+    const released = addFixed(initial, "MARKER_BASE_FIXED").replace("## [Unreleased]\n\n", "## [Unreleased]\n\n## [5.62.2] - 2026-12-30\n\n");
+    advanceBase({ "CHANGELOG.md": released, "NOTES.md": notes.replace("MARKER_NOTES_EXISTING", "MARKER_BASE_NOTE\nMARKER_NOTES_EXISTING") });
+    expect(await bring()).toEqual({ moved: mode });
+    const result = content();
+    const [unreleased, published] = result.split("## [5.62.2] - 2026-12-30");
+    expect(unreleased).toMatch(/### Fixed\n(?:\n)?- MARKER_BRANCH_FIXED/);
+    expect(result.match(/MARKER_BRANCH_FIXED/g)).toHaveLength(1);
+    expect(published).toBe(released.split("## [5.62.2] - 2026-12-30")[1]);
+    expect(result).not.toContain("MARKER_PROJECT_DRIVER");
+    const mergedNotes = readFileSync(join(repo, "NOTES.md"), "utf8");
+    if (driver === "union") {
+      expect(mergedNotes).toContain("MARKER_BRANCH_NOTE");
+      expect(mergedNotes).toContain("MARKER_BASE_NOTE");
+    } else expect(mergedNotes).toContain("MARKER_PROJECT_DRIVER");
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
   it("keeps independent entries exactly once in their sections and leaves a reviewable result", async () => {
     const branch = addFixed(initial, "MARKER_BRANCH_FIXED").replace("### Added\n\n", "### Added\n\n- MARKER_BRANCH_ADDED\n");
     const base = addFixed(initial, "MARKER_BASE_FIXED").replace("### Added\n\n", "### Added\n\n- MARKER_BASE_ADDED\n");
