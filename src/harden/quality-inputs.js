@@ -6,6 +6,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { calledScripts, withoutPrinted } from "./called-scripts.js";
 
 const VERSION_LITERAL = /^[0-9][0-9.x]*$/;
 const NODE_VERSION_LINE = /^\s*node-version:\s*['"]?([^'"\s#]+)['"]?\s*(?:#.*)?$/gm;
@@ -61,39 +62,6 @@ const WORD = /[^\s;&|()`"']+|[;&|()`\n]/g;
 const BEFORE_COMMAND = /^(?:[;&|()`\n]|npx|pnpx|bunx|exec|x|env|cross-env)?$/; // the word a command follows; none before the first one
 // Right after one of these options, a tool's name is its value. The limit: an argument after any other is taken for a run; kj harden says so.
 const TAKES_VALUE = /^--(?:exclude|project|ignore|dir|grep|testNamePattern|testPathIgnorePatterns)=?$/; // they surely take a value
-// npm, pnpm, yarn and bun run one script, by its name (`bun test` is bun's own runner); the other three several, by patterns.
-const SCRIPT_RUNNER = /\b(?:(npm|pnpm|yarn|bun(?! test(?!\S)))|npm-run-all|run-s|run-p)(?=\s([^;&|()`]+))/g;
-
-// A segment of a script's name is no path: it is compared whole, and "*" is any text inside it. The pieces around each "*" come
-// one after another; the ":" at both ends, which no segment contains, keeps the first and the last one in their place.
-const matchesSegment = (part, segment) => `:${part}:`.split("*").reduce((rest, piece) => {
-  const at = rest === null ? -1 : rest.indexOf(piece);
-  return at === -1 ? null : rest.slice(at + piece.length); // null: a piece is missing
-}, `:${segment}:`) !== null;
-
-/** Whether an npm-run-all pattern takes a script, by the segments between ":": `*` stays in one, `**` is any number of them. */
-function matchesPattern(pattern, name) {
-  const segments = name.split(":");
-  const counts = pattern.split(":").reduce((soFar, part) => { // how many segments the parts so far can take, the fewest first
-    if (part === "**") return [...segments.keys(), segments.length].filter((count) => count >= soFar[0]);
-    return soFar.filter((count) => count < segments.length && matchesSegment(part, segments[count])).map((count) => count + 1);
-  }, [0]);
-  return counts.includes(segments.length);
-}
-
-/** The names of the package.json scripts that a command runs: an option, or what follows `--`, is no name. */
-function calledScripts(command, scripts) {
-  return [...command.matchAll(SCRIPT_RUNNER)].flatMap(([, single, args]) => {
-    const words = args.replace(/^\s*(?:-.*?\s)?run(?:-script)?\s/, "") // drops the manager's own `run` and the options before it
-      .replaceAll(/(["'])([^\s"']+)\s.*?\1/g, "$2") // and the arguments in a quoted "unit -- --watch"
-      .split(/\s--(?=\s|$)/)[0].split(/[\s"']+/).filter((word) => /^[^-]/.test(word));
-    return Object.keys(scripts).filter((name) => (single ? name === words[0] : words.some((word) => matchesPattern(word, name))));
-  });
-}
-
-// A script's commands: the text between its separators; one inside quotes does not count. What echo and printf print is no command.
-const COMMAND = /(?:\\.|"(?:\\.|[^"\\])*"|'[^']*'|[^\\"';&|()`\n])+/g;
-const PRINTS_ONLY = /^\s*(?:echo|printf)(?!\S)(?!.*(?:\$\(|`))/s; // with "$(" or a backtick inside its quotes, it runs something
 
 /** Whether a command starts after these words: options ("--yes", a lone "--") and assignments ("CI=1") do not tell, the nearest other word does. */
 const startsCommand = (before) => BEFORE_COMMAND.test(before.findLast((word) => !/^(?:-|\w+=)/.test(word)) ?? "");
@@ -106,7 +74,7 @@ const runsTool = (word, i, words) => !TAKES_VALUE.test(words[i - 1] ?? "")
 function runsEndToEnd(name, scripts) {
   const reached = new Set([name]); // the loop also visits the names it adds, each one once: a cycle ends
   for (const script of reached) {
-    const command = String(scripts[script]).replaceAll(COMMAND, (call) => (PRINTS_ONLY.test(call) ? "" : call));
+    const command = withoutPrinted(String(scripts[script]));
     const words = command.match(WORD) ?? [];
     if (EMULATORS.test(command) || words.some(runsTool)) return true;
     for (const called of calledScripts(command, scripts)) reached.add(called);

@@ -25,6 +25,7 @@ const endToEnd = [
   ["playwright test", {}], ["vitest run && playwright test", {}], ["cypress run", {}],
   ["firebase emulators:exec 'vitest'", {}], ["start-server-and-test dev 3000 vitest", {}],
   ["npm run test:unit && npm run test:e2e", { "test:e2e": "playwright test" }],
+  ["pnpm --filter web test:e2e", { "test:e2e": "playwright test" }],
   ["npm run test:all", { "test:all": "npm run test:e2e", "test:e2e": "playwright test" }],
   ["run-p test:*", { "test:e2e": "playwright test" }],
   ['echo "$(playwright test)"', {}],

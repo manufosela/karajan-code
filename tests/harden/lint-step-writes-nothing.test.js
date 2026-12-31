@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hardenCommand, resolveCmds, resolveHookCmds } from "../../src/commands/harden.js";
 import { detectStackRoots } from "../../src/harden/stack-roots.js";
+import { calledScripts, withoutPrinted } from "../../src/harden/called-scripts.js";
 import { approveTrust } from "../../src/trust/store.js";
 
 let repo;
@@ -29,6 +30,7 @@ beforeEach(() => {
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
 describe("HU-6341: lint hooks do not run fixing scripts", () => {
+  it("identifies called scripts while ignoring printed text", () => { const scripts = { "lint:js": "eslint --fix ." }; expect(calledScripts("pnpm --filter web lint:js", scripts)).toEqual(["lint:js"]); expect(calledScripts(withoutPrinted("echo 'npm run lint:js' && eslint ."), scripts)).toEqual([]); });
   it.each([
     [null, "npm run -s lint:check"], ["pnpm-lock.yaml", "pnpm run -s lint:check"],
     ["yarn.lock", "yarn run lint:check"], ["bun.lock", "bun run lint:check"],
@@ -72,9 +74,12 @@ describe("HU-6341: lint hooks do not run fixing scripts", () => {
     [{ lint: "npm run lint:all", "lint:all": "npm run lint:js", "lint:js": "eslint .", "prelint:js": "eslint --fix ." }],
     [{ lint: "npm run lint:all", "lint:all": "npm run lint:js", "lint:js": "eslint .", "postlint:js": "eslint --fix ." }],
     [{ lint: "pnpm lint:js", "lint:js": "eslint --fix ." }],
+    ...["pnpm --filter web lint:js", "pnpm -F web run lint:js", "pnpm -C packages/web lint:js", "npm run lint:js -w web", "npm -w web run lint:js", "npm --prefix web run lint:js", "yarn --cwd web lint:js", "bun --cwd web run lint:js"].map((lint) => [{ lint, "lint:js": "eslint --fix ." }]),
     [{ lint: "yarn lint:js", "lint:js": "eslint --fix ." }],
     [{ lint: "bun run lint:js", "lint:js": "eslint --fix ." }],
     [{ lint: "run-s lint:js", "lint:js": "eslint --fix ." }],
+    [{ lint: "run-s lint:**", "lint:js:fix": "eslint --fix ." }],
+    [{ lint: "npm run lint:js -- --fix", "lint:js": "eslint ." }],
     [{ lint: "run-s lint:*", "lint:js": "eslint --fix ." }],
     [{ lint: 'run-p "lint:*"', "lint:js": "eslint --fix ." }],
     [{ lint: "npm-run-all lint:**", "lint:js": "eslint --fix ." }],
@@ -111,6 +116,12 @@ describe("HU-6341: lint hooks do not run fixing scripts", () => {
     expect(hook()).toContain("npm run -s lint");
     expect(notes(lines)).toEqual([]);
   });
+
+  it.each([
+    [{ lint: "run-s lint:*:check", "lint:js:check": "eslint .", "lint:js:fix": "eslint --fix ." }],
+    [{ lint: "run-s lint:*", "lint:js:fix": "eslint --fix ." }],
+    [{ lint: "echo 'use npm run lint:fix' && eslint .", "lint:fix": "eslint --fix ." }],
+  ])("keeps safe script references %j", async (scripts) => { pkg(scripts); expect((await resolveCmds(repo)).lint).toBe("npm run -s lint"); const lines = await harden(); expect(hook()).toContain("npm run -s lint"); expect(notes(lines)).toEqual([]); });
 
   it("reports an omitted nested lint step with its directory", async () => {
     write("pyproject.toml", "[project]\nname = 'MARKER_project'\n");

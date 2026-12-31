@@ -1,5 +1,7 @@
 // HU-6335 (#6303), HU-6341: the format and lint steps of the pre-commit write nothing in the working tree.
 
+import { calledScripts, withoutPrinted } from "./called-scripts.js";
+
 // A word of a single command: bare characters or quoted runs. Separators, redirects, substitutions and variables match nothing.
 const WORD = /(?:"[^"$`\\]*"|'[^']*'|[^\s"'$`\\;&|<>()#])+/g;
 const PRETTIER_WRITE = new Set(["--write", "-w"]);
@@ -21,8 +23,6 @@ const FIX_FLAGS = {
 const LONG_FIX_FLAGS = Object.values(FIX_FLAGS).flat().filter((f) => f.startsWith("--"));
 // An option that needs the fixing flag or writes by itself, or a value of the flag: removing the flag is not safe.
 const NEEDS_FIX = /^(?:(?:--fix-type|--fix-only|--fix-dry-run|--unsafe|--exit-non-zero-on-fix)(?:=|$)|(?:true|strict|lax)$)/;
-const PATTERN_RUNNERS = new Set(["run-s", "run-p", "npm-run-all"]);
-const RUNNERS = new Set(["npm", "pnpm", "yarn", "bun", ...PATTERN_RUNNERS]);
 
 const isFix = (word, flags) => flags.some((f) => word === f || (word.startsWith(`${f}=`) && word !== `${f}=false`));
 // yarn runs a package.json script before a program of the same name.
@@ -70,17 +70,6 @@ function segmentFixes(words) {
   return words.slice(at + 1).some((w) => isFix(w, flags));
 }
 
-/** The package.json scripts a script calls through a runner; "run-s lint:*" counts as every one that starts with "lint:". */
-function calledScripts(text, scripts) {
-  return segments(text).flatMap((words) => {
-    const at = words.findIndex((w) => RUNNERS.has(w));
-    if (at < 0) return [];
-    const takesPatterns = words.some((w) => PATTERN_RUNNERS.has(w));
-    const calls = (w, name) => w === name || (takesPatterns && w.includes("*") && name.startsWith(w.split("*")[0]));
-    return Object.keys(scripts).filter((name) => words.slice(at + 1).some((w) => calls(w, name)));
-  });
-}
-
 /** True when "lint", a script it ends up calling or the pre/post script of any of them carries a fixing flag. */
 function lintFixes(scripts) {
   const names = new Set(["lint"]);
@@ -88,7 +77,7 @@ function lintFixes(scripts) {
   for (const name of names) {
     const texts = [`pre${name}`, name, `post${name}`].map((n) => scripts[n]);
     if (texts.some((text) => segments(text).some(segmentFixes))) return true;
-    for (const called of texts.flatMap((text) => calledScripts(text, scripts))) names.add(called);
+    for (const called of texts.flatMap((text) => calledScripts(withoutPrinted(String(text ?? "")), scripts))) names.add(called);
   }
   return false;
 }
