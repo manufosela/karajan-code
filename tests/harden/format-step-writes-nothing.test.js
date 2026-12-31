@@ -84,11 +84,13 @@ describe("HU-6335: pre-commit checks without rewriting files", () => {
     expect(notes[0]).toMatch(/prettier\s+--check/);
   });
 
-  it("runs the lint script even when it writes", async () => {
-    pkg({ lint: "eslint --fix ." });
-    expect((await resolveCmds(repo)).lint).toBe("npm run -s lint");
-    await harden();
-    expect(hook()).toContain("npm run -s lint");
+  it("omits yarn prettier conversion when a script shadows the executable", async () => {
+    write("yarn.lock", "");
+    pkg({ format: "prettier --write .", prettier: "node scripts/prettier.mjs" });
+    expect((await resolveCmds(repo)).format).toBeUndefined();
+    const { lines } = await harden();
+    expect(hook()).not.toContain("yarn prettier --check .");
+    expect(lines.filter((line) => line.includes("format:check"))).toHaveLength(1);
   });
 
   it("omits a check-only format when preformat may write", async () => {
