@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ciRunsTests, ownTestWorkflow, resolveTestOnPush, runsTests } from "../../src/harden/test-on-push.js";
+import { ciRunsTests, LINE_CONTINUATION, ownTestWorkflow, resolveTestOnPush, runsTests } from "../../src/harden/test-on-push.js";
 
 let dir;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-top-")); });
@@ -17,6 +17,44 @@ function writeWorkflow(content) {
   fs.mkdirSync(path.join(dir, ".github", "workflows"), { recursive: true });
   fs.writeFileSync(path.join(dir, ".github", "workflows", "ci.yml"), content);
 }
+
+describe("package manager test scripts (HU-6336)", () => {
+  it.each([
+    "pnpm run test", "pnpm run test:unit", "pnpm run -s test:unit",
+    "pnpm --filter web run test:unit", "yarn run test:unit", "bun run test",
+    "bun run test:unit", "pnpm run test:ci", "npm run test:unit", "pnpm test:unit",
+    "pnpm test:coverage", "yarn test:cov", "bun test:integration", "pnpm run test:coverage",
+    "npm run -w web test", "npm run test -w web", "pnpm -w test", "pnpm -w run test:unit",
+    "pnpm run test:unit && echo ok", "pnpm run test -- --coverage",
+  ])("recognises the own CI command %s", (cmd) => {
+    writeWorkflow(`jobs:\n  t:\n    steps:\n      - run: ${cmd}\n`);
+    expect(runsTests(cmd)).toBe(true);
+    expect(ownTestWorkflow(dir)).toBe("ci.yml");
+  });
+
+  it.each(["pnpm run test:e2e", "yarn run test:watch", "pnpm test:e2e", "yarn test:watch",
+    "pnpm test:ui", "pnpm run test:types", "pnpm run build:test", "pnpm run latest", "pnpm add test:unit",
+    "pnpm run test.e2e", "pnpm run test/e2e", "yarn run test@web", "npm run -w web test.e2e",
+    "npm run -w test", "npm -w test run"])(
+    "does not count %s", (cmd) => {
+      writeWorkflow(`jobs:\n  t:\n    steps:\n      - run: ${cmd}\n`);
+      expect(runsTests(cmd)).toBe(false);
+      expect(ownTestWorkflow(dir)).toBeNull();
+    },
+  );
+});
+
+describe("LINE_CONTINUATION", () => {
+  it.each(["\\\n", "\\  \t\n", "\\\r\n"])("removes a shell line continuation %j", (continuation) => {
+    expect(`MARKER_BEFORE${continuation}MARKER_AFTER`.replaceAll(LINE_CONTINUATION, ""))
+      .toBe("MARKER_BEFOREMARKER_AFTER");
+  });
+
+  it("leaves ordinary newlines and backslashes intact", () => {
+    expect("MARKER_BEFORE\nMARKER_MIDDLE\\x".replaceAll(LINE_CONTINUATION, ""))
+      .toBe("MARKER_BEFORE\nMARKER_MIDDLE\\x");
+  });
+});
 
 describe("ciRunsTests", () => {
   it("true when a workflow runs a test command", () => {
