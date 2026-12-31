@@ -60,7 +60,7 @@ npm install -g @karajan-family/code
 
 Verify:
 ```bash
-kj --version    # 5.62.1
+kj --version    # 5.62.2
 kj doctor       # Check environment
 ```
 
@@ -198,6 +198,8 @@ What it installs (per the detected stack):
   (on `strict`/publishable packages) shrink-budget + pack-smoke. Add
   `--mutation` to also seed an opt-in nightly mutation job (see
   [`kj mutate`](#mutation-testing--kj-mutate) below) — never a PR gate.
+  When your own CI already runs the tests, kj adds no Quality workflow; when
+  `test` runs end to end tools, the workflow runs `test:unit`, or no tests.
 - **Agent guidelines**: a distilled rule set seeded into `AGENTS.md` and
   `CLAUDE.md` (migrating any legacy block cleanly).
 

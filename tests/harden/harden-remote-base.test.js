@@ -11,6 +11,7 @@ import { hardenCommand } from "../../src/commands/harden.js";
 import { checkHarden } from "../../src/harden/check.js";
 import { baseRefOf, sealGoverns } from "../../src/harden/critical-seal.js";
 import { installHooks } from "../../src/harden/harden-engine.js";
+import { TEMPLATE_SINCE } from "../../src/harden/hook-templates.js";
 import { PROVENANCE_FILE } from "../../src/harden/supervisor-commit.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
@@ -88,10 +89,15 @@ afterEach(() => {
 });
 
 describe("HU-6208: kj harden and sealGoverns read judge version from origin/<base>", () => {
-  it("reads 5.62.0 from origin/main over stale local main 5.11.0 in --dry-run and marks all four hooks updated", async () => {
+  it("reads the latest template release from origin/main over stale local main 5.11.0 in --dry-run and marks all four hooks updated", async () => {
+    const latestTemplate = Object.values(TEMPLATE_SINCE).sort((a, b) => {
+      const left = a.split(".").map(Number);
+      const right = b.split(".").map(Number);
+      return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
+    }).at(-1);
     const { clone } = setupRemoteRepo({
       localFiles: { "bin/kj.js": 'import "../src/cli.js";\n', "package.json": JSON.stringify({ name: "karajan-code", version: "5.11.0" }) },
-      remoteFiles: { "package.json": JSON.stringify({ name: "karajan-code", version: "5.62.0" }) },
+      remoteFiles: { "package.json": JSON.stringify({ name: "karajan-code", version: latestTemplate }) },
     });
     gitIn(clone, "checkout", "-qb", "feat/hu-6208-ac1", "origin/main");
     await installHooks({ projectDir: clone, baseBranch: "main", judgeVersion: [5, 11, 0] });
