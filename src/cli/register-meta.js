@@ -50,6 +50,7 @@ import { join } from "node:path";
 import { installSentinelLocally, verifyExitCode, verifyReportLines, verifySentinelScripts, resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { runGuard } from "../harden/sentinel-guards.js";
 import { boardGate } from "../review/board-pending.js";
+import { issueLookup, localCardIds } from "../hu/board-lookup.js";
 import { panelDeviation } from "../environment/panel.js";
 import { detectHostAgent } from "../utils/agent-detect.js";
 import { listRules } from "../rules/inventory.js";
@@ -965,13 +966,17 @@ export function registerMeta(program, { pkgVersion }) {
     .description("Decide which pending board moves actually block: a card still being delivered in another open PR is carried, everything else blocks; exit 2 = blocked")
     .requiredOption("--session <id>", "Host session id whose pending moves are evaluated")
     .option("--json", "Machine-readable result")
-    .action((flags) => {
-      const res = boardGate({ projectDir: resolveSentinelRoot(), sessionId: flags.session });
+    .action(async (flags) => {
+      const projectDir = resolveSentinelRoot();
+      // HU-6370: a local card may have a pull request's number; null (plans not read) keeps the doubt.
+      const localCards = await localCardIds(projectDir).catch(() => null);
+      const res = boardGate({ projectDir, sessionId: flags.session, localCards, ...(await issueLookup(projectDir)) });
       if (flags.json) process.stdout.write(`${JSON.stringify(res)}\n`);
       else {
         for (const c of res.carried) console.log(`ℓ board-sync: ${c.card} ${c.why} — se moverá al cerrarla`);
         for (const r of res.resolved ?? []) console.log(`ℓ board-sync: ${r.card}: ${r.why}`);
         for (const h of res.heldElsewhere ?? []) console.log(`ℓ board-sync: ${h.card}: ${h.why}`);
+        for (const n of res.notCards ?? []) console.log(`ℓ board-sync: ${n.card}: ${n.why}`);
       }
       process.exitCode = res.blocking.length > 0 ? 2 : 0;
     });

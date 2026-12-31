@@ -854,7 +854,8 @@ process.stdin.on("end", () => {
       if (pend.length > 0 && (mergeM || ADVANCE.test(cmd))) {
         // KJC-BUG-0198: una card partida en varias PRs no puede quedar bloqueada
         // por su primera mitad (boardGate, en la lib).
-        const { blocking, carried, reason } = boardGate(sid, pend);
+        const { blocking, carried, reason, notCards = [] } = boardGate(sid, pend);
+        for (const n of notCards) console.error("karajan sentinel: board-sync: " + n.card + " " + n.why);
         for (const c of carried) console.error(t("board_sync_carried", lang, { card: c.card, why: c.why }));
         // ADR 0015 (KJC-TSK-0925): no escape; an epic and a card split across PRs
         // are already decided above (KJC-BUG-0230, 0198).

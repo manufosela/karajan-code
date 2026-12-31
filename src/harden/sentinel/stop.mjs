@@ -9,7 +9,7 @@ import process from "node:process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { doc, load, save, enterLane, laneTop, laneViolations, ownViolations, ROOT, runKj } from "./sentinel-lib.mjs";
+import { doc, load, save, enterLane, laneTop, laneViolations, ownViolations, boardGate, pendingMoves, ROOT, runKj } from "./sentinel-lib.mjs";
 import { takeReminder } from "./sentinel-handoffs.mjs";
 import { takeMailReminder } from "./sentinel-mail.mjs";
 import { traceHost } from "./sentinel-activity.mjs";
@@ -21,6 +21,18 @@ const boardHint = () => {
     process.kill(Number(readFileSync(join(home, "hu-board.pid"), "utf8").trim()), 0);
     return "http://localhost:" + (process.env.KJ_BOARD_PORT || "4000") + "/#governance";
   } catch { return "no esta arrancado: kj board start (luego http://localhost:4000/#governance)"; }
+};
+// HU-6370: asked before the turn is held, so a move kj prunes does not count this turn. The
+// state is loaded after this call, and what was pruned is taken out of it before any save.
+const settledMoves = (sid) => {
+  const pend = pendingMoves(load().sessions?.[sid]);
+  if (!pend.length) return () => {};
+  const { settled = [], notCards = [] } = boardGate(sid, pend);
+  for (const n of notCards) console.error("karajan sentinel: " + n.card + " " + n.why);
+  return (state) => {
+    const s = state.sessions?.[sid];
+    if (s?.pending_moves) s.pending_moves = s.pending_moves.filter((p) => !settled.includes(String(p.card ?? "").toUpperCase()));
+  };
 };
 if (process.argv.includes("--status")) {
   const st = load();
@@ -42,7 +54,9 @@ process.stdin.on("end", () => {
     const { session_id: sid = "default", transcript_path: transcript = null, cwd = null, stop_hook_active: stopHookActive = false } = JSON.parse(raw);
     // KJC-TSK-1434 (ADR 0048): the turn stops, the host's work ends (if this stop blocks, its next tool starts it again).
     traceHost(ROOT, { session_id: sid, cwd }, "stop");
+    const dropSettled = settledMoves(sid);
     const state = load();
+    dropSettled(state);
     enterLane(state, sid, cwd);
     // Tamper check runs regardless of session state: shell indirection leaves
     // no edit-tool record, but it cannot survive `kj sentinel verify`, whose
