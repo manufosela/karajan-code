@@ -79,7 +79,7 @@ export async function bootstrapCommand({ config = {}, logger = console, flags = 
   //    writes the gate marker too, so the marker alone does not say env install ran.
   if (projectPrepared(projectDir)) say("method", "already", "ya estaba activo");
   else {
-    const env = await (deps.env ?? envInstallCommand)({ config, logger, flags: { yes: true } });
+    const env = await (deps.env ?? envInstallCommand)({ config, logger, flags: { yes: true }, rerun: "kj bootstrap" });
     if (env?.exitCode) return stop("method", "queda algo que solo puedes hacer tú, lo tienes arriba");
     say("method", "done");
   }
@@ -93,7 +93,7 @@ export async function bootstrapCommand({ config = {}, logger = console, flags = 
   //    which stays a human act with its own four layers (ADR 0009).
   const personal = await isPersonalMode(projectDir);
   const reviewStaged = ({ indexFile }) => reviewContractCommit({ projectDir, indexFile, say: (line) => logger.info?.(line) });
-  const contract = await commitContractReviewed({ projectDir, before, baseBranch: baseBranchFrom({ config, projectDir, label: "kj bootstrap" }), personal, reviewStaged });
+  const contract = await commitContractReviewed({ projectDir, before, baseBranch: baseBranchFrom({ config, projectDir, label: "kj bootstrap" }), personal, reviewStaged, rerun: "kj bootstrap" });
   if (contract.committed) say("contract", "done", `${contract.files.length} ruta(s) del contrato`);
   else if (personal) say("contract", "already", contract.reason);
   else if (contract.reason.startsWith("nothing")) say("contract", "already", "no hay contrato que commitear");
