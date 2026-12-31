@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { headCommit, linesSince, treeChanges, treeDiff, treeIsClean, treeLines, treeStamp } from "../../src/usage/tree-lines.js";
+import { headCommit, linesSince, stagedDiffWith, treeChanges, treeDiff, treeIsClean, treeLines, treeStamp } from "../../src/usage/tree-lines.js";
 import { diffFacts } from "../../src/review/diff-facts.js";
 
 let repo;
@@ -153,5 +153,52 @@ describe("treeStamp (HU-6104)", () => {
     } finally {
       fs.rmSync(bare, { recursive: true, force: true });
     }
+  });
+});
+
+describe("stagedDiffWith (HU-6364)", () => {
+  it.each([false, true])("returns the staged diff with named paths, including ignored files, without writing the index (linked=%s)", (linked) => {
+    let dir = repo;
+    if (linked) {
+      dir = `${repo}-lane`;
+      git("worktree", "add", "-qb", "marker-lane", dir);
+    }
+    try {
+      const run = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+      fs.writeFileSync(path.join(dir, ".gitignore"), "ignored.txt\n");
+      fs.writeFileSync(path.join(dir, "ignored.txt"), "MARKER_IGNORED\n");
+      fs.writeFileSync(path.join(dir, "a.js"), "MARKER_STAGED\n");
+      run("add", "a.js", ".gitignore");
+      const index = path.resolve(dir, run("rev-parse", "--git-path", "index").trim());
+      const before = fs.readFileSync(index);
+      const stat = fs.statSync(index, { bigint: true });
+      const actual = stagedDiffWith(dir, ["ignored.txt"]);
+      const after = fs.statSync(index, { bigint: true });
+      expect(fs.readFileSync(index)).toEqual(before);
+      expect([after.ino, after.mtimeNs]).toEqual([stat.ino, stat.mtimeNs]);
+      run("add", "-f", "--", "ignored.txt");
+      expect(actual.trimEnd()).toBe(run("diff", "--cached").trimEnd());
+    } finally {
+      if (linked) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("sees same-size edits with the same mtime as the index when trustctime is disabled", () => {
+    git("config", "core.trustctime", "false");
+    fs.writeFileSync(path.join(repo, "a.js"), "MARKER_OLD\n");
+    git("add", "a.js");
+    const index = path.join(repo, ".git", "index");
+    const time = fs.statSync(index).mtime;
+    fs.utimesSync(index, time, time);
+    fs.writeFileSync(path.join(repo, "a.js"), "MARKER_NEW\n");
+    fs.utimesSync(path.join(repo, "a.js"), time, time);
+    const before = fs.readFileSync(index);
+    const stat = fs.statSync(index, { bigint: true });
+    const actual = stagedDiffWith(repo, ["a.js"]);
+    expect(fs.statSync(path.join(repo, "a.js"), { bigint: true }).mtimeNs).toBe(stat.mtimeNs);
+    expect(actual).toContain("+MARKER_NEW");
+    expect(fs.readFileSync(index)).toEqual(before);
+    expect(fs.statSync(index, { bigint: true }).ino).toBe(stat.ino);
+    expect(fs.statSync(index, { bigint: true }).mtimeNs).toBe(stat.mtimeNs);
   });
 });

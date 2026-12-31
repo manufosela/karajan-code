@@ -70,6 +70,23 @@ export const treeChanges = (projectDir, base, { submodules } = {}) => [...nameSt
 export const unstagedPaths = (projectDir) => [...withMovedSubmodules((options) => gitFields(projectDir, ["diff", ...options, "--relative", "--name-only", "--no-renames"])), ...gitFields(projectDir, ["ls-files", "--others", "--exclude-standard"])];
 export const stagedPaths = (projectDir) => gitFields(projectDir, ["diff", SUBMODULE_DIFF_ARG, "--relative", "--name-only", "--no-renames", "--cached", "HEAD"]);
 
+/**
+ * HU-6364: the staged diff as it would be with `paths` staged too, as they are on disk (even one git ignores), read through a
+ * throwaway copy of the index, so the person's is never written. The copy keeps its time: by it git knows which entries to read again.
+ */
+export function stagedDiffWith(projectDir, paths) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "kj-index-copy-"));
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, "index"), GIT_LITERAL_PATHSPECS: "1" };
+  try {
+    const index = path.resolve(projectDir, git(projectDir, ["rev-parse", "--git-path", "index"]).trim());
+    fs.cpSync(index, env.GIT_INDEX_FILE, { preserveTimestamps: true });
+    git(projectDir, ["add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"], { env, input: paths.join("\0"), stdio: "pipe" });
+    return git(projectDir, ["diff", SUBMODULE_DIFF_ARG, "--cached"], { env, maxBuffer: DIFF_BUFFER });
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 // HU-6104: a path on disk as git reads it: its mode and a hash of a file's bytes, of a symlink's target (never the file it
 // points to) or of a directory's own treeStamp (a submodule's, a nested repository's); "gone" when nothing is there.

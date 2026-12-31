@@ -39,8 +39,10 @@ import { loadPrivacyList, scanText } from "../privacy/scan.js";
 import { isGeneratedPath, splitAddedByFile } from "../privacy/diff-scope.js";
 import { rangeBlocks, withholdBlocked } from "./privacy.js";
 import { annotateBudgetViolations, budgetNote } from "../review/language-budget.js";
-import { weighedNet, movedLines, showSpec, biggestFiles, fileBudgets } from "../review/loc-budget.js";
+import { weighedNet, movedLines, parseNumstat, showSpec, biggestFiles, fileBudgets } from "../review/loc-budget.js";
 import { splitProposal } from "../review/commit-split.js";
+import { fitsPrompts, partFits, promptsNeeded, sectionsByFile } from "../review/prompt-split.js";
+import { MAX_REVIEW_BATCHES } from "../review/diff-batches.js";
 import { printableQuote } from "../hu/next-command.js";
 import { printable } from "../trust/sensitive.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
@@ -608,12 +610,15 @@ function refuseReview({ reviewer, reason }) {
  */
 async function prSizeGate(args) {
   const refusal = await sizeRefusal(args);
-  if (!refusal) return null;
-  console.log(`✗ pr-size gate: ${refusal.reason}`);
-  for (const line of refusal.split) console.log(`  ${line}`);
-  const record = rejected("pr-size", [{ severity: "high", description: refusal.reason }]);
-  // HU-6259: the card cycle reads the split as data: the proposal when whole files fit, else the lines that say why not.
-  return { ...record, ...(refusal.split.length ? { split: refusal.split } : {}), ...(refusal.proposal ? { proposal: refusal.proposal } : {}) };
+  return refusal && refuseWithSplit("pr-size", refusal);
+}
+
+/** A refusal of the size, or of the prompts (HU-6364), said. HU-6259: the card cycle reads the split as data: the proposal when whole files fit, else the lines that say why not. */
+function refuseWithSplit(reviewer, { reason, split, proposal }) {
+  console.log(`✗ ${reviewer} gate: ${reason}`);
+  for (const line of split) console.log(`  ${line}`);
+  const record = rejected(reviewer, [{ severity: "high", description: reason }]);
+  return { ...record, ...(split.length ? { split } : {}), ...(proposal ? { proposal } : {}) };
 }
 
 /** HU-6258: the one judge of the size; what it refuses it neither prints nor sets: {reason, split, proposal} or null. */
@@ -622,7 +627,7 @@ async function sizeRefusal({ projectDir, config, range, attrBase, generated, rea
   if (budget.notice) say(budget.notice);
   if (budget.limit <= 0 && !budget.fromWorkflow) return null;
   const over = [];
-  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit, say)));
+  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit, { projectDir, attrBase }, say)));
   return over.length ? judgeOversize(budget, over, say) : null;
 }
 
@@ -643,11 +648,12 @@ export async function stagedSizeRefusal({ config, projectDir }) {
   }
 }
 
-/** One commit's net lines, raw and weighed by language (HU-5655): the reading both the size gate and the policy judge. */
+/** One commit's net lines, raw and weighed by language (HU-5655): the reading both the size gate and the policy judge. HU-6364: `all` ends with the binary files, that have no lines and yet take room in the prompts. */
 async function weighedLines({ range, generated, read }) {
   const numstat = await read(["-M", "--numstat", "-z"]);
   const linesOf = await movedLines(numstat, (path) => rawGit(["show", showSpec(range, path)]), generated);
-  return { ...weighedNet(numstat, linesOf, generated), files: biggestFiles(numstat, linesOf, generated), all: fileBudgets(numstat, linesOf, generated) };
+  const binaries = parseNumstat(numstat).filter((r) => Number.isNaN(r.added)).map((r) => ({ file: r.to, from: r.from, code: 0, tests: 0, binary: true }));
+  return { ...weighedNet(numstat, linesOf, generated), files: biggestFiles(numstat, linesOf, generated), all: [...fileBudgets(numstat, linesOf, generated), ...binaries] };
 }
 
 /** HU-6257: the paths to take out of the index for the rest: a rename brings its old path too, so its deletion goes with the rest. */
@@ -656,17 +662,61 @@ function restPaths(all, rest) {
   return rest.flatMap((file) => (oldPathOf.has(file) ? [oldPathOf.get(file), file] : [file]));
 }
 
-/** HU-6259: the split of a staged commit, said (splitAdvice) and as data (the first commit's paths and the rest's, a rename with both), or none for a range. */
-function splitOf(all, limits, range) {
-  if (range) return { split: [], proposal: null };
+/** HU-6259: a proposal said (splitAdvice) and as data: the first commit's paths and the rest's, a rename with both; null when whole files do not split it. */
+function splitOf(all, proposal) {
+  const { first = [], rest = [] } = proposal;
+  return { split: splitAdvice(all, proposal), proposal: first.length && rest.length ? { first, rest: restPaths(all, rest) } : null };
+}
+
+/** HU-6364: a staged diff as its reviewer would be shown it, with the base's attributes. */
+const promptText = async (files, { projectDir, attrBase, read }) => summarizeGeneratedFiles(await read(), generatedForPrompt(files, { cwd: projectDir, base: attrBase }));
+
+/** HU-6364: whether the files of a part fit the prompts together, each one's section read as promptText shows it. */
+async function promptFitter(all, { projectDir, attrBase, read }) {
+  const summarized = generatedForPrompt(all.map((f) => f.file), { cwd: projectDir, base: attrBase });
+  return partFits(await sectionsByFile(all, { read, summarized }));
+}
+
+/** HU-6364: the split for the size, or the one for the prompts too when its first part, or a file even alone, does not fit them. */
+async function sizeProposal(all, limits, view) {
   const proposal = splitProposal(all, limits);
-  const data = proposal.tooBig || !proposal.rest.length ? null : { first: proposal.first, rest: restPaths(all, proposal.rest) };
-  return { split: splitAdvice(all, proposal), proposal: data };
+  if (fitsPrompts(await promptText(all.map((f) => f.file), view))) return proposal;
+  const promptFits = await promptFitter(all, view);
+  const forPrompts = splitProposal(all, { ...limits, promptFits });
+  return forPrompts.first && promptFits(proposal.first) ? proposal : forPrompts;
+}
+
+/** HU-6364: the split for the prompts, within the commit limits too; one that only warns never keeps a file out of a commit. */
+function promptProposal(all, promptFits, { limit, testLimit, fromWorkflow, block }) {
+  const unlimited = { limit: Infinity, testLimit: Infinity, promptFits };
+  const proposal = splitProposal(all, limit > 0 || fromWorkflow ? { limit, testLimit, promptFits } : unlimited);
+  return proposal.tooBig?.length && !block ? splitProposal(all, unlimited) : proposal;
+}
+
+/** HU-6364: why the prompts cannot take a staged diff, with its split: none when a file has to be split, nor for a merge, which is one commit. */
+async function promptRefusal({ projectDir, config, attrBase, generated, read, text }) {
+  const { all } = await weighedLines({ generated, read });
+  const promptFits = await promptFitter(all, { projectDir, attrBase, read });
+  const proposal = promptProposal(all, promptFits, commitSizeLimit({ projectDir, config, ci: true }));
+  const said = splitOf(all, proposal);
+  if (proposal.unread?.length) return { reason: said.split.join("; "), split: [] };
+  const needs = `needs ${promptsNeeded(text)} reviewer prompts and a review has ${MAX_REVIEW_BATCHES}`;
+  if (!(await mergeInProgressParents(projectDir))) return { reason: `the staged diff ${needs}`, ...said };
+  return { reason: `the merge in progress ${needs}: it is one commit, so kj does not split it; leave in it only what the merge needs, or merge an earlier commit of the other branch first`, split: [] };
+}
+
+/** HU-6364: a staged diff the reviewer would not read whole is refused before any reviewer, with no verdict stored; null to go on. */
+async function promptSizeGate(view) {
+  const text = await promptText(view.changedFiles, view);
+  return fitsPrompts(text) ? null : refuseWithSplit("prompt-size", await promptRefusal({ ...view, text }));
 }
 
 /** HU-6257: how to split a refused staged commit in whole files: the first commit and the way to take the rest out of the index, or the files that have to be split. */
 function splitAdvice(all, proposal) {
-  if (proposal.tooBig) return proposal.tooBig.map((t) => `${printable(t.file)} has ${t.net} net lines, over the ${t.limit} limit by itself: it has to be split`);
+  if (proposal.tooBig) return [
+    ...proposal.tooBig.map((t) => `${printable(t.file)} has ${t.net} net lines, over the ${t.limit} limit by itself: it has to be split`),
+    ...proposal.unread.map((file) => `${printable(file)} cannot be reviewed whole even alone, in ${MAX_REVIEW_BATCHES} reviewer prompts: its change has to be split`),
+  ];
   if (!proposal.rest.length) return [];
   const paths = restPaths(all, proposal.rest);
   return [
@@ -697,7 +747,7 @@ async function largestCommitLines({ projectDir, range, attrBase, generated, read
 }
 
 /** One commit's diff against the budget: what it says on the way and the limits it crosses, named by its label. */
-async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource, testSource }, { range, generated, read, label }, say) {
+async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, source: sizeSource, testSource, block }, { range, generated, read, label }, base, say) {
   // HU-6257: the proposal is only for a staged commit; a range is not the person's to take apart.
   // KJC-BUG-0205: the budget caps CODE growth, so generated output and human
   // documentation are exempt — the same rule CI applies. Counting everything
@@ -707,7 +757,8 @@ async function commitOverage({ ideal: sizeIdeal, limit: sizeWarn, testLimit, sou
   // HU-5525: code and tests apart, each against its own limit.
   // HU-5655: the limits judge the lines weighed by language; the message names both.
   const { codeNet, testNet, codeBudget, testBudget, exempt, files, all } = await weighedLines({ range, generated, read });
-  const { split, proposal } = splitOf(all, { limit: sizeWarn, testLimit }, range);
+  const refused = block && !range && (codeBudget > sizeWarn || testBudget > testLimit);
+  const { split, proposal } = refused ? splitOf(all, await sizeProposal(all, { limit: sizeWarn, testLimit }, { ...base, read })) : { split: [], proposal: null };
   // HU-6256: a refusal names both figures, both limits with their source and the biggest files, their control characters escaped.
   const biggest = files.map((f) => `${printable(f.file)} (${f.net})`).join(", ");
   const both = `${codeNet} net lines of code (limit ${sizeWarn}, source: ${sizeSource}) and ${testNet} net lines of tests (limit ${testLimit}, source: ${testSource})`;
@@ -1371,6 +1422,9 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // the gates below rerun and settledBySolomon gives the ruling back with their evidence, a lapsed grant's replaced (HU-5835).
   // HU-6057: a ruling of another merge opens nothing, so the diff is reviewed.
   if (refusal && ruling && evidenceOpens(ruling, { config, projectDir, liveFiles, std, generated, layout })) return refuseReview(refusal);
+  // HU-6364: no reviewer is asked about a staged diff, or a merge's resolution, that needs more prompts than a review has; a ruling asks none.
+  const promptRejection = flags.staged && !flags.range && !ruling ? await promptSizeGate({ projectDir, config, attrBase, generated, read, changedFiles }) : null;
+  if (promptRejection) return promptRejection;
 
   // KJC-TSK-1257: the review path's gates in their order; each may reject, and what they found
   // that does not reject travels to the reviewer inside the task. KJC-BUG-0423 (#2665): --check
