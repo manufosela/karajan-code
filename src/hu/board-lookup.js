@@ -72,6 +72,21 @@ export async function localCardIds(projectDir) {
   return cards.flatMap((c) => [c.id, c.name, ...c.refs]);
 }
 
+/**
+ * HU-6370: what boardGate (src/review/board-pending.js) may read about HU-N in number N of GitHub. On a GitHub board HU-N is
+ * issue N of `boardRepo`. On any other it is not, and `isBoardId` says which ids are its own: every one when its manager gives
+ * no id format, none on the local board, whose cards are in the plans. `boardRepo` null: the board or its manager was not read.
+ */
+export async function issueLookup(projectDir, deps = {}) {
+  try {
+    const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);
+    if (board.backend === "github") return { boardRepo: board.repo };
+    if (board.backend === "local") return { isBoardId: () => false };
+    const manager = deps.manager ?? await loadManager(board, { projectDir });
+    return { isBoardId: (id) => manager.isId?.(id) ?? true };
+  } catch { return { boardRepo: null }; }
+}
+
 /** HU-6032: the cards of the board the project uses, as `{id, name, refs, status}`; throws when the board was not read (a stale local copy is not). */
 export async function listBoardCards(projectDir, deps = {}) {
   const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);

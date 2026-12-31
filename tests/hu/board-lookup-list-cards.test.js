@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listBoardCards, localCardIds, planCards, REF_SEPARATOR } from "../../src/hu/board-lookup.js";
+import { issueLookup, listBoardCards, localCardIds, planCards, REF_SEPARATOR } from "../../src/hu/board-lookup.js";
 import { plansDir as projectPlansDir, savePlan } from "../../src/plan/plan-store.js";
 
 let dir, plansDir, previousPlansDir;
@@ -26,6 +26,44 @@ const shared = (list) => ({
   manager: { list },
   pinGhIdentity: () => {},
   cache: { list: async ({ list: read }) => ({ rows: await read(), source: "live" }) },
+});
+
+describe("issueLookup", () => {
+  it("identifies the GitHub board repository", async () => {
+    const lookup = await issueLookup(dir, { boardConfig: async () => ({ backend: "github", repo: "org/board" }) });
+    expect(lookup.boardRepo).toBe("org/board");
+    expect(lookup.isBoardId).toBeUndefined();
+  });
+
+  it.each(["missing", "local"])("treats a %s board as local", async (kind) => {
+    const deps = kind === "local" ? { boardConfig: async () => ({ backend: "local" }) } : {};
+    const lookup = await issueLookup(dir, deps);
+    expect(lookup.boardRepo).toBeUndefined();
+    expect(lookup.isBoardId("HU-7")).toBe(false);
+  });
+
+  it("delegates identifier recognition to the manager", async () => {
+    const lookup = await issueLookup(dir, { boardConfig: async () => ({ backend: "linear" }), manager: { isId: (id) => id === "HU-7" } });
+    expect(lookup.boardRepo).toBeUndefined();
+    expect(lookup.isBoardId("HU-7")).toBe(true);
+    expect(lookup.isBoardId("ENG-7")).toBe(false);
+  });
+
+  it("accepts every identifier when the manager has no identifier predicate", async () => {
+    const lookup = await issueLookup(dir, { boardConfig: async () => ({ backend: "linear" }), manager: {} });
+    expect(lookup.boardRepo).toBeUndefined();
+    expect(lookup.isBoardId("HU-7")).toBe(true);
+    expect(lookup.isBoardId("MARKER_OTHER")).toBe(true);
+  });
+
+  it.each([
+    ["configuration", { boardConfig: async () => { throw new Error("MARKER_CONFIG_FAILURE"); } }],
+    ["manager", { boardConfig: async () => ({ backend: "MARKER_MISSING" }) }],
+  ])("fails closed when the %s cannot be read", async (_kind, deps) => {
+    const lookup = await issueLookup(dir, deps);
+    expect(lookup.boardRepo).toBeNull();
+    expect(lookup.isBoardId).toBeUndefined();
+  });
 });
 
 describe("localCardIds", () => {

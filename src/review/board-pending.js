@@ -19,6 +19,7 @@
 import { execFileSync } from "node:child_process";
 
 import { prunePendingMoves, readLaneSentinelState } from "../harden/sentinel-lane-state.js";
+import { isLegacyLocal } from "../hu/board-config.js";
 import { readIdentity } from "../identity/store.js";
 
 // HU-4749 (#4733): a card is read from a branch only when the id LEADS the slug (after any
@@ -98,22 +99,33 @@ const isPullRequest = (issue) => /\/pull\/\d+$/.test(issue.url ?? "");
 
 /** HU-6370: a local plan writes HU-7 as HU-0007, so neither case nor leading zeros tell two ids apart. */
 const cardKey = (id) => String(id).toUpperCase().replace(/^HU-0+(?=\d)/, "HU-");
-/** HU-6370: the local plans hold the card or the one it was split from (HU-7 for HU-7-A), or may hold it because they were not read (null). */
-function mayBeLocal(card, localCards) {
-  const keys = [card, card.replace(/-[A-Z]$/, "")].map(cardKey);
-  return localCards === null || localCards.some((id) => keys.includes(cardKey(id)));
+/**
+ * HU-6370: a card that is no GitHub issue may have this id, or the one it was split from (HU-7 for HU-7-A): the local plans
+ * hold it or were not read (null), or a board that is not on GitHub takes the id as its own.
+ */
+function mayBeOffGithub(card, localCards, isBoardId) {
+  const ids = [card, card.replace(/-[A-Z]$/, "")];
+  const keys = ids.map(cardKey);
+  return localCards === null || localCards.some((id) => keys.includes(cardKey(id))) || ids.some((id) => isBoardId?.(id));
 }
 
-/** @returns {{kind: "done"} | {kind: "pull"} | {kind: "held", holder: string} | null} one `gh issue view` per card. */
-function sharedBoardFact(run, card, me, localCards) {
+/** @returns {{kind: "done"} | {kind: "pull"} | {kind: "held", holder: string} | null} at most one `gh issue view` per card, in the board's repo. */
+function sharedBoardFact(run, card, { me, localCards, boardRepo, isBoardId }) {
   const m = /^HU-(\d+)(-[A-Z])?$/.exec(card ?? "");
-  if (!m) return null;
+  // With the board's repo unknown (null), issue N of the checkout's may be another card's: it is not asked.
+  if (!m || boardRepo === null) return null;
+  const offGithub = mayBeOffGithub(card, localCards, isBoardId);
+  // Issue N is HU-N only on a GitHub board, where a zero-padded id is still a local card. Of any other HU-N GitHub can only
+  // tell that N is a pull request, and it is not asked at all when a card that is not on GitHub may have the id.
+  const isIssue = !isBoardId && !isLegacyLocal(card);
+  if (offGithub && !isIssue) return null;
+  const inBoard = boardRepo ? ["-R", boardRepo] : [];
   try {
-    const issue = JSON.parse(run("gh", ["issue", "view", m[1], "--json", "url,state,labels,assignees"]));
+    const issue = JSON.parse(run("gh", ["issue", "view", m[1], ...inBoard, "--json", "url,state,labels,assignees"]));
     // A pull request says nothing of a local card that has its number: that card stays pending.
-    if (isPullRequest(issue)) return mayBeLocal(card, localCards) ? null : { kind: "pull" };
-    // Issue 7 is the card HU-7-A was split from: its state is not the one of HU-7-A.
-    if (m[2]) return null;
+    if (isPullRequest(issue)) return offGithub ? null : { kind: "pull" };
+    // The state of an issue that is not the card settles nothing. Issue 7 is the card HU-7-A was split from, not HU-7-A.
+    if (!isIssue || m[2]) return null;
     if (isDone(issue)) return { kind: "done" };
     const holder = heldByAnother(issue, me);
     return holder ? { kind: "held", holder } : null;
@@ -127,15 +139,18 @@ function declaredGhUser(projectDir, deps) {
 /** The decision the guard asks for, gathering the facts here so the rule ships
  * with npm instead of waiting for the human to reseal the harness. `localCards`: the ids
  * of the local plans' cards (src/hu/board-lookup.js); null, the default, when they were not
- * read, and then a pull request's number drops no move. */
-export function boardGate({ projectDir = process.cwd(), sessionId = "default", localCards = null, deps = {} } = {}) {
+ * read, and then a pull request's number drops no move. `boardRepo`: the owner/repo of the GitHub
+ * board, where HU-N is issue N; undefined, the default, looks N up in the checkout's own repo; null,
+ * when board.yml was not read, looks nothing up, and then no move is dropped. `isBoardId`: given only when
+ * the board is not on GitHub, says which ids are its own; an issue's state then settles no move. */
+export function boardGate({ projectDir = process.cwd(), sessionId = "default", localCards = null, boardRepo, isBoardId, deps = {} } = {}) {
   const state = deps.readState?.() ?? readLaneSentinelState(projectDir);
   const all = state?.sessions?.[sessionId]?.pending_moves;
   if (!Array.isArray(all) || all.length === 0) return { blocking: [], carried: [] };
   // KJC-BUG-0364: gh can take several seconds; a timeout reads as "could not check" and blocks.
   const run = deps.run ?? ((cmd, args) => execFileSync(cmd, args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15000 }));
   const me = declaredGhUser(projectDir, deps);
-  const facts = all.map((p) => { const card = String(p.card ?? "").toUpperCase(); return { card, fact: sharedBoardFact(run, card, me, localCards) }; });
+  const facts = all.map((p) => { const card = String(p.card ?? "").toUpperCase(); return { card, fact: sharedBoardFact(run, card, { me, localCards, boardRepo, isBoardId }) }; });
   const resolved = facts.filter((f) => f.fact?.kind === "done").map(({ card }) => ({ card, why: "ya está en done en el board compartido" }));
   const heldElsewhere = facts.filter((f) => f.fact?.kind === "held").map(({ card, fact }) => ({ card, holder: fact.holder, why: `la mueve su titular (${fact.holder})` }));
   const notCards = facts.filter((f) => f.fact?.kind === "pull").map(({ card }) => ({ card, why: "es una pull request y no una card, no hay nada que mover" }));

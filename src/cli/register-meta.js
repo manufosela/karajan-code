@@ -50,7 +50,7 @@ import { join } from "node:path";
 import { installSentinelLocally, verifyExitCode, verifyReportLines, verifySentinelScripts, resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { runGuard } from "../harden/sentinel-guards.js";
 import { boardGate } from "../review/board-pending.js";
-import { localCardIds } from "../hu/board-lookup.js";
+import { issueLookup, localCardIds } from "../hu/board-lookup.js";
 import { panelDeviation } from "../environment/panel.js";
 import { detectHostAgent } from "../utils/agent-detect.js";
 import { listRules } from "../rules/inventory.js";
@@ -970,7 +970,7 @@ export function registerMeta(program, { pkgVersion }) {
       const projectDir = resolveSentinelRoot();
       // HU-6370: a local card may have a pull request's number; null (plans not read) keeps the doubt.
       const localCards = await localCardIds(projectDir).catch(() => null);
-      const res = boardGate({ projectDir, sessionId: flags.session, localCards });
+      const res = boardGate({ projectDir, sessionId: flags.session, localCards, ...(await issueLookup(projectDir)) });
       if (flags.json) process.stdout.write(`${JSON.stringify(res)}\n`);
       else {
         for (const c of res.carried) console.log(`ℓ board-sync: ${c.card} ${c.why} — se moverá al cerrarla`);
