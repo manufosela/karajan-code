@@ -161,6 +161,7 @@ export async function hardenCommand({
   contractReview = undefined, // HU-4316: injectable reviewer of the contract commit
   onWriting = () => {}, // HU-6277: told right before kj's first write (kj env install's journal)
   onWritten = () => {}, // HU-6277: and once its files are written, before their review
+  leaveFirstCommit = false, // HU-6268: only kj env install, in a repo with no commit: it makes the one first commit at its end
   uninstallTransversal = false,
   logger = console,
 } = {}) {
@@ -271,7 +272,9 @@ export async function hardenCommand({
     // HU-6294: the rules files an earlier kj left loose and untouched are kj's; the person's are named, left out.
     const rules = await withoutKjRules(projectDir, dirtyBefore);
     for (const line of rules.leftOut) logger.warn?.(`⚠ kj harden: ${line}`);
-    out.contract = await commitContractReviewed({ projectDir, before: rules.dirty, baseBranch, reviewStaged });
+    out.contract = leaveFirstCommit
+      ? { committed: false, reason: "nothing committed by kj harden: kj env install makes the first commit" }
+      : await commitContractReviewed({ projectDir, before: rules.dirty, baseBranch, reviewStaged });
     notifyWritten();
     if (out.contract.committed) {
       logger.info?.(`kj harden: contract committed by kj, ${out.contract.files.length} generated file(s)`);
@@ -286,7 +289,7 @@ export async function hardenCommand({
 
   printHardenSummary({ out, result, profile, dryRun, logger });
   if (result.sentinelHooks === "wired") printSandboxNotice({ projectDir, asked: sandbox, logger });
-  if (!dryRun) await afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, personal, logger });
+  if (!dryRun) await afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, personal, leaveFirstCommit, logger });
   if (!dryRun) await printManualSteps({ projectDir, logger });
   return out;
 }
@@ -475,7 +478,7 @@ async function renewSeal({ out, result, projectDir, profile, kjVersion, personal
 }
 
 /** After a real install: who works the clone, the branch protection advice and, if asked, the human seal. */
-async function afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, personal, logger }) {
+async function afterInstall({ out, result, projectDir, profile, commitSupervisor, kjVersion, personal, leaveFirstCommit, logger }) {
   // IDN-A (KJC-TSK-0762): a hardened clone declares who works it. Captured
   // only with a human confirming; headless runs get the pending command.
   const id = await ensureIdentity({ projectDir, logger });
@@ -492,7 +495,8 @@ async function afterInstall({ out, result, projectDir, profile, commitSupervisor
   // del supervisor con procedencia sellada. Acto humano — el guard vive en
   // commitSupervisorRegeneration y rechaza sesiones de agente.
   if (!commitSupervisor) {
-    await renewSeal({ out, result, projectDir, profile, kjVersion, personal, logger });
+    // HU-6268: a seal here, by kj or by the person, would be the first commit in place of the contract (personal mode commits none).
+    if (personal || !leaveFirstCommit) await renewSeal({ out, result, projectDir, profile, kjVersion, personal, logger });
     return;
   }
   try {
