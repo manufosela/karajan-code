@@ -50,6 +50,7 @@ import { getMethodChecks } from "../checks/method.js";
 import { getTaskManagerChecks } from "../checks/task-manager.js";
 import { getAgentRulesChecks } from "../checks/agent-rules.js";
 import { getPanelPinChecks } from "../checks/panel-pin.js";
+import { getRetiredModelsChecks } from "../checks/retired-models.js";
 import { getDanglingHookChecks } from "../checks/dangling-hooks.js";
 import { getHookGuardChecks } from "../checks/hook-guards.js";
 import { getRerereChecks } from "../checks/rerere.js";
@@ -91,6 +92,7 @@ function buildChecks(config, { projectOnly = false } = {}) {
     ...getPortChecks(),
     ...getTokenChecks(config),
     ...getPanelPinChecks(config),
+    ...getRetiredModelsChecks({ projectDir }),
     ...getDanglingHookChecks(config),
     ...getHookGuardChecks(config),
     ...getRerereChecks({ projectDir }),

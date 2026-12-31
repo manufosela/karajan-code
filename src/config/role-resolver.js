@@ -57,7 +57,7 @@ function resolveProvider(roleConfig, role, roles, legacyCoder, legacyReviewer) {
  * is right only for a multi-provider host (isMultiProviderHost: opencode, aider,
  * copilot...): opencode with "google/gemini-2.5-pro" is one model of opencode.
  */
-function stripOwnProviderPrefix(roleConfig) {
+export function stripOwnProviderPrefix(roleConfig) {
   const { model, provider } = roleConfig;
   if (!model.includes("/")) return model;
   const [prefix, ...rest] = model.split("/");
