@@ -17,7 +17,8 @@ import { resolveRole, resolveTester } from "../config/role-resolver.js";
 import { repeatedAi } from "../config/same-ai.js";
 import { coderRuns } from "../hu/coder-runs.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
-import { outOfQuota } from "../review/reviewer-backups.js";
+import { takesOver } from "../review/reviewer-backups.js";
+import { callLimits } from "../agents/call-limits.js";
 import { judgedError, withOwnError } from "../review/reviewer-fallback.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { createCliProgressReporter } from "../utils/cli-progress.js";
@@ -409,11 +410,12 @@ async function runTesterWithBackups({ tester, coders, config, logger, deps, proj
     const ran = await runTester({ ...rest, config, logger, deps, tester: current }).catch(outOfAccounts);
     const ranModel = ran.substituteModel ?? (backupOf ? current.model ?? ran.model ?? null : undefined); // HU-6329: the one that took over a refused one; HU-5923: else a backup's own model, null when kj does not know it; undefined is the declared tester's
     const result = { ...ran, provider: ran.provider ?? current.provider, ranModel, backupOf }; // who actually ran, as the agent reports it
-    const backup = !result.ok && (result.accountsExhausted || outOfQuota(result)) ? backups.next().value : null;
-    if (!backup) return result;
+    const backup = !result.ok && (result.accountsExhausted || takesOver(result)) ? backups.next().value : null;
+    if (!backup) return result.timedOut ? { ...result, error: `${current.provider} did not answer: ${result.error}` } : result;
+    const gone = result.timedOut ? "did not answer" : "hit its quota";
     const changed = changedFrom(projectDir, base, found); // a backup never works on, nor records, what a failed attempt left
-    if (changed.length) return { ...result, error: `${result.error}\n${current.provider} hit its quota after changing the tree, so its backup ${backup.provider} did not run: ${changed.join(", ")}` };
-    logger.warn(`The tester's agent ${current.provider} hit its quota or rate limit (${judgedError(result).split("\n")[0].slice(0, 200)}): switching to its backup ${backup.provider}.`);
+    if (changed.length) return { ...result, error: `${result.error}\n${current.provider} ${gone} after changing the tree, so its backup ${backup.provider} did not run: ${changed.join(", ")}` };
+    logger.warn(`The tester's agent ${current.provider} ${gone}${result.timedOut ? "" : " or rate limit"} (${judgedError(result).split("\n")[0].slice(0, 200)}): switching to its backup ${backup.provider}.`);
     await deps.assertAgentsAvailable([backup.provider]);
     backupOf ??= current.provider;
     current = { provider: backup.provider, model: backup.model ?? null, source: tester.source };
@@ -424,7 +426,7 @@ async function runTester({ config, flags, card, tester, logger, deps, findings, 
   const prompt = [brief, packages].filter(Boolean).join("\n\n");
   const agent = deps.createAgent(tester.provider, withRoleModel(config, "tester", tester.provider, tester.model), logger);
   const progress = createCliProgressReporter({ role: "tester", quiet: Boolean(flags.brief) });
-  const result = await agent.runTask({ prompt, onOutput: progress.onOutput, role: "tester" }).catch((err) => { progress.finish("failed"); throw err; });
+  const result = await agent.runTask({ prompt, onOutput: progress.onOutput, role: "tester", ...callLimits(config) }).catch((err) => { progress.finish("failed"); throw err; });
   progress.finish(result.ok ? "done" : "failed");
   return withOwnError(result, prompt); // HU-6307: its quota is judged on its own error
 }

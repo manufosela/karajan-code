@@ -85,7 +85,8 @@ export class BaseAgent {
       const account = accountFor(this.name, { projectKey: projectKey(options.cwd) });
       if (account.allExhausted) return this.#allExhausted(account.allExhausted, command, args, options);
       const result = await this.#runOrAlias(account, command, args, options);
-      if (result?.exitCode === 0) return result;
+      // HU-6350: a call kj cut at its limit says nothing of the account or the model.
+      if (result?.exitCode === 0 || result?.timedOut) return result;
       // HU-6290: what the agent said itself, without the prompt it echoed; a model it says is gone is remembered.
       const failure = { ...result, input: options.input };
       this.#rememberRetiredModel(agentOwnError(failure), args, account.env);
@@ -130,7 +131,7 @@ export class BaseAgent {
     const onAlias = async () => ({ ...(await this.#runOn(account, command, args.with(at, alias), options)), modelAlias: alias });
     if (deadModelRecord(this.name, model, Date.now(), env)) return onAlias();
     const result = await this.#runOn(account, command, args, options);
-    const ownError = result?.exitCode === 0 ? "" : agentOwnError({ ...result, input: options.input });
+    const ownError = result?.exitCode === 0 || result?.timedOut ? "" : agentOwnError({ ...result, input: options.input });
     if (!isModelUnavailableText(ownError)) return result;
     recordDeadModel({ provider: this.name, model, reason: pickModelUnavailableMessage(ownError), env });
     this.logger?.warn?.(`model "${model}" is not available on this ${this.name} account: kj remembers it and goes on with "${alias}"`);

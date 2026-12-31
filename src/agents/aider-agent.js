@@ -1,5 +1,6 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
+import { timeoutOf } from "./call-limits.js";
 
 /**
  * Extract token usage from Aider's stdout. Two shapes are supported:
@@ -63,6 +64,6 @@ export class AiderAgent extends BaseAgent {
       timeout: task.timeoutMs
     });
     const usage = extractAiderUsage(res.stdout) ?? extractAiderUsage(res.stderr);
-    return { ok: res.exitCode === 0, output: res.stdout, error: res.stderr, exitCode: res.exitCode, ...usage };
+    return { ok: res.exitCode === 0, output: res.stdout, error: res.stderr, exitCode: res.exitCode, ...usage, ...timeoutOf(res) };
   }
 }

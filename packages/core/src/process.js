@@ -1,29 +1,25 @@
+import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import { execa } from "execa";
+import { KILL_SIGNAL, killTree, newCall } from "./kill-tree.js";
 
-const isWin = process.platform === "win32";
-const KILL_SIGNAL = isWin ? "SIGTERM" : "SIGKILL";
+const CLOSE_MS = 2000; // how long kj waits for the output of a command to close, once it has killed what the command started
 
-/**
- * execa 9 only accepts an Error as the second argument of kill(); it escalates to SIGKILL by itself.
- * Returns the stderr suffix that reports a failed kill, empty when it worked.
- */
-function killChild(subprocess) {
+/** Kills the subprocess and all it started. Returns the stderr suffix of what may still run: what kj could not kill, and whoever holds its output open, which kj may not have found. */
+async function killChild(subprocess, call) {
+  let left = subprocess.pid ? killTree(subprocess, call) : "";
   try {
+    // execa 9 only accepts an Error as the second argument of kill(); it escalates to SIGKILL by itself.
     subprocess.kill(KILL_SIGNAL);
-    return "";
   } catch (error) {
-    return `; kill failed: ${error.message}`;
+    left += `; kill failed: ${error.message}`;
   }
-}
-
-function buildSilenceKilledResult(silenceTimeoutMs, stdout, signal, killFailure = "") {
-  return {
-    exitCode: 143,
-    stdout,
-    stderr: `Command killed after ${Number(silenceTimeoutMs)}ms without output${killFailure}`,
-    timedOut: true,
-    signal: signal || KILL_SIGNAL
-  };
+  // execa's promise settles once the command has ended and nobody holds its output open.
+  const held = subprocess.pid && await Promise.race([subprocess.then(() => false, () => false), sleep(CLOSE_MS, true, { ref: false })]);
+  if (held) left += "; something it started still holds its output open";
+  // Held open, they would never let kj go on, nor end.
+  for (const stream of subprocess.stdio ?? []) stream?.destroy();
+  return left;
 }
 
 function setupOutputStreaming(subprocess, onOutput, partialOutputFlushMs) {
@@ -63,53 +59,20 @@ function setupOutputStreaming(subprocess, onOutput, partialOutputFlushMs) {
   });
 }
 
-async function awaitWithTimeout(subprocess, completion, timeout, getStdout) {
-  let timer = null;
-  const timeoutResult = new Promise((resolve) => {
-    timer = setTimeout(() => {
-      const killFailure = killChild(subprocess);
-      resolve({
-        exitCode: 143,
-        stdout: getStdout(),
-        stderr: `Command timed out after ${timeout}ms${killFailure}`,
-        timedOut: true,
-        signal: KILL_SIGNAL
-      });
-    }, timeout);
-  });
-
-  const result = await Promise.race([completion, timeoutResult]);
-  if (timer) clearTimeout(timer);
-  return result;
-}
-
 /**
- * KJC-TSK-1274: kills the subprocess after `silenceTimeoutMs` with no output; every chunk re-arms it.
- * A non-positive or non-numeric value turns it off.
- * `killFailed` resolves only when kill() throws: that child may never end, so the run must not wait for it.
+ * KJC-TSK-1274: the two limits of a run, without output (heard() starts it again) and in all. A non-positive or non-numeric
+ * value turns one off. `reached` aborts only once, with the first one reached as its reason: from then on the other is void.
  */
-function silenceWatchdog(subprocess, silenceTimeoutMs) {
-  let timer = null;
-  let timedOut = false;
-  let killFailure = "";
-  const { promise: killFailed, resolve: reportKillFailure } = Promise.withResolvers();
-  const clear = () => {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
+function watchLimits({ silenceTimeoutMs, timeout }) {
+  const [limit, timers] = [new AbortController(), {}];
+  const start = (name, ms, message) => {
+    clearTimeout(timers[name]);
+    if (Number.isFinite(ms) && ms > 0) timers[name] = setTimeout(() => limit.abort(message), ms);
   };
-  const arm = () => {
-    const ms = Number(silenceTimeoutMs);
-    if (!Number.isFinite(ms) || ms <= 0 || timedOut) return;
-    clear();
-    timer = setTimeout(() => {
-      timedOut = true;
-      killFailure = killChild(subprocess);
-      if (killFailure) reportKillFailure({});
-    }, ms);
-  };
-  return { arm, clear, killFailed, timedOut: () => timedOut, killFailure: () => killFailure };
+  const heard = () => start("silence", Number(silenceTimeoutMs), `Command killed after ${Number(silenceTimeoutMs)}ms without output`);
+  heard();
+  start("total", Number(timeout), `Command timed out after ${timeout}ms`);
+  return { reached: limit.signal, heard, clear: () => Object.values(timers).forEach((timer) => clearTimeout(timer)) };
 }
 
 /** What a thrown run reports: exit 1 with every detail execa gave, never an empty message. */
@@ -130,39 +93,27 @@ export async function runCommand(command, args = [], options = {}) {
   // Detach stdin unless the caller provides input (e.g. Codex uses input: prompt).
   // Without this, a subprocess prompting for input hangs forever since there is no TTY.
   if (!rest.stdin && !rest.input) rest.stdin = "ignore";
-  const subprocess = execa(command, args, { reject: false, ...rest });
+  const call = newCall();
+  const subprocess = execa(command, args, { reject: false, ...rest, env: { ...rest.env, [call.mark]: "1" } });
+  subprocess.once?.("exit", () => { call.endedAt = process.uptime(); }); // from then on its pid may be another process's
 
   let stdoutAccum = "";
-  let stderrAccum = "";
-  const watchdog = silenceWatchdog(subprocess, silenceTimeoutMs);
+  const limits = watchLimits({ silenceTimeoutMs, timeout });
+  // A child that the kill did not end may never end, so the run waits for the kill and not for the child.
+  const killed = once(limits.reached, "abort").then(() => killChild(subprocess, call));
   subprocess.stdout?.on("data", (chunk) => {
     stdoutAccum += chunk.toString();
-    watchdog.arm();
+    limits.heard();
   });
-  subprocess.stderr?.on("data", (chunk) => {
-    stderrAccum += chunk.toString();
-    watchdog.arm();
-  });
+  subprocess.stderr?.on("data", limits.heard);
   if (onOutput) setupOutputStreaming(subprocess, onOutput, partialOutputFlushMs);
-  watchdog.arm();
 
-  try {
-    const completion = Promise.race([subprocess, watchdog.killFailed]);
-    const result = timeout
-      ? await awaitWithTimeout(subprocess, completion, timeout, () => stdoutAccum)
-      : await completion;
-    watchdog.clear();
-    if (watchdog.timedOut()) {
-      return buildSilenceKilledResult(silenceTimeoutMs, stdoutAccum, null, watchdog.killFailure());
-    }
-    return enrichResult(result, stdoutAccum, stderrAccum);
-  } catch (error) {
-    watchdog.clear();
-    if (watchdog.timedOut()) {
-      return buildSilenceKilledResult(silenceTimeoutMs, error?.stdout || stdoutAccum, error?.signal, watchdog.killFailure());
-    }
-    return thrownResult(error, stdoutAccum);
-  }
+  const result = await Promise.race([subprocess, killed]).catch((error) => thrownResult(error, stdoutAccum));
+  const left = limits.reached.aborted ? await killed : null;
+  limits.clear();
+  if (left === null) return enrichResult(result, stdoutAccum);
+  // `leftRunning`: something it started may still run, so no other should take its turn.
+  return { exitCode: 143, stdout: stdoutAccum, stderr: `${limits.reached.reason}${left}`, timedOut: true, leftRunning: left !== "", signal: KILL_SIGNAL };
 }
 
 /**
@@ -185,8 +136,7 @@ function spawnFailedResult(result, stdoutAccum) {
   };
 }
 
-function enrichResult(result, stdoutAccum, _stderrAccum) {
-  if (result.timedOut) return result;
+function enrichResult(result, stdoutAccum) {
   if (result.failed && result.exitCode == null && !result.signal) return spawnFailedResult(result, stdoutAccum);
 
   const killed = result.killed || !!result.signal;

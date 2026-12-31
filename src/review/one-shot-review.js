@@ -10,6 +10,7 @@
  */
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
+import { callLimits } from "../agents/call-limits.js";
 import { deadModelRecord, modelUsed, recordDeadModel } from "../agents/dead-models.js";
 import { isModelUnavailableText, pickModelUnavailableMessage } from "../agents/model-errors.js";
 import { agentOwnError } from "../utils/rate-limit-detector.js";
@@ -248,7 +249,7 @@ export async function runOneShotReview({
     // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.
     const account = accountLabel(who, { env });
     logger?.info?.(`kj review: host=${hostAgent || "none"} → reviewer=${who} (${crossLabel(who, cfg, panel)})${account ? ` [${account}]` : ""}`);
-    const answer = await traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf: verdictWordOf });
+    const answer = await traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf: verdictWordOf, ...callLimits(config) });
     return withOwnError(answer, prompt); // HU-6307: quota and sign-in are judged on the reviewer's own error
   };
 

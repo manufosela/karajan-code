@@ -15,21 +15,9 @@
  */
 import { BaseRole } from "./base-role.js";
 import { createAgent as defaultCreateAgent } from "../agents/index.js";
+import { callLimits } from "../agents/call-limits.js";
 import { withBrainRecovery } from "../brain/with-brain-recovery.js";
 import { buildRoleFallbackChain } from "../brain/role-fallback-chain.js";
-
-/**
- * Silence timeout (ms) for an agent subprocess, from
- * config.session.max_agent_silence_minutes. runCommand kills a child
- * that produces no output for this long — without it a hung coder /
- * reviewer leaves `kj run` waiting forever. Returns null when unset.
- * @param {object} config
- * @returns {number|null}
- */
-function resolveAgentSilenceTimeoutMs(config) {
-  const minutes = Number(config?.session?.max_agent_silence_minutes);
-  return Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes * 60 * 1000) : null;
-}
 
 export class AgentRole extends BaseRole {
   constructor({ name, config, logger, emitter = null, createAgentFn = null }) {
@@ -118,6 +106,37 @@ export class AgentRole extends BaseRole {
     };
   }
 
+  /**
+   * HU-6350: one call of this role's agent, with the limits every call shares, so one that does not answer is killed, named
+   * and gives its turn to the declared backups. execute() runs it, and so do the roles that override execute().
+   */
+  runWithBackups(agent, provider, taskArgs, { policy, sessionState = null } = {}) {
+    // KJC-TSK-0413 step B: TODAS las roles que heredan de AgentRole pasan
+    // por Brain Recovery aquí — cubre AuditRole, SecurityRole, HuReviewerRole,
+    // CoderRole, ArchitectRole, DiscoverRole, ImpeccableRole, RefactorerRole,
+    // ResearcherRole, TriageRole, etc. Roles con agentMethod custom (ej.
+    // reviewer usa reviewTask) también funcionan: el wrapper sólo necesita
+    // un objeto con la firma `runTask(args) → { ok, output, error, exitCode }`.
+    return withBrainRecovery({
+      agent: { runTask: (args) => agent[this.agentMethod](args), provider, model: this.config?.roles?.[this.name]?.model ?? null },
+      taskArgs: { role: this.name, ...callLimits(this.config), ...taskArgs },
+      role: this.name,
+      provider,
+      policy,
+      // KJC-TSK-0859: the chain the user declared under roles.<role>.fallback.
+      // The schema and the walker existed since KJC-TSK-0415; nobody built it,
+      // so every declared chain was dead config. This is the single point that
+      // covers every role inheriting from AgentRole.
+      fallback: buildRoleFallbackChain({
+        config: this.config, role: this.name, agentMethod: this.agentMethod,
+        createAgentFn: this._createAgent, logger: this.logger,
+      }),
+      emitter: this.emitter,
+      logger: this.logger,
+      sessionState,
+    });
+  }
+
   async execute(input) {
     const extracted = this.extractInput(input);
     const provider = this.resolveProvider();
@@ -128,7 +147,7 @@ export class AgentRole extends BaseRole {
       ? { prompt: promptResult, onOutput: extracted.onOutput }
       : { onOutput: extracted.onOutput, ...promptResult };
 
-    const runArgs = { prompt, role: this.name };
+    const runArgs = { prompt };
     if (onOutput) runArgs.onOutput = onOutput;
     // PAR-H (KJC-TSK-0631): per-call env additions for the agent
     // subprocess (lane slot vars). Agents that ignore task.env simply
@@ -142,33 +161,7 @@ export class AgentRole extends BaseRole {
       runArgs.stablePrompt = stablePrompt;
       runArgs.volatilePrompt = volatilePrompt;
     }
-    // Kill a hung agent: without a silence timeout a coder / reviewer
-    // that stalls with no output left `kj run` waiting indefinitely.
-    // PlannerRole set this itself; every other role was unprotected.
-    const silenceTimeoutMs = resolveAgentSilenceTimeoutMs(this.config);
-    if (silenceTimeoutMs) runArgs.silenceTimeoutMs = silenceTimeoutMs;
-
-    // KJC-TSK-0413 step B: TODAS las roles que heredan de AgentRole pasan
-    // por Brain Recovery aquí — cubre AuditRole, SecurityRole, HuReviewerRole,
-    // CoderRole, ArchitectRole, DiscoverRole, ImpeccableRole, RefactorerRole,
-    // ResearcherRole, TriageRole, etc. Roles con agentMethod custom (ej.
-    // reviewer usa reviewTask) también funcionan: el wrapper sólo necesita
-    // un objeto con la firma `runTask(args) → { ok, output, error, exitCode }`.
-    const result = await withBrainRecovery({
-      agent: { runTask: (args) => agent[this.agentMethod](args), provider, model: this.config?.roles?.[this.name]?.model ?? null },
-      taskArgs: runArgs,
-      role: this.name,
-      provider,
-      // KJC-TSK-0859: the chain the user declared under roles.<role>.fallback.
-      // The schema and the walker existed since KJC-TSK-0415; nobody built it,
-      // so every declared chain was dead config. This is the single point that
-      // covers every role inheriting from AgentRole.
-      fallback: buildRoleFallbackChain({
-        config: this.config, role: this.name, agentMethod: this.agentMethod,
-        createAgentFn: this._createAgent, logger: this.logger,
-      }),
-      emitter: this.emitter,
-      logger: this.logger,
+    const result = await this.runWithBackups(agent, provider, runArgs, {
       // KJC: sessionState lets withBrainRecovery persist a hibernating run
       // to ~/.kj/standby/ so it can be resumed. Without it a quota-exhausted
       // run had nothing to resume from. Caller (coder-stage etc.) passes it

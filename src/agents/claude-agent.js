@@ -1,5 +1,6 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
+import { timeoutOf } from "./call-limits.js";
 import { recordQuota } from "../usage/quota-record.js";
 import { createLogger } from "../utils/logger.js";
 import { claudeAlias } from "../models/claude-newest.js";
@@ -419,8 +420,8 @@ export class ClaudeAgent extends BaseAgent {
     // puede spoofearlo (catch de codex: sería un bypass de reglas por rol).
     const roleEnv = task.role ? { ...task.env, KJ_POLICY_ROLE: task.role } : task.env;
 
-    // Use stream-json when onOutput is provided to get real-time feedback
-    if (task.onOutput) {
+    // stream-json for real-time feedback, and under a silence limit (HU-6350): json prints nothing until it ends
+    if (task.onOutput || task.silenceTimeoutMs) {
       args.push("--output-format", "stream-json", "--verbose");
       const streamFilter = createStreamJsonFilter(task.onOutput);
       const res = await this.runCommand(resolveBin("claude"), args, cleanExecaOpts({
@@ -435,17 +436,17 @@ export class ClaudeAgent extends BaseAgent {
       keepQuota(raw);
       const output = extractTextFromStreamJson(raw);
       const usage = extractUsageFromStreamJson(raw);
-      return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage, ...substitution(res, usage) };
+      return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage, ...substitution(res, usage), ...timeoutOf(res) };
     }
 
     // Without streaming, use json output to get structured response via stderr
     args.push("--output-format", "json");
-    const res = await this.runCommand(resolveBin("claude"), args, cleanExecaOpts({ input, env: roleEnv, cwd: task.cwd }));
+    const res = await this.runCommand(resolveBin("claude"), args, cleanExecaOpts({ input, env: roleEnv, cwd: task.cwd, timeout: task.timeoutMs }));
     const raw = pickOutput(res);
     keepQuota(raw);
     const output = extractTextFromStreamJson(raw);
     const usage = extractUsageFromStreamJson(raw);
-    return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage, ...substitution(res, usage) };
+    return { ok: res.exitCode === 0, output, error: res.exitCode === 0 ? "" : sanitizeClaudeError(raw), exitCode: res.exitCode, ...usage, ...substitution(res, usage), ...timeoutOf(res) };
   }
 
   async _reviewTaskExec(task, model, role) {
@@ -466,6 +467,6 @@ export class ClaudeAgent extends BaseAgent {
     const raw = pickOutput(res);
     keepQuota(raw);
     const usage = extractUsageFromStreamJson(raw);
-    return { ok: res.exitCode === 0, output: raw, error: res.exitCode === 0 ? "" : raw, exitCode: res.exitCode, ...usage, ...substitution(res, usage) };
+    return { ok: res.exitCode === 0, output: raw, error: res.exitCode === 0 ? "" : raw, exitCode: res.exitCode, ...usage, ...substitution(res, usage), ...timeoutOf(res) };
   }
 }

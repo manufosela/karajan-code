@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createAgent } from "../agents/index.js";
+import { callLimits } from "../agents/call-limits.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { detectHostAgent } from "../utils/agent-detect.js";
 import { candidateStatus } from "../review/reviewer-fallback.js";
@@ -37,7 +38,7 @@ async function defaultJudge({ config, participants }) {
 }
 
 async function defaultAgent({ judge, prompt, config, logger }) {
-  return createAgent(judge, config, logger).reviewTask({ prompt, role: "reviewer" });
+  return createAgent(judge, config, logger).reviewTask({ prompt, role: "reviewer", ...callLimits(config) });
 }
 
 function finalistBlock(board, torDir, coder) {

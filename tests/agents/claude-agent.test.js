@@ -210,6 +210,15 @@ describe("ClaudeAgent", () => {
 
   // merged-from: 4 buildArgs tests (-p prompt, json default, stream-json+verbose).
   describe("buildArgs — -p flag and output format", () => {
+    it("streams output when a silence limit is set without an output callback", async () => {
+      await new ClaudeAgent("claude", baseConfig, logger).runTask({
+        prompt: "MARKER_TASK", role: "coder", silenceTimeoutMs: 30000
+      });
+      const [, args, options] = runCommand.mock.calls[0];
+      expect(args[args.indexOf("--output-format") + 1]).toBe("stream-json");
+      expect(args).toContain("--verbose");
+      expect(options.silenceTimeoutMs).toBe(30000);
+    });
     it("runs in print mode (-p) with the task prompt on stdin", async () => {
       await new ClaudeAgent("claude", baseConfig, logger).runTask({ prompt: "implement X", role: "coder" });
 

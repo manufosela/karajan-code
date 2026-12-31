@@ -35,7 +35,7 @@ const ERROR_CLASSIFIERS = [
   {
     test: (lower) => lower.includes("timed out") || lower.includes("timeout"),
     category: "timeout",
-    suggestion: "The agent did not complete in time. Try: (1) increase --max-iteration-minutes (default: 5), (2) split the task into smaller pieces, (3) use kj_code for single-agent tasks. If a SonarQube scan timed out, check Docker health."
+    suggestion: "The agent did not complete in time. Try: (1) increase session.max_iteration_minutes (default: 30), (2) split the task into smaller pieces, (3) use kj_code for single-agent tasks. If a SonarQube scan timed out, check Docker health."
   },
   {
     test: (lower) => lower.includes("you are on the base branch"),

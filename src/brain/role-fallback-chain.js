@@ -51,7 +51,7 @@ const keyOf = (provider, model) => `${provider}::${model ?? ""}`;
  * @param {{config: object, role: string, agentMethod?: string,
  *   createAgentFn?: Function, logger?: object}} args
  * @returns {null|{agent: object, provider: string, model: string|null,
- *   maxWaitHours: number|undefined, fallback: object|null}}
+ *   maxWaitHours: number|undefined, fallback: object|null, lastResort?: boolean}}
  */
 export function buildRoleFallbackChain({ config, role, agentMethod = "runTask", createAgentFn = defaultCreateAgent, logger = null }) {
   const primary = resolveRole(config, role);
@@ -112,6 +112,7 @@ export function buildRoleFallbackChain({ config, role, agentMethod = "runTask", 
     model: null,
     maxWaitHours: undefined,
     fallback: null,
+    lastResort: true, // HU-6350: the primary's agent on another model, so no backup of that agent when it does not answer (backupAtLimit)
   };
   if (!declared) return tail;
   let last = declared;

@@ -7,6 +7,7 @@
 // puede ignorarlo (fallback a long standby capped) hasta que llegue 0414.
 
 import { classifyAgentError, ERROR_CLASS } from "./agent-error-classifier.js";
+import { backupAtLimit } from "../agents/call-limits.js";
 import { modelUsed, recordDeadModel } from "../agents/dead-models.js";
 import { persistStandby, markStandbyDone } from "./standby-store.js";
 
@@ -132,6 +133,24 @@ export async function withBrainRecovery({
     // HU-5923: and its model with it: the one that took over a refused one (HU-6329), else the one it passed on, else the
     // one it reports, else null.
     if (result?.ok) return { ...result, provider: effectiveProvider, ranModel: result.substituteModel ?? passedOn ?? result.model ?? null };
+
+    // HU-6350: no answer within the call's limits is no quota and is not retried: the next backup, else the end.
+    if (result?.timedOut) {
+      const message = `${effectiveProvider} did not answer: ${result.error}`;
+      const backup = backupAtLimit(result, effectiveProvider, effectiveFallback);
+      noteAttempt(tried, { provider: effectiveProvider, model: modelOf(effectiveAgent), class: ERROR_CLASS.SILENCED, message });
+      if (!backup?.agent) {
+        emit(emitter, "brain:fatal", eventBase, { role, class: ERROR_CLASS.SILENCED, message, tried });
+        return { ok: false, action: "abort", recovery: { class: ERROR_CLASS.SILENCED, message }, tried, error: message };
+      }
+      const to = backup.provider || backup.agent.provider || "unknown";
+      const line = `[brain] ${role}: ${message} → its backup ${to} takes over`;
+      logger?.warn?.(line); // says nothing under MCP, where the client reads the event's message
+      emit(emitter, "brain:fallback-switched", { ...eventBase, message: line }, { role, from: effectiveProvider, to, class: ERROR_CLASS.SILENCED, immediate: true });
+      [effectiveAgent, effectiveProvider, effectiveFallback] = [backup.agent, to, backup.fallback || null];
+      for (const k of Object.keys(attemptsByClass)) attemptsByClass[k] = 0;
+      continue;
+    }
 
     const cls = classifyAgentError({
       provider: effectiveProvider,

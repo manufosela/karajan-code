@@ -4,7 +4,6 @@
 import { AgentRole } from "./agent-role.js";
 import { buildSpecReviewerPrompt, buildSpecRefinerPrompt, buildSpecDetailerPrompt, VALID_CATEGORIES } from "../prompts/spec-reviewer.js";
 import { extractFirstJson } from "../utils/json-extract.js";
-import { withBrainRecovery } from "../brain/with-brain-recovery.js";
 
 const F_SEVS = new Set(["info", "warn", "fail"]);
 const T_SEVS = new Set(["ok", "info", "warn", "fail"]);
@@ -84,13 +83,10 @@ export class SpecReviewerRole extends AgentRole {
   // Runs a rewriting prompt and returns the agent's text verbatim, without a surrounding fence.
   async #rewrite(spec, prompt, what) {
     if (!this._initialized) await this.init({ task: spec });
-    const provider = this.resolveProvider();
-    const agent = this.createAgentInstance(provider);
-    const result = await withBrainRecovery({
-      agent: { runTask: (a) => agent.runTask(a), provider },
-      taskArgs: { prompt, role: this.name },
-      role: this.name, provider, emitter: this.emitter, logger: this.logger,
-    });
+    const declared = this.resolveProvider();
+    const agent = this.createAgentInstance(declared);
+    const result = await this.runWithBackups(agent, declared, { prompt });
+    const provider = result.provider ?? declared; // who answered: the backup, when it took over
     if (!result.ok) return { ok: false, error: result.error || `${what} failed`, provider, usage: result.usage };
     const text = String(result.output || "").replace(/^```[a-z]*\n?|```$/g, "").trim();
     if (!text) return { ok: false, error: `empty ${what === "refine" ? "refined" : "detailed"} spec`, provider, usage: result.usage };

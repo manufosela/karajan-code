@@ -1,5 +1,6 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
+import { timeoutOf } from "./call-limits.js";
 
 /**
  * Extract OpenAI-style `usage` from OpenCode stdout. With `--format json`
@@ -97,7 +98,7 @@ export class OpenCodeAgent extends BaseAgent {
     const cancelled = cancelledRequest(res, jsonFormat);
     if (cancelled !== null) return this._finishedAfterCancel(res, cancelled, usage);
     const error = res.exitCode === 0 ? res.stderr : res.stderr || openCodeErrorEvent(res.stdout);
-    return { ok: res.exitCode === 0, output: res.stdout, error, exitCode: res.exitCode, ...usage };
+    return { ok: res.exitCode === 0, output: res.stdout, error, exitCode: res.exitCode, ...usage, ...timeoutOf(res) };
   }
 
   // HU-6138: the run did its work. kj code seals the panel only on exitCode === 0 and the usage counters

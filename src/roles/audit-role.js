@@ -1,8 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { AgentRole } from "./agent-role.js";
-import { withBrainRecovery } from "../brain/with-brain-recovery.js";
-import { buildRoleFallbackChain } from "../brain/role-fallback-chain.js";
 import { ONE_SHOT_POLICY } from "../brain/one-shot-policy.js";
 import { securityAuditMarkerPath } from "../steward/invariants.js";
 import { buildAuditPrompt, parseAuditOutput, AUDIT_DIMENSIONS } from "../prompts/audit.js";
@@ -200,7 +198,7 @@ export class AuditRole extends AgentRole {
     const provider = this.resolveProvider();
     const agent = this.createAgentInstance(provider);
     const prompt = buildAuditPrompt({ task, instructions: this.instructions, dimensions, context, basalCost, growthDelta, stack, sonarFindings, webperf, osvFindings, semgrepFindings, circularDeps, deadExports, trustBoundaries, adrs });
-    const runArgs = { prompt, role: "audit" };
+    const runArgs = { prompt };
     if (onOutput) runArgs.onOutput = onOutput;
     const startedAt = Date.now();
     // KJC-BUG-0194: this used to call agent.runTask() directly, which made
@@ -210,16 +208,7 @@ export class AuditRole extends AgentRole {
     // because the wiring lives in AgentRole.execute and audit overrides it).
     // The one-shot policy matters here: `kj audit` must take the next
     // candidate at once rather than hibernate for hours inside a command.
-    const result = await withBrainRecovery({
-      agent: { runTask: (args) => agent.runTask(args), provider, model: this.config?.roles?.audit?.model ?? null },
-      taskArgs: runArgs,
-      role: "audit",
-      provider,
-      logger: this.logger,
-      emitter: this.emitter,
-      policy: ONE_SHOT_POLICY,
-      fallback: buildRoleFallbackChain({ config: this.config, role: "audit", createAgentFn: this._createAgent, logger: this.logger }),
-    });
+    const result = await this.runWithBackups(agent, provider, runArgs, { policy: ONE_SHOT_POLICY });
     const durationMs = Date.now() - startedAt;
 
     const usage = extractUsage(result, { provider, durationMs });

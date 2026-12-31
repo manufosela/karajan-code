@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { withBrainRecovery, DEFAULT_RECOVERY_POLICY } from "../../src/brain/with-brain-recovery.js";
+import { buildRoleFallbackChain } from "../../src/brain/role-fallback-chain.js";
+import { ONE_SHOT_POLICY } from "../../src/brain/one-shot-policy.js";
 
 // KJC-TSK-0412: Brain decide retry/standby/hibernate/abort según clase.
 // sleepFn inyectable → tests no esperan tiempo real.
@@ -20,6 +22,51 @@ function makeAgent(responses) {
 }
 
 describe("withBrainRecovery — happy path", () => {
+  it("passes a timed out call to the declared backup once and exposes the message in the event", async () => {
+    const agent = makeAgent([{ ok: false, timedOut: true, error: "Timed out after 2 minutes without output" }]);
+    const backup = makeAgent([{ ok: true, output: "MARKER_BACKUP" }]);
+    const emit = vi.fn();
+    const result = await withBrainRecovery({ agent, taskArgs: {}, role: "coder", sleepFn: noSleep,
+      fallback: { agent: backup, provider: "codex" }, emitter: { emit } });
+    expect(agent.runTask).toHaveBeenCalledTimes(1);
+    expect(backup.runTask).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ ok: true, provider: "codex", output: "MARKER_BACKUP" });
+    const event = emit.mock.calls.find(([, payload]) => payload?.type === "brain:fallback-switched")?.[1];
+    expect(event?.message).toMatch(/claude.*did not answer.*2.*minute/i);
+    expect(event?.message).not.toMatch(/quota/i);
+  });
+
+  it("reaches the primary default model after a declared backup times out", async () => {
+    const calls = [];
+    const reset = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const config = { roles: { coder: { provider: "codex", model: "MARKER_MODEL", fallback: { provider: "claude" } } } };
+    const create = (provider, cfg) => ({ provider, model: cfg.roles.coder.model, runTask: vi.fn(async () => {
+      const model = cfg.roles.coder.model;
+      calls.push({ provider, model });
+      if (provider === "claude") return { ok: false, timedOut: true, error: "Timed out after 3 minutes" };
+      return model ? { ok: false, error: `monthly usage limit, resets at ${reset}`, exitCode: 1 } : { ok: true, output: "MARKER_RESULT" };
+    }) });
+    const agent = create("codex", config);
+    const fallback = buildRoleFallbackChain({ config, role: "coder", createAgentFn: create });
+    const result = await withBrainRecovery({ agent, fallback, taskArgs: {}, role: "coder", policy: ONE_SHOT_POLICY, sleepFn: noSleep });
+    expect(calls).toEqual([{ provider: "codex", model: "MARKER_MODEL" }, { provider: "claude", model: null }, { provider: "codex", model: null }]);
+    expect(result).toMatchObject({ ok: true, provider: "codex", output: "MARKER_RESULT" });
+  });
+
+  it("does not retry the same provider's default model after a timeout without a declared backup", async () => {
+    const calls = [];
+    const config = { roles: { coder: { provider: "codex", model: "MARKER_MODEL" } } };
+    const create = (provider, cfg) => ({ provider, model: cfg.roles.coder.model, runTask: vi.fn(async () => {
+      calls.push({ provider, model: cfg.roles.coder.model });
+      return { ok: false, timedOut: true, error: "Timed out after 3 minutes" };
+    }) });
+    const agent = create("codex", config);
+    const fallback = buildRoleFallbackChain({ config, role: "coder", createAgentFn: create });
+    const result = await withBrainRecovery({ agent, fallback, taskArgs: {}, role: "coder", policy: ONE_SHOT_POLICY, sleepFn: noSleep });
+    expect(calls).toEqual([{ provider: "codex", model: "MARKER_MODEL" }]);
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/codex.*3.*minute/i);
+  });
   it("ok inmediato → devuelve resultado, sin retries", async () => {
     const agent = makeAgent([{ ok: true, output: "done" }]);
     const r = await withBrainRecovery({ agent, taskArgs: { prompt: "x" }, role: "planner", sleepFn: noSleep });

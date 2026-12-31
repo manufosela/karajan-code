@@ -4,6 +4,7 @@
 // cero — preserva el trabajo previo.
 
 import { createAgent } from "../../agents/index.js";
+import { callLimits } from "../../agents/call-limits.js";
 import { assertAgentsAvailable } from "../../agents/availability.js";
 import { resolveRole } from "../../config.js";
 import { createCliProgressReporter } from "../../utils/cli-progress.js";
@@ -25,10 +26,10 @@ export async function planFixCommand({ config, planId, prompt, logger, json }) {
   const plannerRole = resolveRole(config, "planner");
   await assertAgentsAvailable([plannerRole.provider]);
   const planner = createAgent(plannerRole.provider, config, logger);
-  const silenceTimeoutMs = Number(config?.session?.max_agent_silence_minutes) > 0
-    ? Math.round(Number(config.session.max_agent_silence_minutes) * 60 * 1000) : undefined;
+  const limits = callLimits(config);
+  const { silenceTimeoutMs } = limits;
   const timeoutMs = Number(config?.session?.max_planner_minutes) > 0
-    ? Math.round(Number(config.session.max_planner_minutes) * 60 * 1000) : undefined;
+    ? Math.round(Number(config.session.max_planner_minutes) * 60 * 1000) : limits.timeoutMs;
 
   // Reviewer con prompt opcional del usuario inyectado como contexto extra.
   // El prompt se prepende al task original para que el reviewer LLM lo lea
