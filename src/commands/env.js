@@ -231,7 +231,11 @@ async function writeTeamFiles({ config, projectDir, flags }) {
   return result;
 }
 
-export async function envInstallCommand({ config = null, logger = null, flags = {}, rerun = "kj env install" }) {
+/** HU-6389: this same install, with the flags that change what running it again does (every --target writes AGENTS.md). */
+const sameInstall = (flags) =>
+  ["kj env install", flags.rag === false && "--no-rag", flags.enforce === false && "--no-enforce"].filter(Boolean).join(" ");
+
+export async function envInstallCommand({ config = null, logger = null, flags = {}, rerun = sameInstall(flags) }) {
   const projectDir = config?.projectDir || process.cwd();
   const personal = await isPersonalMode(projectDir); // HU-5202: read before anything is written
   // KJC-BUG-0273: what is dirty NOW is the person's; kj commits only what it generates below.

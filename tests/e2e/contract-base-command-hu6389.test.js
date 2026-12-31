@@ -12,14 +12,14 @@ const run = (command, args) => {
   return { status: result.status, output: `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ?? ""}` };
 };
 const kj = (...args) => run("kj", args);
-const setup = () => {
+const setup = ({ excludeRag = true } = {}) => {
   p = makeScenarioProject({ prefix: "kj-hu6389-" });
   delete p.env.KJ_NO_CONTRACT_REVIEW;
   delete p.env.VITEST_WORKER_ID;
   delete p.env.LINEAR_API_KEY;
   p.env.HOME = p.root;
   p.env.GIT_CONFIG_GLOBAL = "/dev/null";
-  fs.writeFileSync(path.join(p.kjHome, "kj.config.yml"), "rag:\n  exclude: ['**']\nroles:\n  coder:\n    provider: claude\n  reviewer:\n    provider: codex\nsonarqube:\n  enabled: false\n");
+  fs.writeFileSync(path.join(p.kjHome, "kj.config.yml"), `${excludeRag ? "rag:\n  exclude: ['**']\n" : ""}roles:\n  coder:\n    provider: claude\n  reviewer:\n    provider: codex\nsonarqube:\n  enabled: false\n`);
   fs.writeFileSync(path.join(p.root, "bin", "codex"), "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'codex 1.0'; exit 0; fi\necho '{\"approved\":true,\"blocking_issues\":[],\"non_blocking_suggestions\":[],\"summary\":\"MARKER_APPROVED\"}'\n", { mode: 0o755 });
   p.git("update-ref", "-d", "HEAD");
   p.git("read-tree", "--empty");
@@ -29,19 +29,23 @@ const openFiles = () => p.git("status", "--porcelain", "--untracked-files=all").
 afterEach(() => { p?.cleanup(); p = null; });
 
 describe("HU-6389 base branch contract instructions", () => {
-  for (const action of ["env install", "bootstrap"]) {
-    it(`${action} prints a command that commits the loose contract on a branch`, () => {
-      setup();
+  for (const { action, noRag } of [
+    { action: "env install", noRag: true },
+    { action: "env install", noRag: false },
+    { action: "bootstrap", noRag: false },
+  ]) {
+    it(`${action}${noRag ? " --no-rag" : ""} prints a command that commits the loose contract on a branch`, () => {
+      setup({ excludeRag: !noRag });
       const init = kj("init", ...flags);
       expect(init.status, init.output).toBe(0);
       const identity = kj("identity", "set", "--gh", "scenario-user", "--email", "scenario@test.local");
       expect(identity.status, identity.output).toBe(0);
       const base = p.git("rev-parse", "HEAD").trim();
-      const first = action === "bootstrap" ? kj("bootstrap") : kj("env", "install", "--no-rag");
+      const first = action === "bootstrap" ? kj("bootstrap") : kj("env", "install", ...(noRag ? ["--no-rag"] : []));
       expect(first.status, first.output).toBe(0);
       expect(first.output).toContain("AGENTS.md");
-      const command = first.output.match(/git checkout -b chore\/kj-contract && kj (?:env install|bootstrap)/)?.[0];
-      expect(command).toBe(`git checkout -b chore/kj-contract && kj ${action}`);
+      const command = first.output.match(/git checkout -b chore\/kj-contract && kj (?:env install(?: --no-rag)?|bootstrap)/)?.[0];
+      expect(command).toBe(`git checkout -b chore/kj-contract && kj ${action}${noRag ? " --no-rag" : ""}`);
       expect(first.output).not.toMatch(/git add[\s\S]*git commit/);
       expect(p.git("rev-parse", "main").trim()).toBe(base);
       const retry = run("sh", ["-c", command]);
