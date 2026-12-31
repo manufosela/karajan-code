@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,7 +13,7 @@ let dir;
 let outside;
 const create = () => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "kj-hu6396-exports-")); return dir; };
 const git = (...args) => spawnSync("git", args, { cwd: dir, encoding: "utf8" });
-afterEach(() => { if (dir) removeFolder(dir); if (outside) removeFolder(outside); dir = undefined; outside = undefined; });
+afterEach(() => { vi.unstubAllEnvs(); if (dir) removeFolder(dir); if (outside) removeFolder(outside); dir = undefined; outside = undefined; });
 
 it("excludes staged files deleted from disk but includes dangling symlinks", () => {
   create();
@@ -126,20 +126,18 @@ it("throws git's dubious ownership error even when the path says not a git repos
   const project = path.join(dir, "not a git repository");
   fs.mkdirSync(project);
   expect(spawnSync("git", ["init", "-q", project]).status).toBe(0);
-  const previous = process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
-  process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1";
-  try {
-    expect(() => inRepository(project)).toThrow(/detected dubious ownership/);
-  } finally {
-    if (previous === undefined) delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
-    else process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = previous;
-  }
+  vi.stubEnv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
+  // A machine whose git config has safe.directory = * (GitHub's runners) never refuses a folder.
+  vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+  vi.stubEnv("GIT_CONFIG_GLOBAL", os.devNull);
+  expect(() => inRepository(project)).toThrow(/detected dubious ownership/);
 });
 
 it("throws git's error for a gitfile pointing to a missing repository", () => {
   create();
   fs.writeFileSync(path.join(dir, ".git"), "gitdir: /gone\n");
-  expect(() => inRepository(dir)).toThrow(/fatal: not a git repository: \/gone/);
+  // git 2.43 names the missing repository, git 2.56 the gitfile that points to it.
+  expect(() => inRepository(dir)).toThrow(/fatal: (not a git repository: \/gone|gitfile does not point to a valid repository: .*\/kj-hu6396-exports-\w+\/\.git)\n/);
 });
 
 it("recognizes a folder without a repository when git tracing precedes the fatal line", () => {
