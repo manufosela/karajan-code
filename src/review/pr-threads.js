@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runCommand } from "../utils/process.js";
 import { readCardEvents } from "../hu/card-events.js";
+import { otherSide, reasonsText, refusalsOf, refusedByBoth, refusedSince } from "../hu/cannot-fix.js";
 import { scanText } from "../privacy/scan.js";
 import { gitListedFiles, readContract, testFiles } from "../test/contract.js";
 import { approvedVerdictOf } from "./publish-pr.js";
@@ -32,8 +33,8 @@ export function threadSide({ projectDir, cardId, thread }) {
 
 /** Each thread handed over, by id: its side, the HEAD the side started from and where in the card's events it was handed (a later hand-over wins). */
 export const handOvers = (events) => new Map(events.flatMap((event, at) => (Array.isArray(event.threads) && typeof event.head === "string" ? event.threads.map(({ id, side }) => [id, { side, head: event.head, at }]) : [])));
-// The reasons a thread stays open that its side answers, so kj pr --cycle hands it over again: no fix, a fix undone or lost to a rebase, a ruling against it; any other waits for a person.
-const BACK_TO_SIDE = /^(?:no pushed, approved commit|a later commit changed|its hand-over|Solomon ruled against)/;
+// The reasons a thread stays open that its side answers, so kj pr --cycle hands it over again: no fix, a fix undone or lost to a rebase, a ruling against it, or (HU-6393) the other side cannot fix it; any other waits for a person.
+const BACK_TO_SIDE = /^(?:no pushed, approved commit|a later commit changed|its hand-over|Solomon ruled against|the (?:tester|coder) cannot fix it)/;
 export const backToSide = (why) => BACK_TO_SIDE.test(why);
 const disputeAfter = (events, at, id) => events.slice(at + 1).findLast((event) => event.dispute?.finding === id)?.dispute ?? null;
 
@@ -137,14 +138,27 @@ async function settleDispute(ctx, thread, side, dispute) {
   throw new Error(`Solomon ruled ${ruling} on thread ${thread.id}: only approve, reject or human settle it`);
 }
 
-async function settleOne(ctx, thread, { side, head }, dispute) {
+/** HU-6393: a thread neither side can fix, never a security finding: Solomon rules whether it holds. One that does, or that he cannot settle, waits for a person with every reason. */
+async function settleRefused(ctx, thread, refusals) {
+  const said = reasonsText(refusals);
+  const waits = `waiting for a person, neither side can fix it. ${said.replaceAll("\n", ". ")}`;
+  if (!ctx.askSolomon) return `${waits}. There is no Solomon to rule on it`;
+  const { ruling, reasoning, same_ai: sameAi } = await ctx.askSolomon({ thread, position: said, refusedByBoth: true });
+  if (ruling === "approve") return answer(ctx, thread, ["Solomon ruled that this thread does not hold", sameAi && ` (${sameAi})`, `: ${reasoning}`].filter(Boolean).join(""), MARKER("ruling", ctx.prHead));
+  if (ruling === "reject") return `${waits}. Solomon ruled that the thread holds: ${reasoning}`;
+  if (ruling === "human") return `${waits}. Solomon could not settle it: ${reasoning}`;
+  throw new Error(`Solomon ruled ${ruling} on thread ${thread.id}: only approve, reject or human settle it`);
+}
+
+async function settleOne(ctx, thread, { side, head, at }, { dispute, refusals }) {
   if (securityReason({ description: thread.body ?? "" })) return "a security finding: kj never resolves it, a verdict naming it does not show it fixed; a person checks the fix and resolves it"; // first: a verdict naming it, or a ruling, would close it
   if (ctx.movedTo) return movedWhy(ctx); // weighed at a head that is gone, it would say nothing of the new one (nor ask Solomon for a ruling kj could not use)
   if (!SHA.test(head)) return "its hand-over names no commit to start from";
   const { fix, why } = await fixOf(ctx, head, thread);
   if (fix) return answer(ctx, thread, `Fixed in ${fix.sha.slice(0, 7)}: ${fix.header}.`, MARKER("fixed", fix.sha));
+  if (refusedByBoth(refusals)) return settleRefused(ctx, thread, refusals);
   if (dispute) return settleDispute(ctx, thread, side, dispute);
-  return why;
+  return refusedSince(refusals, { side, at }) ? `the ${side} cannot fix it, so it goes to the ${otherSide(side)}: ${refusals[side].reason}` : why;
 }
 
 /**
@@ -158,8 +172,10 @@ export async function settleThreads({ projectDir, cardId, pr, author, run = runC
   const ctx = { projectDir, cardId, pr, run, askSolomon, answered: 0, resolved: 0, movedTo: null, prHead: threads.length > 0 ? await pushedHead(projectDir, pr, run) : null };
   const open = [];
   for (const thread of threads) {
-    const hand = handed.get(thread.id), why = await settleOne(ctx, thread, hand, disputeAfter(events, hand.at, thread.id));
-    if (why) open.push({ id: thread.id, url: thread.url, side: hand.side, why });
+    const hand = handed.get(thread.id), refusals = refusalsOf(events, thread.id), dispute = disputeAfter(events, hand.at, thread.id);
+    const why = await settleOne(ctx, thread, hand, { dispute, refusals });
+    const side = !dispute && refusedSince(refusals, hand) ? otherSide(hand.side) : hand.side; // HU-6393: the side it goes to next
+    if (why) open.push({ id: thread.id, url: thread.url, side, why });
   }
   return { answered: ctx.answered, resolved: ctx.resolved, open };
 }
