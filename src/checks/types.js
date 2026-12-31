@@ -25,6 +25,8 @@
  * @property {string} [fix]                      - remediation hint shown when manual or user declines
  * @property {Object} [extra]                    - structured data consumed by remediate (e.g. occupant PID, host, roles)
  * @property {boolean} [hidden]                  - with ok: the check found it does not apply; the report omits it
+ * @property {boolean} [noRemediation]           - this finding has nothing remediate can do
+ * @property {string} [question]                 - what a "prompt" check asks, built from the finding; wins over `describe`
  */
 
 /**
@@ -56,6 +58,7 @@
  * @property {(ctx: { config: Object }) => Promise<CheckResult>} detect
  * @property {(ctx: RemediationContext) => Promise<RemediationResult>} [remediate]
  * @property {string} [describe]                 - shown to user when strategy is "prompt"
+ * @property {boolean} [offerOnWarn]             - offer the "prompt" repair on WARN too; what stays at severity "warn" is WARN, not FAIL
  * @property {(config: Object) => boolean} [applies]  - if false, check is SKIPPED (lazy evaluation). Default: always applies.
  * @property {DegradableSpec} [degradable]       - KJC-BUG-0049: si está definido y el check falla, en lugar de abortar
  *                                                  el preflight, se desactivan los flags listados en `disables` y se emite
