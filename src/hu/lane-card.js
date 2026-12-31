@@ -4,20 +4,28 @@
  */
 import { execFileSync } from "node:child_process";
 import { listBoardCards } from "./board-lookup.js";
-import { readBoardConfig } from "./board-config.js";
+import { isLegacyLocal, readBoardConfig } from "./board-config.js";
 import { pinGhIdentity } from "./gh-identity.js";
+import { HU_LABEL } from "./github-board.js";
 
 // Same rule as boardCardOf (src/harden/sentinel/sentinel-lib.mjs), which reads the card from the lane's branch:
 // keep them identical. A split card (HU-7-A) takes ONE capital letter, so no i flag: "-a-" is a word of the slug.
 const LANE_CARD = /^[Hh][Uu]-(\d+)(?![A-Za-z0-9]|\.\d)(-[A-Z](?![A-Za-z0-9]))?/;
 
-/** "pull" | "issue" | null (no such number, or gh cannot say): only asked on a GitHub board. */
-async function githubKind(projectDir, number) {
+/**
+ * What the repo of a GitHub board has under a number its list did not bring: "pull" | "card" | "issue" | null (no such number,
+ * gh cannot say, or a zero-padded id, which is never an issue). The list stops at the newest 1000 cards and lags behind an
+ * adoption, so the issue's own label says whether it is a card.
+ */
+async function githubKind(projectDir, id, number) {
   try {
-    if ((await readBoardConfig(projectDir)).backend !== "github") return null;
+    const { backend, repo } = await readBoardConfig(projectDir);
+    if (backend !== "github" || isLegacyLocal(id)) return null;
     pinGhIdentity({ projectDir });
-    const out = execFileSync("gh", ["issue", "view", number, "--json", "url"], { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15000 });
-    return /\/pull\/\d+$/.test(JSON.parse(out).url) ? "pull" : "issue";
+    const out = execFileSync("gh", ["issue", "view", number, "-R", repo, "--json", "url,labels"], { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15000 });
+    const { url, labels } = JSON.parse(out);
+    if (/\/pull\/\d+$/.test(url)) return "pull";
+    return labels.some((l) => l.name === HU_LABEL) ? "card" : "issue";
   } catch { return null; }
 }
 
@@ -41,5 +49,7 @@ export async function assertLaneCard({ projectDir, slug, warn, listCards = listB
   }
   // The board may hold a split card by its own id, or only the card it was split from.
   const isIt = (c) => [c.id, c.name, ...(c.refs ?? [])].some((ref) => [card, parent].includes(String(ref).toUpperCase()));
-  if (!cards.some(isIt)) throw new Error(refusal(card, number, await githubKind(projectDir, number)));
+  if (cards.some(isIt)) return;
+  const kind = await githubKind(projectDir, parent, number);
+  if (kind !== "card") throw new Error(refusal(card, number, kind));
 }
