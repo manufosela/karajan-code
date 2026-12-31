@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listBoardCards, planCards, REF_SEPARATOR } from "../../src/hu/board-lookup.js";
+import { issueLookup, listBoardCards, localCardIds, planCards, REF_SEPARATOR } from "../../src/hu/board-lookup.js";
 import { plansDir as projectPlansDir, savePlan } from "../../src/plan/plan-store.js";
 
 let dir, plansDir, previousPlansDir;
@@ -26,6 +26,83 @@ const shared = (list) => ({
   manager: { list },
   pinGhIdentity: () => {},
   cache: { list: async ({ list: read }) => ({ rows: await read(), source: "live" }) },
+});
+
+describe("issueLookup", () => {
+  it("identifies the GitHub board repository", async () => {
+    const lookup = await issueLookup(dir, { boardConfig: async () => ({ backend: "github", repo: "org/board" }) });
+    expect(lookup.boardRepo).toBe("org/board");
+    expect(lookup.isBoardId).toBeUndefined();
+  });
+
+  it.each(["missing", "local"])("treats a %s board as local", async (kind) => {
+    const deps = kind === "local" ? { boardConfig: async () => ({ backend: "local" }) } : {};
+    const lookup = await issueLookup(dir, deps);
+    expect(lookup.boardRepo).toBeUndefined();
+    expect(lookup.isBoardId("HU-7")).toBe(false);
+  });
+
+  it("delegates identifier recognition to the manager", async () => {
+    const lookup = await issueLookup(dir, { boardConfig: async () => ({ backend: "linear" }), manager: { isId: (id) => id === "HU-7" } });
+    expect(lookup.boardRepo).toBeUndefined();
+    expect(lookup.isBoardId("HU-7")).toBe(true);
+    expect(lookup.isBoardId("ENG-7")).toBe(false);
+  });
+
+  it("accepts every identifier when the manager has no identifier predicate", async () => {
+    const lookup = await issueLookup(dir, { boardConfig: async () => ({ backend: "linear" }), manager: {} });
+    expect(lookup.boardRepo).toBeUndefined();
+    expect(lookup.isBoardId("HU-7")).toBe(true);
+    expect(lookup.isBoardId("MARKER_OTHER")).toBe(true);
+  });
+
+  it.each([
+    ["configuration", { boardConfig: async () => { throw new Error("MARKER_CONFIG_FAILURE"); } }],
+    ["manager", { boardConfig: async () => ({ backend: "MARKER_MISSING" }) }],
+  ])("fails closed when the %s cannot be read", async (_kind, deps) => {
+    const lookup = await issueLookup(dir, deps);
+    expect(lookup.boardRepo).toBeNull();
+    expect(lookup.isBoardId).toBeUndefined();
+  });
+});
+
+describe("localCardIds", () => {
+  it("includes local card ids, short ids and each external reference", async () => {
+    await seed([{ id: "MARKER_LOCAL", short_id: "HU-0007", external_ref: "MARKER_TRACKER · MARKER_ISSUE" }]);
+    expect(await localCardIds(dir)).toEqual(expect.arrayContaining(["MARKER_LOCAL", "HU-0007", "MARKER_TRACKER", "MARKER_ISSUE"]));
+  });
+
+  it("returns no ids when no local plans exist", async () => {
+    expect(await localCardIds(dir)).toEqual([]);
+  });
+
+  it("rejects an unreadable local plan so its card is not mistaken for absent", async () => {
+    await seed([]);
+    const broken = path.join(projectPlansDir(dir), "MARKER_BROKEN.json");
+    fs.writeFileSync(broken, "MARKER_NOT_JSON");
+    await expect(localCardIds(dir)).rejects.toThrow("MARKER_BROKEN.json");
+  });
+
+  it("keeps reporting an unreadable plan on a shared board after quarantine", async () => {
+    fs.mkdirSync(path.join(dir, ".karajan"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".karajan", "board.yml"), "backend: github\nrepo: example/project\n");
+    await seed([]);
+    const broken = path.join(projectPlansDir(dir), "MARKER_BROKEN.json");
+    fs.writeFileSync(broken, "MARKER_NOT_JSON");
+
+    await expect(localCardIds(dir)).rejects.toThrow("MARKER_BROKEN.json");
+    expect(fs.existsSync(broken)).toBe(false);
+    expect(fs.readdirSync(projectPlansDir(dir))).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^MARKER_BROKEN\.json\.corrupt-/),
+    ]));
+    await expect(localCardIds(dir)).rejects.toThrow("MARKER_BROKEN.json");
+  });
+
+  it("rejects an unreadable plans directory", async () => {
+    const projectPlans = projectPlansDir(dir);
+    fs.writeFileSync(projectPlans, "MARKER_NOT_A_DIRECTORY");
+    await expect(localCardIds(dir)).rejects.toThrow(projectPlans);
+  });
 });
 
 describe("listBoardCards", () => {

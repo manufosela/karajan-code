@@ -107,7 +107,7 @@ describe("kj worktree prune protects running cards (HU-6032)", () => {
   });
 
   it("keeps an idle lane and its branch for a running card", async () => {
-    const lane = await worktreeCommand({ config: { projectDir: dir }, action: "start", args: ["HU-6032"], flags: {} });
+    const lane = await worktreeCommand({ config: { projectDir: dir }, action: "start", args: ["HU-6032"], flags: {}, deps: { listCards: async () => [card("HU-6032", "running")] } });
     const result = await prune(async () => [card("HU-6032", "running")]);
     expect(fs.existsSync(lane.path)).toBe(true);
     expect(exists(lane.branch)).toBe(true);
@@ -116,7 +116,7 @@ describe("kj worktree prune protects running cards (HU-6032)", () => {
 
   it("excludes protected branches and lanes from dry-run removal counts", async () => {
     git("branch", "kj-hu-HU-6032");
-    const lane = await worktreeCommand({ config: { projectDir: dir }, action: "start", args: ["HU-6033"], flags: {} });
+    const lane = await worktreeCommand({ config: { projectDir: dir }, action: "start", args: ["HU-6033"], flags: {}, deps: { listCards: async () => [card("HU-6033", "running")] } });
     const result = await prune(async () => [card("HU-6032", "running"), card("HU-6033", "running")], { dryRun: true });
     expect(result.wouldRemoveBranches).not.toContain("kj-hu-HU-6032");
     expect(result.wouldRemoveMerged).not.toContain("kj-hu-HU-6032");
