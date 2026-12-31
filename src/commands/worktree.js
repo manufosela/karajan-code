@@ -27,6 +27,7 @@ import { resolveSentinelRoot } from "../harden/sentinel-hooks.js";
 import { giveLaneHooks, laneWithoutHooks } from "../hu/lane-hooks.js";
 import { cardsOfLane, parseLanes, prsByBranch } from "../hu/lanes.js";
 import { listBoardCards, planCards } from "../hu/board-lookup.js";
+import { assertLaneCard } from "../hu/lane-card.js";
 
 // The pid itself, not the marker's expiry: an indexer past MAX_RUN_MS still runs. EPERM is a process too.
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === "EPERM"; } };
@@ -73,7 +74,7 @@ const WORKTREE_DIR = ".kj/worktrees"; // shared with the headless lanes
 
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-export async function worktreeCommand({ config = null, action, args = [], flags = {}, deps = {} }) {
+export async function worktreeCommand({ config = null, action, args = [], flags = {}, deps = {}, cardChecked = false }) {
   const projectDir = config?.projectDir || process.cwd();
   const git = (gitArgs, cwd = projectDir) => execFileAsync("git", gitArgs, { cwd, maxBuffer: GIT_MAX_BUFFER });
   // #2566: lanes hang from the main checkout, never from the lane the command runs in.
@@ -90,6 +91,8 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     if (fs.existsSync(wtPath)) {
       throw new Error(`lane "${slug}" already exists — cd ${wtPath}, or finish it with: kj worktree done ${slug}`);
     }
+    // HU-6370: before any folder or branch; kj hu start has already checked its card.
+    if (!cardChecked) await assertLaneCard({ projectDir, slug, warn: console.warn, listCards: deps.listCards });
     const branch = `feat/${slug}`;
     // HU-4424: --base names the branch this lane is cut from and keeps as its base.
     const base = flags.base ? String(flags.base).trim() : baseName;
