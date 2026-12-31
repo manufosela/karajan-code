@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { installSentinelHooks } from "../../src/harden/sentinel-hooks.js";
 import { placeGuardCopies } from "./_guard-copies.js";
+import { savePlan } from "../../src/plan/plan-store.js";
 
 const kj = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 let dir, bin, statePath, env;
@@ -25,11 +26,19 @@ beforeEach(() => {
   installSentinelHooks({ projectDir: dir, logger: { info() {}, warn() {}, error() {} } });
   placeGuardCopies(dir);
   fs.writeFileSync(path.join(bin, "kj"), `#!/bin/sh\nexec "${process.execPath}" "${kj}" "$@"\n`, { mode: 0o755 });
-  env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, CLAUDE_PROJECT_DIR: dir };
+  env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, CLAUDE_PROJECT_DIR: dir, KJ_PLANS_DIR: path.join(dir, "plans") };
   statePath = path.join(dir, ".karajan/harness/sentinel-state.json"); gh();
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 describe("HU-6370 Stop gate", () => {
+  it("keeps holding a local card whose number is also a pull request", async () => {
+    const previous = process.env.KJ_PLANS_DIR;
+    process.env.KJ_PLANS_DIR = env.KJ_PLANS_DIR;
+    try { await savePlan(dir, { planId: "MARKER_PLAN", version: 2, hus: [{ id: "HU-7", status: "running" }] }); }
+    finally { if (previous === undefined) delete process.env.KJ_PLANS_DIR; else process.env.KJ_PLANS_DIR = previous; }
+    seed("HU-7"); const result = stop();
+    expect(result.status).toBe(2); expect(result.stderr).toMatch(/HU-7/); expect(state().sessions.s1.pending_moves.map((p) => p.card)).toEqual(["HU-7"]);
+  });
   it("ends the turn, explains the pull request and removes its pending move", () => {
     seed("HU-7"); const result = stop();
     expect(result.status).toBe(0); expect(result.stdout + result.stderr).toMatch(/HU-7/i); expect(result.stdout + result.stderr).toMatch(/pull request/i);

@@ -98,17 +98,22 @@ const isPullRequest = (issue) => /\/pull\/\d+$/.test(issue.url ?? "");
 
 /** HU-6370: a local plan writes HU-7 as HU-0007, so neither case nor leading zeros tell two ids apart. */
 const cardKey = (id) => String(id).toUpperCase().replace(/^HU-0+(?=\d)/, "HU-");
-/** HU-6370: the local plans hold the card, or may hold it because they could not be read (null). */
-const mayBeLocal = (card, localCards) => localCards === null || localCards.some((id) => cardKey(id) === cardKey(card));
+/** HU-6370: the local plans hold the card or the one it was split from (HU-7 for HU-7-A), or may hold it because they were not read (null). */
+function mayBeLocal(card, localCards) {
+  const keys = [card, card.replace(/-[A-Z]$/, "")].map(cardKey);
+  return localCards === null || localCards.some((id) => keys.includes(cardKey(id)));
+}
 
 /** @returns {{kind: "done"} | {kind: "pull"} | {kind: "held", holder: string} | null} one `gh issue view` per card. */
 function sharedBoardFact(run, card, me, localCards) {
-  const m = /^HU-(\d+)$/.exec(card ?? "");
+  const m = /^HU-(\d+)(-[A-Z])?$/.exec(card ?? "");
   if (!m) return null;
   try {
     const issue = JSON.parse(run("gh", ["issue", "view", m[1], "--json", "url,state,labels,assignees"]));
     // A pull request says nothing of a local card that has its number: that card stays pending.
     if (isPullRequest(issue)) return mayBeLocal(card, localCards) ? null : { kind: "pull" };
+    // Issue 7 is the card HU-7-A was split from: its state is not the one of HU-7-A.
+    if (m[2]) return null;
     if (isDone(issue)) return { kind: "done" };
     const holder = heldByAnother(issue, me);
     return holder ? { kind: "held", holder } : null;
@@ -121,8 +126,9 @@ function declaredGhUser(projectDir, deps) {
 
 /** The decision the guard asks for, gathering the facts here so the rule ships
  * with npm instead of waiting for the human to reseal the harness. `localCards`: the ids
- * of the local plans' cards, null when they could not be read (src/hu/board-lookup.js). */
-export function boardGate({ projectDir = process.cwd(), sessionId = "default", localCards = [], deps = {} } = {}) {
+ * of the local plans' cards (src/hu/board-lookup.js); null, the default, when they were not
+ * read, and then a pull request's number drops no move. */
+export function boardGate({ projectDir = process.cwd(), sessionId = "default", localCards = null, deps = {} } = {}) {
   const state = deps.readState?.() ?? readLaneSentinelState(projectDir);
   const all = state?.sessions?.[sessionId]?.pending_moves;
   if (!Array.isArray(all) || all.length === 0) return { blocking: [], carried: [] };
