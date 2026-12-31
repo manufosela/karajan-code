@@ -22,7 +22,7 @@ import { reviewGateCommand } from "./review-gate.js";
 import { join } from "node:path";
 import { openProjectStore, projectDbPath } from "../rag/project-store.js";
 import { maybeRulesyncGenerate } from "../utils/rulesync.js";
-import { commitContractReviewed, contractChanges, handCommitOf } from "../environment/contract-commit.js";
+import { commitContractReviewed, contractChanges, handCommitOf, repoHasCommits } from "../environment/contract-commit.js";
 import { withoutKjRules } from "../environment/contract-generated.js";
 import { personsChanges, recordOwned, writeJournal } from "../environment/contract-ownership.js";
 import { reviewContractCommit } from "../harden/contract-review.js";
@@ -124,7 +124,9 @@ async function enforcementBlocked(result, config, projectDir, journal) {
     return true;
   }
   try {
-    const h = await hardenCommand({ projectDir, logger: console, onWriting: journal.begin, onWritten: journal.end }).finally(journal.end);
+    // HU-6268: with no commit yet, harden leaves its files to the one first commit finishInstall makes.
+    const leaveFirstCommit = !repoHasCommits(projectDir);
+    const h = await hardenCommand({ projectDir, logger: console, leaveFirstCommit, onWriting: journal.begin, onWritten: journal.end }).finally(journal.end);
     if (h?.ok === false) throw new Error(h.error || "kj harden failed");
     // KJC-BUG-0188: a headless harden never binds an identity by itself, and
     // it must not. Blocking here beats the Sentinel denying every git and gh
@@ -257,7 +259,9 @@ export async function envInstallCommand({ config = null, logger = null, flags = 
 async function leaveOwnership({ projectDir, journal, finished }) {
   const left = journal.stillWritten();
   const hand = finished ? null : handCommitOf(projectDir, left);
-  if (hand) console.log(`⚠ the contract kj wrote is NOT committed yet: ${hand.files.join(", ")}. kj env install commits it once it finishes, off the base branch. ${hand.command}`);
+  // HU-6268: with no commit yet, a commit by hand would leave the hooks and workflows out of the first one.
+  if (hand && !repoHasCommits(projectDir)) console.log("⚠ the contract kj wrote is NOT committed yet: kj env install makes the first commit with all of it once it finishes");
+  else if (hand) console.log(`⚠ the contract kj wrote is NOT committed yet: ${hand.files.join(", ")}. kj env install commits it once it finishes, off the base branch. ${hand.command}`);
   await recordOwned(projectDir, left, journal.written);
 }
 
