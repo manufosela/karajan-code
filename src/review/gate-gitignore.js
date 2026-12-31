@@ -113,6 +113,22 @@ const LOCAL_ARTIFACTS = [
 // HU-5001: in personal mode the whole of .karajan/ is the clone's; nothing of it travels.
 export const PERSONAL_EXCLUDES = [".karajan/", ...LOCAL_ARTIFACTS.filter((a) => !a.startsWith(".karajan/"))];
 
+/**
+ * The entries `text` lacks. HU-6392: and the re-includes it holds before an exclude that goes
+ * earlier in the list: the last match wins, so that exclude would hide what they bring back.
+ */
+function pendingEntries(entries, text) {
+  const lines = text.split("\n").map((l) => l.trim());
+  let lastExclude = -1;
+  return entries.filter((entry) => {
+    const at = lines.lastIndexOf(entry);
+    const reInclude = entry.startsWith("!");
+    const pending = at === -1 || (reInclude && at < lastExclude);
+    if (!reInclude) lastExclude = Math.max(lastExclude, pending ? lines.length : at);
+    return pending;
+  });
+}
+
 export async function excludeLocalArtifacts(projectDir, run = runCommand, entries = LOCAL_ARTIFACTS) {
   let file = path.join(projectDir, ".git", "info", "exclude");
   try {
@@ -122,8 +138,7 @@ export async function excludeLocalArtifacts(projectDir, run = runCommand, entrie
   } catch { /* sin git utilizable: se intenta la ruta por defecto */ }
   let text = "";
   try { text = (await fs.readFile(file, "utf8")) || ""; } catch { /* aun no existe */ }
-  const lines = new Set(text.split("\n").map((l) => l.trim()));
-  const missing = entries.filter((a) => !lines.has(a));
+  const missing = pendingEntries(entries, text);
   if (missing.length === 0) return { changed: false, added: [] };
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -135,7 +150,24 @@ export async function excludeLocalArtifacts(projectDir, run = runCommand, entrie
   }
 }
 
-const SHADOWING = new Set(["review-rules.md", "coder-rules.md"]);
+/**
+ * HU-6392: a lane is cut from HEAD, so while HEAD's .gitignore does not hold what the kj block ignores
+ * (the file is the person's and waits uncommitted), the block also goes to the exclude every lane shares.
+ */
+export async function excludeUncommittedBlock(projectDir, run = runCommand) {
+  const unchanged = { changed: false, added: [] };
+  try {
+    // Without a repository git answers for, excludeLocalArtifacts would create half a .git.
+    if ((await run("git", ["-C", projectDir, "rev-parse", "--git-dir"]))?.exitCode !== 0) return unchanged;
+    const head = await run("git", ["-C", projectDir, "show", "HEAD:./.gitignore"]);
+    const committed = new Set((head?.exitCode === 0 ? head.stdout : "").split("\n").map((l) => l.trim()));
+    const block = CONTRACT_BLOCK.filter((l) => !l.startsWith("#"));
+    if (block.every((l) => l.startsWith("!") || committed.has(l))) return unchanged;
+    return await excludeLocalArtifacts(projectDir, run, block);
+  } catch { return unchanged; /* git cannot run here */ }
+}
+
+const SHADOWING =new Set(["review-rules.md", "coder-rules.md"]);
 
 const isRootExclude = (l) => {
   const t = l.trim();

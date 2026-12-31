@@ -15,6 +15,7 @@ import { GENERATED_CONFIG_FILES } from "../harden/config-templates.js";
 import { PERSONAL_REASON } from "../harden/personal-mode.js";
 import { isSealedConfig } from "../harden/supervisor-commit.js";
 import { sealedFilesOf } from "../policy/engine.js";
+import { excludeUncommittedBlock } from "../review/gate-gitignore.js";
 import { formatWithRepoPrettier } from "./format-contract.js";
 
 /** What kj generates and the whole team must inherit by cloning (prefixes). */
@@ -279,8 +280,14 @@ async function reviewContractAlone({ projectDir, env, git, plan, reviewStaged })
  *   rerun (HU-6389): the running command, when running it again commits these files.
  * @returns {Promise<{committed: boolean, files?: string[], reason?: string, review?: object}>}
  */
-export async function commitContractReviewed({ projectDir, before = new Set(), baseBranch = "main", env = process.env, reviewStaged, personal = false, rerun }) {
+export async function commitContractReviewed({ personal = false, ...opts }) {
   if (personal) return { committed: false, reason: PERSONAL_REASON };
+  const done = await reviewAndCommit(opts);
+  await excludeUncommittedBlock(opts.projectDir); // HU-6392: after the commit, which may bring the .gitignore to HEAD
+  return done;
+}
+
+async function reviewAndCommit({ projectDir, before = new Set(), baseBranch = "main", env = process.env, reviewStaged, rerun }) {
   const git = runner(projectDir, env);
   const plan = planFormatted({ git, before, baseBranch, projectDir, env, rerun });
   if (plan.result) return plan.result;
