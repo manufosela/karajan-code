@@ -43,6 +43,7 @@ const CARD = "HU-6259";
 const BRANCH = `feat/${CARD}-cycle-split`;
 const WORKFLOW = "name: budget\non: pull_request\njobs:\n  budget:\n    runs-on: ubuntu-latest\n    steps:\n      - name: budget\n        run: node kj.js pr-size --limit 200\n";
 const lines = (n, tag = "LINE") => `${Array.from({ length: n }, (_, i) => `// MARKER_${tag}_${i}`).join("\n")}\n`;
+const promptWork = () => Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`src/part${String(i).padStart(2, "0")}.js`, `// MARKER_PART_${i} ${"x".repeat(7000)}\n`]));
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
 const logger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -121,6 +122,190 @@ afterEach(() => {
 });
 
 describe("HU-6259: card cycle splits oversized commits in whole files", () => {
+  async function rejectedPromptDiff(range = false, binary = false, quoted = false) {
+    put(".gitignore", ".karajan/\nnode_modules/\nignored/\n");
+    put("src/old.js", "MARKER_RENAME\n");
+    put("src/deleted.js", "MARKER_DELETE\n");
+    git("add", ".gitignore", "src/old.js", "src/deleted.js");
+    git("commit", "-qm", "chore: recovery baseline");
+    git("branch", "-f", "main", "HEAD");
+    git("mv", "src/old.js", "src/renamed.js");
+    git("rm", "-q", "src/deleted.js");
+    stageAll({ ...promptWork(), ...(quoted ? { "src/café\t.js": "MARKER_QUOTED_SOURCE\n", "tests/café\t.test.js": "MARKER_QUOTED_TEST\n" } : {}), "docs/recovery.md": "MARKER_DOCUMENT\n", "package-lock.json": `${Array.from({ length: 2500 }, (_, i) => `MARKER_LOCK_${i}`).join("\n")}\n` });
+    if (binary) { put("src/part10.js", Buffer.from("\0MARKER_BINARY_A\n")); git("add", "src/part10.js"); }
+    put("ignored/recovery.js", "MARKER_IGNORED\n");
+    git("add", "-f", "ignored/recovery.js");
+    const diff = git("diff", "--cached");
+    for (let i = 0; i < 3; i += 1) await saveVerdict(repo, diff, {
+      verdict: "rejected", reviewer: "codex", branch: BRANCH, issues: [],
+      coverage: { unreviewed: ["src/part10.js"], unreviewedReasons: { "src/part10.js": "batch-cap" } },
+      ...(i === 2 ? { arbitration: { ruling: "new_approach", solomon: "agy" } } : {}),
+      ...(range ? { range: "main..HEAD" } : {}),
+    });
+    appendCardEvent(repo, CARD, { command: "kj solomon --cycle", outcome: "ruling new_approach", next: `kj code --card ${CARD} --brief --retry --cycle` });
+    git("reset", "-q", "HEAD", "--", "src/part10.js", "src/old.js", "src/renamed.js", "src/deleted.js", "ignored/recovery.js", "docs/recovery.md", "package-lock.json");
+    if (quoted) git("reset", "-q", "HEAD", "--", "src/café\t.js", "tests/café\t.test.js");
+    return diff;
+  }
+
+  it.each(["changed", "stray"])("stops recovery on a quoted %s path without changing the index", async (variant) => {
+    await rejectedPromptDiff(false, false, true);
+    const target = variant === "changed" ? "src/café\t.js" : "src/extra\té.js";
+    put(target, "MARKER_CHANGED\n");
+    const before = git("diff", "--cached");
+    const status = git("status", "--porcelain=v1", "--untracked-files=all");
+    await runReview(mkLaunch());
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(lastEvent().stop).toBe("anomaly");
+    expect(lastEvent().reason.replaceAll("\\u0009", "\t")).toContain(target);
+    expect(git("diff", "--cached")).toBe(before);
+    expect(git("status", "--porcelain=v1", "--untracked-files=all")).toBe(status);
+  });
+
+  it("recovers unchanged rejected additions, rename, deletion and force-staged ignored files through commits to the PR", async () => {
+    const original = await rejectedPromptDiff();
+    const launch = mkLaunch();
+    for (let i = 0; i < 20; i += 1) {
+      await runReview(launch);
+      const next = launchedCmd(launch);
+      if (next?.startsWith("kj commit")) await runCommit(launch, async () => ({ status: "green" }));
+      if (launchedCmd(launch)?.startsWith("kj pr")) break;
+    }
+    expect(launchedCmd(launch)).toBe(`kj pr --card ${CARD} --cycle --base main`);
+    expect(launch.mock.calls.map(([spec]) => spec.command).join("\n")).not.toContain("kj solomon");
+    expect(git("diff", "main...HEAD").trimEnd()).toBe(original.trimEnd());
+    expect(git("status", "--porcelain").trim()).toBe("");
+  });
+
+  it.each(["source", "doc", "mode", "binary", "lockfile", "folder", "partial", "stray"])("stops without changing index or work when recovery sees $variant", async (variant) => {
+    await rejectedPromptDiff(false, variant === "binary");
+    const target = ({ source: "src/part10.js", doc: "docs/recovery.md", mode: "src/part10.js", binary: "src/part10.js", lockfile: "package-lock.json", folder: "src/part10.js", partial: "src/part10.js", stray: "src/stray.js" })[variant];
+    if (variant === "mode") execFileSync("chmod", ["+x", join(repo, target)]);
+    else if (variant === "folder") { rmSync(join(repo, target)); put(`${target}/inside.js`, "MARKER_FOLDER\n"); }
+    else if (variant === "partial") { git("add", target); put(target, `${readFileSync(join(repo, target), "utf8")}MARKER_EXTRA\n`); }
+    else if (variant === "binary") { const body = readFileSync(join(repo, target)); body[1] = 88; put(target, body); }
+    else if (variant === "lockfile") put(target, readFileSync(join(repo, target), "utf8").replace("MARKER_LOCK_1250", "MARKER_EDIT_1250"));
+    else put(target, "MARKER_CHANGED\n");
+    const beforeIndex = git("diff", "--cached");
+    const beforeStatus = git("status", "--porcelain=v1", "--untracked-files=all");
+    const launch = mkLaunch();
+    await runReview(launch);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+    expect(lastEvent().stop).toBe("anomaly");
+    expect(lastEvent().reason).toContain(target);
+    expect(lastEvent().reason).not.toContain("docs/recovery.md" === target ? "src/part10.js" : "docs/recovery.md");
+    expect(git("diff", "--cached")).toBe(beforeIndex);
+    expect(git("status", "--porcelain=v1", "--untracked-files=all")).toBe(beforeStatus);
+  });
+
+  it("does not recover unstaged files from a rejected committed-range review", async () => {
+    await rejectedPromptDiff(true);
+    const before = git("diff", "--cached");
+    await runReview(mkLaunch());
+    expect(stagedNames()).not.toContain("src/part10.js");
+    expect(stagedNames()).not.toContain("ignored/recovery.js");
+    expect(git("diff", "--cached")).not.toContain("MARKER_IGNORED");
+    expect(before).not.toContain("MARKER_IGNORED");
+  });
+  it("splits a prompt-limited diff without a reviewer or a rejection, preserving waiting files", async () => {
+    const work = promptWork();
+    stageAll(work);
+    const launch = mkLaunch();
+    await runReview(launch);
+    const first = stagedNames();
+    const waiting = Object.keys(work).filter((file) => !first.includes(file));
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(first.length).toBeGreaterThan(0);
+    expect(waiting.length).toBeGreaterThan(0);
+    expect(waitingPaths(repo, CARD)).toEqual(waiting.toSorted());
+    expect(JSON.stringify(lastEvent())).toContain(waiting[0]);
+    expect(lastEvent().outcome).not.toBe("rejected");
+    expect(launchedCmd(launch)).toBe("kj review --staged --cycle");
+    expect(workOf(Object.keys(work))).toEqual(work);
+  });
+
+  it("does not split an in-progress merge that exceeds the prompt limit", async () => {
+    git("checkout", "-qb", "merge-base");
+    put("docs/base.md", "MARKER_BASE\n");
+    git("add", "docs/base.md");
+    git("commit", "-qm", "chore: base");
+    git("checkout", "-q", BRANCH);
+    git("merge", "--no-commit", "--no-ff", "merge-base");
+    stageAll(promptWork());
+    const before = git("diff", "--cached");
+    const mergeHead = git("rev-parse", "MERGE_HEAD");
+    const launch = mkLaunch();
+    await runReview(launch);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(lastEvent().stop).toBe("anomaly");
+    expect(waitingPaths(repo, CARD)).toEqual([]);
+    expect(git("diff", "--cached")).toBe(before);
+    expect(git("rev-parse", "MERGE_HEAD")).toBe(mergeHead);
+  });
+
+  it.each([false, true])("names an unreviewable file even when the size budget is exceeded (another oversized file: %s)", async (otherOversized) => {
+    const huge = Array.from({ length: 210 }, (_, i) => `// MARKER_HUGE_${i} ${"x".repeat(1000)}`).join("\n") + "\n";
+    stageAll({ "src/huge.js": huge, "src/other.js": lines(otherOversized ? 250 : 1, "OTHER") });
+    const before = git("diff", "--cached");
+    const launch = mkLaunch();
+    await runReview(launch);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(lastEvent().stop).toBe("anomaly");
+    expect(lastEvent().reason).toContain("src/huge.js");
+    expect(git("diff", "--cached")).toBe(before);
+  });
+
+  it("does not group documentation with a source's named test", async () => {
+    stageAll({ ...promptWork(), "docs/icon.md": "MARKER_DOC\n", "src/icon.js": "MARKER_SOURCE\n", "tests/icon.test.js": "MARKER_TEST\n" });
+    const launch = mkLaunch();
+    await runReview(launch);
+    expect(stagedNames()).toContain("docs/icon.md");
+    expect(stagedNames().includes("src/icon.js")).toBe(stagedNames().includes("tests/icon.test.js"));
+    expect(waitingPaths(repo, CARD)).not.toContain("docs/icon.md");
+  });
+
+  it("stops a prompt split when a staged file has unstaged edits without changing either copy", async () => {
+    const work = promptWork();
+    stageAll(work);
+    put("src/part10.js", `${work["src/part10.js"]}// MARKER_UNSTAGED\n`);
+    const before = git("diff", "--cached");
+    const launch = mkLaunch();
+    await runReview(launch);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+    expect(git("diff", "--cached")).toBe(before);
+    expect(readFileSync(join(repo, "src/part10.js"), "utf8")).toContain("MARKER_UNSTAGED");
+    expect(lastEvent().stop).toBe("anomaly");
+    expect(lastEvent().reason).toContain("src/part10.js");
+  });
+
+  it("refuses an unsplittable single file before calling the reviewer and preserves the index", async () => {
+    stageAll({ "src/huge.js": Array.from({ length: 140 }, (_, i) => `// MARKER_HUGE_${i} ${"x".repeat(1000)}`).join("\n") + "\n" });
+    const before = git("diff", "--cached");
+    const launch = mkLaunch();
+    await runReview(launch);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+    expect(git("diff", "--cached")).toBe(before);
+    expect(lastEvent().stop).toBe("anomaly");
+    expect(lastEvent().reason).toContain("src/huge.js");
+    expect(lastEvent().reason).toMatch(/split/i);
+  });
+
+  it("outside the cycle reports a prompt split and leaves the index untouched", async () => {
+    stageAll(promptWork());
+    const before = git("diff", "--cached");
+    await reviewGateCommand({ config: cfg(), logger, flags: { staged: true }, deps: {} });
+    const output = console.log.mock.calls.flat().join("\n");
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    expect(git("diff", "--cached")).toBe(before);
+    expect(output).toMatch(/11.*10|10.*11/s);
+    expect(output).toContain("git restore --staged");
+    expect(output).toContain("kj review --staged");
+    expect(output).toContain("src/part00.js");
+  });
   it("cycleReview splits a 4-file 270-line refusal, leaves the rest in the tree, launches review, and names waiting files on the event", async () => {
     const work = { "src/a.js": lines(150, "A"), "tests/a.test.js": lines(20, "TA"), "src/b.js": lines(120, "B"), "tests/b.test.js": lines(20, "TB") };
     stageAll(work);

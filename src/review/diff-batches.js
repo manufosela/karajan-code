@@ -6,18 +6,16 @@
  * the batch cap, are not reviewed and are named in the coverage, never hidden.
  */
 
-// HU-4944: a file is named by its b/ path, as diffFacts and findings name it, renames included.
-const FILE_HEAD = /^diff --git a\/.+? b\/(.+)$/;
+import { newPath } from "./diff-facts.js";
 
 // KJC-BUG-0378: a reviewer call per batch; past this many, files are left out and named.
 export const MAX_REVIEW_BATCHES = 10;
 
-/** The diff cut at each file, with the number of changed lines in each. */
+/** The diff cut at each file, with the number of changed lines in each. HU-4944: a file is named by its b/ path, as diffFacts and findings name it, renames included, or by its header when kj cannot read it. */
 export function splitByFile(diff) {
   const parts = [];
   for (const line of String(diff).split("\n")) {
-    const head = FILE_HEAD.exec(line);
-    if (head) parts.push({ file: head[1], lines: [] });
+    if (line.startsWith("diff --git ")) parts.push({ file: newPath(line) ?? line, lines: [] });
     if (parts.length === 0) continue;
     parts.at(-1).lines.push(line);
   }

@@ -54,7 +54,7 @@ export async function nextOf(projectDir, cardId, state, { pr, base, warning }) {
   const outside = state === "code_written" ? withoutPendingSeal(projectDir, unstagedPaths(projectDir)) : []; // HU-6213
   const alreadyMet = alreadyMetOf(projectDir, cardId, state); // HU-6236
   const redUnverified = state === "red_again" && readContract(projectDir, cardId)?.red === "unverified"; // HU-6262
-  const waiting = await splitWaiting(projectDir, state, outside); // HU-6282
+  const waiting = await splitWaiting(projectDir, state, outside, cardId); // HU-6282
   const { command, before, when, alternative } = describeNext(state, cardId, { pr, base, tester, outside, waiting, alreadyMet, redUnverified, prUnknown: Boolean(warning) });
   const run = command && (when ? `${command} (${when})` : command);
   return [before && `first: ${before}`, run && `next: ${run}`, waiting && waitingNote(waiting), alternative && alternativeNote(alternative), warning && `warning: ${warning}`].filter(Boolean);

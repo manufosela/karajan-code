@@ -62,7 +62,7 @@ export function rulingNote(projectDir, cardId) {
 const isNote = ({ status, path }, staged) => status === "A" && !staged.has(path) && /\.(?:md|txt|rst|adoc)$/i.test(path);
 
 /** The implementation the tree changes or deletes (no note, and no test file by the rule kj code's checks use, HU-5953), and the part of it with changes that are not staged. */
-function codeIn(projectDir, cardId) {
+export function codeIn(projectDir, cardId) {
   const staged = new Set(stagedPaths(projectDir));
   const changed = withoutPendingSeal(projectDir, treeChanges(projectDir, "HEAD").filter((c) => !isNote(c, staged)).map((c) => c.path)); // HU-6213
   const tests = new Set(testFiles([...workingTreeFiles(projectDir), ...changed], readContract(projectDir, cardId)));

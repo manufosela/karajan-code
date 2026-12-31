@@ -166,9 +166,9 @@ export function unstageByName(projectDir, paths) {
  * Of the rest, one waits while git tells a difference at it or under it, or while it is a folder that blocks (blockedFolder: an empty one too), which git is not asked about (a broken submodule fails its diff)
  * and stageWithWaiting stops on, named: a new submodule waits so until the person stages it by name and it is committed.
  * A submodule waits while another commit is checked out in it, whatever the repo's ignore settings say (ignore = all too), never for dirt inside it (SUBMODULE_DIFF_ARG).
+ * HU-6364: `recorded` is another record of the card's paths to ask about by the same rules, a rejected diff's.
  */
-export function waitingPaths(projectDir, cardId) {
-  const recorded = readCardEvents(projectDir, cardId).findLast((e) => e.waiting)?.waiting ?? [];
+export function waitingPaths(projectDir, cardId, recorded = readCardEvents(projectDir, cardId).findLast((e) => e.waiting)?.waiting ?? []) {
   const waiting = recorded.filter((p) => headEntryKind(projectDir, p) !== "tree");
   const asked = waiting.filter((p) => !blockedFolder(projectDir, p));
   const named = (...args) => (asked.length ? gitLiteral(projectDir, ...args, "--", ...asked).split("\0").filter(Boolean) : []);

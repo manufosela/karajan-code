@@ -3,9 +3,11 @@
  * Each test goes with the staged source it tests (told by its name), then groups are taken
  * greedily by path while both budgets hold. A file over a limit by itself (even with the files that
  * take lines out, which go in the first commit anyway) cannot be split by files.
+ * HU-6364: with `promptFits`, a part also fits the reviewer prompts; the files that add nothing count
+ * for them, grouped with their source or tests as the others are, and are taken first.
  */
 
-import { isTestFile } from "./loc-budget.js";
+import { countsTowardBudget, isTestFile } from "./loc-budget.js";
 
 const baseName = (file) => file.slice(file.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
 
@@ -28,9 +30,11 @@ function groupsOf(files) {
   const tests = files.filter((f) => isTestFile(f.file));
   const sources = files.filter((f) => !isTestFile(f.file));
   const groups = new Map(sources.map((s) => [s.file, [s]]));
+  // HU-6364: a doc or an image named as the source is not what the test tests.
+  const code = sources.filter((s) => !s.binary && countsTowardBudget(s.file));
   const orphans = [];
   for (const test of tests) {
-    const source = sourceOfTest(test, sources);
+    const source = sourceOfTest(test, code);
     if (source) groups.get(source.file).push(test);
     else orphans.push([test]);
   }
@@ -52,23 +56,30 @@ function tooBigOf(files, free, { limit, testLimit }) {
   ].filter(Boolean));
 }
 
+const paths = (list) => list.map((f) => f.file).toSorted((a, b) => a.localeCompare(b));
+
 /**
- * @param {{file: string, code: number, tests: number}[]} files budget lines by language, code and tests apart
- * @param {{limit: number, testLimit: number}} limits
- * @returns {{tooBig: {file: string, net: number, limit: number}[]} | {first: string[], rest: string[]}}
+ * @param {{file: string, code: number, tests: number, binary?: boolean}[]} files budget lines by language, code and tests apart
+ * @param {{limit: number, testLimit: number, promptFits?: (paths: string[]) => boolean}} limits
+ * @returns {{tooBig: {file: string, net: number, limit: number}[], unread: string[]} | {first: string[], rest: string[]}} unread: what the prompts cannot hold even alone
  */
 export function splitProposal(files, limits) {
+  const { promptFits } = limits;
+  const unread = promptFits ? paths(files.filter((f) => !promptFits([f.file]))) : [];
   // The files that take lines out (or add none) go in the first commit anyway.
   const free = files.filter((f) => f.code <= 0 && f.tests <= 0);
   const tooBig = tooBigOf(files, free, limits);
-  if (tooBig.length) return { tooBig: tooBig.toSorted((a, b) => a.file.localeCompare(b.file)) };
-  const taken = [...free];
+  if (tooBig.length || unread.length) return { tooBig: tooBig.toSorted((a, b) => a.file.localeCompare(b.file)), unread };
+  const taken = promptFits ? [] : [...free];
+  const seeded = taken.length;
   const left = [];
-  for (const group of groupsOf(files.filter((f) => !free.includes(f)))) {
+  const adds = (group) => group.some((f) => !free.includes(f));
+  const groups = groupsOf(files.filter((f) => !taken.includes(f))).toSorted((a, b) => adds(a) - adds(b));
+  const canTake = (part) => fits(taken, part, limits) && (!promptFits || promptFits(paths([...taken, ...part])));
+  for (const group of groups) {
     // A group that does not fit whole is broken into its files, only while the first commit is still empty.
-    const parts = taken.length === free.length && !fits(taken, group, limits) ? group.map((f) => [f]) : [group];
-    for (const part of parts) (fits(taken, part, limits) ? taken : left).push(...part);
+    const parts = taken.length === seeded && !canTake(group) ? group.map((f) => [f]) : [group];
+    for (const part of parts) (canTake(part) ? taken : left).push(...part);
   }
-  const paths = (list) => list.map((f) => f.file).toSorted((a, b) => a.localeCompare(b));
   return { first: paths(taken), rest: paths(left) };
 }
