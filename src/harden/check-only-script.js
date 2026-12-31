@@ -75,9 +75,9 @@ function lintFixes(scripts) {
   const names = new Set(["lint"]);
   // The loop also reaches the names added on the way, each one once: a cycle ends.
   for (const name of names) {
-    const texts = [`pre${name}`, name, `post${name}`].map((n) => scripts[n]);
+    const texts = [`pre${name}`, name, `post${name}`].map((n) => withoutPrinted(String(scripts[n] ?? "")));
     if (texts.some((text) => segments(text).some(segmentFixes))) return true;
-    for (const called of texts.flatMap((text) => calledScripts(withoutPrinted(String(text ?? "")), scripts))) names.add(called);
+    for (const called of texts.flatMap((text) => calledScripts(text, scripts))) names.add(called);
   }
   return false;
 }

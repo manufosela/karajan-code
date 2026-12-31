@@ -67,6 +67,7 @@ describe("HU-6341: lint hooks do not run fixing scripts", () => {
     [{ lint: "eslint --fix .", prelint: "node prepare.mjs" }],
     [{ lint: "eslint --fix .", postlint: "node finish.mjs" }],
     [{ lint: "tsc --noEmit && eslint --fix ." }],
+    [{ lint: "echo fixing && eslint --fix ." }],
     [{ lint: "prettier --write . && eslint ." }],
     [{ lint: "turbo run lint -- --fix" }], [{ lint: "npx eslint --fix ." }],
     [{ lint: "npm run lint:js", "lint:js": "eslint --fix ." }],
@@ -108,6 +109,7 @@ describe("HU-6341: lint hooks do not run fixing scripts", () => {
     "eslint .", "tsc --noEmit && eslint .", "astro check", "turbo run lint", "node scripts/lint.mjs",
     "pnpm -w run lint:all", "npm run lint:all -w packages/a", "turbo run lint -w",
     "eslint --fix-dry-run .", "ruff check --no-fix .",
+    "echo 'Run eslint --fix . to repair errors' && eslint .", "eslint . || printf 'try eslint --fix\\n'",
     "run-s lint:*", 'run-p "lint:*"', "npm-run-all lint:**",
   ])("keeps non-fixing lint script %s", async (script) => {
     pkg({ lint: script, "lint:all": "eslint .", "lint:js": "eslint ." });
