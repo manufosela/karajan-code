@@ -5,7 +5,7 @@ import path from "node:path";
 import * as child from "node:child_process";
 import { recordDeadModel } from "../../src/agents/dead-models.js";
 import { addAccount } from "../../src/accounts/store.js";
-import { retiredModelPins, retiredPinLine } from "../../src/models/retired-pins.js";
+import { retiredModelPins, retiredPinLine, uncheckedPinsLine } from "../../src/models/retired-pins.js";
 
 vi.mock("node:child_process", async (importOriginal) => {
   const original = await importOriginal();
@@ -28,6 +28,12 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
 
 describe("retired pinned models", () => {
+  it("explains when pins cannot be checked without exposing later error lines", () => {
+    const line = uncheckedPinsLine(new Error("MARKER_config_file cannot be read\nMARKER_extra_detail"));
+    expect(line).toMatch(/could not check (?:the )?pinned models/i);
+    expect(line).toContain("MARKER_config_file");
+    expect(line).not.toContain("MARKER_extra_detail");
+  });
   it("finds the provider from a prefixed coder pin", async () => {
     write(globalFile, { roles: { coder: { model: `codex/${model}` } } }); migrations(codex);
     expect(await retiredModelPins(project)).toMatchObject({ pins: [{ file: globalFile, key: "roles.coder.model", agent: "codex", model, replacement }] });
@@ -48,6 +54,8 @@ describe("retired pinned models", () => {
   it.each([
     ["coder_options.model", { coder: "codex", coder_options: { model } }],
     ["reviewer_options.model", { reviewer: "codex", reviewer_options: { model } }],
+    ["model_routing.fixed.coder", { coder: "codex", model_routing: { fixed: { coder: model } } }],
+    ["model_routing.fixed.reviewer", { reviewer: "codex", model_routing: { fixed: { reviewer: model } } }],
     ["model_routing.by_provider.codex.high", { model_routing: { by_provider: { codex: { high: model } } } }],
     ["reviewer_model_by_tier.codex.standard", { reviewer_model_by_tier: { codex: { standard: model } } }],
   ])("finds %s", async (key, config) => {

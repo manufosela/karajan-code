@@ -90,9 +90,15 @@ export function getLocalConfigPath(projectDir = process.cwd()) {
   return path.join(projectDir, ".karajan", "kj.config.local.yml");
 }
 
+/** null when the file is not there, or is gone by the time kj reads it. */
 async function readYamlIfPresent(filePath) {
   if (!(await exists(filePath))) return null;
-  return parseYamlOrThrow(await fs.readFile(filePath, "utf8"), filePath);
+  try {
+    return parseYamlOrThrow(await fs.readFile(filePath, "utf8"), filePath);
+  } catch (err) {
+    if (err.code === "ENOENT") return null;
+    throw err;
+  }
 }
 
 /** HU-4643: the global file alone, unmerged, for a change that must write only that file. */

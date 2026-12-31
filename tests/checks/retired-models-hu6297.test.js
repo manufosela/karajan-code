@@ -39,6 +39,12 @@ it("warns about an unreadable migrations file even without a pin", async () => {
   const result = await detect();
   expect(result).toMatchObject({ ok: false, severity: "warn" }); expect(text(result)).toContain(toml);
 });
+it("warns when pinned models cannot be checked because the kj config is invalid YAML", async () => {
+  fs.writeFileSync(file, "roles: [invalid\n");
+  const result = await detect();
+  expect(result).toMatchObject({ ok: false, severity: "warn" });
+  expect(text(result)).toMatch(/could not check (?:the )?pinned models/i);
+});
 it("is included in the doctor's checks", () => {
   expect(doctor.buildChecks({ projectDir: project }).map((check) => check.name)).toContain("retired-models");
 });

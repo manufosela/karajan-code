@@ -60,6 +60,7 @@ import { rulesDecide } from "../commands/rules-decide.js";
 import { rulesReview } from "../commands/rules-review.js";
 import { rulesCompileBrief } from "../commands/rules-compile.js";
 import { rethrowIfDeletedCwd } from "../utils/cwd-state.js";
+import { retiredModelPins, retiredPinLine, uncheckedPinsLine } from "../models/retired-pins.js";
 
 /** Says why kj did not bring the HU Board up: a note for an external board, an error (exit 1) for a disabled one. */
 function reportBoardRefusal({ level, message }, logger) {
@@ -72,11 +73,10 @@ function reportBoardRefusal({ level, message }, logger) {
 async function warnRetiredModels() {
   const say = (line) => process.stderr.write(`${line}\n`);
   try {
-    const { retiredModelPins, retiredPinLine } = await import("../models/retired-pins.js");
     const { pins, notes } = await retiredModelPins(process.cwd());
     [...pins.map(retiredPinLine), ...notes].forEach(say);
   } catch (err) {
-    say(`Could not check the pinned models: ${String(err.message).split("\n")[0]}`); // first line only: a parser's detail may quote a secret
+    say(uncheckedPinsLine(err));
   }
 }
 

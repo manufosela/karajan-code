@@ -65,3 +65,6 @@ export function retiredPinLine({ file, key, model, agent, replacement, reason })
   const why = reason && !/^(model )?(is )?retired\.?$/i.test(reason) ? ` (${reason})` : "";
   return `${start} is retired${why}; no replacement is known`;
 }
+
+/** The line that says the check itself failed: the error's first line only, as a parser's detail may quote a secret. */
+export const uncheckedPinsLine = (err) => `Could not check the pinned models: ${String(err?.message ?? err).split("\n")[0]}`;

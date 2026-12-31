@@ -33,8 +33,10 @@ const tableEntries = (role, prefix, table) => Object.entries(table ?? {}).flatMa
 function declaredIn(fileConfig) {
   const roles = Object.entries(fileConfig?.roles ?? {})
     .map(([role, value]) => ({ role, key: `roles.${role}.model`, raw: value?.model }));
-  const options = ["coder", "reviewer"]
-    .map((role) => ({ role, key: `${role}_options.model`, raw: fileConfig?.[`${role}_options`]?.model }));
+  const options = ["coder", "reviewer"].flatMap((role) => [
+    { role, key: `${role}_options.model`, raw: fileConfig?.[`${role}_options`]?.model },
+    { role, key: `model_routing.fixed.${role}`, raw: fileConfig?.model_routing?.fixed?.[role] },
+  ]);
   return [
     ...roles,
     ...options,
@@ -47,9 +49,9 @@ function declaredIn(fileConfig) {
 const agentOf = (fileConfig, config, role) =>
   resolveRole({ [role]: fileConfig[role], roles: { [role]: fileConfig.roles?.[role] } }, role).provider ?? resolveRole(config, role).provider;
 
-/** The name the agent receives: the legacy options go as written, the rest lose "provider/" as resolveRole decides. */
+/** The name the agent receives: the legacy options and the fixed models go as written, the rest lose "provider/" as resolveRole decides. */
 function modelOf({ agent, role, key, raw }, fileConfig, config) {
-  if (key.endsWith("_options.model")) return raw;
+  if (key.endsWith("_options.model") || key.startsWith("model_routing.fixed.")) return raw;
   const provider = agent ?? fileConfig.roles?.[role]?.provider ?? config.roles?.[role]?.provider;
   return stripOwnProviderPrefix({ model: raw, provider });
 }
