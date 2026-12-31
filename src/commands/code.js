@@ -36,6 +36,7 @@ import { recordGap } from "./export-gap.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cardBranch } from "../hu/card-branch.js";
 import { cycleCode, DISPUTE_RULE, disputeIn, rulingNote } from "../hu/card-cycle-steps.js";
+import { cannotFixIn } from "../hu/cannot-fix.js";
 import { leftUnchanged, treeMark } from "../hu/card-cycle.js";
 import { testRequestsIn } from "../hu/card-cycle-test-requests.js";
 import { assertLaneHooks } from "../hu/lane-hooks.js";
@@ -94,7 +95,7 @@ async function runCode({ task, config, logger, flags }) {
     // HU-5521: a --task-file is a review of its own (a pair design review), so no rejected verdict is needed.
     // HU-5832: the findings come from the recorded rejection and the PR; a --task-file only adds the agent's note.
     const own = flags.cycle && card && !card.external ? { cardId: card.huId, side: "coder" } : {}; // HU-5937: in the cycle, only the threads handed to the coder
-    const brief = flags.retry ? await retryBrief({ projectDir, note: flags.agentNote ?? null, logger, range, ...own }) : null;
+    const brief = flags.retry ? await retryBrief({ projectDir, note: flags.agentNote ?? null, logger, range, config, ...own }) : null;
     if (brief?.refusal) return failCoder({ logger, runLog, provider: coderRole.provider, card, message: brief.refusal });
     const review = brief?.review ?? null;
     // HU-5497: Solomon's new approach is the retry's task, over a written task or the card's title; card and findings stay context.
@@ -206,12 +207,12 @@ async function runCode({ task, config, logger, flags }) {
     runLog.logText(`[coder] finished (exit=${result.exitCode})`);
     if (card) await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
     const route = routed.route ? { model: routed.route.model, effort: routed.route.effort } : null;
-    return { ok: true, provider: coderRole.provider, ...who, card: card?.huId ?? null, route, ragSources: rag?.sources ?? [], output: result.output };
+    return { ok: true, provider: coderRole.provider, ...who, card: card?.huId ?? null, route, ragSources: rag?.sources ?? [], output: result.output, handed: brief?.pr.handed ?? [] }; // HU-6393: the review threads its brief held
   });
 }
 
-/** HU-6233: in a card cycle a dispute (as DISPUTE_RULE asks it) and a request for tests are answers that change no file. */
-const answersWithoutFiles = (output, inCycle) => Boolean(inCycle && (disputeIn(output) || testRequestsIn(output).length));
+/** HU-6233: in a card cycle a dispute (as DISPUTE_RULE asks it), a request for tests and (HU-6393) a thread the coder cannot fix are answers that change no file. */
+const answersWithoutFiles = (output, inCycle) => Boolean(inCycle && (disputeIn(output) || testRequestsIn(output).length || cannotFixIn(output)));
 
 // HU-6158: kj test --retry is legal from tests_written, code_written and pr_open, and shows the tester what changed
 const DRIFT_WAY_OUT = (cardId) => `Run kj test --card ${cardId} --retry: the tester sees what changed and keeps it or puts it back, then kj code --card ${cardId} --retry`;

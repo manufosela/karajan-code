@@ -41,6 +41,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readContract } from "../test/contract.js";
 import { projectFileReader } from "./unanchored-findings.js";
+import { commitSizeBlock } from "./commit-size-note.js";
 import { dataBlock } from "../hu/role-answer.js";
 import { printable } from "../trust/sensitive.js";
 
@@ -519,6 +520,17 @@ const THREAD_RULING_FORMAT = [
   '"approve" = the side is right: your reasoning answers the comment. "reject" = the comment stands: the side must deal with it.', HUMAN_RULING,
 ].join(" ");
 
+/** HU-6393: neither side can fix it, which says nothing of whether it is right: he rules on the comment itself. */
+const REFUSED_RULING_FORMAT = [
+  'Return only one JSON object: {"ruling":"approve"|"reject"|"human","reasoning":string,"recommendation":string}.',
+  '"approve" = the comment does not hold: your reasoning answers it, and kj resolves the thread. "reject" = the comment holds, even if neither side can fix it: a person takes it.', HUMAN_RULING,
+].join(" ");
+
+/** How the prompt opens and names the position: a side's dispute, or (HU-6393) both sides' reasons. */
+const threadCase = (refusedByBoth) => (refusedByBoth
+  ? { lead: "Both sides, the tester and the coder, said that they CANNOT FIX a review comment on the pull request within what each may touch: rule whether the comment holds.", format: REFUSED_RULING_FORMAT, heading: "Why each side cannot fix it", what: "the sides' reasons" }
+  : { lead: "A review comment on the pull request is DISPUTED by the side it was handed to: rule between them.", format: THREAD_RULING_FORMAT, heading: "The side's position", what: "the disputing side's position" });
+
 /** The thread's file as it is now: Solomon never rules on code he is not shown; a gone file, a link or a path out of the project is said, never read. */
 function threadFile(projectDir, path) {
   if (typeof path !== "string" || !path) return "(the thread names no file)";
@@ -531,17 +543,20 @@ const commentData = (thread) => [...["path", "line", "author"].map((key) => `${k
 /**
  * HU-5937 (ADR 0090): the side a review thread of the pull request was handed to disputes it. Solomon rules between the comment and the side's position, shown the file
  * as it is now. What others wrote is data, between markers: the comment, after its file, line and author as JSON with every control character escaped (a file name may hold a newline).
+ * HU-6393: with `refusedByBoth`, `position` holds why neither side can fix it, and he rules whether the comment holds; `sizes` is commitSizeNote's text, for a thread about the size of the commits, shown as data too.
  */
-export async function arbitrateThreadDispute({ config, logger, projectDir, thread, position, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
+export async function arbitrateThreadDispute({ config, logger, projectDir, thread, position, refusedByBoth = false, sizes = null, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
   // HU-6163 (codex on #6178): each side on its own role's model: an agy reviewer on Gemini and an agy coder on Claude are two sides.
   const reviewers = ["reviewer", "coder"].filter((role) => config?.roles?.[role]?.provider).map((role) => ({ provider: config.roles[role].provider, role }));
   const pick = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
+  const { lead, format, heading, what } = threadCase(refusedByBoth);
   const prompt = [
     "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",
-    "A review comment on the pull request is DISPUTED by the side it was handed to: rule between them.",
-    THREAD_RULING_FORMAT,
+    lead,
+    format,
     "", dataBlock("The review comment", "thread", commentData(thread), "the comment's file, line and author as GitHub gives them, then the comment, all written by others"),
-    "", dataBlock("The side's position", "position", String(position ?? ""), "the disputing side's position"),
+    "", dataBlock(heading, "position", String(position ?? ""), what),
+    ...(sizes ? ["", commitSizeBlock(sizes)] : []),
     "", dataBlock("The commented file as it is now", "file", threadFile(projectDir, thread.path), "the file the comment is on"),
   ].join("\n");
   return disputeRuling("thread", { ...pick, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });
