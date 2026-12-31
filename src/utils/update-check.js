@@ -206,10 +206,11 @@ export async function printUpdateNotice(currentVersion) {
  * @param {Console} [opts.logger]
  * @param {"npm"|"sea"} [opts.channel] - injectable channel (defaults to detectInstallChannel())
  * @param {typeof fetch} [opts.fetchFn] - injectable fetch (registry lookup + installer download)
+ * @param {boolean} [opts.tty] - whether a person can be asked (stdin and stderr are a terminal)
  * @returns {Promise<{ ok: boolean, alreadyLatest?: boolean, latest?: string, manual?: boolean }>}
  */
-export async function performSelfUpdate({ currentVersion, exec, logger = console, channel, fetchFn = fetch, sourceTree = isSourceTree() } = {}) {
-  const run = exec || (async (cmd, args) => (await import("execa")).execa(cmd, args));
+export async function performSelfUpdate({ currentVersion, exec, logger = console, channel, fetchFn = fetch, sourceTree = isSourceTree(), tty = Boolean(process.stdin.isTTY && process.stderr.isTTY) } = {}) {
+  const run = exec || (async (cmd, args, options) => (await import("execa")).execa(cmd, args, options));
   const ch = channel || detectInstallChannel();
   logger.log(`Current version: ${currentVersion}`);
   logger.log("Checking for updates...");
@@ -278,15 +279,16 @@ export async function performSelfUpdate({ currentVersion, exec, logger = console
   // The install succeeded — but is the kj the USER runs actually the new one?
   const onPath = await verifyKjOnPath({ run, latest, logger });
   if (!onPath) return { ok: false };
-  await migrateWithNewKj({ run, logger });
+  await migrateWithNewKj({ run, logger, tty });
   logger.log(`Updated to ${latest}. Restart Claude to pick up the new MCP server.`);
   return { ok: true, latest };
 }
 
 /** HU-5558: the kj just installed migrates the home and every project it governs; its failure never fails the update. */
-async function migrateWithNewKj({ run, logger }) {
+async function migrateWithNewKj({ run, logger, tty }) {
   try {
-    const { stdout, stderr } = await run("kj", ["migrate"]);
+    // HU-6299: in a terminal the new kj talks to the person directly, so it can ask.
+    const { stdout, stderr } = await run("kj", ["migrate"], tty ? { stdio: "inherit" } : undefined);
     for (const line of `${stdout ?? ""}\n${stderr ?? ""}`.split(/\r?\n/).filter(Boolean)) logger.log(line);
   } catch (err) {
     logger.warn(`kj updated, but migrating its projects failed (${err.shortMessage || err.message}); each one migrates on its first kj command.`);

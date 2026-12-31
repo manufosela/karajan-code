@@ -31,6 +31,18 @@ function verify(doc, next, { path, model, replacement }, value, refuse) {
   if (after.errors.length || !isDeepStrictEqual(after.toJS(), expected)) refuse("the edit would change more than that value");
 }
 
+export const changeOf = ({ key, file, model, replacement }) => `${key} in ${file} from ${model} to ${replacement}`;
+
+/** Replaces each pin; a refused one does not stop the others. One at a time: two may share a file. */
+export async function replacePins(pins) {
+  const done = [];
+  const refused = [];
+  for (const pin of pins) {
+    await replacePin(pin).then(() => done.push(`replaced ${changeOf(pin)}`), (err) => refused.push(err.message));
+  }
+  return { done, refused };
+}
+
 /** @param {{ file: string, key: string, path: string[], model: string, replacement: string }} pin as retiredModelPins gives it */
 export async function replacePin(pin) {
   const { file, key, model, replacement } = pin;

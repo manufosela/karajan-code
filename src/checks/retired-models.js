@@ -1,10 +1,9 @@
 /** HU-6297: kj doctor says which model pinned in a kj config is retired, and what replaces it. HU-6298: and offers to replace it. */
-import { replacePin } from "../models/replace-pin.js";
+import { changeOf, replacePins } from "../models/replace-pin.js";
 import { retiredModelPins, retiredPinLine, uncheckedPinsLine } from "../models/retired-pins.js";
 import { STRATEGY } from "./types.js";
 
 const fixOf = ({ key, file }) => `change ${key} in ${file}, or remove it so kj chooses the model`;
-const changeOf = ({ key, file, model, replacement }) => `${key} in ${file} from ${model} to ${replacement}`;
 
 /** What the runner needs to offer the repair: only the pins whose replacement is known. */
 function offerFor(pins) {
@@ -13,13 +12,8 @@ function offerFor(pins) {
   return { question: `Replace the retired pinned models? ${replaceable.map(changeOf).join("; ")}`, extra: { pins: replaceable } };
 }
 
-/** Replaces each pin; a refused one does not stop the others. One at a time: two may share a file. */
 async function replaceAll({ extra }) {
-  const done = [];
-  const refused = [];
-  for (const pin of extra.pins) {
-    await replacePin(pin).then(() => done.push(`replaced ${changeOf(pin)}`), (err) => refused.push(err.message));
-  }
+  const { done, refused } = await replacePins(extra.pins);
   return { fixed: done.length > 0, detail: [...done, ...refused].join("; ") };
 }
 

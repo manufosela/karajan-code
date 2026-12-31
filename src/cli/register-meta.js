@@ -61,24 +61,13 @@ import { rulesDecide } from "../commands/rules-decide.js";
 import { rulesReview } from "../commands/rules-review.js";
 import { rulesCompileBrief } from "../commands/rules-compile.js";
 import { rethrowIfDeletedCwd } from "../utils/cwd-state.js";
-import { retiredModelPins, retiredPinLine, uncheckedPinsLine } from "../models/retired-pins.js";
+import { warnRetiredModels } from "../commands/retired-models.js";
 
 /** Says why kj did not bring the HU Board up: a note for an external board, an error (exit 1) for a disabled one. */
 function reportBoardRefusal({ level, message }, logger) {
   if (level === "warn") { console.log(message); return; }
   logger.error(message);
   process.exitCode = 1;
-}
-
-/** HU-6297: the retired pinned models, on stderr; a failed check is one line and never changes the exit code. */
-async function warnRetiredModels() {
-  const say = (line) => process.stderr.write(`${line}\n`);
-  try {
-    const { pins, notes } = await retiredModelPins(process.cwd());
-    [...pins.map(retiredPinLine), ...notes].forEach(say);
-  } catch (err) {
-    say(uncheckedPinsLine(err));
-  }
 }
 
 /**
@@ -1035,7 +1024,7 @@ export function registerMeta(program, { pkgVersion }) {
 
   // HU-5415 (ADR 0074): the model radar; HU-5437: accept|dismiss <agent> <role> <model> answers a proposal.
   program.command("models [action] [agent] [role] [model]")
-    .description("Models each agent's CLI offers today, newer ones kj's tables could use (proposals) and table models no longer offered (retired); accept|dismiss <agent> <coder|reviewer> <model> answers a proposal")
+    .description("Models each agent's CLI offers today, newer ones kj's tables could use (proposals) and table models no longer offered (retired); accept|dismiss <agent> <coder|reviewer> <model> answers a proposal; replace-retired replaces the retired pinned models whose replacement is known")
     .option("--json", "Machine-readable result")
     .action(async (action, agent, role, proposed, flags) => (await import("../commands/models.js")).modelsAction({ flags, action, choice: { agent, role, proposed } }));
 
