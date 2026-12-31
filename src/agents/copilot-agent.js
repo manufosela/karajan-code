@@ -1,5 +1,6 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
+import { timeoutOf } from "./call-limits.js";
 
 /**
  * GitHub Copilot CLI (@github/copilot, binary `copilot`) — KJC-TSK-0666.
@@ -43,7 +44,7 @@ export class CopilotAgent extends BaseAgent {
       timeout: task.timeoutMs
     });
     const output = extractCopilotOutput(res.stdout);
-    return { ok: res.exitCode === 0, output: output ?? res.stdout, error: res.stderr, exitCode: res.exitCode };
+    return { ok: res.exitCode === 0, output: output ?? res.stdout, error: res.stderr, exitCode: res.exitCode, ...timeoutOf(res) };
   }
 }
 

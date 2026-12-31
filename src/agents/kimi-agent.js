@@ -1,5 +1,6 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
+import { timeoutOf } from "./call-limits.js";
 
 /** El rechazo de kimi-code 0.27.0 a `-p` junto con `-y`, en su forma literal. */
 const REJECTS_COMBINATION = /cannot combine .* with /i;
@@ -49,6 +50,6 @@ export class KimiAgent extends BaseAgent {
     const error = REJECTS_COMBINATION.test(String(res.stderr || ""))
       ? `${res.stderr}\n\nkimi rechaza la combinacion de flags con la que kj lo invoca. Declara los que acepta esta version: agents.kimi.task_args (una lista vacia deja el prompt solo, sin auto-aprobado).`
       : res.stderr;
-    return { ok: res.exitCode === 0, output: res.stdout, error, exitCode: res.exitCode };
+    return { ok: res.exitCode === 0, output: res.stdout, error, exitCode: res.exitCode, ...timeoutOf(res) };
   }
 }

@@ -1,4 +1,5 @@
 import { createAgent } from "../../agents/index.js";
+import { callLimits } from "../../agents/call-limits.js";
 import { assertAgentsAvailable } from "../../agents/availability.js";
 import { resolveRole } from "../../config.js";
 import { buildPlannerPrompt } from "../../prompts/planner.js";
@@ -80,12 +81,11 @@ async function planGenerateImpl({ task, config, logger, json, context, runLog, f
 
   const planner = createAgent(plannerRole.provider, config, logger);
   const prompt = buildPlannerPrompt({ task, context: resolvedContext });
-  const silenceTimeoutMs = Number(config?.session?.max_agent_silence_minutes) > 0
-    ? Math.round(Number(config.session.max_agent_silence_minutes) * 60 * 1000)
-    : undefined;
+  const limits = callLimits(config);
+  const { silenceTimeoutMs } = limits;
   const timeoutMs = Number(config?.session?.max_planner_minutes) > 0
     ? Math.round(Number(config.session.max_planner_minutes) * 60 * 1000)
-    : undefined;
+    : limits.timeoutMs;
 
   // Live progress to stderr so the user sees what the planner is doing
   // instead of staring at a silent shell for 30 s – 3 min. `--json` mode

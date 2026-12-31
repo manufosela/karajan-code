@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { createAgent } from "../agents/index.js";
+import { callLimits } from "../agents/call-limits.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
 import { resolveCardContext } from "../prompts/card-context.js";
@@ -92,7 +93,7 @@ const tokensOf = (r) => (Number.isFinite(r?.tokens_in) || Number.isFinite(r?.tok
 async function timedCall({ config, logger, deps, seat, prompt, label }) {
   const started = Date.now();
   const result = await Promise.resolve()
-    .then(() => deps.createAgent(seat.provider, withRoleModel(config, seat.role, seat.provider, seat.model), logger).reviewTask({ prompt, role: seat.role }))
+    .then(() => deps.createAgent(seat.provider, withRoleModel(config, seat.role, seat.provider, seat.model), logger).reviewTask({ prompt, role: seat.role, ...callLimits(config) }))
     .catch((err) => ({ ok: false, error: err.message, quota: err instanceof AccountsExhaustedError }));
   const meta = { provider: seat.provider, model: result?.model ?? seat.model, duration_ms: Date.now() - started, tokens: tokensOf(result) };
   if (!result?.ok) return { meta, error: failureOf(label, seat.provider, result ?? {}) };

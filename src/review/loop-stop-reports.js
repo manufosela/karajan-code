@@ -5,9 +5,11 @@ import path from "node:path";
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
 import { resolveRole } from "../config/role-resolver.js";
-import { withRoleModel } from "../brain/role-fallback-chain.js";
+import { orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { notebookContractSection } from "../test/notebook-contract.js";
 import { agentAnswerText } from "./parser.js";
+import { backupMayRun, callLimits, whyGone } from "../agents/call-limits.js";
+import { backupConfig } from "./solomon-backups.js";
 
 const REPORTS_DIR = path.join(".karajan", "reviews", "reports");
 
@@ -44,19 +46,35 @@ function reportPrompt(role, { contract, loop, position, shown }) {
   ].join("\n");
 }
 
-async function askReport({ role, provider, prompt, config, logger, projectDir, createAgentFn }) {
+async function askOnce({ role, provider, prompt, config, logger, projectDir, createAgentFn }) {
   const agent = traceActivity(createAgentFn(provider, config, logger), { name: provider, role, projectDir, logger, config });
-  const result = await agent.reviewTask({ prompt, role });
-  const text = result?.ok ? String(agentAnswerText(result.output) ?? "").trim() : "";
-  if (!text) throw new Error(`the ${role} report failed: ${provider} ${result?.ok ? "answered nothing" : `failed: ${String(result?.error || "no output").slice(0, 400)}`}`);
-  return { role, provider, text };
+  logger?.info?.(`kj solomon: asking ${role} ${provider} for its report`);
+  return agent.reviewTask({ prompt, role, ...callLimits(config) });
 }
 
-/** The panel's coder or reviewer as kj notebook resolves it (resolveRole), run with that role's model; none resolved is no report, loudly. */
+/** HU-6350: a report whose agent reaches a limit goes to the next of its role's `backups`, as a ruling does. */
+async function askReport({ role, provider: first, config: firstConfig, backups, ...call }) {
+  let [provider, config, switched] = [first, firstConfig, null];
+  let result = await askOnce({ ...call, role, provider, config });
+  while (!result?.ok && backupMayRun(result)) {
+    const backup = backups?.next().value;
+    if (!backup) break;
+    call.logger?.warn?.(`⚠ ${role} ${provider} ${whyGone(result)} → its configured backup ${backup.provider} reports in this command`);
+    [provider, config, switched] = [backup.provider, backup.config ?? backupConfig(firstConfig, backup), backup];
+    result = await askOnce({ ...call, role, provider, config });
+  }
+  const text = result?.ok ? String(agentAnswerText(result.output) ?? "").trim() : "";
+  if (!text) throw new Error(`the ${role} report failed: ${provider} ${result?.ok ? "answered nothing" : `failed: ${String(result?.error || "no output").slice(0, 400)}`}`);
+  return { role, provider, text, switched };
+}
+
+/** The panel's coder or reviewer as kj notebook resolves it (resolveRole), run with that role's model, and its declared backups; none resolved is no report, loudly. */
 function panelMember(config, role) {
   const { provider, model } = resolveRole(config, role);
   if (!provider) throw new Error(`the loop-stop reports need the ${role} of the panel: set roles.${role}.provider in your kj config`);
-  return { provider, config: withRoleModel(config, role, provider, model) };
+  const runOn = (link) => ({ provider: link.provider, config: withRoleModel(config, role, link.provider, link.model) });
+  const { ordered } = orderedChain(config.roles?.[role]?.fallback, () => null);
+  return { ...runOn({ provider, model }), backups: ordered.map(({ link }) => runOn(link)).values() };
 }
 
 /** Who writes each report: Solomon is the arbiter kj picked, run as kj solomon runs it; the coder and the reviewer are the panel's. */
@@ -76,11 +94,14 @@ async function keepReports({ projectDir, hash, reports }) {
  * nothing is kept then and the loop stays open.
  * @returns {Promise<{reports: Array<{role: string, provider: string, text: string}>, file: string}>}
  */
-export async function writeLoopReports({ contract, loop, position, shown, hash, solomon, config, logger, projectDir, createAgentFn = createAgent }) {
+export async function writeLoopReports({ contract, loop, position, shown, hash, solomon, backups, config, logger, projectDir, createAgentFn = createAgent }) {
   const panel = reportPanel(config, solomon);
+  panel.solomon.backups = backups;
   const context = { contract, loop, position, shown };
   const reports = await Promise.all(["solomon", "coder", "reviewer"].map((role) => askReport({
     role, ...panel[role], prompt: reportPrompt(role, context), logger, projectDir, createAgentFn,
   })));
-  return { reports, file: await keepReports({ projectDir, hash, reports }) };
+  const [{ switched }] = reports;
+  const kept = reports.map(({ role, provider, text }) => ({ role, provider, text }));
+  return { reports: kept, switched, file: await keepReports({ projectDir, hash, reports: kept }) };
 }

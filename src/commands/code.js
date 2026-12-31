@@ -1,5 +1,6 @@
 import { renameOldRefused } from "../test/refused-run.js";
 import { createAgent } from "../agents/index.js";
+import { callLimits } from "../agents/call-limits.js";
 import { traceActivity } from "../agents/activity.js";
 import { assertAgentsAvailable } from "../agents/availability.js";
 import { modelUsed } from "../agents/dead-models.js";
@@ -146,7 +147,7 @@ async function runCode({ task, config, logger, flags }) {
     try {
       run = await guard.watch(() => withBrainRecovery({
         agent: chain.agent,
-        taskArgs: { prompt, onOutput: progress.onOutput, role: "coder", measureLines: coderLinesMeasure(projectDir, logger), ...(card ? { env: { KJ_POLICY_ROLE: "coder", KJ_CARD: card.huId } } : {}) }, // HU-6091: the branch may carry the id of another tracker, so the stop gate is told the card
+        taskArgs: { prompt, onOutput: progress.onOutput, role: "coder", ...callLimits(config), measureLines: coderLinesMeasure(projectDir, logger), ...(card ? { env: { KJ_POLICY_ROLE: "coder", KJ_CARD: card.huId } } : {}) }, // HU-6091: the branch may carry the id of another tracker, so the stop gate is told the card
         role: "coder",
         provider: coderRole.provider,
         logger,
