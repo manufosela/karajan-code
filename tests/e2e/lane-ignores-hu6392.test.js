@@ -38,9 +38,12 @@ afterEach(() => { p?.cleanup(); p = null; });
 describe("HU-6392 shared lane ignores", () => {
   it("ignores local files in a lane while admitting work and contract files", () => {
     setup(true);
+    p.git("read-tree", "--empty");
+    fs.rmSync(path.join(p.dir, "package.json"));
+    fs.rmSync(path.join(p.dir, ".gitignore"));
     const init = kj("init", ...flags);
     expect(init.status, init.output).toBe(0);
-    expect(git("cat-file", "-e", "HEAD:.gitignore").status).not.toBe(0);
+    expect(git("cat-file", "-e", "HEAD:.gitignore").status).toBe(0);
     expect(identity().status).toBe(0);
     const add = kj("hu", "add", "MARKER_LANE_HU6392", "--id", "HU-0001", "--ac", "Given MARKER_AC_HU6392", "--tier", "trivial");
     expect(add.status, add.output).toBe(0);
@@ -58,6 +61,17 @@ describe("HU-6392 shared lane ignores", () => {
     const staged = run("git", ["add", ".karajan/policy.yml"], lane);
     expect(staged.status, staged.output).toBe(0);
     expect(run("git", ["diff", "--cached", "--name-only"], lane).output).toContain(".karajan/policy.yml");
+  }, 300000);
+
+  it("leaves a user-owned uncommitted .gitignore out of the setup commit", () => {
+    setup();
+    expect(identity().status).toBe(0);
+    expect(git("cat-file", "-e", "HEAD:.gitignore").status).not.toBe(0);
+    const init = kj("init", ...flags);
+    expect(init.status, init.output).toBe(0);
+    expect(git("cat-file", "-e", "HEAD:.gitignore").status).not.toBe(0);
+    expect(git("diff", "--cached", "--name-only").output).not.toContain(".gitignore");
+    expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("?? .gitignore");
   }, 300000);
 
   it.each([

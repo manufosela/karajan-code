@@ -24,6 +24,8 @@ Read the brief before proposing anything.
 
 ## 3. Activate the environment
 
+The project is committed to git first: with no commit yet, kj stops (exit 3) and prints the command, for the user to run once they have checked the files.
+
 ```sh
 kj init                    # detects the stack; respects existing config
 kj env install             # method into the rules files + RAG over the EXISTING code
