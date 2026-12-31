@@ -216,6 +216,16 @@ describe("performSelfUpdate", () => {
   const registry = (version) =>
     vi.fn(async () => ({ ok: true, json: async () => ({ version }), text: async () => "#!/bin/sh\n" }));
 
+  it.each([true, false])("runs the new kj migrate with inherited stdio only when tty=%s", async (tty) => {
+    const exec = vi.fn(async (cmd) => cmd === "kj" ? { stdout: "3.12.0", stderr: "" } : { stdout: "", stderr: "" });
+    const logger = { ...makeLogger(), warn: vi.fn() };
+    await performSelfUpdate({ currentVersion: "3.10.2", exec, logger, channel: "npm", fetchFn: registry("3.12.0"), sourceTree: false, tty });
+    const call = exec.mock.calls.find(([cmd, args]) => cmd === "kj" && args[0] === "migrate");
+    expect(call).toBeDefined();
+    if (tty) expect(call[2]).toEqual(expect.objectContaining({ stdio: "inherit" }));
+    else expect(call[2]?.stdio).not.toBe("inherit");
+  });
+
   it("reports already-latest and never runs the install", async () => {
     const exec = vi.fn();
     const logger = makeLogger();

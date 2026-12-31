@@ -4,6 +4,7 @@ import { effectiveRoleTables, modelRadar } from "../models/radar.js";
 import { readAllUsage, weighProposals } from "../models/usage-figures.js";
 import { retiredPins } from "../models/config-pins.js";
 import { acceptProposal, dismissProposal, withoutDismissed } from "../models/model-choices.js";
+import { replaceRetiredAction } from "./retired-models.js";
 
 const section = (title, items) => [title, ...(items.length ? items.map((i) => `  ${i}`) : ["  none"])];
 const unknown = (value, show) => (value == null ? "?" : show(value));
@@ -58,6 +59,7 @@ export async function radarWithPins({ radar = modelRadar, pins = retiredPins } =
 }
 
 export async function modelsAction({ flags = {}, action, choice } = {}) {
+  if (action === "replace-retired") return replaceRetiredAction();
   if (action) return choiceAction(action, choice);
   const { config } = await loadConfig(process.cwd());
   const result = withoutDismissed(await radarWithPins({ radar: () => modelRadar({ tables: effectiveRoleTables(config) }) }));
