@@ -21,6 +21,8 @@ const setup = ({ excludeRag = true, history = false } = {}) => {
   p.env.GIT_CONFIG_GLOBAL = "/dev/null";
   fs.writeFileSync(path.join(p.kjHome, "kj.config.yml"), `${excludeRag ? "rag:\n  exclude: ['**']\n" : ""}roles:\n  coder:\n    provider: claude\n  reviewer:\n    provider: codex\nsonarqube:\n  enabled: false\n`);
   fs.writeFileSync(path.join(p.root, "bin", "codex"), "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'codex 1.0'; exit 0; fi\necho '{\"approved\":true,\"blocking_issues\":[],\"non_blocking_suggestions\":[],\"summary\":\"MARKER_APPROVED\"}'\n", { mode: 0o755 });
+  // kj writes .mcp.json only where qmd and the claude CLI are installed: both are simulated, so the machine does not matter.
+  for (const name of ["qmd", "claude"]) fs.writeFileSync(path.join(p.root, "bin", name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   if (!history) {
     p.git("update-ref", "-d", "HEAD");
     p.git("read-tree", "--empty");
