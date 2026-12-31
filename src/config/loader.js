@@ -104,6 +104,9 @@ export async function loadProjectConfig(projectDir = currentDirOrNull()) {
   return projectDir === null ? null : readYamlIfPresent(getProjectConfigPath(projectDir));
 }
 
+/** HU-6297: the member's own file alone, unmerged. */
+export const loadLocalConfig = async (projectDir = process.cwd()) => readYamlIfPresent(getLocalConfigPath(projectDir));
+
 /** HU-5245: the project file without what nobody approved, for who uses it apart from loadConfig. */
 export const loadUsableProjectConfig = async (projectDir = process.cwd()) => (await withheld(projectDir, await loadProjectConfig(projectDir))).config;
 

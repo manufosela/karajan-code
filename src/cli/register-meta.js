@@ -68,6 +68,18 @@ function reportBoardRefusal({ level, message }, logger) {
   process.exitCode = 1;
 }
 
+/** HU-6297: the retired pinned models, on stderr; a failed check is one line and never changes the exit code. */
+async function warnRetiredModels() {
+  const say = (line) => process.stderr.write(`${line}\n`);
+  try {
+    const { retiredModelPins, retiredPinLine } = await import("../models/retired-pins.js");
+    const { pins, notes } = await retiredModelPins(process.cwd());
+    [...pins.map(retiredPinLine), ...notes].forEach(say);
+  } catch (err) {
+    say(`Could not check the pinned models: ${String(err.message).split("\n")[0]}`); // first line only: a parser's detail may quote a secret
+  }
+}
+
 /**
  * Register the "meta" / single-role / housekeeping commands: pre-pipeline
  * analysis (discover, triage, researcher, architect, audit), session
@@ -1313,13 +1325,18 @@ export function registerMeta(program, { pkgVersion }) {
       const { performSelfUpdate } = await import("../utils/update-check.js");
       const result = await performSelfUpdate({ currentVersion: pkgVersion });
       if (!result.ok) process.exit(1);
+      // An install runs `migrate` with the new kj, which says them itself.
+      if (result.alreadyLatest || result.newerThanRegistry || result.manual) await warnRetiredModels();
     });
 
   // HU-5558: kj update runs it with the kj it just installed, so the new kj's migrations run.
   program
     .command("migrate", { hidden: true })
     .description("Run the pending migrations on the Karajan home and every project it governs")
-    .action(() => migrateGoverned());
+    .action(async () => {
+      await migrateGoverned();
+      await warnRetiredModels();
+    });
 
   program
     .command("board [action]")
