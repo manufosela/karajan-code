@@ -125,7 +125,7 @@ The `<task>` argument accepts:
 |------|------|---------|-------------|
 | `--max-iterations <n>` | number | `5` | Max coder/reviewer loops |
 | `--max-iteration-minutes <n>` | number | `15` | Timeout per iteration (minutes) |
-| `--max-total-minutes <n>` | number | `120` | Total session timeout (minutes) |
+| `--max-total-minutes <n>` | number | `120` | Sets `session.max_total_minutes` (minutes) |
 | `--checkpoint-interval <n>` | number | `5` | Minutes between interactive checkpoints (0 to disable) |
 
 ### Git options

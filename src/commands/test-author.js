@@ -426,7 +426,7 @@ async function runTester({ config, flags, card, tester, logger, deps, findings, 
   const prompt = [brief, packages].filter(Boolean).join("\n\n");
   const agent = deps.createAgent(tester.provider, withRoleModel(config, "tester", tester.provider, tester.model), logger);
   const progress = createCliProgressReporter({ role: "tester", quiet: Boolean(flags.brief) });
-  const result = await agent.runTask({ prompt, onOutput: progress.onOutput, role: "tester", ...callLimits(config) }).catch((err) => { progress.finish("failed"); throw err; });
+  const result = await agent.runTask({ prompt, onOutput: progress.onOutput, role: "tester", ...callLimits(config, { author: true }) }).catch((err) => { progress.finish("failed"); throw err; });
   progress.finish(result.ok ? "done" : "failed");
   return withOwnError(result, prompt); // HU-6307: its quota is judged on its own error
 }

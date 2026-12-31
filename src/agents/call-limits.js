@@ -10,11 +10,15 @@ const msOf = (minutes, fallback) => {
   return Math.min(Math.max(ms, 1), LONGEST_MS);
 };
 
-/** Silence and total limit of one call, from config.session; a value that is no positive number takes its default. */
-export function callLimits(config) {
+/**
+ * Silence and total limit of one call, from config.session; a value that is no positive number takes its default.
+ * HU-6397: `author` is the call that writes the work (the coder of kj code, the tester of kj test): its total is max_total_minutes.
+ */
+export function callLimits(config, { author = false } = {}) {
+  const total = author ? "max_total_minutes" : "max_iteration_minutes";
   return {
     silenceTimeoutMs: msOf(config?.session?.max_agent_silence_minutes, DEFAULTS.session.max_agent_silence_minutes),
-    timeoutMs: msOf(config?.session?.max_iteration_minutes, DEFAULTS.session.max_iteration_minutes),
+    timeoutMs: msOf(config?.session?.[total], DEFAULTS.session[total]),
   };
 }
 

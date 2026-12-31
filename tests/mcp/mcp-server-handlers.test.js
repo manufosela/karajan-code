@@ -578,15 +578,15 @@ describe("kj_code time limits (HU-6350)", () => {
   it("passes limits to both coders and reports the handover to the client", async () => {
     const { loadConfig } = await import("../../src/config.js");
     const original = await loadConfig();
-    vi.mocked(loadConfig).mockResolvedValue({ ...original, config: { ...original.config, session: { max_agent_silence_minutes: 2, max_iteration_minutes: 3 }, roles: { ...original.config.roles, coder: { provider: "codex", fallback: { provider: "claude" } } } } });
+    vi.mocked(loadConfig).mockResolvedValue({ ...original, config: { ...original.config, session: { max_agent_silence_minutes: 10, max_iteration_minutes: 15, max_total_minutes: 90 }, roles: { ...original.config.roles, coder: { provider: "codex", fallback: { provider: "claude" } } } } });
     const primary = vi.fn(async () => timedOut);
     const backup = vi.fn(async () => ({ ok: true, output: "MARKER_CODE", exitCode: 0 }));
     vi.mocked(createAgent).mockImplementation((provider) => ({ runTask: provider === "codex" ? primary : backup }));
     const result = await handleToolCall("kj_code", { task: "MARKER_TASK" }, mockServer, {});
     vi.mocked(loadConfig).mockResolvedValue(original);
     expect(result).toMatchObject({ ok: true, output: "MARKER_CODE", provider: "claude" });
-    expect(primary).toHaveBeenCalledWith(expect.objectContaining({ silenceTimeoutMs: 120000, timeoutMs: 180000 }));
-    expect(backup).toHaveBeenCalledWith(expect.objectContaining({ silenceTimeoutMs: 120000, timeoutMs: 180000 }));
+    expect(primary).toHaveBeenCalledWith(expect.objectContaining({ silenceTimeoutMs: 600000, timeoutMs: 5400000 }));
+    expect(backup).toHaveBeenCalledWith(expect.objectContaining({ silenceTimeoutMs: 600000, timeoutMs: 5400000 }));
     expect(JSON.stringify(mockServer.sendLoggingMessage.mock.calls)).toMatch(/codex.*2 minutes/i);
   });
 
