@@ -83,6 +83,7 @@ A version of fixes. Most of them concern the first card of a project where kj wa
 - **`kj stage` shows the notebook debate of a card**: its agents sit round a table with a mark per agent and round, and the ring turns green when they sign. A click opens the whole debate, with the signed contract and every turn (#6187, #6189, #6192).
 
 ### Changed
+- **`kj go` checks that the folder is a project before it prepares it**: in a subfolder of a repo it prepares the root. In an empty folder it exits 3 and `kj go --new` starts a project there. In the home folder, Desktop, Documents, Downloads or a folder with several repos it exits 3 and writes nothing. Before, it prepared whatever folder it ran in, and the home page prompt did not say "in this project".
 - **The card cycle now opens and tends the pull request**: after the commit it runs `kj pr --card <id> --cycle`, which hands each open review thread to the coder or the tester (only their own threads reach each one), takes a disputed thread to Solomon, and stops for you on one that goes round twice. The review says which handed-over threads the diff solves. `kj next` names `kj pr --card <id>`. A review that arrives later: run `kj pr --card <id> --cycle` again (#5937).
 
 ### Fixed

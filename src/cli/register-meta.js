@@ -4,6 +4,7 @@ import { writeSbom } from "../audit/sbom.js";
 import { onboardCommand } from "../commands/onboard.js";
 import { startCommand } from "../commands/start.js";
 import { goCommand } from "../commands/go.js";
+import { enterProjectFolder } from "../start/project-folder.js";
 import { bootstrapCommand } from "../commands/bootstrap.js";
 import { PENDING_EXIT_CODE } from "../utils/pending-user-action.js";
 import { identityCommand } from "../commands/identity.js";
@@ -272,7 +273,9 @@ export function registerMeta(program, { pkgVersion }) {
     .option("--window", "La ventana única (ADR 0008): la conversación vive DENTRO del tablero del navegador")
     .option("--ai-trash", "Instala en este proyecto el hook de ai-trash, que guarda copia de lo que borra un comando destructivo (por defecto, no)")
     .option("--no-ai-trash", "No instala el hook de ai-trash (es lo normal)")
+    .option("--new", "Empieza un proyecto nuevo en esta carpeta vacía")
     .action(async (flags) => {
+      if (!enterProjectFolder({ flags })) return;
       await withConfig(pkgVersion, "go", flags, async ({ config, logger }) => {
         await goCommand({ config, logger, flags });
       });

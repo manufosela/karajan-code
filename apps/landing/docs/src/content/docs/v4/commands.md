@@ -13,7 +13,7 @@ A **human act** is typed by a person in their own terminal; kj refuses it from a
 |---|---|
 | `kj init` | Config + rules + quality tooling. Agent-safe: falls back to defaults without a TTY, `--json` summary. |
 | `kj start [task]` | Single entry point: assesses the project and recommends the next step (`--maturity new\|existing\|legacy`, `--yes` applies nothing, `--json`). |
-| `kj go` | Starts Karajan from nothing: detects your agent, prepares the project, opens the board and leaves you in the conversation (`--window` keeps the conversation inside the browser board). |
+| `kj go` | Starts Karajan from nothing: detects your agent, prepares the project, opens the board and leaves you in the conversation (`--window` keeps the conversation inside the browser board). In a subfolder it prepares the root of the repo. Exit 3 in a folder that is no project; in an empty one, `--new` starts a project. |
 | `kj bootstrap` | From an empty directory to the method ready: repository, configuration, harness, gate and RAG, in the order that works. |
 | `kj update` | Updates karajan-code to the latest version from npm. |
 | `kj env install` | Installs or refreshes the method playbook in AGENTS.md, the one file every host agent reads (`--target`), builds the RAG index (`--no-rag`) and installs the git hooks and the verdict gate (`--no-enforce` skips them). Exit 3 when the RAG cannot index: an action is pending from you. |
