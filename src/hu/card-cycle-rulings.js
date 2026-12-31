@@ -1,12 +1,15 @@
 // HU-5923 (ADR 0090, ADR 0087): what kj review and kj solomon launch next by their verdict (kj test and kj code: card-cycle-steps.js).
 // kj review → commit, kj test --retry, kj code --retry or, after 3 cycles, kj solomon; kj solomon follows its ruling or stops for a human.
 import { resolveRole } from "../config/role-resolver.js";
-import { loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
+import { latestOfBranch, loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
+import { sectionPaths } from "../review/diff-facts.js";
 import { GATE_REVIEWERS } from "../review/gate-reviewers.js";
 import { diffHash } from "../review/verdict-store.js";
-import { stagedPaths, unstagedPaths } from "../usage/tree-lines.js";
+import { printable } from "../trust/sensitive.js";
+import { stagedDiffWith, stagedPaths, unstagedPaths } from "../usage/tree-lines.js";
 import { readCardEvents } from "./card-events.js";
-import { anomaly, contractPaths, CYCLE_COMMANDS, cycleHop, human, stageByName, stagedDiff, stepOrAnomaly, unstageByName } from "./card-cycle.js";
+import { anomaly, contractPaths, CYCLE_COMMANDS, cycleHop, human, stageByName, stagedDiff, stepOrAnomaly, unstageByName, waitingPaths } from "./card-cycle.js";
+import { codeIn } from "./card-cycle-steps.js";
 
 const OFF_CYCLE = { lane: "--lane", range: "--range", check: "--check", installGate: "--install-gate", prune: "--prune", thirdParty: "--third-party", publishPr: "--publish-pr", verifyPr: "--verify-pr" };
 /** --cycle goes on from the staged diff of the card's own lane, whose events and next step it writes: refused with a flag that runs anything else, and in kj review without --staged, before the flags pick what runs. */
@@ -46,25 +49,71 @@ async function afterRejection(projectDir, cardId, record) {
   return loop.length >= SOLOMON_AFTER_REJECTIONS ? { next: "solomon" } : retryRoute(projectDir, cardId, record, issues);
 }
 
+/** Why kj cannot go on (`doing` says with what) while a staged file also has changes that are not staged, or null. */
+function mixedReason(projectDir, doing) {
+  const unstaged = new Set(unstagedPaths(projectDir));
+  const mixed = stagedPaths(projectDir).filter((path) => unstaged.has(path));
+  return mixed.length ? `kj cannot ${doing}: these staged files also have changes that are not staged, their index and working copy differ: ${mixed.map(printable).join(", ")}. Stage them whole or set those changes aside, then run kj review --staged --cycle` : null;
+}
+
 /**
  * HU-6259: a size refusal kj can split in whole files: once no staged path differs from its working copy, the rest leaves the index
  * by name (the working copy keeps it) and the first part goes to the review again; the hop records the paths that wait.
  */
-function splitRoute(projectDir, { first, rest }) {
-  const unstaged = new Set(unstagedPaths(projectDir));
-  const mixed = stagedPaths(projectDir).filter((path) => unstaged.has(path));
-  if (mixed.length) return { stop: anomaly(`kj cannot split the oversized staged diff: these staged files also have changes that are not staged, their index and working copy differ: ${mixed.join(", ")}. Stage them whole or set those changes aside, then run kj review --staged --cycle`) };
+function splitRoute(projectDir, { first, rest }, why) {
+  const mixed = mixedReason(projectDir, `split the staged diff refused for ${why}`);
+  if (mixed) return { stop: anomaly(mixed) };
   unstageByName(projectDir, rest);
-  return { outcome: `refused for size, split: ${first.join(", ")} first`, next: "review", extra: { waiting: rest } };
+  return { outcome: `refused for ${why}, split: ${first.map(printable).join(", ")} first`, next: "review", extra: { waiting: rest } };
 }
+
+/** The gates that propose a split in whole files, and what each refuses the diff for. */
+const SPLIT_GATES = { "pr-size": "size", "prompt-size": "the reviewer prompts" };
 
 /** Where a verdict goes: the commit when approved, a split when the size gate proposes one, an anomaly when a gate refused before any reviewer read the diff, else its findings' way. */
 async function afterReview(projectDir, cardId, record) {
   if (record.verdict === "approved") return { next: "commit" };
-  if (record.reviewer === "pr-size" && record.proposal) return splitRoute(projectDir, record.proposal);
+  if (Object.hasOwn(SPLIT_GATES, record.reviewer) && record.proposal) return splitRoute(projectDir, record.proposal, SPLIT_GATES[record.reviewer]);
   const byGate = GATE_REVIEWERS.has(record.reviewer) || record.reviewer === "card-flow";
   const why = [record.issues?.[0]?.description ?? "no reason given", ...(record.split ?? [])].join("; ");
   return byGate ? { stop: anomaly(`${record.reviewer} refused: ${why}`) } : afterRejection(projectDir, cardId, record);
+}
+
+const sectionsOf = (diff) => String(diff ?? "").split(/^(?=diff --git )/m).map((section) => section.trimEnd()).filter(Boolean);
+
+/**
+ * HU-6364: the files that staging `leftOut` would bring in other than as the rejected diff held them: each section it adds to the
+ * staged diff has to be one of that diff's, byte for byte. A large generated file, summarized there, is proven only with the whole diff back.
+ */
+function notAsRejected(projectDir, leftOut, last) {
+  const would = stagedDiffWith(projectDir, leftOut);
+  if (diffHash(would) === last.diffHash) return [];
+  const known = new Set([...sectionsOf(last.diff), ...sectionsOf(stagedDiff(projectDir))]);
+  return [...new Set(sectionsOf(would).filter((section) => !known.has(section)).flatMap(sectionPaths))];
+}
+
+/**
+ * HU-6364: a card whose last review left files out by the prompt limit, nothing split yet: the files of that diff that are not
+ * staged are the card's and go back to the index, but only as that diff held them. Returns null, or why the chain stops with the index as it was.
+ */
+async function takeLeftOut(projectDir, cardId) {
+  if (waitingPaths(projectDir, cardId).length) return null;
+  const last = await latestOfBranch(projectDir);
+  // The review of a committed range says nothing of what was staged.
+  if (last?.verdict !== "rejected" || last.range || !Object.values(last.coverage?.unreviewedReasons ?? {}).includes("batch-cap")) return null;
+  const reviewed = new Set(sectionsOf(last.diff).flatMap(sectionPaths));
+  const stray = codeIn(projectDir, cardId).unstaged.filter((path) => !reviewed.has(path));
+  if (stray.length) return `the review would miss implementation changes that are not staged and were not in the rejected diff: ${stray.map(printable).join(", ")}. Stage the card's files by name, then run kj review --staged --cycle`;
+  const whole = new Set(stagedPaths(projectDir)).difference(new Set(unstagedPaths(projectDir)));
+  const leftOut = waitingPaths(projectDir, cardId, [...reviewed]).filter((path) => !whole.has(path));
+  if (!leftOut.length) return null;
+  const doing = "stage the rest of the rejected diff again";
+  const mixed = mixedReason(projectDir, doing);
+  if (mixed) return mixed;
+  const changed = notAsRejected(projectDir, leftOut, last);
+  if (changed.length) return `kj cannot ${doing}: these files changed after that review, or kj cannot prove they did not: ${changed.map(printable).join(", ")}. Stage by name what the card takes or set it aside, then run kj review --staged --cycle`;
+  stageByName(projectDir, leftOut, { force: true });
+  return null;
 }
 
 export async function cycleReview({ config, deps = {}, cardId, run }) {
@@ -72,6 +121,8 @@ export async function cycleReview({ config, deps = {}, cardId, run }) {
   const { provider: agent, model } = resolveRole(config, "reviewer");
   const hop = { command: CYCLE_COMMANDS.review(cardId), agent, model };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
+    const why = await takeLeftOut(projectDir, cardId);
+    if (why) return { verdict: "rejected", reason: why, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, hop: { ...hop, outcome: "failed" }, stop: anomaly(why) }) };
     const record = await run();
     const { outcome = record.verdict, ...route } = await afterReview(projectDir, cardId, record);
     const worked = { ranBy: record.reviewer, ranModel: record.model };

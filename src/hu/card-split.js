@@ -6,6 +6,7 @@ import { loadConfig } from "../config.js";
 import { loadUsableProjectConfig } from "../config/loader.js";
 import { uncommittedSize } from "../commands/pr-size.js";
 import { commitSizeLimit } from "../review/commit-budget.js";
+import { waitingPaths } from "./card-cycle.js";
 
 // review-gate.js reaches card-flow.js through board-sync.js: loaded when asked, the cycle cannot catch a module half loaded.
 const stagedSizeRefusal = async (args) => (await import("../commands/review-gate.js")).stagedSizeRefusal(args);
@@ -40,9 +41,12 @@ const splitConfig = async (projectDir) => {
  * Whether the card is being split. `beside` is the work beyond the staged diff: with none, or nothing staged, nothing is
  * measured. The config is splitConfig's, so kj next, kj commit, the step gate and the cycle agree with kj review --staged.
  */
-export async function cardSplitting(projectDir, beside) {
+export async function cardSplitting(projectDir, beside, cardId = null) {
   if (!beside.length || !hasStaged(projectDir) || stagedWithUnstaged(projectDir)) return false;
   const config = await splitConfig(projectDir);
+  // HU-6364: the parts a split recorded as waiting are a split whatever their lines add up to.
+  const waiting = new Set(cardId ? waitingPaths(projectDir, cardId) : []);
+  if (beside.every((path) => waiting.has(path))) return !(await stagedSizeRefusal({ config, projectDir }));
   const budget = commitSizeLimit({ projectDir, config, ci: true });
   if (!budget.block || (budget.limit <= 0 && !budget.fromWorkflow)) return false;
   if (await stagedSizeRefusal({ config, projectDir })) return false;
@@ -51,5 +55,5 @@ export async function cardSplitting(projectDir, beside) {
 }
 
 /** HU-6282: what kj next names as waiting for the next commit: the paths outside the index of a code_written card being split, else null. */
-export const splitWaiting = async (projectDir, state, outside) =>
-  (state === "code_written" && (await cardSplitting(projectDir, outside)) ? outside : null);
+export const splitWaiting = async (projectDir, state, outside, cardId = null) =>
+  (state === "code_written" && (await cardSplitting(projectDir, outside, cardId)) ? outside : null);

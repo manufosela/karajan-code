@@ -37,9 +37,19 @@ function unquotePath(body) {
 }
 
 /** The file a "diff --git" header names: its b side, plain (b/<path>) or C-quoted ("b/<path>"). */
-function newPath(header) {
+export function newPath(header) {
   const quoted = QUOTED_NEW_PATH.exec(header);
   return quoted ? unquotePath(quoted[1]) : (PLAIN_NEW_PATH.exec(header)?.[1] ?? null);
+}
+
+// The header names both sides: one path when they are the same, else a rename, whose two paths have a line each.
+const PATH_LINE = /^(?:diff --git (?:"a\/(.+)" "b\/\1"|a\/(.+) b\/\2)|rename (?:from|to) (?:"(.+)"|(.+)))$/s;
+
+/** HU-6364: the paths a file's section of git's diff names, unquoted (both of a rename); its header line when kj cannot read them. */
+export function sectionPaths(section) {
+  const lines = section.split("\n");
+  const paths = lines.map((line) => PATH_LINE.exec(line)).filter(Boolean).map(([, quoted, plain, quotedName, name]) => plain ?? name ?? unquotePath(quoted ?? quotedName));
+  return paths.length && paths.every(Boolean) ? paths : [lines[0]];
 }
 
 /** Added lines (with their line in the new file) and removed counts, per file. */

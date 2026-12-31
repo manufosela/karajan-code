@@ -119,6 +119,34 @@ describe("HU-6057: staged review of a base merge", () => {
     expect(reviewer.mock.calls[0][0].rendered).toContain("MARKER_MANUAL");
   });
 
+  it.each([true, false])("refuses an oversized merge resolution without proposing a split (parent in remote: %s)", async (remote) => {
+    merge({ remote });
+    const files = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`docs/resolution${i}.md`, `MARKER_RESOLUTION_${i} ${"x".repeat(7000)}\n`]));
+    for (const [file, content] of Object.entries(files)) write(file, content);
+    git("add", "--", ...Object.keys(files));
+    seedRagLedger(dir, ["src/shared.js", ...Object.keys(files)]);
+    const before = git("diff", "--cached");
+    const result = await run();
+    expect(result.exitCode).toBe(1);
+    expect(reviewer).not.toHaveBeenCalled();
+    expect(result.output).not.toMatch(/git restore --staged/i);
+    expect(await loadVerdict(dir, diffHash(before))).toBeFalsy();
+    expect(git("diff", "--cached")).toBe(before);
+  });
+
+  it("names a merge resolution file that cannot fit alone", async () => {
+    merge();
+    write("src/shared.js", `${Array.from({ length: 150 }, (_, i) => `// MARKER_RESOLUTION_${i} ${"x".repeat(1000)}`).join("\n")}\n`);
+    git("add", "src/shared.js");
+    seedRagLedger(dir, ["src/shared.js"]);
+    const before = git("diff", "--cached");
+    const result = await run();
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain("src/shared.js");
+    expect(reviewer).not.toHaveBeenCalled();
+    expect(git("diff", "--cached")).toBe(before);
+  });
+
   it("approves an automatic base merge without calling the reviewer and accepts it at commit time", async () => {
     merge({ conflict: false });
     seedRagLedger(dir, []);

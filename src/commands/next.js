@@ -38,7 +38,7 @@ export async function nextCommand({ config, flags = {}, log = console.log, runGh
   const outside = state === "code_written" ? withoutPendingSeal(projectDir, unstagedPaths(projectDir)) : []; // HU-6213
   const alreadyMet = alreadyMetOf(projectDir, flags.card, state); // HU-6236
   const redUnverified = state === "red_again" && readContract(projectDir, flags.card)?.red === "unverified"; // HU-6262
-  const waiting = await splitWaiting(projectDir, state, outside); // HU-6282
+  const waiting = await splitWaiting(projectDir, state, outside, flags.card); // HU-6282
   const described = describeNext(state, flags.card, { pr, user, prUnknown: warning !== null, base, tester, outside, waiting, alreadyMet, redUnverified });
   // HU-5834: a merged card is done on its boards with its commits and PR; what a board did not take is one more warning.
   const warnings = [warning, ...(state === "merged" ? await syncMerged({ projectDir, cardId: flags.card, base, pr, config, runGh }) : [])].filter(Boolean);
