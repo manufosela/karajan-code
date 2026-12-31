@@ -4,6 +4,14 @@ import { assertLaneCard } from "../../src/hu/lane-card.js";
 afterEach(() => vi.restoreAllMocks());
 
 describe("assertLaneCard (HU-6370)", () => {
+  it.each(["HU-7-A", "HU-7"])("accepts HU-7-A-words when the board holds %s", async (id) => {
+    await expect(assertLaneCard({ projectDir: "/tmp", slug: "HU-7-A-words", listCards: async () => [{ id }] })).resolves.toBeUndefined();
+  });
+
+  it.each([["HU-7-A-words", []], ["HU-7-B", [{ id: "HU-7-A" }]]])("refuses %s when its card is absent", async (slug, cards) => {
+    await expect(assertLaneCard({ projectDir: "/tmp", slug, listCards: async () => cards })).rejects.toThrow(new RegExp(slug.startsWith("HU-7-A") ? "HU-7-A" : "HU-7-B", "i"));
+  });
+
   it("accepts a board card named by the lane", async () => {
     const listCards = vi.fn(async () => [{ id: "HU-7", refs: [] }]);
     await expect(assertLaneCard({ projectDir: "/tmp", slug: "HU-7-words", listCards })).resolves.toBeUndefined();

@@ -65,6 +65,13 @@ async function assertPlansRead(projectDir, { everyPlan }) {
   }
 }
 
+/** HU-6370: every id, name and reference of the local plans' cards; throws when any plan was not read, also with a shared board: it may hold the card asked for. */
+export async function localCardIds(projectDir) {
+  const cards = await planCards(projectDir);
+  await assertPlansRead(projectDir, { everyPlan: true });
+  return cards.flatMap((c) => [c.id, c.name, ...c.refs]);
+}
+
 /** HU-6032: the cards of the board the project uses, as `{id, name, refs, status}`; throws when the board was not read (a stale local copy is not). */
 export async function listBoardCards(projectDir, deps = {}) {
   const board = await (deps.boardConfig ?? readBoardConfig)(projectDir);

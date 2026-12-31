@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listBoardCards, planCards, REF_SEPARATOR } from "../../src/hu/board-lookup.js";
+import { listBoardCards, localCardIds, planCards, REF_SEPARATOR } from "../../src/hu/board-lookup.js";
 import { plansDir as projectPlansDir, savePlan } from "../../src/plan/plan-store.js";
 
 let dir, plansDir, previousPlansDir;
@@ -26,6 +26,45 @@ const shared = (list) => ({
   manager: { list },
   pinGhIdentity: () => {},
   cache: { list: async ({ list: read }) => ({ rows: await read(), source: "live" }) },
+});
+
+describe("localCardIds", () => {
+  it("includes local card ids, short ids and each external reference", async () => {
+    await seed([{ id: "MARKER_LOCAL", short_id: "HU-0007", external_ref: "MARKER_TRACKER · MARKER_ISSUE" }]);
+    expect(await localCardIds(dir)).toEqual(expect.arrayContaining(["MARKER_LOCAL", "HU-0007", "MARKER_TRACKER", "MARKER_ISSUE"]));
+  });
+
+  it("returns no ids when no local plans exist", async () => {
+    expect(await localCardIds(dir)).toEqual([]);
+  });
+
+  it("rejects an unreadable local plan so its card is not mistaken for absent", async () => {
+    await seed([]);
+    const broken = path.join(projectPlansDir(dir), "MARKER_BROKEN.json");
+    fs.writeFileSync(broken, "MARKER_NOT_JSON");
+    await expect(localCardIds(dir)).rejects.toThrow("MARKER_BROKEN.json");
+  });
+
+  it("keeps reporting an unreadable plan on a shared board after quarantine", async () => {
+    fs.mkdirSync(path.join(dir, ".karajan"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".karajan", "board.yml"), "backend: github\nrepo: example/project\n");
+    await seed([]);
+    const broken = path.join(projectPlansDir(dir), "MARKER_BROKEN.json");
+    fs.writeFileSync(broken, "MARKER_NOT_JSON");
+
+    await expect(localCardIds(dir)).rejects.toThrow("MARKER_BROKEN.json");
+    expect(fs.existsSync(broken)).toBe(false);
+    expect(fs.readdirSync(projectPlansDir(dir))).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^MARKER_BROKEN\.json\.corrupt-/),
+    ]));
+    await expect(localCardIds(dir)).rejects.toThrow("MARKER_BROKEN.json");
+  });
+
+  it("rejects an unreadable plans directory", async () => {
+    const projectPlans = projectPlansDir(dir);
+    fs.writeFileSync(projectPlans, "MARKER_NOT_A_DIRECTORY");
+    await expect(localCardIds(dir)).rejects.toThrow(projectPlans);
+  });
 });
 
 describe("listBoardCards", () => {

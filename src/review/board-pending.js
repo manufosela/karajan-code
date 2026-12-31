@@ -96,13 +96,19 @@ function heldByAnother(issue, me) {
 /** HU-6370: `gh issue view` answers for a pull request too, and its url says so. */
 const isPullRequest = (issue) => /\/pull\/\d+$/.test(issue.url ?? "");
 
+/** HU-6370: a local plan writes HU-7 as HU-0007, so neither case nor leading zeros tell two ids apart. */
+const cardKey = (id) => String(id).toUpperCase().replace(/^HU-0+(?=\d)/, "HU-");
+/** HU-6370: the local plans hold the card, or may hold it because they could not be read (null). */
+const mayBeLocal = (card, localCards) => localCards === null || localCards.some((id) => cardKey(id) === cardKey(card));
+
 /** @returns {{kind: "done"} | {kind: "pull"} | {kind: "held", holder: string} | null} one `gh issue view` per card. */
-function sharedBoardFact(run, card, me) {
+function sharedBoardFact(run, card, me, localCards) {
   const m = /^HU-(\d+)$/.exec(card ?? "");
   if (!m) return null;
   try {
     const issue = JSON.parse(run("gh", ["issue", "view", m[1], "--json", "url,state,labels,assignees"]));
-    if (isPullRequest(issue)) return { kind: "pull" };
+    // A pull request says nothing of a local card that has its number: that card stays pending.
+    if (isPullRequest(issue)) return mayBeLocal(card, localCards) ? null : { kind: "pull" };
     if (isDone(issue)) return { kind: "done" };
     const holder = heldByAnother(issue, me);
     return holder ? { kind: "held", holder } : null;
@@ -114,15 +120,16 @@ function declaredGhUser(projectDir, deps) {
 }
 
 /** The decision the guard asks for, gathering the facts here so the rule ships
- * with npm instead of waiting for the human to reseal the harness. */
-export function boardGate({ projectDir = process.cwd(), sessionId = "default", deps = {} } = {}) {
+ * with npm instead of waiting for the human to reseal the harness. `localCards`: the ids
+ * of the local plans' cards, null when they could not be read (src/hu/board-lookup.js). */
+export function boardGate({ projectDir = process.cwd(), sessionId = "default", localCards = [], deps = {} } = {}) {
   const state = deps.readState?.() ?? readLaneSentinelState(projectDir);
   const all = state?.sessions?.[sessionId]?.pending_moves;
   if (!Array.isArray(all) || all.length === 0) return { blocking: [], carried: [] };
   // KJC-BUG-0364: gh can take several seconds; a timeout reads as "could not check" and blocks.
   const run = deps.run ?? ((cmd, args) => execFileSync(cmd, args, { cwd: projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15000 }));
   const me = declaredGhUser(projectDir, deps);
-  const facts = all.map((p) => { const card = String(p.card ?? "").toUpperCase(); return { card, fact: sharedBoardFact(run, card, me) }; });
+  const facts = all.map((p) => { const card = String(p.card ?? "").toUpperCase(); return { card, fact: sharedBoardFact(run, card, me, localCards) }; });
   const resolved = facts.filter((f) => f.fact?.kind === "done").map(({ card }) => ({ card, why: "ya está en done en el board compartido" }));
   const heldElsewhere = facts.filter((f) => f.fact?.kind === "held").map(({ card, fact }) => ({ card, holder: fact.holder, why: `la mueve su titular (${fact.holder})` }));
   const notCards = facts.filter((f) => f.fact?.kind === "pull").map(({ card }) => ({ card, why: "es una pull request y no una card, no hay nada que mover" }));

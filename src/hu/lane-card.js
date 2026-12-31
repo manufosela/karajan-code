@@ -7,7 +7,9 @@ import { listBoardCards } from "./board-lookup.js";
 import { readBoardConfig } from "./board-config.js";
 import { pinGhIdentity } from "./gh-identity.js";
 
-const LANE_CARD = /^HU-(\d+)(?![A-Za-z0-9]|\.\d)/i;
+// Same rule as boardCardOf (src/harden/sentinel/sentinel-lib.mjs), which reads the card from the lane's branch:
+// keep them identical. A split card (HU-7-A) takes ONE capital letter, so no i flag: "-a-" is a word of the slug.
+const LANE_CARD = /^[Hh][Uu]-(\d+)(?![A-Za-z0-9]|\.\d)(-[A-Z](?![A-Za-z0-9]))?/;
 
 /** "pull" | "issue" | null (no such number, or gh cannot say): only asked on a GitHub board. */
 async function githubKind(projectDir, number) {
@@ -25,16 +27,19 @@ function refusal(card, number, kind) {
   return `${card} is no card of the board: create it with kj hu add`;
 }
 
-/** Throws when `slug` starts with an HU-N that is no card; when the board cannot be read it only calls `warn` (required). */
+/** Throws when `slug` starts with an HU-N (or a split HU-N-A) that is no card; when the board cannot be read it only calls `warn` (required). */
 export async function assertLaneCard({ projectDir, slug, warn, listCards = listBoardCards }) {
   const match = LANE_CARD.exec(slug);
   if (!match) return;
-  const card = `HU-${match[1]}`;
+  const [, number, letter = ""] = match;
+  const parent = `HU-${number}`;
+  const card = `${parent}${letter}`;
   let cards;
   try { cards = await listCards(projectDir); } catch (err) {
     warn(`! kj could not check whether ${card} is a card (${err.message}); the lane is created anyway`);
     return;
   }
-  const isIt = (c) => [c.id, c.name, ...(c.refs ?? [])].some((ref) => String(ref).toUpperCase() === card);
-  if (!cards.some(isIt)) throw new Error(refusal(card, match[1], await githubKind(projectDir, match[1])));
+  // The board may hold a split card by its own id, or only the card it was split from.
+  const isIt = (c) => [c.id, c.name, ...(c.refs ?? [])].some((ref) => [card, parent].includes(String(ref).toUpperCase()));
+  if (!cards.some(isIt)) throw new Error(refusal(card, number, await githubKind(projectDir, number)));
 }

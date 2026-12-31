@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { boardGate } from "../../src/review/board-pending.js";
 
 const pending = (card, pr) => ({ card, pr });
-const gate = (cards, unavailable = false) => {
+const gate = (cards, unavailable = false, localCards = []) => {
   const pruned = [];
   const run = (_cmd, args) => {
     if (args[0] === "issue") {
@@ -13,10 +13,18 @@ const gate = (cards, unavailable = false) => {
     if (args[0] === "pr" && args[1] === "list") return "[]";
     throw new Error("unavailable");
   };
-  const result = boardGate({ sessionId: "s1", deps: { readState: () => ({ sessions: { s1: { pending_moves: cards } } }), run, prune: (sid, ids) => pruned.push([sid, ids]) } });
+  const result = boardGate({ sessionId: "s1", localCards, deps: { readState: () => ({ sessions: { s1: { pending_moves: cards } } }), run, prune: (sid, ids) => pruned.push([sid, ids]) } });
   return { result, pruned };
 };
 describe("HU-6370 board-sync", () => {
+  it.each([[["HU-7"]], [["hu-7"]], [["HU-0007"]], [null]])("keeps a possible local card with localCards %s", (localCards) => {
+    const { result, pruned } = gate([pending("HU-7", 70)], false, localCards);
+    expect(result.blocking.map((p) => p.card)).toEqual(["HU-7"]); expect(pruned).toEqual([]);
+  });
+  it("prunes the pull request when local plans hold a different card", () => {
+    const { result, pruned } = gate([pending("HU-7", 70)], false, ["HU-9"]);
+    expect(result.blocking).toEqual([]); expect(pruned).toEqual([["s1", ["HU-7"]]]);
+  });
   it("prunes a pull request mistaken for a card and explains why", () => {
     const { result, pruned } = gate([pending("HU-7", 70)]);
     expect(result.blocking).toEqual([]); expect(pruned).toEqual([["s1", ["HU-7"]]]);
