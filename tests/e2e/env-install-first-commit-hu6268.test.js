@@ -14,7 +14,7 @@ const git = (...args) => run("git", args);
 const identity = () => kj("identity", "set", "--gh", "scenario-user", "--email", "scenario@test.local");
 const install = () => kj("env", "install", "--no-rag");
 const files = () => git("show", "--format=", "--name-only", "HEAD").output.split("\n").filter(Boolean);
-const setup = (fresh = true) => {
+const setup = (fresh = true, prerequisites = true) => {
   p = makeScenarioProject({ prefix: "kj-hu6268-" });
   delete p.env.KJ_NO_CONTRACT_REVIEW;
   delete p.env.VITEST_WORKER_ID;
@@ -22,6 +22,9 @@ const setup = (fresh = true) => {
   p.env.GIT_CONFIG_GLOBAL = "/dev/null";
   fs.writeFileSync(path.join(p.kjHome, "kj.config.yml"), "roles:\n  coder:\n    provider: claude\n  reviewer:\n    provider: codex\nsonarqube:\n  enabled: false\n");
   fs.writeFileSync(path.join(p.root, "bin", "codex"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 'codex 1.0'; exit 0; fi\necho called >> "$HOME/reviewer-calls"\necho '{"approved":true,"blocking_issues":[],"non_blocking_suggestions":[],"summary":"MARKER_APPROVED_HU6268"}'\n`, { mode: 0o755 });
+  for (const name of ["qmd", "claude"]) {
+    fs.writeFileSync(path.join(p.root, "bin", name), `#!/bin/sh\nexit ${prerequisites ? 0 : 1}\n`, { mode: 0o755 });
+  }
   if (fresh) {
     p.git("update-ref", "-d", "HEAD");
     p.git("read-tree", "--empty");
@@ -62,6 +65,21 @@ describe("HU-6268 env install without prior init", () => {
     expect(files()).not.toContain("package.json");
     expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("src/person.js");
     expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("package.json");
+    expect(fs.existsSync(path.join(p.root, "reviewer-calls"))).toBe(false);
+  }, 300000);
+
+  it("commits the available contract when qmd and Claude are unavailable", () => {
+    setup(true, false);
+    expect(identity().status).toBe(0);
+    const result = install();
+    expect(result.status, result.output).toBe(0);
+    expect(git("rev-list", "--count", "HEAD").output.trim()).toBe("1");
+    expect(files()).toEqual(expect.arrayContaining([".karajan/review-gate", "AGENTS.md", ".karajan/hooks/pre-commit"]));
+    expect(files().some((f) => /^\.github\/workflows\/kj-.*\.yml$/.test(f))).toBe(true);
+    expect(files()).not.toContain(".mcp.json");
+    expect(files()).not.toContain("package.json");
+    expect(files()).not.toContain("src/person.js");
+    expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("src/person.js");
     expect(fs.existsSync(path.join(p.root, "reviewer-calls"))).toBe(false);
   }, 300000);
 
