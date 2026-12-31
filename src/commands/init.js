@@ -819,7 +819,8 @@ const askOnce = (question) => {
 /** Non-interactive and without a config yet, the OS locale is the language of the pipeline and the HUs. */
 const applyOsLocale = (config, locale = detectOsLocale()) => Object.assign(config, { language: locale, hu_language: locale });
 
-export async function initCommand({ logger, flags = {} }) {
+/** `rerun` (HU-6389): kj bootstrap, when it runs init, for kj harden to name it on the base branch (see hardenCommand). */
+export async function initCommand({ logger, flags = {}, rerun = undefined }) {
   // AB-B (KJC-TSK-0656): with --json, stdout is a machine contract — every
   // human log moves to stderr so the only stdout line is the summary object.
   if (flags.json) {
@@ -999,7 +1000,7 @@ export async function initCommand({ logger, flags = {} }) {
     // HU-6246: the gate marker goes in before harden, which commits the contract; a team's own files are never written.
     if (!teamRepo) gateInstalled = Boolean((await installReviewGate({ projectDir: process.cwd() }))?.installed);
     logger.info("Installing quality harness (kj harden)...");
-    const harden = await hardenCommand({ projectDir: process.cwd(), logger, contractBefore });
+    const harden = await hardenCommand({ projectDir: process.cwd(), logger, contractBefore, rerun });
     contract = harden?.contract ?? null;
     // HU-6246: a harden that failed (ok:false) installed no harness; the close says so, with its error.
     hardened = harden?.ok !== false;

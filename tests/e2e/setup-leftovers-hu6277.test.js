@@ -101,7 +101,7 @@ describe("HU-6277 first card after kj init -> env install -> identity set -> env
     const second = kj("env", "install", "--no-rag");
     expect(second.status, second.output).toBe(0);
     expect(second.output).toContain("AGENTS.md");
-    expect(second.output).toMatch(/git add[\s\S]*git commit/);
+    expect(second.output).toContain("git checkout -b chore/kj-contract && kj env install");
     expect(statusLines().join("\n")).toContain("AGENTS.md");
 
     const { added, nextJson, testOut } = prepareFirstCard({ onMain: true });
@@ -157,7 +157,7 @@ describe("HU-6277 first card after kj init -> env install -> identity set -> env
     const onBase = kj("env", "install", "--no-rag");
     expect(onBase.status, onBase.output).toBe(0);
     expect(onBase.output).toContain("AGENTS.md");
-    expect(onBase.output).toMatch(/git add[\s\S]*git commit/);
+    expect(onBase.output).toContain("git checkout -b chore/kj-contract && kj env install");
     expect(onBase.output).toMatch(/IN EFFECT/i);
   }, 300000);
 
