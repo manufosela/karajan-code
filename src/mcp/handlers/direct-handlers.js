@@ -111,7 +111,7 @@ export async function handleCodeDirect(a, server, extra) {
     // HU-6350: as kj code, so a coder that does not answer is named and gives its turn to its declared backup.
     result = await withBrainRecovery({
       agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: coderRole.model },
-      taskArgs: { prompt, role: "coder", onOutput: stallDetector.onOutput, ...callLimits(config) },
+      taskArgs: { prompt, role: "coder", onOutput: stallDetector.onOutput, ...callLimits(config, { author: true }) },
       role: "coder", provider: coderRole.provider, policy: ONE_SHOT_POLICY, emitter, eventBase, logger,
       fallback: buildRoleFallbackChain({ config, role: "coder", logger }),
     });

@@ -128,8 +128,11 @@ sonarqube:
 ```yaml
 session:
   max_agent_silence_minutes: 40   # "without output" (default: 20)
-  max_iteration_minutes: 60       # "without finishing", the whole call (default: 30)
+  max_total_minutes: 180          # "without finishing": the coder of kj code and the tester of kj test (default: 120)
+  max_iteration_minutes: 60       # "without finishing": every other one-shot call (default: 30)
 ```
+
+`max_agent_silence_minutes` applies to all of those calls.
 
 Also consider breaking the task into smaller subtasks.
 

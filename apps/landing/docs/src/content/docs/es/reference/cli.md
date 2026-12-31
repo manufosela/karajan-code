@@ -125,7 +125,7 @@ El argumento `<task>` acepta:
 |------|------|---------|-------------|
 | `--max-iterations <n>` | number | `5` | Máximo de bucles coder/reviewer |
 | `--max-iteration-minutes <n>` | number | `15` | Timeout por iteración (minutos) |
-| `--max-total-minutes <n>` | number | `120` | Timeout total de sesión (minutos) |
+| `--max-total-minutes <n>` | number | `120` | Fija `session.max_total_minutes` (minutos) |
 | `--checkpoint-interval <n>` | number | `5` | Minutos entre checkpoints interactivos (0 para desactivar) |
 
 ### Opciones de Git

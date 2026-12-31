@@ -390,10 +390,10 @@ session:
 
 | Campo | Tipo | Default | Descripción |
 |-------|------|---------|-------------|
-| `max_iteration_minutes` | number | `30` | Límite de tiempo de cada llamada a un agente, de principio a fin (`kj code`, `kj test`, `kj review`, Solomon y las demás). Al agotarse, kj mata al agente y todo lo que arrancó, dice qué agente no contestó y durante cuánto tiempo, y pregunta al siguiente respaldo que declara su rol; si no hay ninguno, o si algo que arrancó puede seguir en marcha y cambiar ficheros, el comando termina con un error que lo dice. Un valor que no sea un número positivo equivale al default, nunca a no tener límite. En `kj agent run` manda su `--timeout-minutes` |
-| `max_total_minutes` | number | `120` | Tiempo límite total de sesión |
+| `max_iteration_minutes` | number | `30` | Límite total, de principio a fin, de cada llamada de un solo disparo a un agente que no sea el coder de `kj code` ni el tester de `kj test` (`kj review`, Solomon y las demás). Al agotarse, kj mata al agente y todo lo que arrancó, dice qué agente no contestó y durante cuánto tiempo, y pregunta al siguiente respaldo que declara su rol; si no hay ninguno, o si algo que arrancó puede seguir en marcha y cambiar ficheros, el comando termina con un error que lo dice. Un valor que no sea un número positivo equivale al default, nunca a no tener límite. En `kj agent run` manda su `--timeout-minutes` |
+| `max_total_minutes` | number | `120` | Límite total, de principio a fin, de la llamada del coder de `kj code` y la del tester de `kj test`. Al agotarse, kj hace lo mismo que con `max_iteration_minutes`. Un valor que no sea un número positivo equivale al default |
 | `max_planner_minutes` | number | `60` | Límite duro de runtime para planificación (`kj_plan`/`kj plan`) |
-| `max_agent_silence_minutes` | number | `20` | Minutos que un agente puede pasar sin ninguna salida. Al superarlos, kj hace lo mismo que con `max_iteration_minutes` |
+| `max_agent_silence_minutes` | number | `20` | Minutos que un agente puede pasar sin ninguna salida. Se aplica a todas las llamadas de un solo disparo, incluidas las de `kj code` y `kj test`. Al superarlos, kj hace lo mismo que con el límite total |
 | `fail_fast_repeats` | number | `2` | Salir tras N fallos idénticos repetidos |
 | `repeat_detection_threshold` | number | `2` | Iteraciones antes de detectar patrones repetidos |
 | `max_sonar_retries` | number | `3` | Máx reintentos de escaneo SonarQube |
