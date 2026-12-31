@@ -31,7 +31,8 @@ import { loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "./correction-rounds.js";
 import { reviewId } from "./review-events.js";
 import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
-import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
+import { callLimits, whyGone } from "../agents/call-limits.js";
+import { quotaAnswerOf, takesOver } from "./reviewer-backups.js";
 import { judgedError, withOwnError } from "./reviewer-fallback.js";
 import { backupConfig, pickedLast, solomonBackups } from "./solomon-backups.js";
 import { arbiterCandidates, arbiterConfig, arbiterRepeat, coderSide, repeatMark, reviewSides, sideName } from "./solomon-family.js";
@@ -325,18 +326,19 @@ async function arbiterFailure({ solomon, result, hostAgent, reviewers, detectAge
 /** One try: every account out of its limit reads as an out-of-quota answer (kept as `thrown`); any other throw propagates. */
 async function tryArbiter({ solomon, prompt, config, logger, projectDir, createAgentFn }) {
   const agent = traceActivity(createAgentFn(solomon, config, logger), { name: solomon, role: "solomon", projectDir, logger, config });
-  return withOwnError(await agent.reviewTask({ prompt, role: "solomon" }).catch(quotaAnswerOf), prompt); // HU-6307
+  logger?.info?.(`kj solomon: asking solomon ${solomon}, waiting for its answer`);
+  return withOwnError(await agent.reviewTask({ prompt, role: "solomon", ...callLimits(config) }).catch(quotaAnswerOf), prompt); // HU-6307
 }
 
-/** HU-5675: Solomon, then while out of quota each configured backup; the answer carries who gave it. */
+/** HU-5675: Solomon, then while out of quota or past a limit (HU-6350) each configured backup; the answer carries who gave it. */
 async function askSolomon({ solomon, runConfig: startConfig, sameAi: startMark = null, backups = solomonBackups(config, { hostAgent, reviewers, logger }), prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents }) {
   let [arbiter, runConfig, switched, sameAi] = [solomon, startConfig, false, startMark];
   let result;
   for (;;) {
     result = await tryArbiter({ solomon: arbiter, prompt, config: runConfig, logger, projectDir, createAgentFn });
-    const backup = result?.ok || !outOfQuota(result) ? null : backups.next().value;
+    const backup = result?.ok || !takesOver(result) ? null : backups.next().value;
     if (!backup) break;
-    logger?.warn?.(`⚠ solomon ${arbiter} hit its quota or rate limit → its configured backup ${backup.provider}${backup.model ? ` (${backup.model})` : ""} arbitrates in this command`);
+    logger?.warn?.(`⚠ solomon ${arbiter} ${whyGone(result)} → its configured backup ${backup.provider}${backup.model ? ` (${backup.model})` : ""} arbitrates in this command`);
     // HU-6163: the picked arbiter, back in the chain after the independent backups, keeps the config it was picked with.
     [arbiter, runConfig, switched, sameAi] = [backup.provider, backup.config ?? backupConfig(config, backup), true, backup.sameAi ?? null];
   }
@@ -395,9 +397,10 @@ async function recordRuling({ projectDir, dispute, parsed, all, disputed, findin
  * HU-5722: the loop stops on a card with a signed notebook: Solomon, the coder and the reviewer report instead of a ruling.
  * The reports restart the loop (an arbitration on its last rejection) and keep it rejected: no gate opens.
  */
-async function stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config, sameAi, logger, createAgentFn }) {
+async function stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon: picked, config, sameAi: pickedMark, backups, logger, createAgentFn }) {
   const { verdict, hash, shown } = dispute;
-  const { reports, file } = await writeLoopReports({ contract, loop, position, shown, hash, solomon, config, logger, projectDir, createAgentFn });
+  const { reports, file, switched } = await writeLoopReports({ contract, loop, position, shown, hash, solomon: picked, backups, config, logger, projectDir, createAgentFn });
+  const [solomon, sameAi] = switched ? [switched.provider, switched.sameAi ?? null] : [picked, pickedMark];
   const reasoning = `The loop stopped: Solomon, the coder and the reviewer wrote their reports (${file}).`;
   const record = await saveVerdictAt(projectDir, hash, { ...verdict, arbitration: { position, ruling: "reject", reasoning, solomon, ...(sameAi ? { same_ai: sameAi } : {}), reports: file } });
   return { ruling: "reject", reasoning, solomon, record, reports, reportsFile: file };
@@ -437,7 +440,7 @@ export async function runSolomonArbitration({
   const contract = loop.length >= SOLOMON_AFTER_REJECTIONS ? loopContract({ projectDir, card, logger }) : null;
   if (contract) {
     const sameAi = standInMark ?? singleAgentMark({ config, solomon, hostAgent, reviewers });
-    return stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config: runConfig, sameAi, logger, createAgentFn });
+    return stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config: runConfig, sameAi, backups, logger, createAgentFn });
   }
   if (!dispute.read) {
     logger?.warn?.("kj solomon: the loop's last rejected review kept no diff (recorded before kj kept them): Solomon rules on its findings, and an approval keeps its rejection");

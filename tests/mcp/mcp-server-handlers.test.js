@@ -570,3 +570,28 @@ describe("mcp/server-handlers", () => {
     });
   });
 });
+
+describe("kj_code time limits (HU-6350)", () => {
+  const timedOut = { ok: false, timedOut: true, leftRunning: false, error: "Timed out after 2 minutes without output" };
+  beforeEach(() => { vi.clearAllMocks(); resetPreflight(); ackPreflight(); });
+
+  it("passes limits to both coders and reports the handover to the client", async () => {
+    const { loadConfig } = await import("../../src/config.js");
+    const original = await loadConfig();
+    vi.mocked(loadConfig).mockResolvedValue({ ...original, config: { ...original.config, session: { max_agent_silence_minutes: 2, max_iteration_minutes: 3 }, roles: { ...original.config.roles, coder: { provider: "codex", fallback: { provider: "claude" } } } } });
+    const primary = vi.fn(async () => timedOut);
+    const backup = vi.fn(async () => ({ ok: true, output: "MARKER_CODE", exitCode: 0 }));
+    vi.mocked(createAgent).mockImplementation((provider) => ({ runTask: provider === "codex" ? primary : backup }));
+    const result = await handleToolCall("kj_code", { task: "MARKER_TASK" }, mockServer, {});
+    vi.mocked(loadConfig).mockResolvedValue(original);
+    expect(result).toMatchObject({ ok: true, output: "MARKER_CODE", provider: "claude" });
+    expect(primary).toHaveBeenCalledWith(expect.objectContaining({ silenceTimeoutMs: 120000, timeoutMs: 180000 }));
+    expect(backup).toHaveBeenCalledWith(expect.objectContaining({ silenceTimeoutMs: 120000, timeoutMs: 180000 }));
+    expect(JSON.stringify(mockServer.sendLoggingMessage.mock.calls)).toMatch(/codex.*2 minutes/i);
+  });
+
+  it("returns an error naming the timed-out coder and duration when no backup remains", async () => {
+    vi.mocked(createAgent).mockImplementation(() => ({ runTask: vi.fn(async () => timedOut) }));
+    await expect(handleToolCall("kj_code", { task: "MARKER_TASK" }, mockServer, {})).rejects.toThrow(/codex.*2 minutes/i);
+  });
+});
