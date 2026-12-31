@@ -109,6 +109,8 @@ export function commitFailureReason(err) {
 }
 
 const hasCommits = (git) => { try { git(["rev-parse", "--verify", "HEAD"]); return true; } catch { return false; } };
+/** HU-6268: whether the project's repo has any commit; without one, its first commit is the contract. */
+export const repoHasCommits = (projectDir) => hasCommits(runner(projectDir, process.env));
 const gateMarkerInHead = (git) => { try { git(["cat-file", "-e", "HEAD:.karajan/review-gate"]); return true; } catch { return false; } };
 const branchOf = (git) => { try { return git(["symbolic-ref", "--short", "HEAD"]).trim(); } catch { return ""; } };
 

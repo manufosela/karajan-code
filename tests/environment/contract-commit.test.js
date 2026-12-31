@@ -31,6 +31,32 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+describe("repoHasCommits", () => {
+  it("returns false for an unborn repository even when the person's files are staged", () => {
+    write("package.json", '{"name":"marker-hu6268"}\n');
+    write("src/app.js", "export const MARKER_APP_HU6268 = 1;\n");
+    git("add", "package.json", "src/app.js");
+    expect(contractCommit.repoHasCommits(dir)).toBe(false);
+  });
+
+  it("returns true after the first commit, including on a detached HEAD", () => {
+    write("package.json", '{"name":"marker-hu6268"}\n');
+    git("add", "package.json");
+    git("commit", "-qm", "chore: initial commit");
+    expect(contractCommit.repoHasCommits(dir)).toBe(true);
+    git("checkout", "-q", "--detach");
+    expect(contractCommit.repoHasCommits(dir)).toBe(true);
+  });
+
+  it("returns false on an unborn branch even when another branch has history", () => {
+    write("package.json", '{"name":"marker-hu6268"}\n');
+    git("add", "package.json");
+    git("commit", "-qm", "chore: initial commit");
+    git("checkout", "-q", "--orphan", "new-contract");
+    expect(contractCommit.repoHasCommits(dir)).toBe(false);
+  });
+});
+
 describe("commitContract", () => {
   // KJC-BUG-0289 (#1984): the lint/format/commit configs kj harden generates (at
   // the root or under a stack root) and the governance files are contract too.

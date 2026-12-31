@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **`kj env install` in a repository with no commit makes one first commit with the whole contract**: run without `kj init` before, it committed the hooks and workflows first and then stopped (exit 3) with the review gate, `AGENTS.md` and `.mcp.json` left on the base branch, and running it again changed nothing. If it stops before that commit, because no identity is declared for example, the next run commits everything. With history nothing changes (#6268).
 - **`kj update` asks to replace a retired pinned model**: at its end, and in `kj migrate`, when the replacement is known it names each change and rewrites it only if you answer yes. Without a terminal nothing changes and it prints the command that does it, `kj models replace-retired` (#6299).
 - **`kj doctor` offers to replace a retired pinned model**: when the replacement is known, it names each change (file, key, from which model to which) and, once accepted or with `--yes`, rewrites only that value, keeping comments, quotes, order and line endings. A value shared through a YAML anchor is left for you to change (#6298).
 - **`kj doctor` and `kj update` say which pinned model is retired**: a model set in the global, project or local kj config that kj has seen retired, or that the `config.toml` of a configured codex account migrates, is named with its file, its key and the replacement codex gives, when there is one. Nothing is changed and no provider is called (#6297).
