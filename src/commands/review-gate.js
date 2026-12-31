@@ -332,14 +332,16 @@ async function arbitrateCommand({ config, logger, flags }) {
 /**
  * HU-5497: Solomon never sits in the reviewer's seat. A ruling that can open the gate for this diff (its own
  * rejection) first passes the deterministic gates no ruling skips; one without a review gets no ruling at all.
+ * HU-6366: the card's cycle takes its loop's red tests to him; that ruling opens no gate, so none is asked first.
  */
 async function arbitrateDiff({ config, logger, projectDir, flags, diff, files, position, card }) {
   const own = await loadVerdict(projectDir, diffHash(diff));
-  const gate = own?.verdict === "rejected"
+  const ruleOnRedTests = Boolean(flags.cycle) && !flags.finding;
+  const gate = own?.verdict === "rejected" && !(ruleOnRedTests && own.reviewer === "diff-tests")
     ? await bindingGates({ config, projectDir, range: flags.range, changedFiles: files })
     : null;
   if (gate) return refuseByGate({ projectDir, own, gate, position });
-  return runSolomonArbitration({ diff, position, config, logger, projectDir, findingId: flags.finding || null, card });
+  return runSolomonArbitration({ diff, position, config, logger, projectDir, findingId: flags.finding || null, card, ruleOnRedTests });
 }
 
 /**
@@ -359,11 +361,14 @@ async function refuseByGate({ projectDir, own, gate, position }) {
   return { ...refusal, record };
 }
 
-/** HU-5497: a deterministic gate's rejection, as kj solomon's answer: no ruling skips it. */
+/** The line of a gate's finding that kj prints: its first one, which says what is refused. */
+const headline = (issue) => String(issue.description).split("\n")[0];
+
+/** HU-5497: a deterministic gate's rejection, as kj solomon's answer: no ruling skips it. HU-6366: diff-tests has a finding per package, all said. */
 const gateRefusal = (gate) => ({
   ruling: "reject",
   solomon: null,
-  reasoning: `${gate.reviewer} rejects the diff deterministically, and no ruling skips it: ${String(gate.issues[0]?.description).split("\n")[0]}`,
+  reasoning: `${gate.reviewer} rejects the diff deterministically, and no ruling skips it: ${gate.issues.map(headline).join("; ")}`,
 });
 
 /** HU-5722: the loop stopped on a card with a signed notebook: the three reports, shown to the person as they are kept. */
@@ -380,6 +385,8 @@ function printRuling(res, { finding, stagedHash }) {
   if (res.ruling === "approve" && finding && res.remaining?.length > 0) {
     // KJC-TSK-1379: one finding arbitrated; the rest still block the gate.
     console.log(`⚖ Solomon${who} rules for the brain on ${finding}; still blocking: ${res.remaining.join(", ")}.`);
+  } else if (res.ruling === "approve" && res.record?.reviewer === "diff-tests") {
+    console.log(`⚖ Solomon${who} rules for the code: the tester fixes the tests, and their gate stays closed until they pass.`); // HU-6366
   } else if (res.ruling === "approve" && onStaged) {
     console.log(`⚖ Solomon${who} rules for the brain — verdict recorded, the gate is open.`);
   } else if (res.ruling === "approve") {
@@ -1445,7 +1452,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // HU-4870: the diff's own test files run before the reviewer; a red one rejects without the model.
   const diffTests = await diffTestsGate({ projectDir, liveFiles });
   if (diffTests.rejection) {
-    console.log(`✗ diff-tests: ${diffTests.rejection.issues[0].description.split("\n")[0]}`);
+    for (const issue of diffTests.rejection.issues) console.log(`✗ diff-tests: ${headline(issue)}`);
     process.exitCode = 1;
     return recorded(diffTests.rejection);
   }

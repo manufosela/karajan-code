@@ -53,6 +53,19 @@ describe("review gate runs the diff's tests (HU-4870)", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("prints the first line of every diff-tests finding", async () => {
+    diffTestsMock.mockResolvedValue({ rejection: { verdict: "rejected", reviewer: "diff-tests", issues: [
+      { severity: "high", description: "MARKER_FIRST a/tests/a.test.js\nMARKER_DETAIL_A" },
+      { severity: "high", description: "MARKER_SECOND b/tests/b.test.js\nMARKER_DETAIL_B" },
+    ] }, note: null });
+    await reviewGateCommand({ config: { projectDir: dir }, flags: { staged: true } });
+    const output = console.log.mock.calls.flat().join("\n");
+    expect(output).toContain("MARKER_FIRST a/tests/a.test.js");
+    expect(output).toContain("MARKER_SECOND b/tests/b.test.js");
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
   it("a green run reaches the reviewer with its note inside the task", async () => {
     diffTestsMock.mockResolvedValue({ rejection: null, note: "1 test file(s) of the diff passed with vitest" });
     await reviewGateCommand({ config: { projectDir: dir }, flags: { staged: true } });

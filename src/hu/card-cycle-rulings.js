@@ -8,6 +8,7 @@ import { diffHash } from "../review/verdict-store.js";
 import { printable } from "../trust/sensitive.js";
 import { stagedDiffWith, stagedPaths, unstagedPaths } from "../usage/tree-lines.js";
 import { readCardEvents } from "./card-events.js";
+import { redTestsRoute } from "./card-cycle-red-tests.js";
 import { anomaly, contractPaths, CYCLE_COMMANDS, cycleHop, human, stageByName, stagedDiff, stepOrAnomaly, unstageByName, waitingPaths } from "./card-cycle.js";
 import { codeIn } from "./card-cycle-steps.js";
 
@@ -70,10 +71,11 @@ function splitRoute(projectDir, { first, rest }, why) {
 /** The gates that propose a split in whole files, and what each refuses the diff for. */
 const SPLIT_GATES = { "pr-size": "size", "prompt-size": "the reviewer prompts" };
 
-/** Where a verdict goes: the commit when approved, a split when the size gate proposes one, an anomaly when a gate refused before any reviewer read the diff, else its findings' way. */
+/** Where a verdict goes: the commit when approved, a split when the size gate proposes one, red tests their own way, an anomaly when a gate refused before any reviewer read the diff, else its findings' way. */
 async function afterReview(projectDir, cardId, record) {
   if (record.verdict === "approved") return { next: "commit" };
   if (Object.hasOwn(SPLIT_GATES, record.reviewer) && record.proposal) return splitRoute(projectDir, record.proposal, SPLIT_GATES[record.reviewer]);
+  if (record.reviewer === "diff-tests") return redTestsRoute(projectDir, record);
   const byGate = GATE_REVIEWERS.has(record.reviewer) || record.reviewer === "card-flow";
   const why = [record.issues?.[0]?.description ?? "no reason given", ...(record.split ?? [])].join("; ");
   return byGate ? { stop: anomaly(`${record.reviewer} refused: ${why}`) } : afterRejection(projectDir, cardId, record);
@@ -154,11 +156,24 @@ function withTesterAnswer(projectDir, cardId, route) {
   return { ...route, next: "review" };
 }
 
+const TEST_RULINGS = { approve: "the coder is right, the tester fixes the test", reject: "the test stands, the coder makes it pass" };
+
+/** His ruling on tests as the hop keeps it, for the side that applies it (rulingNote). */
+const testRuling = (res, target = null) => ({ testRuling: { target, outcome: TEST_RULINGS[res.ruling], reasoning: res.reasoning, ...(res.same_ai ? { same_ai: res.same_ai } : {}) } });
+
+/** HU-6366: where his ruling on red tests goes: the tester fixes them, shown their output, or the coder makes them pass or takes the new approach, which the verdict carries. Never the commit: their gate stays closed until they pass. */
+function afterRedTestsRuling(res) {
+  if (res.ruling !== "approve") return { next: "code_retry", extra: TEST_RULINGS[res.ruling] ? testRuling(res) : {} };
+  const output = res.record.issues.map((issue) => issue.description).join("\n");
+  return { next: "test_retry", extra: { coderPending: null, redTests: { tester: output }, ...testRuling(res) } };
+}
+
 /** Where Solomon's ruling on a review goes: the commit or a review of the staged diff, a retry of the side that must answer, or a human. */
 function afterReviewRuling(projectDir, cardId, res, finding) {
   if (res.reports) return { stop: human(res.reasoning) };
   if (!res.record) return { stop: anomaly(res.reasoning) };
   if (res.ruling === "human") return { stop: human(res.reasoning, res.recommendation) };
+  if (res.record.reviewer === "diff-tests") return afterRedTestsRuling(res);
   if (res.ruling === "approve" && !res.remaining?.length) return withTesterAnswer(projectDir, cardId, { next: res.record.diffHash === res.stagedHash ? "commit" : "review" });
   // A partial approval dismisses the disputed finding: only the ones that remain are open, and they choose the retry. Any other ruling keeps them all open, and the disputed one chooses.
   const open = (res.record.issues ?? []).filter((i) => res.ruling !== "approve" || res.remaining.includes(i.id));
@@ -168,14 +183,11 @@ function afterReviewRuling(projectDir, cardId, res, finding) {
   return withTesterAnswer(projectDir, cardId, { next, extra: { ...extra, ...ruled } });
 }
 
-const TEST_RULINGS = { approve: "the coder is right, the tester fixes the test", reject: "the test stands, the coder makes it pass" };
-
 /** Where his ruling on a test goes: the tester fixes it, or the coder's step that disputed it runs again; a human on any other. */
 function afterTestRuling(cardId, { command, dispute }, res) {
-  const outcome = TEST_RULINGS[res.ruling];
-  if (!outcome) return { stop: human(res.reasoning, res.recommendation) };
+  if (!TEST_RULINGS[res.ruling]) return { stop: human(res.reasoning, res.recommendation) };
   const again = command === CYCLE_COMMANDS.code(cardId) ? "code" : "code_retry";
-  return { next: res.ruling === "approve" ? "test_retry" : again, extra: { testRuling: { target: dispute.target ?? null, outcome, reasoning: res.reasoning, ...(res.same_ai ? { same_ai: res.same_ai } : {}) } } };
+  return { next: res.ruling === "approve" ? "test_retry" : again, extra: testRuling(res, dispute.target) };
 }
 
 /**

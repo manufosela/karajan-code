@@ -90,6 +90,19 @@ describe("Solomon binding gate refusals at the 3-rejection gate (HU-5537)", () =
     },
   ];
 
+  it("includes every diff-tests finding's first line in the refusal reason", async () => {
+    await seedThree(() => { stageTag("MARKER_RED_CODE"); return stage("export const t = 1;\n", TEST); });
+    diffTestsMock.mockResolvedValueOnce({ rejection: { verdict: "rejected", reviewer: "diff-tests", issues: [
+      { severity: "high", description: "MARKER_FIRST a/tests/a.test.js\nMARKER_DETAIL_A" },
+      { severity: "high", description: "MARKER_SECOND b/tests/b.test.js\nMARKER_DETAIL_B" },
+    ] }, note: null });
+    const refusal = await solomonCommand({ config: cfg(), flags: { position: "MARKER_POSITION" } });
+    expect(refusal.ruling).toBe("reject");
+    expect(refusal.reasoning).toContain("MARKER_FIRST a/tests/a.test.js");
+    expect(refusal.reasoning).toContain("MARKER_SECOND b/tests/b.test.js");
+    expect(solomonReview).not.toHaveBeenCalled();
+  });
+
   it.each(cases)("records refusal for $name on the disputed review, restarts the loop, and hands the gate's finding to kj code --retry", async ({ extraConfig, makeThird, armGate, expectedFinding, fixStaged }) => {
     const d3 = await seedThree(makeThird);
     expect(await solomonDue(dir)).toContain("3 rejections");

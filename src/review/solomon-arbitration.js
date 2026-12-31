@@ -18,6 +18,8 @@
  *    gate a staged diff with no verdict gets no ruling: Solomon rules on the loop's
  *    last rejection, reading the diff that review kept, and records the ruling on it.
  *    One recorded before kj kept diffs is ruled on its findings, and no approval of it opens a gate.
+ *  - HU-6366: a deterministic gate's rejection is not arbitrated either, but for the red tests a card's cycle brings at
+ *    its third rejection: he rules which side must change, the tests or the code, and only their passing opens the gate.
  */
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
@@ -116,11 +118,23 @@ function securityRule(security) {
 }
 
 const HUMAN_RULING = '"human" = only a person can settle it: "recommendation", never blank, is what you recommend them.';
-const RULING_FORMAT = [
+const rulingFormat = (sides) => [
   'Return only one JSON object: {"ruling":"approve"|"reject"|"new_approach"|"human","reasoning":string,"approach":string,"recommendation":string}.',
-  '"approve" = the brain is right, the diff may ship as-is. "reject" = the reviewer is right, the coder must fix the issues.',
+  sides,
   '"new_approach" = a new approach that answers both sides: "approach" is its complete task for the coder.', HUMAN_RULING,
 ].join(" ");
+
+/** What he rules on: a reviewer's rejection or (HU-6366) the diff's own tests, still red. */
+const ON_REVIEW = [
+  "The reviewer REJECTED a diff; the orchestrating brain DISAGREES. Look for the optimal solution, not a winner: both sides can be right.",
+  "Never approve to save time or effort — only if the reviewer's objections are genuinely wrong or immaterial for this diff.",
+  rulingFormat('"approve" = the brain is right, the diff may ship as-is. "reject" = the reviewer is right, the coder must fix the issues.'),
+];
+const ON_RED_TESTS = [
+  "The diff's own tests still FAIL after the coder's retries: rule which side is wrong by the card's criteria, the tests or the code. Look for the optimal solution, not a winner.",
+  "No ruling opens the test gate: the diff ships only once its tests pass.",
+  rulingFormat('"approve" = the code is right, the tester must fix the tests. "reject" = the tests are right, the coder must make them pass.'),
+];
 
 const securitySection = (security) => (security.length === 0 ? [] : [
   "",
@@ -128,14 +142,13 @@ const securitySection = (security) => (security.length === 0 ? [] : [
   JSON.stringify(security, null, 2),
 ]);
 
-function solomonPrompt({ verdict, disputed, findingId, earlier, criteria, position, shown }) {
+function solomonPrompt({ verdict, disputed, findingId, earlier, criteria, position, shown, redTests }) {
   // HU-5497: the disputed findings' security ones bind before Solomon; those of every round of the loop reach it, to verify.
-  const security = loopSecurity({ verdict, disputed, earlier });
+  // HU-6366: none on red tests: an approval ships nothing, so it settles no finding.
+  const security = redTests ? [] : loopSecurity({ verdict, disputed, earlier });
   return [
     "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",
-    "The reviewer REJECTED a diff; the orchestrating brain DISAGREES. Look for the optimal solution, not a winner: both sides can be right.",
-    "Never approve to save time or effort — only if the reviewer's objections are genuinely wrong or immaterial for this diff.",
-    RULING_FORMAT,
+    ...(redTests ? ON_RED_TESTS : ON_REVIEW),
     ...(findingId ? ["Rule on this one finding only: the reviewer's other findings are not in dispute."] : []),
     ...securityRule(security),
     'A finding under "unverified" did not anchor to the code (its file or line is not there): check it in the diff before you weigh it.',
@@ -338,9 +351,10 @@ async function askSolomon({ solomon, runConfig: startConfig, sameAi: startMark =
  * What a ruling leaves on the review under dispute: an approval with no finding left is an approved verdict,
  * which opens the gate for that diff; any other ruling keeps the rejection, with the arbitration on it.
  * HU-5497: so does an approval of a diff Solomon did not read (not kept): its arbitration restarts the loop.
+ * HU-6366: and one of a deterministic gate's rejection (red tests): `opens` is false on both.
  */
-function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read, sameAi }) {
-  if (arbitration.ruling !== "approve" || !read) return { ...verdict, arbitration };
+function rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, opens, sameAi }) {
+  if (!opens) return { ...verdict, arbitration };
   if (remaining.length > 0) return { ...verdict, issues: remaining, arbitration };
   // KJC-BUG-0183: the arbiter judges the reviewer's objections, not the evidence bound to the diff (sonar, rag
   // blocks): computed for this exact hash, it travels with the overriding verdict, or `kj review --check` refuses it.
@@ -367,8 +381,9 @@ async function recordRuling({ projectDir, dispute, parsed, all, disputed, findin
     ...(findingId ? { findingId } : {}),
     originalVerdict: { reviewer: verdict.reviewer, issues: verdict.issues, unanchored: verdict.unanchored },
   };
-  const remaining = parsed.ruling === "approve" && read ? all.filter((issue) => !disputed.includes(issue)) : all;
-  const record = await saveVerdictAt(projectDir, hash, rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, read, sameAi }));
+  const opens = parsed.ruling === "approve" && read && !GATE_REVIEWERS.has(verdict.reviewer);
+  const remaining = opens ? all.filter((issue) => !disputed.includes(issue)) : all;
+  const record = await saveVerdictAt(projectDir, hash, rulingRecord({ verdict, arbitration, remaining, solomon, hostAgent, opens, sameAi }));
   return {
     ruling: parsed.ruling, reasoning: arbitration.reasoning, approach: parsed.approach, recommendation: parsed.recommendation, solomon, record,
     ...(sameAi ? { same_ai: sameAi } : {}),
@@ -389,7 +404,7 @@ async function stopLoopWithReports({ projectDir, dispute, contract, loop, positi
 }
 
 export async function runSolomonArbitration({
-  diff, position, config, logger, projectDir, findingId = null, card = null,
+  diff, position, config, logger, projectDir, findingId = null, card = null, ruleOnRedTests = false,
   hostAgent = detectHostAgent(),
   createAgentFn = createAgent,
   detectAgents = detectAvailableAgents,
@@ -405,8 +420,9 @@ export async function runSolomonArbitration({
   refuseFindingAtGate(findingId, loop);
   const { verdict, hash } = dispute;
   const { all, disputed } = disputedFindings(verdict, findingId);
-  // ABSOLUTE RULE: security findings and deterministic gates are never overridable.
-  const binding = bindingReason(verdict, disputed);
+  // ABSOLUTE RULE: security findings and deterministic gates are never overridable. HU-6366: a ruling on red tests overrides none (recordRuling).
+  const redTests = ruleOnRedTests && verdict.reviewer === "diff-tests";
+  const binding = redTests ? null : bindingReason(verdict, disputed);
   if (binding) {
     const arbitration = { position, ruling: "reject", reasoning: binding, solomon: null };
     const record = await saveVerdictAt(projectDir, hash, { ...verdict, arbitration });
@@ -416,6 +432,7 @@ export async function runSolomonArbitration({
   const earlier = loop.filter((r) => reviewId(r) !== reviewId(verdict));
   // HU-6163 (codex on #6178): each on the model its verdict says it reviewed with, never the coder's on its CLI.
   const reviewers = reviewSides(config, [verdict, ...loop]);
+  if (redTests) reviewers.push(coderSide(config, config?.roles?.coder?.provider ?? "unknown")); // HU-6366: a side of it, as in arbitrateTestDispute
   const { solomon, runConfig, sameAi: standInMark, backups } = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
   const contract = loop.length >= SOLOMON_AFTER_REJECTIONS ? loopContract({ projectDir, card, logger }) : null;
   if (contract) {
@@ -426,7 +443,7 @@ export async function runSolomonArbitration({
     logger?.warn?.("kj solomon: the loop's last rejected review kept no diff (recorded before kj kept them): Solomon rules on its findings, and an approval keeps its rejection");
   }
   const criteria = await cardCriteria(projectDir, card);
-  const prompt = solomonPrompt({ verdict, disputed, findingId, earlier, criteria, position, shown: dispute.shown });
+  const prompt = solomonPrompt({ verdict, disputed, findingId, earlier, criteria, position, shown: dispute.shown, redTests });
   logger?.info?.(`kj solomon: brain=${hostAgent || "?"} vs reviewer=${verdict.reviewer} → arbiter=${solomon}`);
   const answer = await askSolomon({ solomon, runConfig, sameAi: standInMark, backups, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });
   return recordRuling({ projectDir, dispute, parsed: answer.parsed, all, disputed, findingId, position, solomon: answer.solomon, hostAgent, sameAi: answer.sameAi ?? singleAgentMark({ config, solomon: answer.solomon, hostAgent, reviewers }) });
