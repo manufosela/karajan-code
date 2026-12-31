@@ -1,21 +1,21 @@
 // HU-6366 (ADR 0090): red tests of the staged diff are work of the card's cycle, never its end. A test that cannot run
 // goes back to the tester; one that runs and fails goes to the coder's retry, and counts as a rejection of the branch.
 import { stripVTControlCharacters } from "node:util";
-import { branchOf, loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
+import { branchOf, latestOfBranch, loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "../review/correction-rounds.js";
 import { diffTestFiles, groupByPackage } from "../review/diff-tests-gate.js";
 import { diffHash, loadVerdict, saveVerdict } from "../review/verdict-store.js";
 import { unprovenIn } from "../review/vitest-evidence.js";
 import { splitSupport } from "../test/support-files.js";
-import { stagedDiff } from "./card-cycle.js";
+import { human, stagedDiff } from "./card-cycle.js";
 import { readCardEvents } from "./card-events.js";
 
 // The line that opens a test file's part of the output: "<file>: …", " FAIL  <file> …", "<file> > <test>" (that test ran), pytest's "ERROR <file>". A frame ("<file>:5:18") or an indented line opens none.
 const FILE_HEADER = /^ ?(?:(FAIL|✗|×|❯|(?:_+ )?ERROR(?: collecting)?)\s+)?(?:\|[^|]*\|\s+)?([^\s:|]+\.(?:[cm]?[jt]sx?|py|go|rb|php|java|kt|rs|cs|dart|swift))(?=$|[\s[(]|:\s)( > )?/;
 // How jest and pytest say that no test ran, read only in an output that names no file.
 const NO_TEST_RAN = /^(?:Tests: +0 total|=+ no tests ran in |ImportError while loading conftest )/m;
-// The error that stopped a file comes under vitest's FAIL (a failed hook's does too) or jest's "Test suite failed to run", after the file's name and the error's class. An assertion's class or detail is no such error.
+// The error that stopped a file comes under vitest's FAIL (a failed hook's does too) or jest's "Test suite failed to run", after the file's name, the report's "failed to run" and the error's class. An assertion's class or detail is no such error.
 const ABOVE_ERROR = /^(?:(?:.*\n)*? {2}● Test suite failed to run\s+| ?FAIL .*\n\s*)/;
-const BEFORE_ERROR = /^(?:(?!AssertionError|Expected|Received|SyntaxError|ImportError|ModuleNotFoundError)[^\s:]+: )*(?:failed to run: )?/;
+const BEFORE_ERROR = /^(?:failed to run: |(?!AssertionError|Expected|Received|SyntaxError|ImportError|ModuleNotFoundError)[^\s:]+: )*/;
 const MISSING = /^(?:Cannot find (?:module|package) |Failed to (?:load|resolve) |(?:ImportError|ModuleNotFoundError):)/;
 const SYNTAX = /^(?:SyntaxError:|Failed to parse |Parse failure:|Transform failed|Jest encountered an unexpected token|(?=\S*(?:test|spec))\S+ - error TS)/;
 const NOT_RUN = /^(?:not run:|insufficient evidence|the tester's tests do not run|No test suite found|Your test suite must contain)/;
@@ -62,10 +62,11 @@ export const cannotRun = (error) => splitRedTests(error).unrun !== null;
 /** To the tester, with the output of what cannot run; what fails waits and is run again once the tester answers. */
 export const toTester = ({ unrun, failing }) => ({ next: "test_retry", extra: { coderPending: null, redTests: { tester: unrun, ...(failing && { coder: failing }) } } });
 
-/** The rejection of the staged diff, kept as the branch's own, so the return to the coder counts towards Solomon. */
+/** The rejection of the staged diff, kept as the branch's own, so the return to the coder counts towards Solomon. With its category, no word of the output reads as a security finding of the loop. */
 async function countReturn(projectDir, diff, issues) {
   const held = (await loadVerdict(projectDir, diffHash(diff)))?.heldRuling;
-  const rejection = { verdict: "rejected", reviewer: "diff-tests", issues, unanchored: [], branch: await branchOf(projectDir) };
+  const red = issues.map((issue) => ({ category: "correctness", ...issue }));
+  const rejection = { verdict: "rejected", reviewer: "diff-tests", issues: red, unanchored: [], branch: await branchOf(projectDir) };
   await saveVerdict(projectDir, diff, { ...rejection, ...(held && { heldRuling: held }) });
 }
 
@@ -76,16 +77,30 @@ function splitIssues(issues) {
   return { unrun: joined("unrun"), failing: joined("failing") };
 }
 
-/** Where the diff-tests gate's rejection goes: the tester, else the coder's retry or, at the third rejection, Solomon. */
+const filesOf = (issues) => new Set(issues.flatMap(({ description }) => blocksOf(description).map((block) => block.file)));
+
+/** Whether the branch's last word is Solomon's, that the coder makes one of these tests pass: he answered, and it is red again. */
+async function ruledForTests(projectDir, issues) {
+  const last = await latestOfBranch(projectDir);
+  const { ruling, solomon, reports } = last?.arbitration ?? {};
+  const stand = last?.reviewer === "diff-tests" && ruling === "reject" && solomon && !reports; // with the loop's reports a person already decided
+  return Boolean(stand) && !filesOf(last.issues).isDisjointFrom(filesOf(issues));
+}
+
+/**
+ * Where the diff-tests gate's rejection goes: the tester, else the coder's retry or, at the third rejection, Solomon; a person on a test he already ruled on for the tests,
+ * as on a reviewer's finding. Nothing waits for the coder (coderPending): a tester's round in between runs the tests again.
+ */
 export async function redTestsRoute(projectDir, { issues }) {
   const output = issues.map((issue) => issue.description).join("\n");
   const split = splitIssues(issues);
   if (split.unrun) return toTester(split.failing ? split : { unrun: output }); // whole when nothing fails: a runner may give the error above the line that names the file
-  const diff = stagedDiff(projectDir);
-  await countReturn(projectDir, diff, issues);
+  const ruled = await ruledForTests(projectDir, issues); // read before this return is counted
+  await countReturn(projectDir, stagedDiff(projectDir), issues);
+  const extra = { coderPending: null, redTests: { coder: output } };
+  if (ruled) return { stop: human(`the tests are red again after Solomon ruled that the coder must make them pass: ${output.split("\n")[0]}`), extra };
   const { loop } = await loopOfBranch(projectDir);
-  const next = loop.length >= SOLOMON_AFTER_REJECTIONS ? "solomon" : "code_retry";
-  return { next, extra: { coderPending: diffHash(diff), redTests: { coder: output } } };
+  return { next: loop.length >= SOLOMON_AFTER_REJECTIONS ? "solomon" : "code_retry", extra };
 }
 
 // How a runner of kj test's says that a test file did not load. A build that fails says no such thing: it may be the code's, or the machine's.
@@ -123,8 +138,9 @@ export async function redRoundRoute({ projectDir, files, diffTests, runTests = c
   return issues.length ? redTestsRoute(projectDir, { issues }) : null;
 }
 
-/** The tests that cannot run as the tester's findings, or null. */
+/** The red tests that are the tester's findings, or null: the ones that cannot run or, with a ruling of Solomon's, the ones that fail and he says are wrong. */
 export function redTestsNote(projectDir, cardId) {
-  const broken = readCardEvents(projectDir, cardId).findLast((e) => !e.start)?.redTests?.tester;
-  return broken ? `## These tests of the card cannot run: fix them\n${broken}` : null;
+  const { redTests, testRuling } = readCardEvents(projectDir, cardId).findLast((e) => !e.start) ?? {};
+  const why = testRuling ? "fail, and Solomon ruled that the tests are wrong" : "cannot run";
+  return redTests?.tester ? `## These tests of the card ${why}: fix them\n${redTests.tester}` : null;
 }

@@ -141,6 +141,24 @@ describe("HU-6366 red-test routing exports", () => {
     expect(cannotRun("tests/broken.test.js: SyntaxError: MARKER_UNEXPECTED")).toBe(true);
   });
 
+  it("classifies a report-only missing module as unrun but a TypeError as a failure", () => {
+    const broken = "tests/broken.test.js: failed to run: Error: Cannot find module ./absent.js";
+    const failure = "tests/x.test.js: failed to run: TypeError: x is not a function";
+    expect(cannotRun(broken)).toBe(true);
+    expect(splitRedTests(broken)).toEqual({ unrun: broken, failing: null });
+    expect(cannotRun(failure)).toBe(false);
+    expect(splitRedTests(failure)).toEqual({ unrun: null, failing: failure });
+  });
+
+  it("describes a ruled-against red test as failing rather than unable to run", () => {
+    appendCardEvent(dir, "HU-6366", { redTests: { tester: FAILING }, testRuling: { outcome: "MARKER_RULING" } });
+    const note = redTestsNote(dir, "HU-6366");
+    expect(note).toContain(FAILING);
+    expect(note).toMatch(/fail/i);
+    expect(note).toMatch(/Solomon.*tests.*wrong/i);
+    expect(note).not.toContain("cannot run");
+  });
+
   it("recognizes an assertion failure as a test that ran", () => {
     expect(cannotRun(FAILING)).toBe(false);
   });

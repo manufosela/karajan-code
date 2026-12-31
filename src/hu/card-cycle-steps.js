@@ -54,10 +54,11 @@ function disputeRoute(projectDir, cardId, dispute, by, model) {
   return { outcome: `dispute against the ${dispute.against}`, next: thread ? "pr" : "solomon", extra: { dispute: { ...dispute, by, ...ran } } };
 }
 
-/** Solomon's ruling on a test dispute, for the side that applies it (the tester on a retry, the coder after), or null; a chain's start does not hide it. */
+/** Solomon's ruling on a test dispute or (HU-6366, no target) on the card's red tests, for the side that applies it (the tester on a retry, the coder after), or null; a chain's start does not hide it. */
 export function rulingNote(projectDir, cardId) {
   const ruling = readCardEvents(projectDir, cardId).findLast((e) => !e.start)?.testRuling;
-  return ruling ? `## Solomon's ruling on the coder's dispute of ${ruling.target ?? "the tests"}\n${ruling.outcome}: ${ruling.reasoning}` : null;
+  const on = ruling?.target ? `the coder's dispute of ${ruling.target}` : "the card's red tests";
+  return ruling ? `## Solomon's ruling on ${on}\n${ruling.outcome}: ${ruling.reasoning}` : null;
 }
 
 /** Whether a change is a note, a text file git does not track: nobody's work until someone stages it (a new JSON is no note, it may be config). */

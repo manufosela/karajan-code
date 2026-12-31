@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { redRoundRoute } from "../../src/hu/card-cycle-red-tests.js";
-import { cycleReview } from "../../src/hu/card-cycle-rulings.js";
+import { cycleReview, cycleSolomon } from "../../src/hu/card-cycle-rulings.js";
 import { cycleTest } from "../../src/hu/card-cycle-steps.js";
 import { readCardEvents } from "../../src/hu/card-events.js";
+import { runSolomonArbitration } from "../../src/review/solomon-arbitration.js";
+import { checkVerdict } from "../../src/review/verdict-store.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
 const CARD = "HU-6366";
@@ -32,6 +34,83 @@ beforeEach(() => {
   writeFileSync(join(dir, TEST), "test('MARKER_BEHAVIOUR', () => {});\n");
   writeFileSync(join(dir, "app.js"), "export const value = 2;\n");
   git("add", "app.js", TEST);
+});
+
+describe("HU-6366 arbitration of red tests", () => {
+  const output = `${TEST}: ${FAILURE}`;
+  const seed = async () => {
+    for (let round = 1; round <= 3; round += 1) {
+      writeFileSync(join(dir, "app.js"), `export const value = ${round + 2};\n`);
+      git("add", "app.js");
+      await review(output, vi.fn(async () => ({ ok: true })));
+    }
+    return git("diff", "--cached");
+  };
+  const arbitrate = (diff, ruling, calls, ruleOnRedTests = true) => runSolomonArbitration({
+    diff, position: "MARKER_POSITION", config: config(), projectDir: dir, hostAgent: "claude", ruleOnRedTests,
+    detectAgents: async () => ["claude", "codex", "agy"].map((name) => ({ name, available: true })),
+    createAgentFn: (provider) => ({ reviewTask: async ({ prompt }) => {
+      calls.push({ provider, prompt });
+      return { ok: true, output: JSON.stringify({ ruling, reasoning: "MARKER_REASON", recommendation: "MARKER_RECOMMENDATION", approach: "MARKER_APPROACH" }) };
+    } }),
+  });
+  const solomon = (result, launch) => cycleSolomon({ config: config(), flags: { cycle: true }, cardId: CARD, deps: { launch }, run: async () => result });
+
+  it("asks an independent arbiter about the output and keeps the approved gate closed", async () => {
+    const diff = await seed();
+    const calls = [];
+    const ruling = await arbitrate(diff, "approve", calls);
+    const launch = vi.fn(async () => ({ ok: true }));
+    await solomon(ruling, launch);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].provider).not.toBe("claude");
+    expect(calls[0].prompt).toContain(FAILURE);
+    expect(commands(launch)).toEqual([`kj test --card ${CARD} --retry --cycle`]);
+    expect(evidence()).toContain(FAILURE);
+    expect(evidence()).toContain("MARKER_REASON");
+    expect((await checkVerdict(dir, diff)).ok).toBe(false);
+  });
+
+  it.each(["reject", "new_approach"])("sends the %s ruling to the coder", async (decision) => {
+    const diff = await seed();
+    const ruling = await arbitrate(diff, decision, []);
+    const launch = vi.fn(async () => ({ ok: true }));
+    await solomon(ruling, launch);
+    expect(commands(launch)).toEqual([`kj code --card ${CARD} --brief --retry --cycle`]);
+    expect((await checkVerdict(dir, diff)).ok).toBe(false);
+  });
+
+  it.each([[TEST, true], ["tests/other.test.js", false]])("after a reject, routes red file %s with human stop %s", async (file, stop) => {
+    const diff = await seed();
+    const ruling = await arbitrate(diff, "reject", []);
+    await solomon(ruling, vi.fn(async () => ({ ok: true })));
+    writeFileSync(join(dir, "app.js"), "export const value = 99;\n");
+    git("add", "app.js");
+    const launch = vi.fn(async () => ({ ok: true }));
+    const result = await review(`${file}: ${FAILURE}`, launch);
+    if (stop) {
+      expect(commands(launch)).toEqual([]);
+      expect(JSON.stringify(result.cycle.stop)).toMatch(/human/i);
+    } else expect(commands(launch)).toEqual([`kj code --card ${CARD} --brief --retry --cycle`]);
+  });
+
+  it("stops for a human with the arbiter's recommendation", async () => {
+    const diff = await seed();
+    const ruling = await arbitrate(diff, "human", []);
+    const launch = vi.fn(async () => ({ ok: true }));
+    const result = await solomon(ruling, launch);
+    expect(commands(launch)).toEqual([]);
+    expect(result.cycle.stop).toBe("human");
+    expect(evidence()).toContain("MARKER_RECOMMENDATION");
+  });
+
+  it("does not ask an arbiter for the same gate outside the cycle", async () => {
+    const diff = await seed();
+    const calls = [];
+    await arbitrate(diff, "approve", calls, false);
+    expect(calls).toEqual([]);
+    expect((await checkVerdict(dir, diff)).ok).toBe(false);
+  });
 });
 afterEach(() => { process.exitCode = oldExit; rmSync(dir, { recursive: true, force: true }); });
 
