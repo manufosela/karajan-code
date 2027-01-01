@@ -13,8 +13,7 @@ import { trustedReviews, canWriteRepo } from "./trusted-review.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { judgeAutomaticReview, BOT } from "./automatic-review.js";
 import { isCodexStateComment, parseCodexState } from "./codex-state.js";
-import { isCleanMerge } from "./clean-merge.js";
-import { commitBaseline } from "./merge-scope.js";
+import { commitBaseline, isAutomaticMerge, rangeBaseline } from "./merge-scope.js";
 import { verifiedSupervisorFiles } from "../policy/supervisor-verify.js";
 import { isSealCommit, sealJudgeBase } from "./seal-commit.js";
 import { isRosterCommit } from "./roster-commit.js";
@@ -27,7 +26,8 @@ import { KJ_INSTALL, KJ_REQUIRED_FROM } from "../harden/kj-required.js";
 const MARKER_PREFIX = MARKER("\0").split("\0")[0];
 // One line per commit, as publish-pr writes it: - `<sha7>` headline: approved by X (diff <hash12>)... · sonar <proof>;
 // HU-5937: one judged with the commits on top of it names the last: ...approved by X together with the commits up to `<sha7>` (diff...
-const LISTED = /^- `([0-9a-f]{7})` .*?(?:up to `([0-9a-f]{7})` )?\(diff ([0-9a-f]{12})\)(.*)$/gm;
+// HU-6379: and, when it judged them without what their merges bring of the base, the tree it judged them from: ...(diff <hash12>), without...
+const LISTED = /^- `([0-9a-f]{7})` .*?(?:up to `([0-9a-f]{7})` )?\(diff ([0-9a-f]{12})\)(?:, without what the base brings, from tree ([0-9a-f]{12}))?(.*)$/gm;
 // HU-4046: the marks that prove code was analysed, or that a human granted the Sonar rule.
 const PROVED = [SONAR_MARKS.pass, SONAR_MARKS.granted];
 const NO_SONAR = "its verdict carries no Sonar proof: run kj review --staged with Sonar up, then kj review --publish-pr";
@@ -54,9 +54,9 @@ const FOOTPRINT_MINUTES = 5;
 function listedCommits(kjReviews) {
   const listed = new Map();
   for (const m of kjReviews.flatMap((r) => [...r.body.matchAll(LISTED)])) {
-    const entry = { hash: m[3], upTo: m[2] ?? null, proved: PROVED.some((mark) => m[4].endsWith(mark)) };
+    const entry = { hash: m[3], upTo: m[2] ?? null, baseline: m[4] ?? null, proved: PROVED.some((mark) => m[5].endsWith(mark)) };
     const lines = listed.get(m[1]) ?? [];
-    const same = (line) => line.hash === entry.hash && line.upTo === entry.upTo && line.proved === entry.proved;
+    const same = (line) => line.hash === entry.hash && line.upTo === entry.upTo && line.baseline === entry.baseline && line.proved === entry.proved;
     if (!lines.some(same)) listed.set(m[1], [...lines, entry]);
   }
   return listed;
@@ -96,19 +96,32 @@ async function listedSpan(projectDir, commits, i, upTo, run) {
 }
 
 /**
- * HU-5937: the `lines` listed for commit `i` that prove it was reviewed, each with the span it judged: its span holds (listedSpan) and its
- * hash matches. Every line is tried, as an older one may name a range end a rebase or a force-push replaced; each span is hashed once.
+ * HU-6379: `span` as a line judged it: whole or, naming a baseline, from the tree git gives for it with the PR's `base`; null when that is
+ * another tree now, as for publish-pr: what the verdict left out is not in that base.
  */
-async function holdingLines(projectDir, commits, i, lines, run) {
-  const spans = new Map();
+async function scopedSpan(projectDir, span, baseline, base, run) {
+  if (!baseline) return span;
+  const from = await rangeBaseline(projectDir, span, base, run);
+  return from.startsWith(baseline) ? { ...span, from } : null;
+}
+
+/**
+ * HU-5937: the `lines` listed for commit `i` that prove it was reviewed, each with the span it judged (scopedSpan): its span holds (listedSpan)
+ * and its hash matches. Every line is tried, as an older one may name a range end a rebase or a force-push replaced; each span is hashed once.
+ * HU-6379: a line that names a baseline matches, once that baseline holds, by the hash of its whole span, the one publish-pr writes, or of what it judged.
+ */
+async function holdingLines(projectDir, commits, i, lines, base, run) {
+  const hashes = new Map();
+  const matches = async (span, hash) => {
+    const ends = `${span.from}..${span.to}`;
+    if (!hashes.has(ends)) hashes.set(ends, await hashesOf(projectDir, span, run));
+    return hashes.get(ends).has(hash);
+  };
   const holding = [];
   for (const line of lines) {
-    if (!spans.has(line.upTo)) {
-      const span = await listedSpan(projectDir, commits, i, line.upTo, run);
-      spans.set(line.upTo, span && { span, hashes: await hashesOf(projectDir, span, run) });
-    }
-    const judged = spans.get(line.upTo);
-    if (judged?.hashes.has(line.hash)) holding.push({ line, span: judged.span });
+    const whole = await listedSpan(projectDir, commits, i, line.upTo, run);
+    const span = whole && (await scopedSpan(projectDir, whole, line.baseline, base, run));
+    if (span && ((await matches(whole, line.hash)) || (await matches(span, line.hash)))) holding.push({ line, span });
   }
   return holding;
 }
@@ -116,9 +129,9 @@ async function holdingLines(projectDir, commits, i, lines, run) {
 /** HU-4046 + HU-5937: whether one of the `holding` lines meets its Sonar requirement: it carries its proof, or what it judged needs none. */
 async function sonarMet(projectDir, sha, holding, ctx) {
   if (holding.some(({ line }) => line.proved)) return true;
-  for (const [upTo, span] of new Map(holding.map((held) => [held.line.upTo, held.span]))) {
-    if (!(await needsSonarProof(projectDir, sha, upTo ? span : null, ctx))) return true;
-  }
+  // HU-6379: each span once: lines up to the same commit may have judged it whole or from a baseline.
+  const judged = new Map(holding.map(({ line, span }) => [`${line.upTo} ${span.from}`, line.upTo ? span : null]));
+  for (const span of judged.values()) if (!(await needsSonarProof(projectDir, sha, span, ctx))) return true;
   return false;
 }
 
@@ -275,11 +288,11 @@ export async function verifyPrReview({ projectDir, pr, run = runCommand, sealed 
   let seal = sealed;
   let cleanMerges = 0;
   for (const [i, c] of commits.entries()) {
-    if (await isCleanMerge(projectDir, c.oid, run)) {
+    if (await isAutomaticMerge(projectDir, c.oid, run)) {
       cleanMerges += 1;
       continue;
     }
-    const holding = await holdingLines(projectDir, commits, i, listed.get(c.oid.slice(0, 7)) ?? [], run);
+    const holding = await holdingLines(projectDir, commits, i, listed.get(c.oid.slice(0, 7)) ?? [], prBaseRef(info), run);
     if (holding.length > 0) {
       if (!(await sonarMet(projectDir, c.oid, holding, { run, config, layout, base: prBaseRef(info), head: info.headRefOid }))) problems.push(`${c.oid.slice(0, 7)} (${c.messageHeadline}): ${NO_SONAR}`);
       continue;

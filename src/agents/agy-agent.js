@@ -1,5 +1,6 @@
 import { BaseAgent } from "./base-agent.js";
 import { resolveBin } from "./resolve-bin.js";
+import { timeoutOf } from "./call-limits.js";
 
 /**
  * Antigravity CLI (`agy`) — KJC-TSK-0729 fase 2b: the ninth built-in agent.
@@ -47,6 +48,7 @@ export class AgyAgent extends BaseAgent {
       error: ok ? res.stderr : parsed?.error || res.stderr || `agy status: ${parsed?.status || "unparseable"}`,
       exitCode: res.exitCode,
       ...(ok ? {} : extractAgyError(res.stderr)),
+      ...timeoutOf(res),
     };
   }
 }

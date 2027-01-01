@@ -11,7 +11,7 @@
  * failures). WARN, OK, FIXED, SKIPPED and TIMEOUT do not fail the command.
  */
 
-import readline from "node:readline";
+import { confirmViaTty } from "../utils/confirm-tty.js";
 import { runChecks as runCheckPipeline, toLegacyShape } from "../checks/runner.js";
 import { collectGuaranteeFacts } from "../checks/guarantee-level.js";
 import { STATUS } from "../checks/types.js";
@@ -119,27 +119,6 @@ function buildChecks(config, { projectOnly = false } = {}) {
 }
 
 /**
- * Interactive terminal confirmation. Returns false when stdin is not a TTY
- * so non-interactive contexts don't hang forever.
- *
- * @param {string} describe
- * @returns {Promise<boolean>}
- */
-function confirmViaTty(describe) {
-  return new Promise((resolve) => {
-    if (!process.stdin.isTTY) {
-      resolve(false);
-      return;
-    }
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    rl.question(`? ${describe} [y/N] `, (answer) => {
-      rl.close();
-      resolve(/^y(es)?$/i.test(answer.trim()));
-    });
-  });
-}
-
-/**
  * Run the full doctor pipeline without CLI formatting. Consumers that need
  * the raw report (preflight, status command) should use this.
  *
@@ -151,7 +130,7 @@ async function runDoctor({ config, checkOnly = false, yes = false, onConfirm, lo
   return runCheckPipeline(checks, { config }, {
     mode: checkOnly ? "check-only" : "fix",
     yes,
-    onConfirm: onConfirm ?? confirmViaTty,
+    onConfirm: onConfirm ?? ((describe) => confirmViaTty(describe)),
     logger,
   });
 }

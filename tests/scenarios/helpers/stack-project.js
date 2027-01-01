@@ -37,7 +37,7 @@ function isolate(env, log) {
 
 /** @param {{files: Record<string, string>, tools?: string[]}} opts files by path from the repo root; tools: more fakes */
 export function makeStackProject({ files, tools = [] }) {
-  const p = makeScenarioProject({ prefix: "kj-stack-" });
+  const p = makeScenarioProject({ prefix: "kj-stack-", fakeSonar: false });
   const log = path.join(p.root, "fake-tools.log");
   isolate(p.env, log);
   addFakes(path.join(p.root, "bin"), [...DOCKER, ...HOST_PHP, ...tools]);

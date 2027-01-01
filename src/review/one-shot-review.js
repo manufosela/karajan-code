@@ -10,6 +10,7 @@
  */
 import { createAgent } from "../agents/index.js";
 import { traceActivity } from "../agents/activity.js";
+import { callLimits } from "../agents/call-limits.js";
 import { deadModelRecord, modelUsed, recordDeadModel } from "../agents/dead-models.js";
 import { isModelUnavailableText, pickModelUnavailableMessage } from "../agents/model-errors.js";
 import { agentOwnError } from "../utils/rate-limit-detector.js";
@@ -36,6 +37,7 @@ import { authorOf, autoFallbackOn, outOfQuota, quotaAnswerOf, reviewerChain, sam
 import { projectFileReader, splitFindings, unanchoredNote } from "./unanchored-findings.js";
 import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 import { batchDiff, MAX_REVIEW_BATCHES } from "./diff-batches.js";
+import { settleHistory, wholeFiles } from "./history-check.js";
 import { printable } from "../trust/sensitive.js";
 
 // Cross-AI preference when the configured reviewer IS the host or the panel coder, or runs a model of their family.
@@ -161,6 +163,68 @@ async function quotaFailover({ reviewer, declared = reviewer, tried = [], panel,
 }
 
 /**
+ * The reviewer of a card's work and how kj asks it, one way for every question (HU-6351: runOneShotReview's and askCrossReviewer's): the
+ * panel's, never the AI that wrote the work, then its backups, its candidates and its default model when its pin is retired.
+ */
+async function reviewerSeat({
+  config, logger, projectDir, coders = null, reviewerOverride = null, env = process.env, verdictOf,
+  hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents, candidateStatusFn = candidateStatus,
+}) {
+  // The override skips the author check on purpose: third-party reviews only (KJC-TSK-1075), never stored, so it unlocks no commit.
+  const reviewer = reviewerOverride || await pickCrossReviewer({ config, hostAgent, logger, detectAgents, coders });
+  // detectHostAgent() answers null, which would not trigger the default parameter.
+  if (!reviewer) throw new Error(noCrossReviewerMessage(config, hostAgent || undefined));
+
+  // HU-5674: roles.reviewer.fallback over the whole review. Who answered is kept as its link (provider, model and
+  // place in the chain): out of quota, it hands over to the links after its own, the declared reviewer to the first.
+  // HU-6104: a substitute never runs the declared reviewer's model pin, which may be of an author's family; nor does
+  // the declared reviewer kept for itself on its default model because its pin repeats an author's family.
+  const panel = panelOf(config, hostAgent, coders);
+  const declared = declaredAuthor(config, panel);
+  const substituted = reviewer !== declared.configured || (declared.author && config?.panel?.single_agent !== true);
+  const reviewConfig = !reviewerOverride && declared.configured && substituted ? withoutModelPin(config) : config;
+  const { model } = resolveRole(reviewConfig, "reviewer");
+  const declaredSameAi = reviewerOverride ? null : sameAiMark(reviewer, authorOf(reviewer, { ...panel, model }));
+  const chain = reviewerChain(reviewConfig, { reviewer, ...panel, logger, declaredSameAi });
+
+  const attempt = async (who, cfg, prompt) => {
+    // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.
+    const account = accountLabel(who, { env });
+    logger?.info?.(`kj review: host=${hostAgent || "none"} → reviewer=${who} (${crossLabel(who, cfg, panel)})${account ? ` [${account}]` : ""}`);
+    const answer = await traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf, ...callLimits(config) });
+    return withOwnError(answer, prompt); // HU-6307: quota and sign-in are judged on the reviewer's own error
+  };
+
+  // HU-4837: every question to the reviewer, the one asked again included, fails over the same
+  // way on exhausted quota, and its verdict names the reviewer that actually answered it.
+  const answerFrom = async (from, promptOf) => {
+    // HU-6290: each link's attempt, a backup's and a candidate's too, is asked once more on its default model when its pin is retired.
+    const run = async (link) => {
+      const prompt = await promptOf(link.provider);
+      return onDefaultModelIfRetired(link, prompt, (asked) => attempt(asked.provider, asked.config, prompt), logger);
+    };
+    const answer = await run(from).catch(quotaAnswerOf);
+    const walked = await chain.walk({ from, answer, run });
+    const { result, link } = needsQuotaFailover(walked.result, config)
+      ? await quotaFailover({ reviewer: walked.link.provider, declared: reviewer, tried: chain.backups(), panel, config, logger, candidateStatusFn, attempt: run })
+      : walked;
+    if (!result?.ok) {
+      throw new Error(reviewerFailureMessage(link.provider, result?.error, { account: accountLabel(link.provider, { env }), ownError: judgedError(result) }));
+    }
+    return { result, link };
+  };
+  return { reviewer, panel, chain, attempt, answerFrom };
+}
+
+/** HU-6351: a question to the reviewer kj review would pick for the card's work (`coders`: coderRuns), which binds to no diff and stores no verdict; its answer's text, or a throw that says why there is none. */
+export async function askCrossReviewer({ prompt, recordActive = recordRoleActing, ...opts }) {
+  const { reviewer, chain, answerFrom } = await reviewerSeat(opts);
+  const { result, link } = await answerFrom(chain.declared, () => prompt);
+  recordActive({ role: "reviewer", declared: reviewer, acting: link.provider });
+  return result.output;
+}
+
+/**
  * Review a raw diff with a cross-AI reviewer and persist the verdict.
  * @returns {Promise<object>} the stored verdict record.
  */
@@ -202,8 +266,11 @@ export async function runOneShotReview({
   shownThreads = [],
   // HU-6104: the agents and models kj code ran the card's coder on ([{ provider, model }]); null: the declared coder wrote it.
   coders = null,
-  // HU-6153: a bound range whose net diff is empty is reviewed on the own diff of its start commit(s), which the task carries.
+  // HU-6153: a bound range whose net diff is empty is reviewed on the own diff of its start commit(s), which the task carries. HU-6379: or on
+  // how its merges of the base were solved, which `rendered` or the task show.
   ownDiffShown = false,
+  // HU-6401: the own diffs of a range's start commits and what its later commits changed ({ own, later }, settleHistory); null for none.
+  history = null,
   // HU-6269: "kj-contract" when card-first let kj's own contract review through; its --check reads it.
   cardFirst = null,
   // HU-6296: the project's review rules of the base branch ({ path, text, edited }), in every prompt; null for none.
@@ -213,22 +280,7 @@ export async function runOneShotReview({
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
   }
 
-  // The override skips the author check on purpose: third-party reviews only (KJC-TSK-1075), never stored, so it unlocks no commit.
-  const reviewer = reviewerOverride || await pickCrossReviewer({ config, hostAgent, logger, detectAgents, coders });
-  // detectHostAgent() answers null, which would not trigger the default parameter.
-  if (!reviewer) throw new Error(noCrossReviewerMessage(config, hostAgent || undefined));
-
-  // HU-5674: roles.reviewer.fallback over the whole review. Who answered is kept as its link (provider, model and
-  // place in the chain): out of quota, it hands over to the links after its own, the declared reviewer to the first.
-  // HU-6104: a substitute never runs the declared reviewer's model pin, which may be of an author's family; nor does
-  // the declared reviewer kept for itself on its default model because its pin repeats an author's family.
-  const panel = panelOf(config, hostAgent, coders);
-  const declared = declaredAuthor(config, panel);
-  const substituted = reviewer !== declared.configured || (declared.author && config?.panel?.single_agent !== true);
-  const reviewConfig = !reviewerOverride && declared.configured && substituted ? withoutModelPin(config) : config;
-  const { model } = resolveRole(reviewConfig, "reviewer");
-  const declaredSameAi = reviewerOverride ? null : sameAiMark(reviewer, authorOf(reviewer, { ...panel, model }));
-  const chain = reviewerChain(reviewConfig, { reviewer, ...panel, logger, declaredSameAi });
+  const { reviewer, panel, chain, attempt, answerFrom } = await reviewerSeat({ config, logger, projectDir, coders, reviewerOverride, env, verdictOf: verdictWordOf, hostAgent, createAgentFn, detectAgents, candidateStatusFn });
 
   const { rules } = await resolveReviewProfile({ mode: "standard", projectDir });
   // KJC-TSK-1380 (#3207): facts computed without a model; the reviewer starts from them.
@@ -244,31 +296,9 @@ export async function runOneShotReview({
     capturedFiles: keptMarkedFiles(text, generated),
     projectRules,
   }) + note;
-  const attempt = async (who, cfg, prompt) => {
-    // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.
-    const account = accountLabel(who, { env });
-    logger?.info?.(`kj review: host=${hostAgent || "none"} → reviewer=${who} (${crossLabel(who, cfg, panel)})${account ? ` [${account}]` : ""}`);
-    const answer = await traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf: verdictWordOf });
-    return withOwnError(answer, prompt); // HU-6307: quota and sign-in are judged on the reviewer's own error
-  };
-
-  // HU-4837: every question to the reviewer, the one asked again included, fails over the same
-  // way on exhausted quota, and its verdict names the reviewer that actually answered it.
   const ask = async (from, note = "", text = shownText, batch = null) => {
-    // HU-6290: each link's attempt, a backup's and a candidate's too, is asked once more on its default model when its pin is retired.
-    const run = async (link) => {
-      const prompt = await promptFor(link.provider, note, text, batch);
-      return onDefaultModelIfRetired(link, prompt, (asked) => attempt(asked.provider, asked.config, prompt), logger);
-    };
-    const answer = await run(from).catch(quotaAnswerOf);
-    const walked = await chain.walk({ from, answer, run });
-    const { result, link } = needsQuotaFailover(walked.result, config)
-      ? await quotaFailover({ reviewer: walked.link.provider, declared: reviewer, tried: chain.backups(), panel, config, logger, candidateStatusFn, attempt: run })
-      : walked;
+    const { result, link } = await answerFrom(from, (who) => promptFor(who, note, text, batch));
     const activeReviewer = link.provider;
-    if (!result?.ok) {
-      throw new Error(reviewerFailureMessage(activeReviewer, result?.error, { account: accountLabel(activeReviewer, { env }), ownError: judgedError(result) }));
-    }
     // A third-party review stores nothing, the panel included.
     if (persist) recordActive({ role: "reviewer", declared: reviewer, acting: activeReviewer });
     // KJC-BUG-0146, second half: parseMaybeJsonString only PARSES — it returns whatever JSON came
@@ -281,13 +311,18 @@ export async function runOneShotReview({
   // HU-4837: what does not anchor is kept apart; a rejection made only of it is asked again once.
   const readFile = projectFileReader(projectDir);
   const splitOf = (verdict) => (verdict.approved ? { blocking: [], unanchored: [] } : splitFindings(verdict.blocking_issues, { diff: rendered, readFile }));
+  // HU-6401: in a batch, a finding a later commit of the range may have fixed is checked by the reviewer that gave it; an exempt one blocks with no anchor in the final files.
+  const settle = async (answer, batch) => {
+    if (!history || !batch) return { ...answer, split: splitOf(answer.parsed) };
+    const askAgain = (prompt) => onDefaultModelIfRetired(answer.link, prompt, (asked) => attempt(asked.provider, asked.config, prompt), logger);
+    const { verdict: parsed, toAnchor, exempt } = await settleHistory(answer.parsed, { whole: batch.whole, net: batch.net, history, ask: askAgain });
+    const { blocking, unanchored } = splitOf({ ...parsed, blocking_issues: toAnchor });
+    return { ...answer, parsed, split: { blocking: [...blocking, ...exempt], unanchored } };
+  };
   const reviewText = async (text, batch = null) => {
-    let { link, substitute, parsed } = await ask(chain.declared, "", text, batch);
-    let split = splitOf(parsed);
-    if (onlyUnanchored(split)) {
-      ({ link, substitute, parsed } = await ask(link, unanchoredNote(split.unanchored), text, batch));
-      split = splitOf(parsed);
-    }
+    let settled = await settle(await ask(chain.declared, "", text, batch), batch);
+    if (onlyUnanchored(settled.split)) settled = await settle(await ask(settled.link, unanchoredNote(settled.split.unanchored), text, batch), batch);
+    const { link, substitute, parsed, split } = settled;
     const ran = resolveRole(link.config, "reviewer").model;
     // HU-6163 (codex on #6178): the model it reviewed with, as its agent passes it on (null: its default), kept with the verdict;
     // HU-6329: the one that took over a refused one, now or remembered; the family and the same-AI mark are judged on it.
@@ -302,7 +337,7 @@ export async function runOneShotReview({
   // HU-4907: a diff larger than one prompt is reviewed whole, in batches of whole files.
   const plan = shown ? null : planBatches(shownText, logger);
   const { activeReviewer, activeModel, batchReviewers, sameAi, unknownFamily, parsed, split } = plan
-    ? mergeBatches(await reviewEach(plan.batches, reviewText), plan.coverage, reviewer)
+    ? mergeBatches(await reviewEach(plan, reviewText), plan.coverage, reviewer)
     : await reviewText(shownText);
 
   const record = await verdictRecord(parsed, { reviewer: activeReviewer, model: activeModel, hostAgent, projectDir, sonar, rag, ui, merge, range });
@@ -331,10 +366,10 @@ function planBatches(text, logger) {
   return plan;
 }
 
-async function reviewEach(batches, reviewText) {
+async function reviewEach({ batches, coverage }, reviewText) {
   const results = [];
   for (const [i, batch] of batches.entries()) {
-    results.push(await reviewText(batch.text, { files: batch.files, index: i + 1, total: batches.length }));
+    results.push(await reviewText(batch.text, { files: batch.files, whole: wholeFiles(batch, { batches, coverage }), net: batch.text, index: i + 1, total: batches.length }));
   }
   return results;
 }

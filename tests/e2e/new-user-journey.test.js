@@ -4,22 +4,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { pendingSeal } from "../../src/harden/pending-seal.js";
-import { makeJourneyProject, parseNext } from "./helpers/journey-project.js";
+import { makeJourneyProject } from "./helpers/journey-project.js";
+import { makeStep, readNext, sealState } from "./helpers/journey-steps.js";
 
 let p;
 let workDir;
 let cardId;
-let aborted = false;
-const next = async () => {
-  const r = await p.run("kj", ["next", "--card", cardId], workDir);
-  if (r.status !== 0) throw new Error(`kj next failed (${r.status}):\n${r.output}`);
-  return { ...r, ...parseNext(r.output) };
-};
-const step = (fn) => async (ctx) => {
-  if (aborted) return ctx.skip();
-  try { return await fn(ctx); } catch (err) { aborted = true; throw err; }
-};
+const step = makeStep();
+const next = () => readNext(p, cardId, workDir);
 
 beforeAll(async () => {
   const prevLinearKey = process.env.LINEAR_API_KEY;
@@ -63,15 +55,11 @@ describe.sequential("new user journey from empty folder to first commit", () => 
     expect(harden.status, harden.output).toBe(0);
     const gate = await p.run("kj", ["review", "--install-gate"]);
     expect(gate.status, gate.output).toBe(0);
-    const dirty = p.git("status", "--porcelain", "--untracked-files=all").split("\n").filter(Boolean).map((l) => l.slice(3));
-    const sealed = pendingSeal(p.dir);
     const setupOutput = `${init.output}\n${envInstall.output}\n${harden.output}\n${gate.output}`;
+    const { dirty, sealed, named } = sealState(p, setupOutput);
     expect(dirty.length).toBeGreaterThan(0);
     expect(dirty.toSorted(), setupOutput).toEqual(sealed.toSorted());
-    expect(dirty.every((f) => {
-      const folder = path.posix.dirname(f);
-      return setupOutput.includes(f) || (folder !== "." && setupOutput.includes(folder));
-    }), setupOutput).toBe(true);
+    expect(named, setupOutput).toBe(true);
     expect(dirty.every((f) => f.startsWith(".karajan/hooks/") || f.startsWith(".github/workflows/kj-"))).toBe(true);
   }), 300_000);
 

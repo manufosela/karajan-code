@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { hasIndexEntry, indexState, sha256Of, stagesModeChange, tracksMode, uncommitted } from "../git/index-state.js";
+import { hasIndexEntry, indexState, inRepository, repoPrefix, sha256Of, stagesModeChange, tracksMode, uncommitted } from "../git/index-state.js";
 import { excludeLocalArtifacts } from "../review/gate-gitignore.js";
 import { inPlainDir, readPlainFile } from "../utils/plain-dir.js";
 import { contractChanges, isContract } from "./contract-commit.js";
@@ -48,7 +48,7 @@ export function readOwnership(projectDir) {
  */
 function holdingDigests(projectDir, files, digests) {
   const onDisk = files.filter((file) => digests.has(file) && digests.get(file) === digestOf(projectDir, file));
-  const staged = onDisk.length > 0 ? uncommitted(projectDir, onDisk) : new Map();
+  const staged = onDisk.length > 0 && inRepository(projectDir) ? uncommitted(projectDir, onDisk) : new Map();
   return onDisk.filter((file) => !staged.get(file) || stagedDigest(projectDir, file) === digests.get(file));
 }
 
@@ -90,7 +90,8 @@ export function personsChanges(projectDir, changes) {
  */
 export async function recordOwned(projectDir, files, digests = new Map()) {
   const owned = files.toSorted().map((file) => [file, digests.get(file) ?? digestOf(projectDir, file)]).filter(([, digest]) => typeof digest === "string");
-  if (owned.length > 0) await excludeLocalArtifacts(projectDir, undefined, [OWNERSHIP_FILE]);
+  // HU-6396: outside a repository there is no exclude to write: it would leave half a .git. In a subfolder, **/ : git reads the bare path from the root.
+  if (owned.length > 0 && inRepository(projectDir)) await excludeLocalArtifacts(projectDir, undefined, [repoPrefix(projectDir) ? `**/${OWNERSHIP_FILE}` : OWNERSHIP_FILE]);
   const keep = () => (owned.length > 0 ? replaceRecord(`${JSON.stringify(Object.fromEntries(owned), null, 2)}\n`) : rmSync(RECORD, { force: true }));
   inPlainDir(projectDir, [dirname(OWNERSHIP_FILE)], keep, { create: owned.length > 0 }); // a linked .karajan throws, nothing is written
 }

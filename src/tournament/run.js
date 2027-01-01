@@ -20,6 +20,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createAgent } from "../agents/index.js";
+import { callLimits } from "../agents/call-limits.js";
 import { bootstrapWorktree } from "../hu/worktree-bootstrap.js";
 import { detectPackageManager } from "../harden/workflow-engine.js";
 import { PM_COMMANDS } from "../harden/workflow-templates.js";
@@ -117,7 +118,7 @@ async function runLane({ coder, task, id, projectDir, resultsRoot, config, logge
     `You are one of ${"several"} coders solving the SAME task independently. ` +
     `Work ONLY inside this directory (your isolated worktree). Implement the task with tests. Do not commit.\n\nTASK:\n${task}`;
   const started = Date.now();
-  const result = await createAgentFn(coder, laneConfig, logger).runTask({ prompt, role: "coder", cwd: lanePath });
+  const result = await createAgentFn(coder, laneConfig, logger).runTask({ prompt, role: "coder", cwd: lanePath, ...callLimits(config) });
   fs.writeFileSync(path.join(laneDir, "agent.log"), String(result?.output ?? ""));
   if (!result?.ok) throw new Error(`coder ${coder} failed: ${result?.error || "no output"}`);
 

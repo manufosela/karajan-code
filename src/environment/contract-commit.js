@@ -15,6 +15,7 @@ import { GENERATED_CONFIG_FILES } from "../harden/config-templates.js";
 import { PERSONAL_REASON } from "../harden/personal-mode.js";
 import { isSealedConfig } from "../harden/supervisor-commit.js";
 import { sealedFilesOf } from "../policy/engine.js";
+import { excludeUncommittedBlock } from "../review/gate-gitignore.js";
 import { formatWithRepoPrettier } from "./format-contract.js";
 
 /** What kj generates and the whole team must inherit by cloning (prefixes). */
@@ -109,6 +110,8 @@ export function commitFailureReason(err) {
 }
 
 const hasCommits = (git) => { try { git(["rev-parse", "--verify", "HEAD"]); return true; } catch { return false; } };
+/** HU-6268: whether the project's repo has any commit; without one, its first commit is the contract. */
+export const repoHasCommits = (projectDir) => hasCommits(runner(projectDir, process.env));
 const gateMarkerInHead = (git) => { try { git(["cat-file", "-e", "HEAD:.karajan/review-gate"]); return true; } catch { return false; } };
 const branchOf = (git) => { try { return git(["symbolic-ref", "--short", "HEAD"]).trim(); } catch { return ""; } };
 
@@ -128,8 +131,22 @@ function unstage(git, files, fresh) {
   }
 }
 
+/** HU-6389: `rerun`, the running command, on a new branch: there it commits the files it left on the base one. */
+const rerunOnBranch = (rerun) => `git checkout -b chore/kj-contract && ${rerun}`;
+
+/**
+ * HU-6389: how the files left on the base branch get committed. `rerun` commits its own on a new
+ * branch, reviewed first. kj harden records none as its own, so it gives a commit by hand: with the
+ * gate's marker in HEAD that one needs a card and a verdict.
+ */
+function onBaseWay({ gateOn, files, rerun }) {
+  if (rerun) return `: ${rerun} commits these generated files (${files.join(", ")}) on another branch: ${rerunOnBranch(rerun)}`;
+  if (gateOn) return `. Create the branch of a card first. ${commitByHand(files)}`;
+  return `: create a branch and commit these generated files there (git checkout -b chore/kj-contract && git add -- ${files.join(" ")} && git commit -m "chore(kj): el contrato del método")`;
+}
+
 /** What would be committed: `{ result }` when there is nothing to do, else the files to stage. */
-function planContract({ git, before, baseBranch, projectDir }) {
+function planContract({ git, before, baseBranch, projectDir, rerun }) {
   const history = hasCommits(git);
   // KJC-BUG-0302: a sealed supervisor regenerated (tracked hooks or provenance
   // that changed) is the seal's, a human act (ADR 0009), never the contract
@@ -149,7 +166,8 @@ function planContract({ git, before, baseBranch, projectDir }) {
     // kj never commits on the base branch, and will not switch the person's branch
     // for them: the files are named so the commit can be made where it belongs.
     // HU-6269: gateOn, the review gate's marker in HEAD already, so the method holds while these files wait.
-    return { result: { committed: false, onBase: true, gateOn: gateMarkerInHead(git), files, reason: `on the base branch '${baseBranch}', where kj never commits: create a branch and commit these generated files there (git checkout -b chore/kj-contract && git add -- ${files.join(" ")} && git commit -m "chore(kj): el contrato del método")` } };
+    const gateOn = gateMarkerInHead(git);
+    return { result: { committed: false, onBase: true, gateOn, files, reason: `on the base branch '${baseBranch}', where kj never commits${onBaseWay({ gateOn, files, rerun })}` } };
   }
   return { files, fresh, history, message: history ? REGEN_MESSAGE : FRESH_MESSAGE };
 }
@@ -167,12 +185,15 @@ function commitByHand(files) {
 /**
  * HU-6277: of the contract files kj left uncommitted, those a commit by hand may carry (the
  * supervisor's and the sealed configs wait for the seal), with that commit's command.
+ * HU-6389: on `baseBranch` the command is `rerun`, the running one, on a new branch.
  * @returns {{files: string[], command: string}|null} null when none is left for a hand commit
  */
-export function handCommitOf(projectDir, files) {
+export function handCommitOf(projectDir, files, { baseBranch, rerun } = {}) {
   const declared = sealedFilesOf(projectDir);
   const own = files.filter((file) => isUnsealedContract(file, declared));
-  return own.length > 0 ? { files: own, command: commitByHand(own) } : null;
+  if (own.length === 0) return null;
+  const onBase = Boolean(rerun) && branchOf(runner(projectDir, process.env)) === baseBranch;
+  return { files: own, command: onBase ? `Once nothing is pending: ${rerunOnBranch(rerun)}` : commitByHand(own) };
 }
 
 /** KJC-BUG-0302 / KJC-BUG-0522: the files stay in the working tree, not staged, so the seal can still run; the reason names the way to commit them. */
@@ -212,13 +233,13 @@ export function commitContract({ projectDir, before = new Set(), baseBranch = "m
  * again when it formatted, since a file it brought back to HEAD's bytes is no longer a change.
  * KJC-BUG-0669: on the base branch too, where the person commits these files by hand.
  */
-function planFormatted({ git, before, baseBranch, projectDir, env }) {
-  const draft = planContract({ git, before, baseBranch, projectDir });
+function planFormatted({ git, before, baseBranch, projectDir, env, rerun }) {
+  const draft = planContract({ git, before, baseBranch, projectDir, rerun });
   const files = draft.files ?? draft.result?.files ?? [];
   if (files.length === 0) return draft;
   const fmt = formatWithRepoPrettier({ projectDir, files, env });
   if (fmt.error) return { result: { committed: false, files, reason: `the repo's prettier could not format kj's files: ${fmt.error}. ${commitByHand(files)}` } };
-  return fmt.formatted.length > 0 ? planContract({ git, before, baseBranch, projectDir }) : draft;
+  return fmt.formatted.length > 0 ? planContract({ git, before, baseBranch, projectDir, rerun }) : draft;
 }
 
 /**
@@ -256,12 +277,19 @@ async function reviewContractAlone({ projectDir, env, git, plan, reviewStaged })
  * review carries the command that reviews that commit later.
  * @param {{reviewStaged: (opts: {indexFile: string}) => Promise<{status: string}>, personal?: boolean}} opts reviewStaged: reviews what
  *   indexFile stages; personal (HU-6246, as in commitContract): no team contract to commit.
+ *   rerun (HU-6389): the running command, when running it again commits these files.
  * @returns {Promise<{committed: boolean, files?: string[], reason?: string, review?: object}>}
  */
-export async function commitContractReviewed({ projectDir, before = new Set(), baseBranch = "main", env = process.env, reviewStaged, personal = false }) {
+export async function commitContractReviewed({ personal = false, ...opts }) {
   if (personal) return { committed: false, reason: PERSONAL_REASON };
+  const done = await reviewAndCommit(opts);
+  await excludeUncommittedBlock(opts.projectDir); // HU-6392: after the commit, which may bring the .gitignore to HEAD
+  return done;
+}
+
+async function reviewAndCommit({ projectDir, before = new Set(), baseBranch = "main", env = process.env, reviewStaged, rerun }) {
   const git = runner(projectDir, env);
-  const plan = planFormatted({ git, before, baseBranch, projectDir, env });
+  const plan = planFormatted({ git, before, baseBranch, projectDir, env, rerun });
   if (plan.result) return plan.result;
   const review = await reviewContractAlone({ projectDir, env, git, plan, reviewStaged });
   if (review.status === "unindexed") return { committed: false, files: plan.files, review, reason: `kj could not stage the contract alone for its review: ${review.error}. ${commitByHand(plan.files)}` };

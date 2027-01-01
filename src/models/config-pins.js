@@ -31,24 +31,26 @@ const textEntries = (object) => Object.entries(object ?? {}).filter(([, value]) 
 
 /** The settings of a per-provider table: <prefix>.<provider>.<level>. */
 const tableEntries = (role, prefix, table) => Object.entries(table ?? {}).flatMap(([agent, levels]) =>
-  textEntries(levels).map(([level, raw]) => ({ agent, role, key: `${prefix}.${agent}.${level}`, raw })));
+  textEntries(levels).map(([level, raw]) => ({ agent, role, key: `${prefix}.${agent}.${level}`, path: [...prefix.split("."), agent, level], raw })));
 
 /** A role's backups, each on the provider its link names here, else in the merged config; one with none ends the chain, as kj runs it. */
-function backupsOf(role, link, merged, key = `roles.${role}.fallback`) {
+function backupsOf(role, link, merged, path = ["roles", role, "fallback"]) {
   const agent = link?.provider ?? merged?.provider;
   if (!link || !agent) return [];
-  return [{ agent, role, key: `${key}.model`, raw: link.model }, ...backupsOf(role, link.fallback, merged?.fallback, `${key}.fallback`)];
+  const model = [...path, "model"];
+  const own = { agent, role, key: model.join("."), path: model, raw: link.model };
+  return [own, ...backupsOf(role, link.fallback, merged?.fallback, [...path, "fallback"])];
 }
 
-/** Every model one file sets: { role, key, raw }, plus `agent` when the setting names its provider. */
+/** Every model one file sets: { role, key, path, raw }, plus `agent` when the setting names its provider. */
 function declaredIn(fileConfig, config) {
   const roles = Object.entries(fileConfig?.roles ?? {}).flatMap(([role, value]) => [
-    { role, key: `roles.${role}.model`, raw: value?.model },
+    { role, key: `roles.${role}.model`, path: ["roles", role, "model"], raw: value?.model },
     ...backupsOf(role, value?.fallback, config.roles?.[role]?.fallback),
   ]);
   const options = ["coder", "reviewer"].flatMap((role) => [
-    { role, key: `${role}_options.model`, raw: fileConfig?.[`${role}_options`]?.model },
-    { role, key: `${FIXED}${role}`, raw: fileConfig?.model_routing?.fixed?.[role] },
+    { role, key: `${role}_options.model`, path: [`${role}_options`, "model"], raw: fileConfig?.[`${role}_options`]?.model },
+    { role, key: `${FIXED}${role}`, path: ["model_routing", "fixed", role], raw: fileConfig?.model_routing?.fixed?.[role] },
   ]);
   return [
     ...roles,
@@ -89,10 +91,11 @@ const pinsIn = (file, fileConfig, config) => declaredIn(fileConfig, config).map(
   model: modelOf(entry, fileConfig, config),
   role: entry.role,
   key: entry.key,
+  path: entry.path,
   file,
 }));
 
-/** Every pin of the global, project and member's own files: [{ agents, model, role, key, file }]. It only reads them. */
+/** Every pin of the global, project and member's own files: [{ agents, model, role, key, path, file }]. It only reads them. */
 export async function configPins(projectDir = process.cwd()) {
   const files = [
     [getConfigPath(), await loadGlobalConfigFile()],

@@ -14,6 +14,7 @@ import { removeFolder } from "../../_helpers/remove-folder.js";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { addFakeSonarTools, fakeSonarEnv, SONAR_PRELOAD } from "../../_helpers/fake-sonar-for-kj.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const KJ_BIN = path.resolve(HERE, "..", "..", "..", "bin", "kj.js");
@@ -21,7 +22,8 @@ const KJ_HOOK_BIN = path.resolve(HERE, "..", "..", "..", "bin", "kj-hook.js");
 const FAKE_AGENT = path.resolve(HERE, "..", "..", "e2e", "fixtures", "fake-coder.js");
 const OFFLINE_RUN = path.join(HERE, "offline-run.js");
 
-export function makeScenarioProject({ prefix = "kj-scn-" } = {}) {
+/** @param {{prefix?: string, fakeSonar?: boolean}} [opts] fakeSonar: false when the caller brings its own Sonar fakes */
+export function makeScenarioProject({ prefix = "kj-scn-", fakeSonar = true, initialCommit = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const dir = path.join(root, "project");
   const bin = path.join(root, "bin");
@@ -30,10 +32,13 @@ export function makeScenarioProject({ prefix = "kj-scn-" } = {}) {
   fs.mkdirSync(bin);
   fs.mkdirSync(kjHome);
   const shim = path.join(bin, "kj");
-  fs.writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${KJ_BIN}" "$@"\n`, { mode: 0o755 });
+  // The preload goes in the shim too: kj's git hooks unset NODE_OPTIONS.
+  const preload = fakeSonar ? ` --import "${SONAR_PRELOAD}"` : "";
+  fs.writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}"${preload} "${KJ_BIN}" "$@"\n`, { mode: 0o755 });
+  if (fakeSonar) addFakeSonarTools(bin);
 
   const env = {
-    ...process.env,
+    ...(fakeSonar ? fakeSonarEnv(process.env) : process.env),
     PATH: `${bin}${path.delimiter}${process.env.PATH}`,
     KARAJAN_HOME: kjHome,
     CLAUDECODE: "",
@@ -45,8 +50,10 @@ export function makeScenarioProject({ prefix = "kj-scn-" } = {}) {
   git("config", "user.email", "scenario@test.local");
   git("config", "user.name", "scenario");
   fs.writeFileSync(path.join(dir, "package.json"), `${JSON.stringify({ name: "scn", version: "1.0.0", private: true, scripts: { test: "true" } }, null, 2)}\n`);
-  git("add", "package.json");
-  git("commit", "-q", "-m", "chore: init");
+  if (initialCommit) {
+    git("add", "package.json");
+    git("commit", "-q", "-m", "chore: init");
+  }
 
   const kj = (...args) => spawnSync(shim, args, { cwd: dir, env, encoding: "utf8", timeout: 180_000 });
   /** kj with the e2e fake agent registered (agents read their script from fixtureDir). */

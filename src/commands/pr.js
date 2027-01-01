@@ -30,6 +30,12 @@ import { onlyTestsAlreadyMet } from "../hu/card-flow.js";
 import { readContract } from "../test/contract.js";
 import { cyclePr } from "../hu/card-cycle-pr.js";
 import { arbitrateThreadDispute } from "../review/solomon-arbitration.js";
+import { askCrossReviewer } from "../review/one-shot-review.js";
+import { coderRuns } from "../hu/coder-runs.js";
+import { resolveRole } from "../config/role-resolver.js";
+import { reviewerModelForTier } from "../utils/model-selector.js";
+import { createLogger } from "../utils/logger.js";
+import { commitSizeNote } from "../review/commit-size-note.js";
 import { rangeVerdict } from "../review/retry-findings.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
@@ -102,15 +108,15 @@ async function reviewUncovered({ projectDir, base, cardId, review, run }) {
     const alone = `${sha}^..${sha}`;
     const fixed = sha !== tip && (await rangeVerdict({ projectDir, range: alone, run })).verdict?.verdict === "rejected";
     const range = fixed ? `${sha}^..${tip}` : alone;
-    const res = await review({ projectDir, range });
+    const res = await review({ projectDir, range, base });
     const judged = fixed ? ` with the commits on top of it up to ${tip.slice(0, 7)}` : "";
     if (!res?.ok) fail(`review: commit ${sha.slice(0, 7)} (${header})${judged} was rejected and nothing was pushed: the coder fixes it (kj code --card ${cardId} --retry --range ${range}, which reads that rejection) in a commit on top, never an amend`);
   }
 }
 
-/** kj review --range in its own process; its output goes to stderr, so --json stays one document. */
-const reviewRange = async ({ projectDir, range }) => {
-  const res = spawnSync(process.execPath, [KJ_BIN, "review", "--range", range], { cwd: projectDir, stdio: ["ignore", 2, 2] });
+/** kj review --range in its own process, against the pull request's base (HU-6379); its output goes to stderr, so --json stays one document. */
+const reviewRange = async ({ projectDir, range, base }) => {
+  const res = spawnSync(process.execPath, [KJ_BIN, "review", "--range", range, "--base", base], { cwd: projectDir, stdio: ["ignore", 2, 2] });
   return { ok: res.status === 0, exitCode: res.status ?? 1 };
 };
 
@@ -183,10 +189,23 @@ async function awaitHead({ gh, projectDir, pr, sha, wait }) {
   fail(`GitHub still names ${named.slice(0, 7) || "no commit"} as the head of pull request #${pr.number}, not ${sha.slice(0, 7)} that kj pushed, so nothing was published: run kj pr again and it goes on from there`);
 }
 
+/** HU-6351: the reviewer kj review picks for the card (its tier's model when none is pinned, never the AI kj code ran), asked about its threads; a failure comes back as the answer, and the threads stay open. */
+async function askThreadReviewer({ config, projectDir, card, prompt }) {
+  const { provider, model: pinned } = resolveRole(config, "reviewer");
+  const model = pinned ? null : reviewerModelForTier({ provider, tier: card.tier, byTier: config?.reviewer_model_by_tier });
+  const reviewConfig = model ? { ...config, roles: { ...config.roles, reviewer: { ...config.roles?.reviewer, provider, model } } } : config;
+  try {
+    return { ok: true, output: await askCrossReviewer({ prompt, config: reviewConfig, projectDir, coders: coderRuns(projectDir, card.huId), logger: createLogger("warn") }) }; // only warnings, on stderr: --json stays one document
+  } catch (err) { return { ok: false, error: err.message }; }
+}
+
 /** HU-5937: the open pull request's review threads, answered and resolved once their side dealt with them; in the card's cycle, with the open ones never handed over (`fresh`). */
 async function tendThreads({ projectDir, card, open, config, deps, gh, cycle }) {
-  const askSolomon = deps.askSolomon ?? (({ thread, position }) => arbitrateThreadDispute({ config, projectDir, thread, position }));
-  const settled = await atStep("threads", () => settleThreads({ projectDir, cardId: card.huId, pr: open.number, author: open.author?.login, run: gh, askSolomon }));
+  const readPr = async () => ({ baseRefName: open.baseRefName, headRefOid: await ok(gh, "git", ["-C", projectDir, "rev-parse", "HEAD"]) }); // the head kj just pushed
+  const sizesFor = (thread) => commitSizeNote({ projectDir, config, threads: [thread], readPr }); // HU-6393
+  const askSolomon = deps.askSolomon ?? (async (asked) => arbitrateThreadDispute({ config, projectDir, ...asked, sizes: await sizesFor(asked.thread) }));
+  const askReviewer = deps.askReviewer ?? (({ prompt }) => askThreadReviewer({ config, projectDir, card, prompt }));
+  const settled = await atStep("threads", () => settleThreads({ projectDir, cardId: card.huId, pr: open.number, author: open.author?.login, run: gh, askSolomon, askReviewer }));
   const handed = handOvers(readCardEvents(projectDir, card.huId));
   const all = await atStep("threads", () => openThreads({ projectDir, pr: open.number, author: open.author?.login, run: gh, outdated: true }));
   const fresh = all.filter((thread) => !handed.has(thread.id));
@@ -230,7 +249,7 @@ async function openOrUpdate({ config, flags, deps }) {
   const { moved } = await atStep("base", () => bringBase({ projectDir, base, identity }));
   await atStep("review", () => reviewUncovered({ projectDir, base, cardId: card.huId, review: deps.review ?? reviewRange, run }));
   const text = open ? null : await atStep("text", async () => writeText({ projectDir, base, card, reference: await cardReference(projectDir, card, hu, repo), config, runRole: deps.runRole, run }));
-  const { pushed, uncovered } = await atStep("push", () => pushReviewedBranch({ projectDir, branch, base }));
+  const { pushed, uncovered } = await atStep("push", () => pushReviewedBranch({ projectDir, branch, base, convention: commitConventionOf({ config, projectDir }) }));
   if (!pushed) fail(`push: nothing was pushed, commits without an approved verdict: ${uncovered.map((c) => c.sha.slice(0, 7)).join(", ")}`);
   const pr = open ?? await atStep("pr create", () => createPr({ projectDir, base, branch, text, draft: flags.draft, run: gh }));
   const sha = await atStep("push", () => ok(run, "git", ["-C", projectDir, "rev-parse", "HEAD"]));

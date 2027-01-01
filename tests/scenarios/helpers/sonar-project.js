@@ -18,7 +18,7 @@ export const fakeToken = (name) => ["squ", name].join("_");
 
 const json = (body, status = 200) => ({ status, body: JSON.stringify(body) });
 
-const userRoutes = (state) => ({
+export const userRoutes = (state) => ({
   "/api/ce/submit": () => json({ taskId: ++state.scans }),
   "/api/ce/task": (id) => json({ task: { id, status: Number(id) > state.failedScans ? "SUCCESS" : "FAILED" } }),
   "/api/ce/activity_status": () => json({ pending: 0, inProgress: 0 }),

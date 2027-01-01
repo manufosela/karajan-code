@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { treeChanges } from "../usage/tree-lines.js";
+import { insideProject } from "./contract.js";
 
 /** HU-6264: the one extension of a copy kj keeps, so that no test runner collects it. */
 export const REFUSED_EXT = ".refused";
@@ -39,6 +40,8 @@ function onDisk(root, rel) { // rel as it is under root, never read through a li
   if (st.isSymbolicLink()) return { link: fs.readlinkSync(file) };
   return st.isFile() ? { data: fs.readFileSync(file), mode: st.mode & 0o7777 } : { dir: true };
 }
+/** HU-6423: rel's text when it is a regular file inside root, never read through a link; null for anything else. */
+export const textOnDisk = (root, rel) => (insideProject(rel) ? onDisk(root, rel)?.data?.toString("utf8") : null) ?? null;
 // HEAD's commit and branch, and the index by what it stages (each path's mode, object and stage, the whole repository's), never
 // by its bytes: kj's own git diff refreshes their stat data, and a refused run's index is read after kj's red check (HU-6122)
 const headAndIndex = (dir) => ({ head: git(dir, ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]).toString().trim(), index: git(dir, ["ls-files", "--stage", "-z", "--", ":/"]).toString() });

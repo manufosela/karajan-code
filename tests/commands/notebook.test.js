@@ -263,3 +263,29 @@ describe("kj notebook --card (HU-5699)", () => {
     expect(lockRenames).toEqual([]);
   });
 });
+
+describe("notebook timeout handover (HU-6350)", () => {
+  const timedOut = { ok: false, timedOut: true, leftRunning: false, error: "Timed out after 2 minutes without output" };
+
+  it("skips a backup without read-only mode and gives subsequent turns and signature to the next", async () => {
+    const config = makeConfig();
+    config.roles.coder.fallback = { provider: "aider", fallback: { provider: "codex" } };
+    const { createAgent, turns } = makeAgents({ claude: [timedOut], codex: ({ role, turns }) => role === "coder" && turns.filter((t) => t.role === "coder" && t.provider === "codex").length === 1 ? turnReply("codex", { use_cases: ["MARKER_HANDOVER"] }) : agreeReply("codex") });
+    const result = await notebookCommand({ config, logger, flags: { card: "HU-7" }, deps: makeDeps(createAgent) });
+    const logs = allLogs(logger);
+    expect(result).toMatchObject({ ok: true, agreed: true });
+    expect(turns.filter((turn) => turn.role === "coder").map((turn) => turn.provider)).toEqual(["claude", "codex", "codex"]);
+    expect(logs.split("\n").some((line) => /claude/i.test(line) && /2 minutes/i.test(line) && /codex/i.test(line))).toBe(true);
+    expect(logs).toMatch(/aider.*skip|skip.*aider/i);
+    expect(readFileSync(notebookPath("HU-7"), "utf8")).toMatch(/coder[^\n]*codex/i);
+  });
+
+  it("fails with the provider and duration when no backup remains", async () => {
+    const { createAgent } = makeAgents({ claude: [timedOut] });
+    const result = await notebookCommand({ config: makeConfig(), logger, flags: { card: "HU-7" }, deps: makeDeps(createAgent) });
+    expect(result.ok).toBe(false);
+    expect(process.exitCode).toBe(1);
+    expect(`${result.error}\n${allLogs(logger)}`).toMatch(/claude[^\n]*2 minutes/i);
+    expect(readFileSync(notebookPath("HU-7"), "utf8")).not.toMatch(/^#{1,3}\s+Contract\b/im);
+  });
+});

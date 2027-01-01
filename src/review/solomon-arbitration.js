@@ -31,7 +31,8 @@ import { loopOfBranch, SOLOMON_AFTER_REJECTIONS } from "./correction-rounds.js";
 import { reviewId } from "./review-events.js";
 import { GATE_REVIEWERS } from "./gate-reviewers.js";
 import { resolveCardContext } from "../prompts/card-context.js";
-import { outOfQuota, quotaAnswerOf } from "./reviewer-backups.js";
+import { callLimits, whyGone } from "../agents/call-limits.js";
+import { quotaAnswerOf, takesOver } from "./reviewer-backups.js";
 import { judgedError, withOwnError } from "./reviewer-fallback.js";
 import { backupConfig, pickedLast, solomonBackups } from "./solomon-backups.js";
 import { arbiterCandidates, arbiterConfig, arbiterRepeat, coderSide, repeatMark, reviewSides, sideName } from "./solomon-family.js";
@@ -40,6 +41,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readContract } from "../test/contract.js";
 import { projectFileReader } from "./unanchored-findings.js";
+import { commitSizeBlock } from "./commit-size-note.js";
 import { dataBlock } from "../hu/role-answer.js";
 import { printable } from "../trust/sensitive.js";
 
@@ -325,18 +327,19 @@ async function arbiterFailure({ solomon, result, hostAgent, reviewers, detectAge
 /** One try: every account out of its limit reads as an out-of-quota answer (kept as `thrown`); any other throw propagates. */
 async function tryArbiter({ solomon, prompt, config, logger, projectDir, createAgentFn }) {
   const agent = traceActivity(createAgentFn(solomon, config, logger), { name: solomon, role: "solomon", projectDir, logger, config });
-  return withOwnError(await agent.reviewTask({ prompt, role: "solomon" }).catch(quotaAnswerOf), prompt); // HU-6307
+  logger?.info?.(`kj solomon: asking solomon ${solomon}, waiting for its answer`);
+  return withOwnError(await agent.reviewTask({ prompt, role: "solomon", ...callLimits(config) }).catch(quotaAnswerOf), prompt); // HU-6307
 }
 
-/** HU-5675: Solomon, then while out of quota each configured backup; the answer carries who gave it. */
+/** HU-5675: Solomon, then while out of quota or past a limit (HU-6350) each configured backup; the answer carries who gave it. */
 async function askSolomon({ solomon, runConfig: startConfig, sameAi: startMark = null, backups = solomonBackups(config, { hostAgent, reviewers, logger }), prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents }) {
   let [arbiter, runConfig, switched, sameAi] = [solomon, startConfig, false, startMark];
   let result;
   for (;;) {
     result = await tryArbiter({ solomon: arbiter, prompt, config: runConfig, logger, projectDir, createAgentFn });
-    const backup = result?.ok || !outOfQuota(result) ? null : backups.next().value;
+    const backup = result?.ok || !takesOver(result) ? null : backups.next().value;
     if (!backup) break;
-    logger?.warn?.(`⚠ solomon ${arbiter} hit its quota or rate limit → its configured backup ${backup.provider}${backup.model ? ` (${backup.model})` : ""} arbitrates in this command`);
+    logger?.warn?.(`⚠ solomon ${arbiter} ${whyGone(result)} → its configured backup ${backup.provider}${backup.model ? ` (${backup.model})` : ""} arbitrates in this command`);
     // HU-6163: the picked arbiter, back in the chain after the independent backups, keeps the config it was picked with.
     [arbiter, runConfig, switched, sameAi] = [backup.provider, backup.config ?? backupConfig(config, backup), true, backup.sameAi ?? null];
   }
@@ -395,9 +398,10 @@ async function recordRuling({ projectDir, dispute, parsed, all, disputed, findin
  * HU-5722: the loop stops on a card with a signed notebook: Solomon, the coder and the reviewer report instead of a ruling.
  * The reports restart the loop (an arbitration on its last rejection) and keep it rejected: no gate opens.
  */
-async function stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config, sameAi, logger, createAgentFn }) {
+async function stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon: picked, config, sameAi: pickedMark, backups, logger, createAgentFn }) {
   const { verdict, hash, shown } = dispute;
-  const { reports, file } = await writeLoopReports({ contract, loop, position, shown, hash, solomon, config, logger, projectDir, createAgentFn });
+  const { reports, file, switched } = await writeLoopReports({ contract, loop, position, shown, hash, solomon: picked, backups, config, logger, projectDir, createAgentFn });
+  const [solomon, sameAi] = switched ? [switched.provider, switched.sameAi ?? null] : [picked, pickedMark];
   const reasoning = `The loop stopped: Solomon, the coder and the reviewer wrote their reports (${file}).`;
   const record = await saveVerdictAt(projectDir, hash, { ...verdict, arbitration: { position, ruling: "reject", reasoning, solomon, ...(sameAi ? { same_ai: sameAi } : {}), reports: file } });
   return { ruling: "reject", reasoning, solomon, record, reports, reportsFile: file };
@@ -437,7 +441,7 @@ export async function runSolomonArbitration({
   const contract = loop.length >= SOLOMON_AFTER_REJECTIONS ? loopContract({ projectDir, card, logger }) : null;
   if (contract) {
     const sameAi = standInMark ?? singleAgentMark({ config, solomon, hostAgent, reviewers });
-    return stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config: runConfig, sameAi, logger, createAgentFn });
+    return stopLoopWithReports({ projectDir, dispute, contract, loop, position, solomon, config: runConfig, sameAi, backups, logger, createAgentFn });
   }
   if (!dispute.read) {
     logger?.warn?.("kj solomon: the loop's last rejected review kept no diff (recorded before kj kept them): Solomon rules on its findings, and an approval keeps its rejection");
@@ -516,6 +520,17 @@ const THREAD_RULING_FORMAT = [
   '"approve" = the side is right: your reasoning answers the comment. "reject" = the comment stands: the side must deal with it.', HUMAN_RULING,
 ].join(" ");
 
+/** HU-6393: neither side can fix it, which says nothing of whether it is right: he rules on the comment itself. */
+const REFUSED_RULING_FORMAT = [
+  'Return only one JSON object: {"ruling":"approve"|"reject"|"human","reasoning":string,"recommendation":string}.',
+  '"approve" = the comment does not hold: your reasoning answers it, and kj resolves the thread. "reject" = the comment holds, even if neither side can fix it: a person takes it.', HUMAN_RULING,
+].join(" ");
+
+/** How the prompt opens and names the position: a side's dispute, or (HU-6393) both sides' reasons. */
+const threadCase = (refusedByBoth) => (refusedByBoth
+  ? { lead: "Both sides, the tester and the coder, said that they CANNOT FIX a review comment on the pull request within what each may touch: rule whether the comment holds.", format: REFUSED_RULING_FORMAT, heading: "Why each side cannot fix it", what: "the sides' reasons" }
+  : { lead: "A review comment on the pull request is DISPUTED by the side it was handed to: rule between them.", format: THREAD_RULING_FORMAT, heading: "The side's position", what: "the disputing side's position" });
+
 /** The thread's file as it is now: Solomon never rules on code he is not shown; a gone file, a link or a path out of the project is said, never read. */
 function threadFile(projectDir, path) {
   if (typeof path !== "string" || !path) return "(the thread names no file)";
@@ -528,17 +543,22 @@ const commentData = (thread) => [...["path", "line", "author"].map((key) => `${k
 /**
  * HU-5937 (ADR 0090): the side a review thread of the pull request was handed to disputes it. Solomon rules between the comment and the side's position, shown the file
  * as it is now. What others wrote is data, between markers: the comment, after its file, line and author as JSON with every control character escaped (a file name may hold a newline).
+ * HU-6351: `reviewerPosition` is the reviewer's last reason to keep the comment after the rounds of disagreement, shown as data too.
+ * HU-6393: with `refusedByBoth`, `position` holds why neither side can fix it, and he rules whether the comment holds; `sizes` is commitSizeNote's text, for a thread about the size of the commits, shown as data too.
  */
-export async function arbitrateThreadDispute({ config, logger, projectDir, thread, position, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
+export async function arbitrateThreadDispute({ config, logger, projectDir, thread, position, reviewerPosition = null, refusedByBoth = false, sizes = null, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
   // HU-6163 (codex on #6178): each side on its own role's model: an agy reviewer on Gemini and an agy coder on Claude are two sides.
   const reviewers = ["reviewer", "coder"].filter((role) => config?.roles?.[role]?.provider).map((role) => ({ provider: config.roles[role].provider, role }));
   const pick = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
+  const { lead, format, heading, what } = threadCase(refusedByBoth);
   const prompt = [
     "You are Solomon, the neutral arbiter between two AIs in a coding workflow.",
-    "A review comment on the pull request is DISPUTED by the side it was handed to: rule between them.",
-    THREAD_RULING_FORMAT,
+    lead,
+    format,
     "", dataBlock("The review comment", "thread", commentData(thread), "the comment's file, line and author as GitHub gives them, then the comment, all written by others"),
-    "", dataBlock("The side's position", "position", String(position ?? ""), "the disputing side's position"),
+    "", dataBlock(heading, "position", String(position ?? ""), what),
+    ...(reviewerPosition ? ["", dataBlock("The reviewer's position", "reviewer-position", String(reviewerPosition), "why the reviewer says that the comment still stands")] : []),
+    ...(sizes ? ["", commitSizeBlock(sizes)] : []),
     "", dataBlock("The commented file as it is now", "file", threadFile(projectDir, thread.path), "the file the comment is on"),
   ].join("\n");
   return disputeRuling("thread", { ...pick, prompt, config, logger, projectDir, createAgentFn, hostAgent, reviewers, detectAgents });

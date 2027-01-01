@@ -12,6 +12,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { LANE_BASE_FILE, baseBranchFrom } from "../config/base-branch.js";
+import { fetchOriginBase } from "../hu/base-fetch.js";
 import { bootstrapWorktree } from "../hu/worktree-bootstrap.js";
 import { laneWork, setupLane } from "../hu/lane-setup.js";
 import { branchesAtBase, classifyLanes, commitsNotIn, liveProcesses, looseLaneBranches, mergedBranches, resolveBase, stopLaneIndexers } from "../hu/lane-prune.js";
@@ -74,6 +75,8 @@ const WORKTREE_DIR = ".kj/worktrees"; // shared with the headless lanes
 
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+const warnOldBase = (ref, reason) => console.warn(`! could not fetch the base, ${ref} may be old: ${reason}`);
+
 export async function worktreeCommand({ config = null, action, args = [], flags = {}, deps = {}, cardChecked = false }) {
   const projectDir = config?.projectDir || process.cwd();
   const git = (gitArgs, cwd = projectDir) => execFileAsync("git", gitArgs, { cwd, maxBuffer: GIT_MAX_BUFFER });
@@ -96,6 +99,11 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     const branch = `feat/${slug}`;
     // HU-4424: --base names the branch this lane is cut from and keeps as its base.
     const base = flags.base ? String(flags.base).trim() : baseName;
+    const leftover = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).then(() => true, () => false);
+    if (leftover) {
+      throw new Error(`branch ${branch} already exists (kept by an unmerged done?) — delete it with git branch -D ${branch} or pick another slug`);
+    }
+    const fetch = await fetchOriginBase({ projectDir, base });
     // HU-2761: a lane is cut from origin/<base>, never from the HEAD the command runs in (#2566).
     const from = await resolveBase({ git, base });
     try { await git(["rev-parse", "--verify", "--quiet", `${from}^{commit}`]); } catch {
@@ -103,12 +111,10 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
         ? `base "${base}" not found: no origin/${base} nor local ${base} (git fetch origin ${base}, or check the name)`
         : `base "${base}" not found — set base_branch in kj config`);
     }
+    // A base that only exists locally has nothing to fetch: the notice below says enough.
+    if (fetch.reason && !(fetch.missingOnOrigin && from === base)) warnOldBase(from, fetch.reason);
     if (from === base) {
       console.warn(`! no origin/${base} ref — lane starts from local ${base}, which may lag (git fetch origin ${base} to refresh)`);
-    }
-    const leftover = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).then(() => true, () => false);
-    if (leftover) {
-      throw new Error(`branch ${branch} already exists (kept by an unmerged done?) — delete it with git branch -D ${branch} or pick another slug`);
     }
     // KJC-TSK-1093: --no-track, so no upstream lands in .git/config (read-only in the host sandbox).
     await git(["worktree", "add", "--no-track", "-b", branch, wtPath, from]);
@@ -130,7 +136,8 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     if (touched.trim()) throw new Error(`lane setup changed tracked files (${touched.trim().split("\n").join(", ")}) — retire it with: ${retire}`);
     const { seed } = boot;
     say(await catchUpLine({ laneDir: wtPath, seed, git, start: deps.startDeltaIndex }));
-    say(`✓ lane ready: ${branch} (from ${from})`);
+    const { stdout: head } = await git(["rev-parse", "--short", "HEAD"], wtPath);
+    say(`✓ lane ready: ${branch} (from ${from} at ${head.trim()})`);
     say(`  cd ${wtPath}`);
     // HU-6214: only a lane that runs the hooks carries the gates; one without them was warned in setup, with its fix.
     if (!laneWithoutHooks(wtPath)) say("  The gates travel with the repo — kj review --staged works there. When merged: kj worktree done " + slug);
@@ -196,7 +203,9 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
       if (err.code === 1) return null;
       throw err;
     });
+    const fetch = await fetchOriginBase({ projectDir, base: baseName });
     const base = await resolveBase({ git, base: baseName });
+    if (fetch.reason && !(fetch.missingOnOrigin && base === baseName)) warnOldBase(base, fetch.reason);
     // A missing base must not block removing a clean lane: the branch is kept, with its remedy.
     const ahead = branch ? await commitsNotIn({ git, base, ref: branch }).catch(() => null) : 0;
     archiveKjState(wtPath, path.join(mainCheckout(projectDir), ".karajan", "retired-lanes", slug)); // KJC-TSK-1477
@@ -212,7 +221,7 @@ export async function worktreeCommand({ config = null, action, args = [], flags 
     const note = !branch ? "detached HEAD, no branch"
       : branchDeleted ? (ahead === 0 ? `branch ${branch} deleted (merged into ${base})` : `branch ${branch} deleted with --force (${ahead ?? "unknown"} commit(s) not in ${base} were discarded)`)
         : ahead === null ? `branch ${branch} kept: base "${base}" not found, cannot tell if it is merged (git branch -D ${branch} to delete it)`
-          : `branch ${branch} kept: ${ahead} commit(s) not in ${base} (squash-merged or not fetched? git fetch, then git branch -D ${branch})`;
+          : `branch ${branch} kept: ${ahead} commit(s) not in ${base} (${fetch.fetched ? "squash-merged? " : "squash-merged or not fetched? git fetch, then "}git branch -D ${branch})`;
     console.log(`✓ lane "${slug}" removed; ${note}`);
     return { removed: true, slug, branch, branchDeleted, merged: branch ? ahead === 0 : null, indexerStopped };
   }

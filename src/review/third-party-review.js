@@ -58,7 +58,7 @@ export async function thirdPartyReview({ range, config, projectDir, logger, task
   // KJC-BUG-0379 (#2263): the house requirements (size, commits, attribution, tests) travel apart:
   // on another repo with other conventions they must not read as findings next to security.
   const policyChecks = await requirements({ range, projectDir, config });
-  const checks = [...await security({ diff, projectDir, config, range }), await sonar({ diff, config, projectDir })];
+  const checks = [...await security({ diff, projectDir, config, range }), await sonar({ diff, config, projectDir, logger })];
   // KJC-BUG-0378 (#2263): the whole diff, in batches of whole files that fit the reviewer's
   // prompt; what does not fit is named in the coverage and the verdict cannot be approved.
   const provider = reviewerRole.provider || null;
@@ -207,7 +207,7 @@ function verdictOf(records, findings, coverage) {
 }
 
 // KJC-TSK-1153: flags of the own-work review that this mode would otherwise ignore in silence.
-const OWN_WORK_FLAGS = { staged: "--staged", check: "--check", installGate: "--install-gate", prune: "--prune", dryRun: "--dry-run", publishPr: "--publish-pr", verifyPr: "--verify-pr", baseRef: "--base-ref", walkedWith: "--walked-with" };
+const OWN_WORK_FLAGS = { staged: "--staged", check: "--check", installGate: "--install-gate", prune: "--prune", dryRun: "--dry-run", publishPr: "--publish-pr", verifyPr: "--verify-pr", base: "--base", baseRef: "--base-ref", walkedWith: "--walked-with" };
 
 /** KJC-TSK-1248: --reviewers a,b [--reviewer-models a=model,b=model] as two reviewers, or null. */
 function reviewersOf(flags) {

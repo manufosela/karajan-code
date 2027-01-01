@@ -13,6 +13,8 @@ import { contractFilesChangedSinceHead, readContract, recordContractHead, testFi
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { withoutPendingSeal } from "../harden/pending-seal.js";
 import { handOvers } from "../review/pr-threads.js";
+import { fixedAnswers } from "./already-fixed.js";
+import { cannotFixIn, cannotFixProblem } from "./cannot-fix.js";
 import { readCardEvents } from "./card-events.js";
 import { assertStep, prOf } from "./step-gate.js";
 import { cardBranch } from "./card-branch.js";
@@ -53,6 +55,9 @@ function disputeRoute(projectDir, cardId, dispute, by, model) {
   const ran = model === undefined ? {} : { model };
   return { outcome: `dispute against the ${dispute.against}`, next: thread ? "pr" : "solomon", extra: { dispute: { ...dispute, by, ...ran } } };
 }
+
+/** HU-6393: a side that cannot fix a review thread: the hop records the thread, the side and its reason, and kj pr --cycle takes it to the other side or to Solomon. */
+const cannotFixRoute = (side, { finding, reason }) => ({ outcome: `the ${side} cannot fix thread ${finding}: ${reason}`, next: "pr", extra: { cannotFix: { finding, side, reason } } });
 
 /** Solomon's ruling on a test dispute or (HU-6366, no target) on the card's red tests, for the side that applies it (the tester on a retry, the coder after), or null; a chain's start does not hide it. */
 export function rulingNote(projectDir, cardId) {
@@ -96,11 +101,14 @@ function coderPending(projectDir, cardId) {
   return routed?.coderPending === diffHash(stagedDiff(projectDir));
 }
 
+/** The paths of the tester's delivery: its files, the tests it retired and, HU-6423, the files a confirmed correction dropped that the index still has, so the review takes them as gone beside their replacement. */
+const deliveredPaths = (projectDir, res) => [...res.files.map((f) => f.path), ...(res.retired ?? []), ...unstagedPaths(projectDir).filter((path) => res.correction?.dropped?.includes(path))];
+
 /** An add-tests delivery that passes, with no code in the tree: on the card's own branch the tester's files are staged by name and go to the review. */
 async function addTestsToReview({ projectDir, cardId, config, base, res }) {
   const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the tester's passing tests to ${cardId} nor launch their review: ${foreign}`) };
-  stageByName(projectDir, [...res.files.map((f) => f.path), ...(res.retired ?? [])]);
+  stageByName(projectDir, deliveredPaths(projectDir, res));
   return { next: "review" };
 }
 
@@ -122,6 +130,7 @@ async function afterTester({ projectDir, cardId, config, base, res, diffTests = 
   const { code } = codeIn(projectDir, cardId);
   if (!code.length) {
     if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, base, res }); // green is recorded by an add-tests card (its passing tests are the delivery), by a retry that only renames values (HU-6127) or by a card already met, in its first round or a retry after a rejection of its tests (HU-6237)
+    if (res.correction) return addTestsToReview({ projectDir, cardId, config, base, res }); // HU-6423: another AI confirmed it and it passes on the committed code: nothing for a coder
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
     if (readContract(projectDir, cardId)?.passesNow) return addTestsToReview({ projectDir, cardId, config, base, res }); // HU-6262: red only without the card's code, they pass on the present code (or kj could not run them there): nothing for a coder
     const { legal } = await assertStep({ projectDir, cardId, step: "code", base, config });
@@ -129,7 +138,7 @@ async function afterTester({ projectDir, cardId, config, base, res, diffTests = 
   }
   const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the repository's implementation changes (${code.join(", ")}) to ${cardId} nor launch their review: ${foreign}`) };
-  stageWithWaiting(projectDir, cardId, [...res.files.map((f) => f.path), ...(res.retired ?? [])]); // kj recorded them as the card's: staged even when unstaged code stops the chain; HU-6259: with the parts of a split that wait
+  stageWithWaiting(projectDir, cardId, deliveredPaths(projectDir, res)); // kj recorded them as the card's: staged even when unstaged code stops the chain; HU-6259: with the parts of a split that wait
   const route = unlessUnstaged(cardId, "review", codeIn(projectDir, cardId).unstaged);
   if (route.stop) return route;
   // HU-6366: the code is in the tree, so the round's tests run here: red ones never wait for the review to refuse them.
@@ -146,7 +155,8 @@ export async function cycleTest({ config, flags, deps = {}, run }) {
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const res = await run();
     const disputed = res.ok && res.dispute ? disputeRoute(projectDir, cardId, res.dispute, res.ranBy ?? agent, res.ranModel) : null; // HU-5937: the tester disputes a thread as the coder does
-    const { outcome: said, ...route } = disputed ?? (res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res, diffTests: deps.diffTests, runTests: deps.runTests }) : refusedRound(flags, res.error));
+    const refused = res.ok && res.cannotFix ? cannotFixRoute("tester", res.cannotFix) : null;
+    const { outcome: said, ...route } = disputed ?? refused ?? (res.ok ? await afterTester({ projectDir, cardId, config, base: flags.base, res, diffTests: deps.diffTests, runTests: deps.runTests }) : refusedRound(flags, res.error));
     const written = res.greenFromStart ? "tests written, they pass from the start: the code already meets the card" : `tests written, red ${res.red}`; // HU-6237
     const outcome = said ?? (res.ok ? written : "failed");
     return { ...res, cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
@@ -156,16 +166,36 @@ export async function cycleTest({ config, flags, deps = {}, run }) {
 /** HU-6233: no path changed and no test was asked for: the coder committed its work itself or changed no file. In a cycle kj commit makes the commits after the review, so the way out sets the commit aside. */
 const noFileChanged = () => anomaly("the coder changed no file in the tree: it may have committed its work itself, and in a cycle kj commit makes the commits after the review. Undo that commit with git reset --soft to the commit there was before the run, then run the review");
 
-/** Where the coder's answer goes: Solomon on a dispute (an anomaly when it changed files), else its files are staged with the tester's for the review, or for the tester on an export gap (an anomaly while other code stays unstaged). */
-function afterCoder({ projectDir, cardId, agent, base, res, before }) {
+/** HU-6393: the coder's answer that it cannot fix a thread its brief held (`handed`), on its way to kj pr, or the anomaly that says why kj refuses it. A commit of its own is a change too. */
+function coderCannotFix({ projectDir, said, handed, changed, head }) {
+  const moved = headOf(projectDir) === head ? [] : ["a commit it made itself"];
+  const problem = cannotFixProblem(said, { side: "coder", handed: new Set(handed), changed: [...changed, ...moved] });
+  return problem ? { outcome: "failed", stop: anomaly(problem) } : cannotFixRoute("coder", said);
+}
+
+const fixedOutcome = ({ alreadyFixed = [], refusedFixed = [] }) => `${alreadyFixed.length} thread(s) answered as already fixed${refusedFixed.length ? `, ${refusedFixed.length} answer(s) refused` : ""}`;
+
+/** HU-6351: the coder's route, whose hop carries the threads it answered as already fixed, whatever else the run did; with nothing else, they go to kj pr, where the reviewer checks them. */
+function coderRoute({ config, ...ctx }) {
+  const { projectDir, base, res } = ctx;
+  const fixed = res.ok ? fixedAnswers({ projectDir, output: res.output, handed: res.handed, base, config }) : null;
+  const route = afterCoder({ ...ctx, fixed });
+  return fixed ? { ...route, extra: { ...route.extra, ...fixed } } : route;
+}
+
+/** Where the coder's answer goes: Solomon on a dispute (an anomaly when it changed files), kj pr on a thread it cannot fix or with only `fixed` answers, else its files are staged with the tester's for the review, or for the tester on an export gap (an anomaly while other code stays unstaged). */
+function afterCoder({ projectDir, cardId, agent, base, res, before, head, fixed }) {
   if (!res.ok) return { outcome: "failed", stop: anomaly(res.error) };
   const dispute = disputeIn(res.output);
   const changed = changedSince(projectDir, before);
   if (dispute && changed.length) return { outcome: "failed", stop: anomaly(`the coder's dispute against the ${dispute.against} came with file changes, and a dispute changes no file: ${changed.join(", ")}`) };
   if (dispute) return disputeRoute(projectDir, cardId, dispute, res.ranBy ?? agent, res.ranModel);
+  const said = cannotFixIn(res.output);
+  if (said) return coderCannotFix({ projectDir, said, handed: res.handed, changed, head });
   const asked = takeTestRequests({ projectDir, cardId, changed, output: res.output, dirty: new Set(before.keys()) }); // HU-6026: a test it had to change goes to the tester, never to the review
   if (asked?.failed) return { outcome: "failed", stop: anomaly(asked.failed) };
   if (asked?.dirty) return { outcome: "failed", stop: anomaly(`the coder edited tests that already had changes, and kj undid nothing: ${asked.dirty.join(", ")}. Commit or set aside their changes, then run the step again`) };
+  if (!asked && !changed.length && fixed && headOf(projectDir) === head) return { outcome: fixedOutcome(fixed), next: "pr", ...(fixed.alreadyFixed && { extra: { answersOnly: true } }) }; // answersOnly: an outcome of its own, which stepOrAnomaly exits by
   if (!asked && !changed.length) return { outcome: "failed", stop: noFileChanged() };
   const kept = asked ? asked.kept : changed;
   const weakened = fewerAssertions(projectDir, kept, cardId);
@@ -183,9 +213,9 @@ export async function cycleCode({ config, flags, deps = {}, run }) {
   const hop = { command: CYCLE_COMMANDS[flags.retry ? "code_retry" : "code"](cardId), agent, model, base: flags.base ?? null };
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const foreign = await foreignBranch({ projectDir, cardId, config, base: flags.base });
-    const before = treeSnapshot(projectDir);
+    const [before, head] = [treeSnapshot(projectDir), headOf(projectDir)];
     const res = foreign ? { ok: false, error: `kj did not run ${cardId}'s coder: ${foreign}` } : await run();
-    const { outcome, ...route } = afterCoder({ projectDir, cardId, agent, base: flags.base, res, before });
+    const { outcome, ...route } = coderRoute({ config, projectDir, cardId, agent, base: flags.base, res, before, head });
     return { ...res, ok: outcome !== "failed", cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
   } });
 }

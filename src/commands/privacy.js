@@ -10,7 +10,8 @@ import { loadPrivacyList, scanPaths, scanText, privacyConfigPath } from "../priv
 import { CREDENTIAL_PATTERNS, extractAddedLines, scanDiff } from "../guards/output-guard.js";
 import { loadConfig } from "../config.js";
 import { rangeIsOnlySeals } from "../review/seal-commit.js";
-import { rangeCommits, remergedTree } from "../review/range-commits.js";
+import { commitBaseline } from "../review/merge-scope.js";
+import { rangeCommits } from "../review/range-commits.js";
 
 const SEAL_ONLY = "privacy scan: the range only brings the signed seal (kj harden --commit), verified against the roster; nothing to scan";
 
@@ -78,19 +79,20 @@ async function gitOut(cwd, args) {
   return res.stdout || "";
 }
 
-/** HU-5937: what one commit adds, a merge's over git's automatic merge (as pr-size), as text: a `-diff`, `binary` or textconv would hide it. */
-async function commitDiff(cwd, { sha, parent, merge, extraParents }) {
-  const from = merge ? await remergedTree(gitIn(cwd), sha, extraParents) : parent;
+/** HU-5937: what one commit adds, a merge's over git's automatic merge (HU-6379: the one kj review judges it from), as text: a `-diff`, `binary` or textconv would hide it. */
+async function commitDiff(cwd, { sha, parent, merge }) {
+  const from = merge ? (await commitBaseline(cwd, sha, runCommand)).from : parent;
   return gitOut(cwd, ["diff", SUBMODULE_DIFF_ARG, "--text", "--no-textconv", "--no-ext-diff", from, sha, "--"]);
 }
 
-/** HU-5937: each commit's blocking hits by its short sha (the signed seal passes), no report: a value one adds and a later one removes still ships. */
-export async function rangeBlocks(range, { cwd, loadKjConfig = defaultKjConfig } = {}) {
+/** HU-5937: each commit's blocking hits by its short sha (the signed seal passes), no report: a value one adds and a later one removes still ships. HU-6379: with `only`, a Set of full shas, the other commits are not read. */
+export async function rangeBlocks(range, { cwd, loadKjConfig = defaultKjConfig, only = null } = {}) {
   const list = loadPrivacyList();
   if (await rangeIsOnlySeals({ projectDir: cwd, range, run: runCommand })) return [];
   const config = await loadKjConfig(cwd);
   const blocks = [];
   for (const commit of await rangeCommits((args) => gitOut(cwd, args), range)) {
+    if (only && !only.has(commit.sha)) continue;
     const diff = await commitDiff(cwd, commit);
     const found = [...credentialFindings(diff, config), ...piiFindings(diff, list)];
     blocks.push(...found.filter((f) => f.severity === "block").map((f) => ({ ...f, commit: commit.short, sha: commit.sha })));

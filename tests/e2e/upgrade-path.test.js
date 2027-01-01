@@ -14,6 +14,7 @@ import { commitSupervisorRegeneration } from "../../src/harden/supervisor-commit
 import { addSigner, canonicalPayload } from "../../src/harden/phone-sign.js";
 import { CHALLENGE } from "../_fixtures/passkey.js";
 import { removeFolder } from "../_helpers/remove-folder.js";
+import { fakeSonarEnv, sharedFakeSonarBin } from "../_helpers/fake-sonar-for-kj.js";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const { name: PKG, version: CURRENT } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -40,7 +41,7 @@ const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.e
 const kjRun = (root, args) => {
   const r = spawnSync(process.execPath, [join(root, "bin", "kj.js"), ...args], {
     cwd: repo, encoding: "utf8", timeout: 240000,
-    env: { ...process.env, CLAUDECODE: undefined, HOME: home, KARAJAN_HOME: join(home, ".karajan"), CI: "1", ...GIT_ID },
+    env: { ...fakeSonarEnv(process.env), PATH: `${sharedFakeSonarBin()}:${process.env.PATH}`, CLAUDECODE: undefined, HOME: home, KARAJAN_HOME: join(home, ".karajan"), CI: "1", ...GIT_ID },
   });
   return { ok: r.status === 0, output: `exit ${r.status}\n${r.stdout}${r.stderr}` };
 };

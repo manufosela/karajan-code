@@ -3,7 +3,8 @@
 import { createAgent } from "../agents/index.js";
 import { resolveRole } from "../config/role-resolver.js";
 import { orderedChain, withRoleModel } from "./role-fallback-chain.js";
-import { outOfQuota, quotaAnswerOf } from "../review/reviewer-backups.js";
+import { callLimits, whyGone } from "../agents/call-limits.js";
+import { quotaAnswerOf, takesOver } from "../review/reviewer-backups.js";
 import { withOwnError } from "../review/reviewer-fallback.js";
 import { createLogger } from "../utils/logger.js";
 
@@ -17,11 +18,11 @@ export function readOnlyRoleRunner(config, role) {
   return async ({ prompt }) => {
     for (const [i, link] of links.entries()) {
       const agent = createAgent(link.provider, withRoleModel(config, role, link.provider, link.model), logger);
-      const result = withOwnError(await agent.reviewTask({ prompt, role }).catch(quotaAnswerOf), prompt); // HU-6307
+      const result = withOwnError(await agent.reviewTask({ prompt, role, ...callLimits(config) }).catch(quotaAnswerOf), prompt); // HU-6307
       if (result.ok) return { output: result.output, provider: link.provider, model: link.model ?? result.model ?? null };
       const next = links[i + 1];
-      if (!next || !outOfQuota(result)) throw new Error(`the ${role} (${link.provider}) failed: ${result.error}`);
-      logger.warn(`the ${role}'s agent ${link.provider} hit its quota or rate limit: switching to its backup ${next.provider}`);
+      if (!next || !takesOver(result)) throw new Error(`the ${role} (${link.provider}) failed: ${result.error}`);
+      logger.warn(`the ${role}'s agent ${link.provider} ${whyGone(result)}: switching to its backup ${next.provider}`);
     }
   };
 }

@@ -6,6 +6,7 @@
  * The brain reads the output and decides — kj never interprets it.
  */
 import { createAgent, getAvailableAgents } from "../agents/index.js";
+import { callLimits } from "../agents/call-limits.js";
 import { detectAvailableAgents } from "../utils/agent-detect.js";
 
 // The agent must be one kj supports AND installed here; both errors name what is available.
@@ -65,7 +66,8 @@ export async function agentRunCommand({ agent, task, config = {}, logger = null,
   const instance = createAgent(agent, config, logger);
   let result;
   try {
-    result = await instance.runTask({ prompt: task, role: "delegate", timeoutMs });
+    result = await instance.runTask({ prompt: task, role: "delegate", ...callLimits(config), ...(timeoutMs ? { timeoutMs } : {}) });
+    if (result?.timedOut) result = { ...result, error: `${agent} did not answer: ${result.error}` };
   } catch (err) {
     result = { ok: false, output: "", error: err.message };
   }

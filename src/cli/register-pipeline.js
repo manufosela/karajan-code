@@ -1,4 +1,5 @@
 import { initCommand } from "../commands/init.js";
+import { installInCommittedProject } from "../environment/project-first.js";
 import { ollamaStartCommand, ollamaStopCommand, ollamaStatusCommand, ollamaPullCommand } from "../commands/ollama.js";
 import { configCommand } from "../commands/config.js";
 import { checkSecretsCommand } from "../config/secrets.js";
@@ -56,9 +57,9 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--no-sonar", "Do not start the SonarQube container (Docker). The review gate still needs it: start it later with 'kj sonar start'")
     .option("--json", "Emit a machine-readable summary of what init did (AB-B: for host agents)")
     .action(async (flags) => {
-      await withConfig(pkgVersion, "init", flags, async ({ config: _config, logger }) => {
+      await installInCommittedProject(() => withConfig(pkgVersion, "init", flags, async ({ config: _config, logger }) => {
         await initCommand({ logger, flags });
-      });
+      }), { json: flags.json });
     });
 
   program
@@ -119,7 +120,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .description("Have the tester (roles.tester, else Solomon's agent; never the coder) write a card's failing tests")
     .requiredOption("--card <ref>", "Card/HU whose acceptance criteria the tests encode")
     .option("--retry", "Dirty tree: send the last rejected review's findings on the tester's files back to the tester")
-    .option("--task-file <path>", "A file read in both uses: on a first run, a note for the tester; with --retry, the findings instead of the last review's")
+    .option("--task-file <path>", "A file read in both uses: on a first run, a note for the tester; with --retry, the findings instead of the last review's. Once the card's code is committed, a correction of its own tests that passes is accepted only if another AI confirms it is what the file asks for")
     .option("--drop <path>", "With --retry: a contract file that moves to another card; the tester deletes it and kj records the contract without it. It can name every file when --task-file asks for the tests that replace them", (v, prev = []) => [...prev, v])
     .option("--retire <path>", "A test file (or a fixture only it reads) the card retires: the tester may delete it, and the contract names it as retired", (v, prev = []) => [...prev, v])
     .option("--brief", "For the agent that orchestrates: no live stream")
@@ -186,6 +187,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--cycle", `With --staged, from the card's own lane (never with --check, --lane or --range): ${CYCLE_HELP}`)
     .option("--check", "Verify the recorded verdict matches the staged diff (exit 0/1, 2 when it cannot finish; hook-friendly)")
     .option("--range <range>", "Review a git range (e.g. main..HEAD) instead of the staged diff")
+    .option("--base <branch>", "With --range A..B: the base of its pull request, when it is not the default one: that branch's review rules and sonar-project.properties judge the range, what its merges bring of it is not reviewed again, and the approval counts only for a pull request to it (default: the configured base, else the repo's default)")
     .option("--lane <slug>", "Run the gate in that lane (.kj/worktrees/<slug>): reviews the diff staged there, from any directory")
     .option("--install-gate", "Enable the pre-commit review gate for this project (creates .karajan/review-gate)")
     .option("--prune", "Garbage-collect verdicts in .karajan/reviews older than the TTL (they age out as diffs change)")
@@ -218,6 +220,11 @@ export function registerPipeline(program, { pkgVersion }) {
         if (pinned) logger.warn(pinned);
         if ((flags.verifier || flags.verifierModel || flags.reviewers || flags.reviewerModels || flags.lessons) && !flags.thirdParty) {
           logger.error("--verifier, --verifier-model, --reviewers, --reviewer-models and --lessons work with --third-party only");
+          process.exitCode = 1;
+          return;
+        }
+        if (flags.base && !flags.range) {
+          logger.error("--base works with --range only");
           process.exitCode = 1;
           return;
         }

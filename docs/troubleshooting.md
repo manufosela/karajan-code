@@ -122,17 +122,17 @@ sonarqube:
 
 ### Coder times out
 
-**Cause**: The task is too large or the AI agent takes too long.
+**Cause**: The task is too large or the AI agent takes too long. Every agent call has two limits: one without output and one for the whole call. At either one kj kills the agent and all it started, says which agent did not answer and for how long, and asks the next backup its role declares; with none, the command ends with an error that says the same. When something it started may still run, kj asks no backup, as both would change the same files: the error says so, with its pid when kj knows it, and you end that process before you try again. A pid that kj gives as one it may have started is of a process that lost its parent during the call and does not show who started it: when it is not the agent's, leave it alone and run the command again. Windows never shows who started such a process, so there kj names more of them instead of killing them.
 
-**Fix**:
-```bash
-# Increase iteration timeout (default: 5 minutes)
-kj run --max-iteration-minutes 10
-
-# Or in config:
-# session:
-#   max_iteration_minutes: 10
+**Fix**: the message says which limit it was. Raise that one in `kj.config.yml`:
+```yaml
+session:
+  max_agent_silence_minutes: 40   # "without output" (default: 20)
+  max_total_minutes: 180          # "without finishing": the coder of kj code and the tester of kj test (default: 120)
+  max_iteration_minutes: 60       # "without finishing": every other one-shot call (default: 30)
 ```
+
+`max_agent_silence_minutes` applies to all of those calls.
 
 Also consider breaking the task into smaller subtasks.
 

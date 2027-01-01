@@ -6,11 +6,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import yaml from "js-yaml";
 import { CONVENTIONAL_TYPES } from "../harden/hook-templates.js";
 
+// Where commitlint searches its config, in its own order (load-config.js of @commitlint/load): the first that holds one is the config.
 const COMMITLINT_FILES = [
-  "commitlint.config.js", "commitlint.config.cjs", "commitlint.config.mjs", "commitlint.config.ts",
-  ".commitlintrc", ".commitlintrc.json", ".commitlintrc.yml", ".commitlintrc.yaml", ".commitlintrc.js", ".commitlintrc.cjs",
+  "package.json", "package.yaml",
+  ".commitlintrc", ".commitlintrc.json", ".commitlintrc.yaml", ".commitlintrc.yml", ".commitlintrc.js", ".commitlintrc.cjs", ".commitlintrc.mjs",
+  "commitlint.config.js", "commitlint.config.cjs", "commitlint.config.mjs",
+  ".commitlintrc.ts", ".commitlintrc.cts", ".commitlintrc.mts",
+  "commitlint.config.ts", "commitlint.config.cts", "commitlint.config.mts",
 ];
 const KJ_MANAGED = "kj:managed:commitlint"; // the config kj harden writes is not the project's word
 const TYPES = new Set(CONVENTIONAL_TYPES.split("|"));
@@ -28,20 +33,33 @@ const defaultDeps = (projectDir) => ({
 
 const tryRead = (readFile, rel) => { try { return readFile(rel); } catch { return null; } };
 
-function ownCommitlint(readFile) {
+const isPackage = (rel) => rel.startsWith("package.");
+
+/** What a file says to commitlint: all of it, or the commitlint key of a package file. Throws when kj cannot read it: it does not parse, or it is code, which kj never executes. */
+export function commitlintIn(rel, text) {
+  if (/\.[cm]?[jt]s$/.test(rel)) throw new Error("kj does not execute a JavaScript or TypeScript config");
+  const parsed = rel.endsWith(".json") ? JSON.parse(text) : yaml.load(text);
+  return isPackage(rel) ? parsed?.commitlint : parsed;
+}
+
+/** commitlint passes over a file that says nothing to it: an empty one, only comments, null, or a package file without its key. Any other is the config, even one kj cannot read. */
+function holdsConfig(rel, text) {
+  if (text.trim() === "") return false;
+  try { return (commitlintIn(rel, text) ?? null) !== null; } catch { return !isPackage(rel); } // an unreadable package file says nothing about commits
+}
+
+/** The project's commitlint config file, or null; `skip(text)` passes over a file by its content. */
+export function findCommitlintConfig(readFile, skip = () => false) {
   for (const rel of COMMITLINT_FILES) {
     const text = tryRead(readFile, rel);
-    if (text !== null && !text.includes(KJ_MANAGED)) return rel;
+    if (text !== null && holdsConfig(rel, text) && !skip(text)) return isPackage(rel) ? `${rel} (commitlint)` : rel;
   }
-  try {
-    if (JSON.parse(tryRead(readFile, "package.json") ?? "{}").commitlint) return "package.json (commitlint)";
-  } catch { /* an unreadable package.json says nothing about commits */ }
   return null;
 }
 
 /** @returns {Record<string, {value: string, evidence: string}>} by rule id; empty when the project says nothing */
 export function detectProjectConventions(projectDir, deps = defaultDeps(projectDir)) {
-  const own = ownCommitlint(deps.readFile);
+  const own = findCommitlintConfig(deps.readFile, (text) => text.includes(KJ_MANAGED));
   if (own) return { "commit-convention": { value: "project", evidence: own } };
   let subjects = [];
   try { subjects = deps.gitSubjects(); } catch { /* no history yet: nothing to judge */ }

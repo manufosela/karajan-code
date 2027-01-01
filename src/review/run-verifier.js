@@ -6,6 +6,7 @@
  * leaves the review as it was, every finding unverified, and says why.
  */
 import { createAgent } from "../agents/index.js";
+import { callLimits } from "../agents/call-limits.js";
 import { applyVerification, buildVerifierPrompt } from "./finding-verifier.js";
 import { runningFamily, withoutLegacyPin } from "./reviewer-backups.js";
 
@@ -43,13 +44,14 @@ export async function verifyFindings({ findings, diff, verifier, model = null, c
   const cfg = withoutLegacyPin({ ...config, roles: { ...config?.roles, reviewer: { provider: verifier, model } } });
   let res;
   try {
-    res = await createAgentFn(verifier, cfg, logger).reviewTask({ prompt: buildVerifierPrompt(findings, diff), role: "reviewer" });
+    res = await createAgentFn(verifier, cfg, logger).reviewTask({ prompt: buildVerifierPrompt(findings, diff), role: "reviewer", ...callLimits(config) });
   } catch (err) {
     res = { ok: false, error: err.message };
   }
   if (!res?.ok) {
     const out = applyVerification(findings, [], { verifier, model });
-    return { ...out, verification: { ...out.verification, error: String(res?.error ?? "the verifier gave no answer") } };
+    const who = res?.timedOut ? `${verifier} did not answer: ` : "";
+    return { ...out, verification: { ...out.verification, error: `${who}${res?.error ?? "the verifier gave no answer"}` } };
   }
   return applyVerification(findings, parseVerdicts(res.output), { verifier, model });
 }

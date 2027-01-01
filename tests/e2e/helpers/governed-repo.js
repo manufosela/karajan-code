@@ -12,6 +12,7 @@ import { removeFolder } from "../../_helpers/remove-folder.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { addFakeSonarTools, fakeSonarEnv, SONAR_PRELOAD } from "../../_helpers/fake-sonar-for-kj.js";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const FAKE_AGENT = join(ROOT, "tests", "e2e", "fixtures", "fake-coder.js");
@@ -54,10 +55,11 @@ export function makeGovernedRepo() {
   const [repo, home, bin] = ["repo", "home", "bin"].map((d) => join(work, d));
   for (const d of [repo, join(home, ".karajan"), bin]) mkdirSync(d, { recursive: true });
   writeFileSync(join(home, ".karajan", "kj.config.yml"), KJ_CONFIG);
-  writeFileSync(join(bin, "kj"), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} --import ${JSON.stringify(FAKE_AGENT)} ${JSON.stringify(join(ROOT, "bin", "kj.js"))} "$@"\n`);
+  writeFileSync(join(bin, "kj"), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} --import ${JSON.stringify(FAKE_AGENT)} --import ${JSON.stringify(SONAR_PRELOAD)} ${JSON.stringify(join(ROOT, "bin", "kj.js"))} "$@"\n`);
   chmodSync(join(bin, "kj"), 0o755);
+  addFakeSonarTools(bin);
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !HOST_VARS.includes(k)));
-  const env = { ...base, ...IDENTITY, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: "1" };
+  const env = { ...fakeSonarEnv(base), ...IDENTITY, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: "1" };
   const git = (...args) => execFileSync("git", args, { cwd: repo, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const kj = (...args) => {
     const r = spawnSync(join(bin, "kj"), args, { cwd: repo, env, encoding: "utf8", timeout: 240000 });

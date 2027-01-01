@@ -7,6 +7,7 @@
  * before (candidates, menu).
  */
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
+import { backupMayRun, whyGone } from "../agents/call-limits.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { effectiveFamily, resolveRole } from "../config/role-resolver.js";
 import { runningFamily, twoFamilies } from "../config/same-ai.js";
@@ -21,7 +22,10 @@ export function quotaAnswerOf(err) {
 }
 
 /** True when the answer failed for lack of quota or a rate limit, told by its type, its structured status or code (HU-6023), or its message. */
-export const outOfQuota = (answer) => !answer?.ok && (Boolean(answer?.thrown) || hasQuotaStatus(answer) || isQuotaExhausted(judgedError(answer)));
+export const outOfQuota = (answer) => !answer?.ok && !answer?.timedOut && (Boolean(answer?.thrown) || hasQuotaStatus(answer) || isQuotaExhausted(judgedError(answer)));
+
+/** HU-6350: the answers a backup takes over: out of quota, or none within the call's limits (which marks no quota). */
+export const takesOver = (answer) => backupMayRun(answer) || outOfQuota(answer);
 
 /** False with reviewer_options.auto_fallback: false, which turns every reviewer failover off: no backup, no candidate. */
 export const autoFallbackOn = (config) => config?.reviewer_options?.auto_fallback ?? true;
@@ -92,11 +96,11 @@ export function* reviewerBackups(config, { hostAgent, coder, coderModel = null, 
  */
 async function walkBackups({ answer, from, backups, attempt, logger }) {
   let [result, link] = [answer, from];
-  while (outOfQuota(result)) {
+  while (takesOver(result)) {
     const backup = backups.next().value;
     if (!backup) break;
     const model = backup.model ? ` (${backup.model})` : "";
-    logger?.warn?.(`⚠ reviewer ${link.provider} hit its quota or rate limit → its configured backup ${backup.provider}${model} reviews in this command`);
+    logger?.warn?.(`⚠ reviewer ${link.provider} ${whyGone(result)} → its configured backup ${backup.provider}${model} reviews in this command`);
     link = backup;
     result = await attempt(backup).catch(quotaAnswerOf);
   }

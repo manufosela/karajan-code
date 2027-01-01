@@ -7,6 +7,10 @@ import { resolveRole } from "../../config.js";
 import { createLogger } from "../../utils/logger.js";
 import { assertAgentsAvailable } from "../../agents/availability.js";
 import { createAgent } from "../../agents/index.js";
+import { callLimits } from "../../agents/call-limits.js";
+import { withBrainRecovery } from "../../brain/with-brain-recovery.js";
+import { buildRoleFallbackChain } from "../../brain/role-fallback-chain.js";
+import { ONE_SHOT_POLICY } from "../../brain/one-shot-policy.js";
 import { buildCoderPrompt } from "../../prompts/coder.js";
 import { createRunLog } from "../../utils/run-log.js";
 import { readCoderRules } from "../../utils/coder-rules.js";
@@ -104,7 +108,13 @@ export async function handleCodeDirect(a, server, extra) {
   runLog.logText(`[coder] agent launched, waiting for response...`);
   let result;
   try {
-    result = await coder.runTask({ prompt, role: "coder", onOutput: stallDetector.onOutput });
+    // HU-6350: as kj code, so a coder that does not answer is named and gives its turn to its declared backup.
+    result = await withBrainRecovery({
+      agent: { runTask: (args) => coder.runTask(args), provider: coderRole.provider, model: coderRole.model },
+      taskArgs: { prompt, role: "coder", onOutput: stallDetector.onOutput, ...callLimits(config, { author: true }) },
+      role: "coder", provider: coderRole.provider, policy: ONE_SHOT_POLICY, emitter, eventBase, logger,
+      fallback: buildRoleFallbackChain({ config, role: "coder", logger }),
+    });
   } finally {
     stallDetector.stop();
     const stats = stallDetector.stats();
@@ -118,7 +128,7 @@ export async function handleCodeDirect(a, server, extra) {
   }
 
   sendTrackerLog(server, "coder", "done");
-  return { ok: true, output: result.output, exitCode: result.exitCode };
+  return { ok: true, output: result.output, exitCode: result.exitCode, provider: result.provider };
 }
 
 export async function handleDiscoverDirect(a, server, extra) {

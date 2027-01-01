@@ -168,7 +168,7 @@ async function detectEntry(entry, { config, signal, timeoutMs, overrides }) {
 async function remediateEntry(entry, { config, signal, logger, yes, onConfirm, remediateTimeoutMs, overrides }) {
   const { check, detectResult } = entry;
   if (check.strategy === STRATEGY.PROMPT && !yes) {
-    const approved = await onConfirm(check.describe || `Fix: ${check.name}`);
+    const approved = await onConfirm(detectResult.question || check.describe || `Fix: ${check.name}`);
     if (!approved) {
       logger.info?.(`User declined remediation for ${check.name}`);
       return;
@@ -189,7 +189,7 @@ async function remediateEntry(entry, { config, signal, logger, yes, onConfirm, r
       entry.status = STATUS.FIXED;
     } else {
       entry.detail = rem.detail || entry.detail;
-      entry.status = STATUS.FAIL;
+      entry.status = check.offerOnWarn ? STATUS.WARN : STATUS.FAIL;
     }
   } catch (err) {
     entry.runMs += Date.now() - start;
@@ -209,7 +209,12 @@ async function reverifyEntry(entry, { verifyConfig, signal, timeoutMs }) {
       `${entry.check.name}:reverify`
     );
     entry.runMs += Date.now() - start;
-    if (!result.ok) {
+    if (!result.ok && entry.check.offerOnWarn && result.severity === "warn") {
+      // What is left is as optional as it was before the repair: the report says it, with its own hint.
+      entry.status = STATUS.WARN;
+      entry.detail = `${entry.detail}; ${result.detail}`;
+      entry.detectResult = result;
+    } else if (!result.ok) {
       entry.status = STATUS.FAIL;
       entry.detail = `${entry.detail} (but re-verify failed: ${result.detail})`;
     }
@@ -228,7 +233,7 @@ function shouldAttemptRemediation(entry) {
   if (!check.remediate || !detectResult || detectResult.noRemediation === true) return false;
   if (check.strategy === STRATEGY.MANUAL || check.strategy === STRATEGY.NONE) return false;
   // Soft failures (WARN) with PROMPT strategy: don't nag the user for optional issues.
-  if (entry.status === STATUS.WARN && check.strategy === STRATEGY.PROMPT) return false;
+  if (entry.status === STATUS.WARN && check.strategy === STRATEGY.PROMPT && !check.offerOnWarn) return false;
   return true;
 }
 

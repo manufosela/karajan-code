@@ -16,6 +16,7 @@
  * @property {string} stdout
  * @property {string} stderr
  * @property {boolean} [timedOut]
+ * @property {boolean} [leftRunning] - it timed out and something it started may still run
  * @property {string|null} [signal]
  *
  * @typedef {Object} CommandRunOptions

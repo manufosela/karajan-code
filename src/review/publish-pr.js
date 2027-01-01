@@ -6,9 +6,8 @@
  */
 import { runCommand } from "../utils/process.js";
 import { SUBMODULE_DIFF_ARG } from "../utils/git-diff-format.js";
-import { diffHash, latestVerdictWhere } from "./verdict-store.js";
-import { isCleanMerge } from "./clean-merge.js";
-import { commitBaseline, mergeBindingHolds } from "./merge-scope.js";
+import { diffHash, latestVerdictWhere, loadVerdict } from "./verdict-store.js";
+import { baselineBindingHolds, commitBaseline, isAutomaticMerge, mergeBindingHolds, rangeBaseline } from "./merge-scope.js";
 import { rangeBindingHolds } from "./range-commits.js";
 import { labelKarajanPr } from "../git/karajan-label.js";
 import { isSealCommit, sealJudgeBase, sealLine } from "./seal-commit.js";
@@ -40,12 +39,23 @@ async function ownRange(projectDir, sha, run) {
  * HU-5937: one born bound to a range stands for it only from its parent to the commit itself. A verdict file is keyed by its diff alone, so
  * a review of another range with the same diff may overwrite the commit's own: latestVerdictWhere reads that one from the review log, and
  * the range's review counts only as such a range of the commit (rangeApprovalOf).
+ * HU-6379: a merge solved as its first parent had it brings no diff; only a review bound to it judged that resolution.
  */
 async function verdictOf(projectDir, sha, run) {
   const res = await run("git", ["-C", projectDir, "diff", SUBMODULE_DIFF_ARG, `${sha}^`, sha]);
-  if (res.exitCode !== 0 || !res.stdout) return null;
+  if (res.exitCode !== 0 || (!res.stdout && !(await loadVerdict(projectDir, diffHash(""))))) return null;
   const itself = (await ownRange(projectDir, sha, run)) ?? {};
-  return latestVerdictWhere(projectDir, diffHash(res.stdout), (r) => r.range === undefined || rangeBindingHolds(r, itself));
+  return latestVerdictWhere(projectDir, diffHash(res.stdout || ""), (r) => (r.range === undefined && Boolean(res.stdout)) || rangeBindingHolds(r, itself));
+}
+
+/**
+ * HU-6379: where what approval `v` judged starts: `start` or, when it judged its range without what the base brings, the baseline it names, as
+ * long as git gives that one for `baseRef`, the base the commits go to (prBaseRef): what it left out has to be there. null when it does not, or
+ * when `v` was given for another base (baselineBindingHolds).
+ */
+async function judgedStart({ projectDir, v, start, baseRef, run }) {
+  const from = v.range?.baseline === undefined ? start : await rangeBaseline(projectDir, v.range, baseRef, run);
+  return baselineBindingHolds(v, { ...v.range, baseline: from }, baseRef.replace("origin/", "")) ? from : null;
 }
 
 /**
@@ -54,7 +64,7 @@ async function verdictOf(projectDir, sha, run) {
  * It is the latest review bound to that range (latestVerdictWhere), so the own review of a commit with the same diff never hides it. With
  * no `later`, there is no such range and git is not asked.
  */
-async function rangeApprovalOf(projectDir, sha, later, run) {
+async function rangeApprovalOf(projectDir, sha, later, baseRef, run) {
   if (later.length === 0) return null;
   const parent = await run("git", ["-C", projectDir, "rev-parse", "--verify", "--end-of-options", `${sha}^`]);
   if (parent.exitCode !== 0) return null;
@@ -64,8 +74,11 @@ async function rangeApprovalOf(projectDir, sha, later, run) {
     // HU-6153: a fix that undoes the commit leaves no net diff; only the binding to the two commits counts then, and `to` is a descendant.
     if (res.exitCode !== 0 || (!res.stdout && to === sha)) continue;
     const bound = { from: parent.stdout.trim(), to };
+    // HU-6379: every verdict of a range is kept under the hash of its whole diff, however much of it the reviewer was shown.
     const v = await latestVerdictWhere(projectDir, diffHash(res.stdout), (r) => rangeBindingHolds(r, bound));
-    if (v?.verdict === "approved" && v.merge === undefined) return { v, from: `${sha}^`, to };
+    if (v?.verdict !== "approved" || v.merge !== undefined) continue;
+    const from = await judgedStart({ projectDir, v, start: `${sha}^`, baseRef, run });
+    if (from) return { v, from, to };
   }
   return null;
 }
@@ -77,14 +90,15 @@ async function rangeApprovalOf(projectDir, sha, later, run) {
  * an approval of it with the commits on top of it up to one of `later` (the PR's others, in any order), bound to that range: how kj pr reviews
  * it with its fixes. That binding alone says kj reviewed the commit, its own diff included (the review of such a range shows it), whatever
  * hash its own diff has now. A later commit's own verdict never stands in for it, nor does an approval bound to another range with the same diff.
+ * HU-6379: without `baseRef` (prBaseRef), no approval given for a base it names, or without what its merges bring of the base, counts (judgedStart).
  */
-export async function approvedVerdictOf(projectDir, sha, run, later = []) {
+export async function approvedVerdictOf(projectDir, sha, run, later = [], baseRef = "") {
   const v = await verdictOf(projectDir, sha, run);
-  if (v?.verdict !== "approved") return rangeApprovalOf(projectDir, sha, later, run);
-  if (v.merge === undefined) return { v, from: `${sha}^` };
-  const { parents, from } = await commitBaseline(projectDir, sha, run);
-  // A merge verdict with other parents does not count; a range approval of the commit still can.
-  return mergeBindingHolds(v, parents) ? { v, from } : rangeApprovalOf(projectDir, sha, later, run);
+  if (v?.verdict !== "approved") return rangeApprovalOf(projectDir, sha, later, baseRef, run);
+  const { parents, from: start } = v.merge === undefined ? { from: `${sha}^` } : await commitBaseline(projectDir, sha, run);
+  // A merge verdict with other parents does not count, nor one without what another base brings; a range approval of the commit still can.
+  const from = mergeBindingHolds(v, parents) ? await judgedStart({ projectDir, v, start, baseRef, run }) : null;
+  return from ? { v, from } : rangeApprovalOf(projectDir, sha, later, baseRef, run);
 }
 
 /**
@@ -120,6 +134,11 @@ export async function commitFiles(projectDir, sha, run, base = "", from = `${sha
 /** The proof CI reads at the end of a commit's line, by the mode of the Sonar requirement. */
 export const SONAR_MARKS = { pass: " · sonar ok", granted: " · sonar granted", "docs-only": " · sonar n/a" };
 
+// HU-6379: what a commit's line says right after the hash of its diff, where verify-pr reads it (LISTED): the tree its verdict `v` judged it from,
+// when it left out what the base brings; "" when it judged the whole range.
+const SCOPE_MARK = ", without what the base brings, from tree ";
+const scopeOf = (v) => (v.range?.baseline ? `${SCOPE_MARK}${v.range.baseline.slice(0, 12)}` : "");
+
 /** The PR's base branch; "" (which resolves to nothing) when `gh` named none. */
 export const prBaseRef = (info) => (info.baseRefName ? `origin/${info.baseRefName}` : "");
 
@@ -130,10 +149,14 @@ export const prBaseLayout = (projectDir, info) => readBaseSonarLayout({ cwd: pro
  * HU-4046: the commit gate's Sonar requirement for an approved commit, where --no-verify cannot skip it. HU-5937: one judged up to `to` needs
  * it over the files the commit brings and over those of the range. HU-6153: when its proof does not cover them all, only the ones the PR's
  * `head` still holds need it (commitFiles, as verify-pr reads them): a source a later commit deletes never reaches the base branch.
+ * HU-6379: both start where the verdict judged them from, so no file is asked for that its review did not give Sonar: one up to `to` with a
+ * baseline judged the range from it, and the commit from its own (commitBaseline).
  */
-async function sonarMarkOf({ projectDir, c, v, from, to = c.oid, run, config, std, layout, base, head }) {
-  const proofUpTo = async (end, held) => verdictSonarProof({ verdict: v, config, ...(await commitFiles(projectDir, end, run, base, from, held)), standingExceptions: std.standing, layout });
-  const proofsOver = async (held) => (to === c.oid ? [await proofUpTo(to, held)] : [await proofUpTo(c.oid, held), await proofUpTo(to, held)]);
+async function sonarMarkOf({ projectDir, c, v, from, to, run, config, std, layout, base, head }) {
+  const own = to && v.range.baseline ? (await commitBaseline(projectDir, c.oid, run)).from : from;
+  const judged = to ? [[own, c.oid], [from, to]] : [[own, c.oid]];
+  const proofOf = async (start, end, held) => verdictSonarProof({ verdict: v, config, ...(await commitFiles(projectDir, end, run, base, start, held)), standingExceptions: std.standing, layout });
+  const proofsOver = (held) => Promise.all(judged.map(([start, end]) => proofOf(start, end, held)));
   const all = await proofsOver("");
   const proofs = all.every((proof) => proof.ok) ? all : await proofsOver(head);
   const failed = proofs.find((proof) => !proof.ok);
@@ -156,8 +179,8 @@ export async function publishPrReview({ projectDir, pr, run = runCommand, sealed
   const commits = info.commits ?? [];
   for (const [i, c] of commits.entries()) {
     // KJC-BUG-0391: a clean merge of the base brings no work of the PR and holds no verdict.
-    if (await isCleanMerge(projectDir, c.oid, run)) continue;
-    const approved = await approvedVerdictOf(projectDir, c.oid, run, commits.filter((_, j) => j !== i).map((other) => other.oid));
+    if (await isAutomaticMerge(projectDir, c.oid, run)) continue;
+    const approved = await approvedVerdictOf(projectDir, c.oid, run, commits.filter((_, j) => j !== i).map((other) => other.oid), prBaseRef(info));
     if (approved) {
       const { mark, problem } = await sonarMarkOf({ projectDir, c, ...approved, run, config, std, layout, base: prBaseRef(info), head: info.headRefOid });
       if (problem) unproved.push(problem);
@@ -181,7 +204,9 @@ export async function publishPrReview({ projectDir, pr, run = runCommand, sealed
   // KJC-BUG-0477 (#3127): nor does one that misses a commit the PR gained under the same head
   // (a stacked PR retargeted to main); verify-pr adds up every kj review, so publish another.
   // HU-4046: nor one published before the Sonar marks: its code commits fail verify-pr.
-  const marked = (body, r) => body.split("\n").some((l) => l.startsWith(`- \`${r.oid.slice(0, 7)}\``) && l.endsWith(r.mark));
+  // HU-6379: nor one whose line says another scope than the verdict: verify-pr would judge that one.
+  const scoped = (line, scope) => (scope ? line.includes(scope) : !line.includes(SCOPE_MARK));
+  const marked = (body, r) => body.split("\n").some((l) => l.startsWith(`- \`${r.oid.slice(0, 7)}\``) && l.endsWith(r.mark) && scoped(l, scopeOf(r.v)));
   const listsAll = (body) => rows.every((r) => marked(body, r)) && seals.every((c) => body.includes(`\`${c.oid.slice(0, 7)}\``));
   // HU-4270: the same judge of the author as verify-pr (trusted-review.js).
   const forHead = (reviews ?? []).filter((r) => String(r.body ?? "").includes(MARKER(info.headRefOid)) && listsAll(String(r.body)));
@@ -198,7 +223,7 @@ export async function publishPrReview({ projectDir, pr, run = runCommand, sealed
       const sameAi = r.v.same_ai ? ` (same AI: ${r.v.same_ai})` : ""; // HU-5945: a verdict marked as bias says so
       const unknown = r.v.family_unknown ? ` (family unknown: ${r.v.family_unknown})` : ""; // HU-6104: nor is it proof of another AI
       const upTo = r.to ? ` together with the commits up to \`${r.to.slice(0, 7)}\`` : ""; // HU-5937: verify-pr hashes that range
-      return `- \`${r.oid.slice(0, 7)}\` ${r.messageHeadline}: approved by ${r.v.reviewer}${upTo} (diff ${r.v.diffHash.slice(0, 12)})${summary}${sameAi}${unknown}${r.mark}`;
+      return `- \`${r.oid.slice(0, 7)}\` ${r.messageHeadline}: approved by ${r.v.reviewer}${upTo} (diff ${r.v.diffHash.slice(0, 12)})${scopeOf(r.v)}${summary}${sameAi}${unknown}${r.mark}`;
     }),
     ...seals.map((s) => sealLine(s, seal)),
     "",
