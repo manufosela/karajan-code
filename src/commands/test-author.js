@@ -18,6 +18,8 @@ import { repeatedAi } from "../config/same-ai.js";
 import { coderRuns } from "../hu/coder-runs.js";
 import { MAX_CHAIN_LINKS, orderedChain, withRoleModel } from "../brain/role-fallback-chain.js";
 import { takesOver } from "../review/reviewer-backups.js";
+import { countsAsCode } from "../review/third-party-size.js";
+import { isContract } from "../environment/contract-commit.js";
 import { callLimits } from "../agents/call-limits.js";
 import { judgedError, withOwnError } from "../review/reviewer-fallback.js";
 import { AccountsExhaustedError } from "../accounts/exhausted.js";
@@ -30,6 +32,7 @@ import { changedFrom, putBackRefused, renameOldRefused, stateOf } from "../test/
 import { noTestProject, testProject } from "../test/trx-report.js";
 import { unrunNote } from "../test/unrun-files.js";
 import { contractDrift, followContractRenames, insideProject, readContract, testFiles, workingTreeFiles } from "../test/contract.js";
+import { answeredBy, confirmCorrection, correctedFiles } from "../test/green-correction.js";
 import { isRename, lostLines } from "../test/same-behaviour.js";
 import { isConventionalTest, testDirsAbove } from "../test/test-paths.js";
 import { followMergedContract } from "../test/merged-contract.js";
@@ -137,11 +140,12 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     const repeated = repeatedAi(ranBy, result.ranModel === undefined ? tester.model : result.ranModel, coders); // HU-6163: by its CLI and the model family it ran
     const sameAi = repeated ? { same_ai: `${ranBy} is also the ${repeated}` } : {}; // HU-5945: allowed (a declared backup, or a single-agent panel), never silent
     if (sameAi.same_ai && !result.backupOf) logger.warn(`${config?.panel?.single_agent === true ? "Single-agent panel: the" : "The"} tester ${sameAi.same_ai}; the contract is marked as the same AI.`); // a backup's is said as it is picked
-    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drifted: prior.drifted, drop, retire, logger, deps: d, cardBase: { branch: flags.base, config } }) : await firstRun({ projectDir, base, retire, logger, deps: { ...d, greenFromStart: !d.allowGreen && noOwnCommits({ projectDir, branch: flags.base, config }) } });
+    const asked = { note: correctionNote(prior, threads), card, tester: answeredBy(result, { provider: ranBy, model: result.ranModel === undefined ? tester.model : result.ranModel }), found }; // HU-6423: the tester's AI told as the confirmer's is, by the model its agent reports
+    const ran = prior ? await retryRun({ projectDir, base, changed, contract: prior.contract, drifted: prior.drifted, drop, retire, logger, deps: d, cardBase: { branch: flags.base, config }, asked }) : await firstRun({ projectDir, base, retire, logger, deps: { ...d, greenFromStart: !d.allowGreen && noOwnCommits({ projectDir, branch: flags.base, config }) } });
     if (ran.error) return refuse(logger, ran.error, who);
     const head = headOf(projectDir); // HU-6279: the commit the round is written over; the card's commits after it are the coder's
     const writer = result.substituteModel && !result.backupOf ? { ...tester, model: result.substituteModel } : tester; // HU-6329: the declared tester, on the model that ran
-    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester: writer, ranBy, files: ran.files, red: ran.red, ...(head && { head }),...(ran.passesNow && { passesNow: ran.passesNow }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester: writer, ranBy, files: ran.files, red: ran.red, ...(head && { head }),...(ran.passesNow && { passesNow: ran.passesNow }), ...(ran.correction && { correction: ran.correction }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
     if (recorded.greenFromStart) logger.info(`The code there already meets the criteria of ${card.huId}: every test the tester wrote passes on it, so kj keeps them.`);
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
@@ -171,6 +175,8 @@ async function testerThreads(projectDir, cardId, config) { // HU-5937: the revie
   return section ? { note: `${section}\n${THREAD_DISPUTE}`, handed } : null;
 }
 const retireNote = (text, retire) => [text, retire.length ? `The card retires these test files: you may delete ${retire.join(", ")}, and no other test.` : null].filter(Boolean).join("\n\n") || null;
+// HU-6423: what asks for a correction: the --task-file's text the tester was given, else the review threads handed to it; null when neither says anything
+const correctionNote = (prior, threads) => (prior?.taskText ?? threads?.note ?? "").trim() || null;
 function readFirstNote(taskFile) { // HU-6006: no file, no note; an unreadable one is refused naming the path as given
   if (!taskFile) return { text: null };
   try { return { text: fs.readFileSync(taskFile, "utf8") }; } catch (err) { return { error: `cannot read --task-file ${taskFile}: ${err.code ?? err.message}` }; }
@@ -178,7 +184,10 @@ function readFirstNote(taskFile) { // HU-6006: no file, no note; an unreadable o
 async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null }) { // HU-5466: the contract as kj recorded it, with the last rejected review's findings on its files or the --task-file text; HU-5916: --drop paths leave the contract
   const contract = readContract(projectDir, cardId);
   if (!contract && !taskFile) return { error: `no tester contract for ${cardId}: run kj test --card ${cardId} first` };
-  if (!contract) return { contract: { card: cardId, files: [] }, drifted: [], findings: fs.readFileSync(taskFile, "utf8") }; // HU-6262: a committed card's next delivery starts from the task file
+  if (!contract) { // HU-6262: a committed card's next delivery starts from the task file
+    const taskText = fs.readFileSync(taskFile, "utf8");
+    return { contract: { card: cardId, files: [] }, drifted: [], findings: taskText, taskText };
+  }
   const recorded = contract.files.map((f) => f.path);
   const unknown = drop.filter((p) => !recorded.includes(p));
   if (unknown.length) return { error: `--drop names files that are not in the tester's contract: ${unknown.join(", ")}` };
@@ -194,7 +203,8 @@ async function retryInput({ projectDir, cardId, taskFile, drop = [], note = null
   const instruction = drop.length ? `These files leave the contract of this card: delete ${drop.join(", ")}.${replace}` : null;
   const gap = gapSection(readGap(projectDir, cardId)); // HU-5953: exports no test names are findings of their own
   const withExtra = (text) => [changedText, text, gap, instruction].filter(Boolean).join("\n\n");
-  if (taskFile || note) return { contract, drifted, findings: withExtra(taskFile ? fs.readFileSync(taskFile, "utf8") : note) }; // HU-5923: an explicit --task-file wins over Solomon's ruling
+  const taskText = taskFile ? fs.readFileSync(taskFile, "utf8") : null; // HU-6423: its only read: who confirms a correction gets the text the tester got
+  if (taskFile || note) return { contract, drifted, findings: withExtra(taskText ?? note), taskText }; // HU-5923: an explicit --task-file wins over Solomon's ruling
   const review = await rejectedReview({ projectDir, files: [...recorded, ...(contract.retired ?? [])] }).catch((err) => ({ count: 0, error: err.message }));
   if (review.count) return { contract, drifted, findings: withExtra(review.section) };
   if (changedText || gap || (instruction && !whole)) return { contract, drifted, findings: withExtra(null) }; // the drop alone says enough only when some files stay
@@ -209,7 +219,7 @@ function refusedDrift(contract, drift) {
   if (back.length) return `tests the card retired are back on disk: ${back.join(", ")}. Delete them, then run kj test --card ${contract.card} --retry`;
   return outside.length ? `the tester's contract names paths outside the project: ${outside.join(", ")}` : null;
 }
-async function retryRun({ projectDir, base, changed: byTester, contract, drifted = [], drop = [], retire = [], logger, deps, cardBase = {} }) { // only test files change; the red check runs in place while the tree holds only the tester's files (HU-6024), else in a throwaway copy of the commit the tester started from, never in the coder's tree; HU-6158: a drifted test's, see askRed
+async function retryRun({ projectDir, base, changed: byTester, contract, drifted = [], drop = [], retire = [], logger, deps, cardBase = {}, asked = {} }) { // only test files change; the red check runs in place while the tree holds only the tester's files (HU-6024), else in a throwaway copy of the commit the tester started from, never in the coder's tree; HU-6158: a drifted test's, see askRed
   const left = drop.filter((p) => fs.existsSync(join(projectDir, p)));
   if (left.length) return { error: `the tester did not delete the dropped files, nothing recorded: ${left.join(", ")}` };
   const changed = [...new Set([...byTester, ...drifted])]; // HU-6158: a drifted test counts as changed, also when the tester leaves it as it is
@@ -229,7 +239,30 @@ async function retryRun({ projectDir, base, changed: byTester, contract, drifted
   const redOf = (only, more = {}) => askRed({ projectDir, base, paths, failing: only, drifted, cardBase, drop: [...drop, ...retired], logger, deps: redDeps(deps, { met, onlyValues, served }), inHeadCopy: !inPlace, ...more });
   const ran = await redOfTheRest({ ran: await redOf(failing), projectDir, paths, failing, ask: (rest) => redOf(rest, { drifted: [], setAside: true, deps: { ...deps, allowGreen: true, strictGreen: false, greenFromStart: false } }) });
   if (onlyValues && !met && ran.red === "green") logger.info("Recorded without a red: the tests only change values.");
+  const confirmed = ran.green ? await greenCorrection({ projectDir, base, byTester, contract, drifted, drop, paths, cardBase, asked, logger, deps, redOf }) : null;
+  if (confirmed) return confirmed.error ? confirmed : { ...confirmed, retired };
   return ran.green ? { error: `${ran.error} (${failing.join(", ")})${lostNote(projectDir, base, failing)}` } : { ...ran, retired, ...(met && ran.red === "green" && { greenFromStart: true }) }; // a retry names the files it asked red of
+}
+// HU-6423: a green retry that corrects the card's own contract tests over its committed code, every test of the contract passing on that
+// commit: another AI confirms it ({ correction }) or kj refuses it ({ error }). Null: no such correction, refused as any green round.
+// passesNow: nothing is left for a coder, the next step is the review.
+async function greenCorrection({ projectDir, base, byTester, contract, drifted, drop, paths, cardBase, asked, logger, deps, redOf }) {
+  if (!asked.note || drifted.length) return null;
+  const { start } = cardStart({ projectDir, base, ...cardBase });
+  if (!start || !codeCommitted({ projectDir, start, base, contract })) return null;
+  const corrected = correctedFiles({ byTester, drop, contract, newInBranch: (p) => committed(projectDir, start, p) === null });
+  if (!corrected?.every((p) => paths.includes(p))) return null; // a retired file is gone: it corrects nothing and replaces none
+  const ran = await redOf(splitSupport(projectDir, paths).tests, { deps: { ...deps, allowGreen: true, strictGreen: false, everyTest: true, greenFromStart: false } });
+  if (ran.error || ran.noneRan || ran.red !== "green") return null;
+  const before = (p) => asked.found.files.get(p)?.data?.toString("utf8") ?? committed(projectDir, base, p); // as the round found it, else as the commit has it
+  const { correction, error } = await confirmCorrection({ projectDir, base, card: asked.card, note: asked.note, tester: asked.tester, config: cardBase.config, corrected, drop, paths, before, logger, deps });
+  return error ? { error } : { files: ran.files, red: "unverified", passesNow: true, correction };
+}
+function codeCommitted({ projectDir, start, base, contract }) { // HU-6423: the card's commits change its implementation: a test, a doc, a JSON or generated file, or one of kj's own contract is none
+  const r = spawnSync("git", ["diff", "--name-only", "--relative", "-z", start, base], { cwd: projectDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const changed = r.status === 0 ? r.stdout.split("\0").filter(Boolean) : [];
+  const tests = new Set(testFiles(changed, contract));
+  return changed.some((p) => countsAsCode(p) && !tests.has(p) && !isContract(p));
 }
 // HU-6250: the runner ran none of the files the round asked red of: as in a first round, the red is the files that ran, so the
 // contract's other tests are asked (a green allowed, never refused); the round is red only when they still fail, else it stays as it was.
@@ -532,7 +565,7 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, nameUnr
     if (!files.length) return { status: "unverified" };
     const allowGreen = deps.allowGreen && (!deps.strictGreen || readsEachTest(runner.name)); // HU-6127: a strict green is read test by test; with another runner the red is asked
     // HU-6014: an add-tests card's green is read from the report, file by file, for every runner: a file that never ran is never green
-    const judge = (only, strict = {}) => classifyRound({ runner: runner.name, exitCode, report, output, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: allowGreen, everyTest: deps.strictGreen, ...strict }); // HU-6250: output, where a JVM build tells the module that failed
+    const judge = (only, strict = {}) => classifyRound({ runner: runner.name, exitCode, report, output, files: only, root, boundary: edge, autoload: runner.autoload, classes: runner.classes, types: runner.types, tests: runner.tests, frameworks: runner.frameworks, proveGreen: allowGreen, everyTest: deps.strictGreen || deps.everyTest, ...strict }); // HU-6250: output, where a JVM build tells the module that failed
     const { verdict, reason, unrun, noneRan } = judge(files);
     if (unrun) nameUnrun(unrun); // HU-6250: the files that ran give the verdict, the others are named with their reason
     if (noneRan && !offline.length) return setAside({ verdict, reason, output }); // HU-6250: checkRed judges it once every runner has run; HU-5605: with no device, unverified
@@ -616,10 +649,11 @@ function record({ projectDir, logger, manifest, backupOf }) {
   fs.mkdirSync(dirname(file), { recursive: true });
   writeContractCopy({ projectDir, cardId: manifest.card, paths: manifest.files.map((f) => f.path) }); // HU-6158: what a retry diffs against; before the contract, so a copy that fails records nothing
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+  const checked = manifest.correction ? `their red not verified, as they correct tests of code already committed: ${manifest.correction.confirmedBy.provider} confirmed the correction, and their review comes next (kj next)` : redNote(manifest); // HU-6423
   const why = backupOf ? `, the backup of ${backupOf}, which hit its quota or rate limit` : "";
   const { support } = splitSupport(projectDir, manifest.files.map((f) => f.path)); // HU-6249: recorded and hash-checked like the tests, never run
   const supportNote = support.length ? `; support files, not run: ${support.join(", ")}` : "";
-  logger.info(`Tests written by ${manifest.ranBy} (${manifest.tester.source}${why}): ${manifest.files.length} file(s), ${redNote(manifest)} (the coder may not change them)${supportNote}.`);
+  logger.info(`Tests written by ${manifest.ranBy} (${manifest.tester.source}${why}): ${manifest.files.length} file(s), ${checked} (the coder may not change them)${supportNote}.`);
   return { ok: true, ...manifest };
 }
 
