@@ -14,8 +14,13 @@ import { savePlan } from "../../src/plan/plan-store.js";
 import { rangeBinding } from "../../src/review/range-commits.js";
 import { diffHash, loadVerdict, saveVerdict } from "../../src/review/verdict-store.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
+import { seedRagLedger } from "../review/_seed-rag-ledger.js";
 
 vi.mock("../../src/agents/index.js", () => ({ createAgent: vi.fn() }));
+vi.mock("../../src/review/sonar-pregate.js", async (original) => ({
+  ...(await original()),
+  runSonarPregate: async ({ stagedFiles }) => ({ available: true, projectKey: "MARKER_SONAR", blocking: [], advisory: [], covered: stagedFiles, uncovered: [] }),
+}));
 
 const FAKE_GH = `#!/usr/bin/env node
 import { execFileSync } from "node:child_process";
@@ -159,6 +164,35 @@ afterEach(() => {
 });
 
 describe("kj pr --card", () => {
+  it("reviews only the committed changelog resolution before pushing a base merge", async () => {
+    initBase({ "CHANGELOG.md": "MARKER_INITIAL\n" });
+    await commitApproved("feat: changelog", { "CHANGELOG.md": "MARKER_FEATURE\n" });
+    gitIn(repo, ["push", "-q", "-u", "origin", "feat/HU-42"]);
+    advanceMain("base: changelog and code", { "CHANGELOG.md": "MARKER_BASE_ENTRY\n", "src/upstream.js": "export const MARKER_UPSTREAM = 1;\n" });
+    gitIn(repo, ["fetch", "-q", "origin"]);
+    try { gitIn(repo, ["merge", "--no-commit", "--no-ff", "origin/main"]); } catch {}
+    put("CHANGELOG.md", "MARKER_FEATURE\nMARKER_BASE_ENTRY\nMARKER_RESOLUTION\n");
+    gitIn(repo, ["add", "CHANGELOG.md"]);
+    gitIn(repo, ["commit", "-qm", "merge: resolve changelog"], HUMAN);
+    const merge = gitIn(repo, ["rev-parse", "HEAD"]).trim();
+    seedRagLedger(repo, ["CHANGELOG.md", "src/upstream.js"]);
+    const reviewerTask = vi.fn(async () => ({ ok: true, output: JSON.stringify({ approved: true, blocking_issues: [], non_blocking_suggestions: [], summary: "MARKER_OK", confidence: 0.9 }) }));
+    vi.mocked(createAgent).mockReturnValue({ reviewTask: reviewerTask });
+    const gateReview = async ({ range }) => {
+      const previousCwd = process.cwd(), previousExit = process.exitCode;
+      process.chdir(repo);
+      try {
+        const record = await reviewGateCommand({ config: cfg({ roles: { coder: { provider: "claude" }, reviewer: { provider: "agy" } } }), flags: { range } });
+        return { ok: record.verdict === "approved", exitCode: record.verdict === "approved" ? 0 : 1 };
+      } finally { process.chdir(previousCwd); process.exitCode = previousExit; }
+    };
+    const result = await runPr({ json: true }, { runRole: roleFn(), review: gateReview });
+    expect(result).toMatchObject({ number: 77, published: true });
+    expect(reviewerTask).toHaveBeenCalledTimes(1);
+    expect(reviewerTask.mock.calls[0][0].prompt).toContain("MARKER_RESOLUTION");
+    expect(reviewerTask.mock.calls[0][0].prompt).not.toContain("MARKER_UPSTREAM");
+    expect(gitIn(originDir, ["rev-parse", "refs/heads/feat/HU-42"]).trim()).toBe(merge);
+  });
   it("registers kj pr --card <ref> [--base <branch>] [--draft] [--json] in registerMeta and requires --card", async () => {
     const program = new Command();
     registerMeta(program, { pkgVersion: "0.0.0-test" });

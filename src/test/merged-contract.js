@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { baseBranchFrom } from "../config/base-branch.js";
 import { commitParents } from "../review/clean-merge.js";
 import { parentsInRemoteBase } from "../review/merge-scope.js";
-import { approvedVerdictOf } from "../review/publish-pr.js";
+import { approvedVerdictOf, prBaseRef } from "../review/publish-pr.js";
 import { remergedTree } from "../review/range-commits.js";
 import { runCommand } from "../utils/process.js";
 import { bytesAt, contractDrift, contractFile, insideProject, readContract } from "./contract.js";
@@ -25,7 +25,8 @@ async function mergeKeepsTest({ projectDir, sha, path, base, run }) {
   const merged = await blobOf(git, sha, path);
   if (!merged) return false;
   if (merged === await blobOf(git, await remergedTree(git, sha), path)) return true;
-  return (await approvedVerdictOf(projectDir, sha, run)) !== null;
+  // HU-6379: one given on the committed merge counts only against the base it was judged from, named here.
+  return (await approvedVerdictOf(projectDir, sha, run, [], prBaseRef({ baseRefName: base }))) !== null;
 }
 
 // True when every commit that changed `path` since its `recorded` bytes is a base merge that keeps it.

@@ -14,7 +14,10 @@ export async function commitParents(projectDir, sha, run = runCommand) {
   return parents.stdout.trim().split(/\s+/).slice(1);
 }
 
-/** True when `sha` is a merge whose tree is the clean merge of its two parents. */
+/**
+ * True when `sha` is a merge whose tree is the clean merge of its two parents, as git merges them with the settings `run` gives it.
+ * HU-6379: whether a commit of a pull request needs no verdict is isAutomaticMerge's to say (merge-scope.js), the same on every machine.
+ */
 export async function isCleanMerge(projectDir, sha, run = runCommand) {
   const git = (...args) => run("git", ["-C", projectDir, ...args]);
   const ids = await commitParents(projectDir, sha, run);

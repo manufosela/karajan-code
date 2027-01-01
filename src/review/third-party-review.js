@@ -207,7 +207,7 @@ function verdictOf(records, findings, coverage) {
 }
 
 // KJC-TSK-1153: flags of the own-work review that this mode would otherwise ignore in silence.
-const OWN_WORK_FLAGS = { staged: "--staged", check: "--check", installGate: "--install-gate", prune: "--prune", dryRun: "--dry-run", publishPr: "--publish-pr", verifyPr: "--verify-pr", baseRef: "--base-ref", walkedWith: "--walked-with" };
+const OWN_WORK_FLAGS = { staged: "--staged", check: "--check", installGate: "--install-gate", prune: "--prune", dryRun: "--dry-run", publishPr: "--publish-pr", verifyPr: "--verify-pr", base: "--base", baseRef: "--base-ref", walkedWith: "--walked-with" };
 
 /** KJC-TSK-1248: --reviewers a,b [--reviewer-models a=model,b=model] as two reviewers, or null. */
 function reviewersOf(flags) {

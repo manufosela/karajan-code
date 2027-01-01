@@ -204,7 +204,8 @@ export async function runOneShotReview({
   shownThreads = [],
   // HU-6104: the agents and models kj code ran the card's coder on ([{ provider, model }]); null: the declared coder wrote it.
   coders = null,
-  // HU-6153: a bound range whose net diff is empty is reviewed on the own diff of its start commit(s), which the task carries.
+  // HU-6153: a bound range whose net diff is empty is reviewed on the own diff of its start commit(s), which the task carries. HU-6379: or on
+  // how its merges of the base were solved, which `rendered` or the task show.
   ownDiffShown = false,
   // HU-6401: the own diffs of a range's start commits and what its later commits changed ({ own, later }, settleHistory); null for none.
   history = null,

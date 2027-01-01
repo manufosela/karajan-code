@@ -186,6 +186,7 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--cycle", `With --staged, from the card's own lane (never with --check, --lane or --range): ${CYCLE_HELP}`)
     .option("--check", "Verify the recorded verdict matches the staged diff (exit 0/1, 2 when it cannot finish; hook-friendly)")
     .option("--range <range>", "Review a git range (e.g. main..HEAD) instead of the staged diff")
+    .option("--base <branch>", "With --range: the base of the range's pull request; what its merges bring of that branch is not reviewed again (default: the configured base, else the repo's default)")
     .option("--lane <slug>", "Run the gate in that lane (.kj/worktrees/<slug>): reviews the diff staged there, from any directory")
     .option("--install-gate", "Enable the pre-commit review gate for this project (creates .karajan/review-gate)")
     .option("--prune", "Garbage-collect verdicts in .karajan/reviews older than the TTL (they age out as diffs change)")
@@ -218,6 +219,11 @@ export function registerPipeline(program, { pkgVersion }) {
         if (pinned) logger.warn(pinned);
         if ((flags.verifier || flags.verifierModel || flags.reviewers || flags.reviewerModels || flags.lessons) && !flags.thirdParty) {
           logger.error("--verifier, --verifier-model, --reviewers, --reviewer-models and --lessons work with --third-party only");
+          process.exitCode = 1;
+          return;
+        }
+        if (flags.base && !flags.range) {
+          logger.error("--base works with --range only");
           process.exitCode = 1;
           return;
         }

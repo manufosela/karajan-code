@@ -10,7 +10,7 @@ import { SENTINEL_WIRING } from "../harden/sentinel-hooks.js";
 
 const HOOKS_PREFIX = ".karajan/hooks/";
 import { verifiedSupervisorFiles } from "../policy/supervisor-verify.js";
-import { isCleanMerge } from "./clean-merge.js";
+import { isAutomaticMerge } from "./merge-scope.js";
 
 // `base..head` or `base...head`; a base that starts with `-` would be read as an option.
 const RANGE = /^([^.-].*?)\.{2,3}([^.].*)?$/;
@@ -118,7 +118,7 @@ export async function rangeIsOnlySeals({ projectDir, range, run }) {
   let sealed = null;
   let seals = 0;
   for (const sha of (res.stdout || "").split("\n").filter(Boolean)) {
-    if (await isCleanMerge(projectDir, sha, run)) continue;
+    if (await isAutomaticMerge(projectDir, sha, run)) continue;
     // Judged at the range's head, read from git, against the checkout's (the base's) roster.
     sealed ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true, ref: head, base: await sealJudgeBase(projectDir, run, m[1], head) });
     if (!(await isSealCommit(projectDir, sha, run, sealed, head))) return false;
