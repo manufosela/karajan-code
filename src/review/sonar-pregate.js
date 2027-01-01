@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { addableSources, bareProjectSources, indexedFilesFrom, runSonarScan } from "../sonar/scanner.js";
 import { getOpenIssues } from "../sonar/api.js";
+import { sonarKeyMoveNotice } from "../sonar/key-move.js";
 import { acquireToolLock } from "../utils/tool-governor.js";
 
 const DEFAULT_SCAN_SLOTS = 2;
@@ -107,6 +108,8 @@ async function scanGroup(config, dir, { projectDir, rootCwd, logger, sources }) 
   if (!scan.ok) {
     return { failure: { available: false, reason: (scan.stderr || scan.stdout || "sonar scan failed").trim() } };
   }
+  const moved = await sonarKeyMoveNotice(config, scan, { canSay: Boolean(logger?.warn) });
+  if (moved) logger.warn(moved);
   if (added.length > 0) {
     logger?.warn?.(`sonar: ${added.length} source(s) outside sonar.sources analysed too: ${added.map((f) => prefix + f).join(", ")}`);
   }

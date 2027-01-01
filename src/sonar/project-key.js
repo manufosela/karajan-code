@@ -110,11 +110,30 @@ async function commonGitDir(cwd) {
 // HU-6231: kj-local-<12 hex of sha256 of the real common git dir>: stable across lanes, no path text, nothing stored.
 const localKeyOf = (gitDir) => `kj-local-${crypto.createHash("sha256").update(gitDir).digest("hex").slice(0, 12)}`;
 
+async function originUrl(cwd) {
+  const remote = await runGit(cwd, ["config", "--get", "remote.origin.url"]);
+  return remote?.exitCode === 0 ? String(remote.stdout || "").trim() : "";
+}
+
+function remoteKeyOf(repoId) {
+  const repo = slug(repoId.split("/").pop());
+  return normalizeProjectKey(`kj-${repo}-${digest(repoId)}`);
+}
+
+const keySetByHand = (config, options) =>
+  String(options.projectKey || process.env.KJ_SONAR_PROJECT_KEY || config?.sonarqube?.project_key || "").trim();
+
+/** HU-6232: the keys kj derives for the clone at `cwd`, each null when it cannot; both null when a key is set by hand or declared. */
+export async function derivedSonarqubeKeys(config, cwd) {
+  if (keySetByHand(config, {}) || declaredProjectKey(cwd)) return { localKey: null, remoteKey: null };
+  const gitDir = await commonGitDir(cwd);
+  const repoId = canonicalRepoId(await originUrl(cwd));
+  return { localKey: gitDir ? localKeyOf(gitDir) : null, remoteKey: repoId ? remoteKeyOf(repoId) : null };
+}
+
 // HU-5656: SonarQube's key alone, whatever sonarcloud says: scanner.js, api.js, the audit and `kj sonar open` send it to its host.
 export async function resolveSonarqubeProjectKey(config, options = {}) {
-  const explicit = String(
-    options.projectKey || process.env.KJ_SONAR_PROJECT_KEY || config?.sonarqube?.project_key || ""
-  ).trim();
+  const explicit = keySetByHand(config, options);
   if (explicit) {
     return normalizeProjectKey(explicit);
   }
@@ -128,8 +147,7 @@ export async function resolveSonarqubeProjectKey(config, options = {}) {
     if (declared) return normalizeProjectKey(declared);
   }
 
-  const remote = await runGit(options.cwd, ["config", "--get", "remote.origin.url"]);
-  const remoteUrl = remote?.exitCode === 0 ? String(remote.stdout || "").trim() : "";
+  const remoteUrl = await originUrl(options.cwd);
   const repoId = canonicalRepoId(remoteUrl);
   if (!repoId) {
     // HU-6231: no origin, or one that is not SSH/HTTPS, keys the project by its clone; outside git, the errors as always.
@@ -140,8 +158,7 @@ export async function resolveSonarqubeProjectKey(config, options = {}) {
       : "Missing git remote.origin.url. Configure remote origin or set sonarqube.project_key explicitly.");
   }
 
-  const repo = slug(repoId.split("/").pop());
-  return normalizeProjectKey(`kj-${repo}-${digest(repoId)}`);
+  return remoteKeyOf(repoId);
 }
 
 /**
