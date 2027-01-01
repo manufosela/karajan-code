@@ -32,7 +32,7 @@ const ENV_KEEP = new Set([
 export async function makeJourneyProject() {
   const state = { starting: 0, failedScans: 0, scans: 0, issues: [], token: fakeToken("good") };
   const sonar = await startFakeSonar({ respond: sonarServer(state) });
-  const p = makeScenarioProject({ prefix: "kj-journey-" });
+  const p = makeScenarioProject({ prefix: "kj-journey-", fakeSonar: false });
   const home = path.join(p.root, "home");
   const filesDir = path.join(p.root, "scenario-files");
   const logFile = path.join(p.root, "calls.jsonl");

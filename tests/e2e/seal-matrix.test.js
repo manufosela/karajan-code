@@ -15,6 +15,7 @@ import { verifyPrReview } from "../../src/review/verify-pr.js";
 import { runCommand } from "../../src/utils/process.js";
 import { CHALLENGE } from "../_fixtures/passkey.js";
 import { removeFolder } from "../_helpers/remove-folder.js";
+import { addFakeSonarTools, fakeSonarEnv } from "../_helpers/fake-sonar-for-kj.js";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const { version: CURRENT } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -43,6 +44,7 @@ const OWN_CI = "name: CI\non: pull_request\njobs:\n  ci:\n    runs-on: ubuntu-la
 const work = mkdtempSync(join(tmpdir(), "kj-seal-matrix-"));
 const bin = join(work, "bin");
 mkdirSync(bin);
+addFakeSonarTools(bin);
 writeFileSync(join(bin, "gh"), FAKE_GH);
 chmodSync(join(bin, "gh"), 0o755);
 afterAll(() => removeFolder(work));
@@ -53,7 +55,7 @@ function makeRepo(name, ownCi) {
   const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
   const kj = (args, protection) => {
     const r = spawnSync(process.execPath, ["--import", REGISTRY, join(ROOT, "bin", "kj.js"), ...args], { cwd: repo, encoding: "utf8", timeout: 240000,
-      env: { ...process.env, CLAUDECODE: undefined, HOME: join(work, "home"), KARAJAN_HOME: join(work, "home", ".karajan"), CI: "1",
+      env: { ...fakeSonarEnv(process.env), CLAUDECODE: undefined, HOME: join(work, "home"), KARAJAN_HOME: join(work, "home", ".karajan"), CI: "1",
         PATH: `${bin}:${process.env.PATH}`, KJ_FAKE_PROTECTION: protection } });
     return { ok: r.status === 0, output: `exit ${r.status}\n${r.stdout}${r.stderr}` };
   };

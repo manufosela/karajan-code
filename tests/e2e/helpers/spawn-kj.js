@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { assertBoardHomeUntouched, snapshotBoardHome } from "./real-home-guard.js";
+import { fakeSonarEnv, sharedFakeSonarBin } from "../../_helpers/fake-sonar-for-kj.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const KJ_BIN = path.resolve(HERE, "..", "..", "..", "bin", "kj.js");
@@ -25,8 +26,11 @@ const FAKE_AGENT_PATH = path.resolve(HERE, "..", "fixtures", "fake-coder.js");
  * or the child writes into that home instead of the per-test one.
  */
 export function buildKjEnv({ homeForRun, fixtureDir, nodeOptions, env = {} }) {
+  // HU-6387: Sonar is faked for every child; what the caller passes in `env` still wins.
+  const base = fakeSonarEnv({ ...process.env, ...(nodeOptions ? { NODE_OPTIONS: nodeOptions } : {}) });
   return {
-    ...process.env,
+    ...base,
+    PATH: `${sharedFakeSonarBin()}${path.delimiter}${process.env.PATH}`,
     // Strip CLAUDECODE so a Claude Code parent doesn't bleed into
     // the kj subprocess (per the workaround in CLAUDE.md).
     CLAUDECODE: undefined,
@@ -42,7 +46,6 @@ export function buildKjEnv({ homeForRun, fixtureDir, nodeOptions, env = {} }) {
     NODE_ENV: "test",
     // Tell the fake-coder where to read its script + write call log.
     ...(fixtureDir ? { TEST_FIXTURE_DIR: fixtureDir } : {}),
-    ...(nodeOptions ? { NODE_OPTIONS: nodeOptions } : {}),
     // No real LLM calls — every coder/reviewer call must go through
     // the fake fixture set per test.
     ...env,
