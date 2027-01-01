@@ -29,10 +29,10 @@ const ENV_KEEP = new Set([
   "KJ_REAL_CURL", "GIT_ALLOW_PROTOCOL", "npm_config_offline",
 ]);
 
-export async function makeJourneyProject() {
+export async function makeJourneyProject({ initialCommit = true } = {}) {
   const state = { starting: 0, failedScans: 0, scans: 0, issues: [], token: fakeToken("good") };
   const sonar = await startFakeSonar({ respond: sonarServer(state) });
-  const p = makeScenarioProject({ prefix: "kj-journey-", fakeSonar: false });
+  const p = makeScenarioProject({ prefix: "kj-journey-", fakeSonar: false, initialCommit });
   const home = path.join(p.root, "home");
   const filesDir = path.join(p.root, "scenario-files");
   const logFile = path.join(p.root, "calls.jsonl");
@@ -101,8 +101,10 @@ export async function makeJourneyProject() {
   fs.writeFileSync(path.join(p.dir, ".gitignore"), "node_modules\n");
   fs.mkdirSync(path.join(p.dir, "src"), { recursive: true });
   fs.writeFileSync(path.join(p.dir, "src", "seed.js"), "export const MARKER_SEED = 1;\n");
-  p.git("add", "package.json", ".gitignore", "src/seed.js");
-  p.git("commit", "--amend", "-q", "-m", "chore: initial project");
+  if (initialCommit) {
+    p.git("add", "package.json", ".gitignore", "src/seed.js");
+    p.git("commit", "--amend", "-q", "-m", "chore: initial project");
+  }
   fs.symlinkSync(path.join(REPO_ROOT, "node_modules"), path.join(p.dir, "node_modules"));
 
   const run = (cmd, args = [], cwd = p.dir) => new Promise((done) => {
