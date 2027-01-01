@@ -1,5 +1,6 @@
 // HU-5415 (ADR 0074): `kj models`; it never changes a model itself, only `kj models accept` on the user's word (HU-5437).
 import { loadConfig } from "../config.js";
+import { probeClaudeModels } from "../models/claude-probe.js";
 import { effectiveRoleTables, modelRadar } from "../models/radar.js";
 import { readAllUsage, weighProposals } from "../models/usage-figures.js";
 import { retiredPins } from "../models/config-pins.js";
@@ -59,6 +60,7 @@ export async function radarWithPins({ radar = modelRadar, pins = retiredPins } =
 }
 
 export async function modelsAction({ flags = {}, action, choice } = {}) {
+  if (action === "probe") return probeClaudeModels().catch(() => {}); // HU-6333: the background run, silent
   if (action === "replace-retired") return replaceRetiredAction();
   if (action) return choiceAction(action, choice);
   const { config } = await loadConfig(process.cwd());

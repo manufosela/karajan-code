@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **kj asks Claude for the next model of each family, once a day, in the background** (#6333): it asks the claude CLI for the next minor and major by full name and keeps in the Karajan home whether each one is offered. The command you run does not wait for it. `KJ_NO_UPDATE_CHECK=1` or `CI` turns it off.
+
 ### Fixed
 - **`kj worktree start` and `done` fetch the base first** (#6384): a lane no longer starts from an old `origin/<base>`, and `done` judges the merge against the fresh one. `start` names the commit the lane starts from; if the fetch fails, both go on with the local ref and say why.
 - **`kj commit` and `kj pr` judge commit headers by your commitlint config also when commitlint is not installed**: kj let any header through then, and CI refused it after the push. They now apply what they can read of a JSON or YAML config, or the `commitlint` key of `package.json`, the line length of the body and the footer included, say what they could not check, and never run project code. If your commit convention is `project` and there is no config, they say that too. `kj pr` judges the commits origin does not have yet in any branch, with your commitlint when it is installed, and stops before the push, while rewording still needs no forced push. Before it refuses one, it brings the branches of origin your clone lacks, as one of them may already hold that commit (#6381).
