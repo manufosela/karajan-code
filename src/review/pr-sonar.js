@@ -6,11 +6,11 @@
  */
 import { addedLinesByFile, issueFile, runSonarPregate } from "./sonar-pregate.js";
 
-export async function sonarCheck({ diff, config, projectDir = process.cwd(), pregate = runSonarPregate }) {
+export async function sonarCheck({ diff, config, projectDir = process.cwd(), logger = null, pregate = runSonarPregate }) {
   const touchedLines = addedLinesByFile(diff);
   let res;
   try {
-    res = await pregate({ config, stagedFiles: [...touchedLines.keys()], touchedLines, projectDir });
+    res = await pregate({ config, stagedFiles: [...touchedLines.keys()], touchedLines, projectDir, logger });
   } catch (err) {
     res = { available: false, reason: err.message };
   }

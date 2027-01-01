@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **kj asks Claude for the next model of each family, once a day, in the background** (#6333): it asks the claude CLI for the next minor and major by full name and keeps in the Karajan home whether each one is offered. The command you run does not wait for it. `KJ_NO_UPDATE_CHECK=1` or `CI` turns it off.
 - **kj models proposes the newer Claude model that probe found**: `kj models` and its daily notice list it like a codex proposal, and `kj models accept` or `dismiss` take or hide it. They only read the probe's record, and no full Claude id is reported as retired (HU-6334).
+- **kj says once that a project's Sonar key moved from its local key to its origin remote's**: after adding the remote, the next `kj review` or `kj scan` that analyses the project names both keys, so the earlier analyses are looked for under the old one (HU-6232).
 
 ### Fixed
 - **`kj worktree start` and `done` fetch the base first** (#6384): a lane no longer starts from an old `origin/<base>`, and `done` judges the merge against the fresh one. `start` names the commit the lane starts from; if the fetch fails, both go on with the local ref and say why.
