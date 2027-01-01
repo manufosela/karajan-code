@@ -4,7 +4,7 @@ import path from "node:path";
 import { isAlias, parse, parseDocument, visit } from "yaml";
 import { getConfigPath, getLocalConfigPath, getProjectConfigPath, loadConfig } from "../config.js";
 import { getKarajanHome } from "../utils/paths.js";
-import { CLAUDE_ALIASES, effectiveRoleTables, modelRadar, readCodexModels } from "./radar.js";
+import { effectiveRoleTables, modelRadar, readClaudeModels, readCodexModels } from "./radar.js";
 const [DISMISSED_FILE, NOTICE_FILE, DAY_MS] = ["models-dismissed.json", "models-notice.json", 24 * 60 * 60 * 1000];
 const ROLE_KEYS = { coder: ["model_routing", "by_provider"], reviewer: ["reviewer_model_by_tier"] };
 const sameChoice = (a, b) => a.agent === b.agent && a.role === b.role && a.proposed === b.proposed;
@@ -58,7 +58,7 @@ export function dismissProposal(choice, { home = getKarajanHome() } = {}) {
   writeHomeJson(home, DISMISSED_FILE, [...readDismissed(home).filter((d) => !sameChoice(d, choice)), { agent, role, proposed }]);
   return `kj models: ${proposed} is no longer proposed for ${agent} ${role}`;
 }
-export const noticeRadar = (config) => modelRadar({ readers: { codex: () => readCodexModels(), claude: () => CLAUDE_ALIASES }, tables: effectiveRoleTables(config) }); // never agy: its list takes a process, which can stall
+export const noticeRadar = (config) => modelRadar({ readers: { codex: () => readCodexModels(), claude: () => readClaudeModels() }, tables: effectiveRoleTables(config) }); // never agy: its list takes a process, which can stall
 /** At most once a day, on stderr: pending proposals and retired models. Never throws. */
 export async function printModelsNotice({ home = getKarajanHome(), env = process.env, now = Date.now(), write = (s) => process.stderr.write(s) } = {}) {
   try {

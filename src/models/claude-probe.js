@@ -16,20 +16,24 @@ const NOT_OFFERED = "It may not exist or you may not have access to it";
 
 const parseJson = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const readJson = (file) => { try { return parseJson(fs.readFileSync(file, "utf8")); } catch { return null; } };
-const readModels = (home) => {
+/** The record's models, { id: { offered, date } }; empty when the file is missing or broken. */
+export const readModels = (home) => {
   const models = readJson(path.join(home, RECORD_FILE))?.models;
   return models && typeof models === "object" && !Array.isArray(models) ? models : {};
 };
 
 /** [major, minor] of `id` when it names a version of the family `prefix`; null for an alias or any other model. */
-const versionOf = (prefix, id) => {
+export const versionOf = (prefix, id) => {
   const match = id.startsWith(`${prefix}-`) ? /^(\d{1,3})(?:-(\d{1,3}))?$/.exec(id.slice(prefix.length + 1)) : null;
   return match ? [Number(match[1]), Number(match[2] ?? 0)] : null;
 };
 
+/** The ids the record holds as offered. */
+export const offeredIds = (models) => Object.keys(models).filter((id) => models[id]?.offered === true);
+
 /** The next minor and the next major (in its two names) after the newest id of each family kj knows. */
 export function candidates(models = {}) {
-  const offered = Object.keys(models).filter((id) => models[id]?.offered === true);
+  const offered = offeredIds(models);
   return Object.entries(CLAUDE_NEWEST).flatMap(([family, newest]) => {
     const prefix = `claude-${family}`;
     const versions = [newest, ...offered].map((id) => versionOf(prefix, id)).filter(Boolean);
