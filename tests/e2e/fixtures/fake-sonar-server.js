@@ -21,7 +21,7 @@
 
 import http from "node:http";
 
-function buildResponse(mode, url) {
+export function buildResponse(mode, url) {
   // Match by pathname; the most-called endpoint Karajan hits is
   // /api/qualitygates/project_status?projectKey=...
   if (url.pathname.includes("/api/qualitygates/project_status")) {
