@@ -290,8 +290,8 @@ export async function runOneShotReview({
   const settle = async (answer, batch) => {
     if (!history || !batch) return { ...answer, split: splitOf(answer.parsed) };
     const askAgain = (prompt) => onDefaultModelIfRetired(answer.link, prompt, (asked) => attempt(asked.provider, asked.config, prompt), logger);
-    const { verdict: parsed, exempt } = await settleHistory(answer.parsed, { whole: batch.whole, history, ask: askAgain });
-    const { blocking, unanchored } = splitOf({ ...parsed, blocking_issues: parsed.blocking_issues?.filter((f) => !exempt.includes(f)) });
+    const { verdict: parsed, toAnchor, exempt } = await settleHistory(answer.parsed, { whole: batch.whole, net: batch.net, history, ask: askAgain });
+    const { blocking, unanchored } = splitOf({ ...parsed, blocking_issues: toAnchor });
     return { ...answer, parsed, split: { blocking: [...blocking, ...exempt], unanchored } };
   };
   const reviewText = async (text, batch = null) => {
@@ -344,7 +344,7 @@ function planBatches(text, logger) {
 async function reviewEach({ batches, coverage }, reviewText) {
   const results = [];
   for (const [i, batch] of batches.entries()) {
-    results.push(await reviewText(batch.text, { files: batch.files, whole: wholeFiles(batch, { batches, coverage }), index: i + 1, total: batches.length }));
+    results.push(await reviewText(batch.text, { files: batch.files, whole: wholeFiles(batch, { batches, coverage }), net: batch.text, index: i + 1, total: batches.length }));
   }
   return results;
 }
