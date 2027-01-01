@@ -199,4 +199,28 @@ describe("HU-6379: committed base merge review, verification and Sonar", () => {
     const contract = JSON.parse(fs.readFileSync(path.join(dir, ".karajan/harness/test-contract/HU-7.json"), "utf8"));
     expect(contract.files[0].sha256).toBe(createHash("sha256").update("MARKER_RESOLVED\n").digest("hex"));
   });
+  it.each([false, true])("uses release rules and Sonar layout for a range, merging release: %s", async (merging) => {
+    commit({ ".karajan/review-rules.md": "MARKER_MAIN_RULES\n", "sonar-project.properties": "sonar.exclusions=src/main-only.js\n" }, "main rules");
+    git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD").trim());
+    git("checkout", "-qb", "release");
+    const release = commit({ ".karajan/review-rules.md": "MARKER_RELEASE_RULES\n", "sonar-project.properties": "sonar.exclusions=src/release-only.js\n" }, "release rules");
+    git("update-ref", "refs/remotes/origin/release", release);
+    git("checkout", "-qb", "feature", "main");
+    const from = commit({ "src/main-only.js": "const MARKER_SOURCE = 1;\n" }, "feature");
+    if (merging) git("merge", "--no-ff", "-qm", "merge release", "release");
+    const tip = commit({ "src/main-only.js": "const MARKER_SOURCE = 2;\n" }, "change");
+    seedRagLedger(dir, ["src/main-only.js", ".karajan/review-rules.md", "sonar-project.properties"]);
+    const flags = { range: `${from}..${tip}`, base: "release" };
+    const config = { projectDir: dir };
+    const logger = { info() {}, warn() {}, error() {} };
+    expect((await reviewGateCommand({ config, flags, logger })).verdict).toBe("approved");
+    expect(reviewer.mock.calls[0][0].projectRules?.text).toContain("MARKER_RELEASE_RULES");
+    expect(reviewer.mock.calls[0][0].projectRules?.text).not.toContain("MARKER_MAIN_RULES");
+    expect(sonar.mock.calls[0][0].layout.exclusions).toEqual(["src/release-only.js"]);
+    const diff = git("diff", flags.range);
+    const verdict = await loadVerdict(dir, diffHash(diff));
+    await saveVerdict(dir, diff, { ...verdict, sonar: { ran: true, covered: [], uncovered: ["src/main-only.js"] } });
+    expect((await reviewGateCommand({ config, flags: { ...flags, check: true }, logger })).ok).toBe(false);
+  });
+
 });

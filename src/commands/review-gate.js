@@ -442,8 +442,8 @@ async function pruneAction(projectDir, flags) {
 // KJC-BUG-0544: what the repo marks linguist-generated leaves Sonar and the budget.
 // HU-5201: the attributes are the base's (the range's, when given), so the diff cannot exempt or hide its
 // own files: `read` is what the gates read; the raw diff stays what the verdict hash binds to.
-async function diffContext({ config, projectDir, range, changedFiles, scopeRange = range }) {
-  const baseRef = `origin/${baseBranchFrom({ config, projectDir, announce: false })}`;
+async function diffContext({ config, projectDir, range, changedFiles, scopeRange = range, base = baseBranchFrom({ config, projectDir, announce: false }) }) {
+  const baseRef = `origin/${base}`;
   const attrBase = range ? (await sealBase(rawGit, range)) ?? "" : baseRef;
   const { read, generated } = await diffReading({ projectDir, range: scopeRange, attrBase, changedFiles });
   const liveFiles = (await rawDiff(scopeRange, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
@@ -600,22 +600,33 @@ async function mergeResolution({ projectDir, parents, attrBase }) {
 }
 
 /**
+ * HU-6379: the base the change goes to, read once: what its merges bring of it, the project's review rules and the Sonar layout are all that branch's.
+ * It is the project's or, when the range's pull request goes to another (`named`), the one --base says. As that branch's rules judge the range, the
+ * approval counts only there (baselineBindingHolds): origin has to hold the branch here, and only a range between two commits records which one it was.
+ */
+async function targetBase({ config, projectDir, flags, binding }) {
+  const configured = baseBranchFrom({ config, projectDir, announce: false });
+  const base = flags.base ?? configured;
+  if (base === configured) return { base, named: false };
+  if (!binding) throw new Error(`kj review: --base ${base} needs --range A..B between two commits: the approval counts only for a pull request to ${base}, and no other range records that`);
+  await rawGit(["show-ref", "--verify", `refs/remotes/origin/${base}`]);
+  return { base, named: true };
+}
+
+/**
  * HU-6057: staged, with a merge in progress whose parents are all in the remote base, what is judged is
  * the resolution (the staged tree against git's automatic merge), with the merge's full parents, HEAD first;
  * null means the whole staged diff. Any doubt about the parents or the trees is null.
- * HU-6379: a committed range (its `binding`) that merges the base is judged the same way, by rangeResolution. --base names that base when the
- * range's pull request goes to another than the project's: its approval counts only there (approvedVerdictOf).
+ * HU-6379: a committed range (its `binding`) that merges the base is judged the same way, by rangeResolution. `base` is targetBase's.
  */
-async function resolutionScope({ config, projectDir, flags, binding }) {
+async function resolutionScope({ projectDir, flags, binding, base }) {
   if (flags.range) {
     if (!binding) return null;
-    const base = flags.base ?? baseBranchFrom({ config, projectDir, announce: false });
     const found = await rangeResolution({ projectDir, range: binding, base, run: runCommand });
     return found && { ...found, base, range: `${found.tree}..${binding.to}` };
   }
   try {
     const parents = await mergeInProgressParents(projectDir);
-    const base = baseBranchFrom({ config, projectDir, announce: false });
     if (!parents || !(await parentsInRemoteBase({ parents, base, run: (args) => runCommand("git", args) }))) return null;
     const head = (await rawGit(["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"])).trim();
     const { range } = await mergeResolution({ projectDir, parents, attrBase: `origin/${base}` });
@@ -635,10 +646,10 @@ async function approveWithoutHand({ projectDir, diff, parents, range }) {
 /** HU-6057: why --check refuses a verdict given on the resolution of another merge than the one in progress, or of none. */
 const OTHER_MERGE = "the verdict is of a merge that is not the one in progress (its review judged only that merge's resolution): run `kj review --staged`";
 
-/** HU-6379: why --check refuses a verdict given on a range without what its merges bring of the base: a staged diff is no such range; a range is another, or starts at another baseline now. */
+/** HU-6379: why --check refuses a verdict given on a range for another base, or without what its merges bring of the base: a staged diff is no such range; a range is another, or starts at another baseline now. */
 const otherRange = (range) => (range
-  ? "the verdict judged a range without what its merges brought of the base, and git does not give that same scope now: run `kj review --range` again"
-  : "the verdict is of a committed range, judged without what its merges bring of the base: run `kj review --staged`");
+  ? "the verdict judged a range for another base, or without what its merges brought of the base and git does not give that same scope now: run `kj review --range` again"
+  : "the verdict is of a committed range, judged for another base or without what its merges bring of the base: run `kj review --staged`");
 
 const sizeBinding = (config) => ({ ...config, method_gates: { ...config?.method_gates, pr_size: "block", commit_size: "block" } });
 
@@ -1132,9 +1143,9 @@ const NO_VERDICT_HINT = "kj: no approved cross-AI verdict for the staged diff �
  * --check (the pre-commit): the staged diff enters only with an approved verdict that carries its proofs. HU-6057: one
  * given on a merge's resolution, only while that merge is in progress and judged so (`parents`, null for none). HU-6379: one
  * given on a range without what the base brings, only for that range judged so (`judged`, null for a staged diff), and with
- * Sonar's proof of the files its review asked it of (`scanned`, sonarScopeOf).
+ * Sonar's proof of the files its review asked it of (`scanned`, sonarScopeOf); one that names its base, only for `base`.
  */
-async function checkPath({ projectDir, config, diff, range, liveFiles, scanned, std, gate, seal, generated, layout, parents, judged }) {
+async function checkPath({ projectDir, config, diff, range, liveFiles, scanned, std, gate, seal, generated, layout, parents, judged, base }) {
   if (await isPureMerge({ projectDir, diff, range })) {
     console.log("✓ pure merge commit — empty staged diff, parents already reviewed; gate passes with trail");
     process.exitCode = 0;
@@ -1158,7 +1169,7 @@ async function checkPath({ projectDir, config, diff, range, liveFiles, scanned, 
   let res = await checkVerdict(projectDir, diff);
   if (res.note) console.log(`ℹ ${res.note}`);
   if (res.ok && !mergeBindingHolds(res.verdict, parents)) res = { ok: false, verdict: res.verdict, reason: OTHER_MERGE };
-  if (res.ok && !baselineBindingHolds(res.verdict, judged)) res = { ok: false, verdict: res.verdict, reason: otherRange(range) };
+  if (res.ok && !baselineBindingHolds(res.verdict, judged, base)) res = { ok: false, verdict: res.verdict, reason: otherRange(range) };
   if (res.ok) res = withSonarProof(res, { config, liveFiles: scanned.files, std, generated: scanned.generated, layout });
   const warnIds = gate.warns.map((w) => w.rule_id);
   if (res.ok) res = withRagProof(res, { config, liveFiles, std, projectDir, warnIds, generated });
@@ -1434,6 +1445,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // HU-5937: the range read once (pinnedRange): the diff, every gate and the commits its verdict is bound to are that one reading.
   const { range: pinned, binding } = await pinnedRange(rawGit, given.range);
   const flags = { ...given, range: pinned };
+  const { base, named } = await targetBase({ config, projectDir, flags, binding });
 
   const diff = await rawDiff(flags.range);
 
@@ -1441,18 +1453,19 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   if (!card.ok) return { verdict: "rejected", reviewer: "card-first", issues: [{ severity: "high", description: card.reason }] };
 
   // HU-6057: a merge of the base in progress is judged by its resolution (null: the whole diff). HU-6379: so is a range that merges the base, of which `work` are its own commits.
-  const scope = await resolutionScope({ config, projectDir, flags, binding });
+  const scope = await resolutionScope({ projectDir, flags, binding, base });
   const work = scope?.work ?? null;
   // The binding of a range judged without the base's part names the tree it was judged from (baselineBindingHolds), also when it is one merge, bound
   // to its parents too: with the same parents and diff, a machine with other local attributes or merge drivers gets another tree, one that shows what
   // was not reviewed. The verdict stays under the hash of the whole `diff`, the one kj pr, publish-pr and verify-pr read again from the commits.
-  const judgedRange = work ? { ...binding, base: scope.base, baseline: scope.tree } : binding;
+  // It names its base too, and so does the binding of any range judged for another base than the project's (targetBase).
+  const judgedRange = work || named ? { ...binding, base, ...(work && { baseline: scope.tree }) } : binding;
   // HU-5826: a Solomon approval of this exact diff, kept or held by a gate's rejection: every gate still runs, the reviewer does not.
   // HU-6057: one given on another merge's resolution, or on one when none is judged, is no ruling here. HU-6379: nor is one of a committed range
-  // judged without the base's part, which --check refuses for a staged diff.
+  // judged without the base's part, or for another base, which --check refuses for a staged diff.
   const stored = flags.staged && !flags.range && !flags.check ? await loadVerdict(projectDir, diffHash(diff)) : null;
   const storedRuling = heldSolomonRuling(stored);
-  const ruling = mergeBindingHolds(storedRuling, scope?.parents ?? null) && baselineBindingHolds(storedRuling, judgedRange) ? storedRuling : null;
+  const ruling = mergeBindingHolds(storedRuling, scope?.parents ?? null) && baselineBindingHolds(storedRuling, judgedRange, base) ? storedRuling : null;
 
   // HU-5831 (ADR 0087): the card's table says whether a review is legal (rejected_3: kj solomon; settled_by_solomon: git
   // commit); a branch without a card keeps HU-5492's gate, 3 rejections since its last approval or ruling call Solomon.
@@ -1481,7 +1494,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // se evaluan sobre lo que sigue VIVO tras el cambio (A, C, M, R y T, HU-4046); policy, LOC
   // y tests-with-code siguen viendo el diff entero, porque ahi un borrado si
   // cuenta. El borrado danino lo cubre la review cruzada, que lee todo el diff.
-  const { baseRef, attrBase, read, generated, liveFiles } = await diffContext({ config, projectDir, range: flags.range, changedFiles, scopeRange });
+  const { baseRef, attrBase, read, generated, liveFiles } = await diffContext({ projectDir, range: flags.range, changedFiles, scopeRange, base });
   const rendered = await read();
   const pol = loadPolicy({ projectDir });
   // HU-5937: the commits of a bound range the reviewer is shown each with its own diff (ownDiffNote); --check shows a reviewer none.
@@ -1505,7 +1518,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // HU-4746: the Sonar layout of the BASE branch, read once (never the staged or working copy).
   const layout = await readBaseSonarLayout({ cwd: projectDir, base: baseRef });
   const scanned = await sonarScopeOf({ projectDir, range: flags.range, attrBase, own, binding, liveFiles, generated });
-  if (flags.check) return checkPath({ projectDir, config, diff, range: flags.range, liveFiles, scanned, std, gate, seal, generated, layout, parents: scope?.parents ?? null, judged: judgedRange });
+  if (flags.check) return checkPath({ projectDir, config, diff, range: flags.range, liveFiles, scanned, std, gate, seal, generated, layout, parents: scope?.parents ?? null, judged: judgedRange, base });
   // HU-5831: the ruling's evidence still opens the commit, so there is nothing to refresh: refused naming the commit. Else
   // the gates below rerun and settledBySolomon gives the ruling back with their evidence, a lapsed grant's replaced (HU-5835).
   // HU-6057: a ruling of another merge opens nothing, so the diff is reviewed.

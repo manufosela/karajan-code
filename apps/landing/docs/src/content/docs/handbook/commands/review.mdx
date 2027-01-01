@@ -69,7 +69,7 @@ What happens: you drive the iteration yourself — coder writes once, reviewer j
 
 Every `kj review` (staged, `--range` and each batch of a large diff) gives the reviewer the file `review_rules` names, `.karajan/review-rules.md` by default, in a section of its own after kj's rules.
 
-- It is read from the **base branch**, its path too when the project's `.karajan/kj.config.yml` gives it, so an edit to either counts once it is merged. A diff that edits it is judged by the base version, and the reviewer is told the edit is part of the diff.
+- It is read from the **base branch** (for a range, the one `--base` names, if you give it), its path too when the project's `.karajan/kj.config.yml` gives it, so an edit to either counts once it is merged. A diff that edits it is judged by the base version, and the reviewer is told the edit is part of the diff.
 - It **adds** to the reviewer's rules and never lifts them: security findings are still reported and still block, the verdict keeps its format, and the reviewer role's rules still apply.
 - While it is still the text `kj init` writes, it is ignored.
 - A path of your own that the base branch lacks prints one line naming it, and so does any path, the default one too, where the base holds a folder, a symbolic link or a submodule instead of a file; the review goes on without project rules.

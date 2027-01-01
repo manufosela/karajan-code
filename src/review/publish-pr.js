@@ -50,12 +50,12 @@ async function verdictOf(projectDir, sha, run) {
 
 /**
  * HU-6379: where what approval `v` judged starts: `start` or, when it judged its range without what the base brings, the baseline it names, as
- * long as git gives that one for `baseRef`, the base the commits go to (prBaseRef): what it left out has to be there. null when it does not.
+ * long as git gives that one for `baseRef`, the base the commits go to (prBaseRef): what it left out has to be there. null when it does not, or
+ * when `v` was given for another base (baselineBindingHolds).
  */
 async function judgedStart({ projectDir, v, start, baseRef, run }) {
-  if (v.range?.baseline === undefined) return start;
-  const baseline = await rangeBaseline(projectDir, v.range, baseRef, run);
-  return baselineBindingHolds(v, { ...v.range, baseline }) ? baseline : null;
+  const from = v.range?.baseline === undefined ? start : await rangeBaseline(projectDir, v.range, baseRef, run);
+  return baselineBindingHolds(v, { ...v.range, baseline: from }, baseRef.replace("origin/", "")) ? from : null;
 }
 
 /**
@@ -90,7 +90,7 @@ async function rangeApprovalOf(projectDir, sha, later, baseRef, run) {
  * an approval of it with the commits on top of it up to one of `later` (the PR's others, in any order), bound to that range: how kj pr reviews
  * it with its fixes. That binding alone says kj reviewed the commit, its own diff included (the review of such a range shows it), whatever
  * hash its own diff has now. A later commit's own verdict never stands in for it, nor does an approval bound to another range with the same diff.
- * HU-6379: without `baseRef` (prBaseRef), no approval of a range judged without what its merges bring of the base counts.
+ * HU-6379: without `baseRef` (prBaseRef), no approval given for a base it names, or without what its merges bring of the base, counts (judgedStart).
  */
 export async function approvedVerdictOf(projectDir, sha, run, later = [], baseRef = "") {
   const v = await verdictOf(projectDir, sha, run);

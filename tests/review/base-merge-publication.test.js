@@ -182,4 +182,60 @@ describe("HU-6379: committed base merge review, publication", () => {
     expect(await publishPrReview({ projectDir: dir, pr: 7, run: gh([{ body, author_association: "OWNER" }]) })).toMatchObject({ published: false });
     expect(posted).toHaveLength(1);
   });
+  it("binds a release range approval to release for checks and publication", async () => {
+    git("update-ref", "refs/remotes/origin/release", git("rev-parse", "HEAD").trim());
+    git("checkout", "-qb", "feature");
+    const from = git("rev-parse", "HEAD").trim();
+    const tip = commit({ "CHANGELOG.md": "MARKER_RELEASE_CHANGE\n" }, "feature");
+    const range = `${from}..${tip}`;
+    const config = { projectDir: dir };
+    const logger = { info() {}, warn() {}, error() {} };
+    seedRagLedger(dir, ["CHANGELOG.md"]);
+    expect((await reviewGateCommand({ config, flags: { range, base: "release" }, logger })).verdict).toBe("approved");
+    const diff = git("diff", range);
+    const verdict = await loadVerdict(dir, diffHash(diff));
+    expect(verdict.range).toMatchObject({ from, to: tip, base: "release" });
+    expect(await approvedVerdictOf(dir, tip, runCommand, [], "origin/release")).not.toBeNull();
+    expect(await approvedVerdictOf(dir, tip, runCommand, [], "origin/main")).toBeNull();
+    expect(await uncoveredCommits({ projectDir: dir, base: "release" })).toEqual([]);
+    expect((await uncoveredCommits({ projectDir: dir, base: "main" })).map((row) => row.sha)).toContain(tip);
+    const posted = [];
+    const gh = (base) => async (cmd, args, opts) => {
+      if (cmd === "git") return runCommand(cmd, args, opts);
+      if (args[0] === "pr") return { exitCode: 0, stdout: JSON.stringify({ headRefOid: tip, headRefName: "feature", baseRefName: base, commits: [{ oid: tip, messageHeadline: "feature" }] }) };
+      if (args.includes("POST")) posted.push(args);
+      return { exitCode: 0, stdout: "[]" };
+    };
+    expect(await publishPrReview({ projectDir: dir, pr: 7, run: gh("release") })).toMatchObject({ published: true });
+    posted.length = 0;
+    await expect(publishPrReview({ projectDir: dir, pr: 7, run: gh("main") })).rejects.toThrow();
+    expect(posted).toEqual([]);
+    expect((await reviewGateCommand({ config, flags: { check: true, range }, logger })).ok).toBe(false);
+    write("CHANGELOG.md", "MARKER_RELEASE_CHANGE\n");
+    git("reset", "--soft", from);
+    expect((await reviewGateCommand({ config, flags: { check: true }, logger })).ok).toBe(false);
+    await saveVerdict(dir, diff, { ...verdict, reviewer: "solomon:agy", arbitration: { ruling: "approve" } });
+    expect((await reviewGateCommand({ config, flags: { check: true, range }, logger })).ok).toBe(false);
+    expect((await reviewGateCommand({ config, flags: { check: true }, logger })).ok).toBe(false);
+  });
+
+  it.each([undefined, "main"])("keeps ordinary range binding without a different base: %s", async (base) => {
+    git("checkout", "-qb", "feature");
+    const from = git("rev-parse", "HEAD").trim();
+    const tip = commit({ "CHANGELOG.md": "MARKER_ORDINARY\n" }, "feature");
+    seedRagLedger(dir, ["CHANGELOG.md"]);
+    expect((await reviewGateCommand({ config: { projectDir: dir }, flags: { range: `${from}..${tip}`, ...(base ? { base } : {}) }, logger: { info() {}, warn() {}, error() {} } })).verdict).toBe("approved");
+    expect((await loadVerdict(dir, diffHash(git("diff", `${from}..${tip}`)))).range).toEqual({ from, to: tip });
+  });
+
+  it.each(["three-dot", "missing"])("rejects an invalid explicit base before review: %s", async (kind) => {
+    git("checkout", "-qb", "feature");
+    const from = git("rev-parse", "HEAD").trim();
+    const tip = commit({ "CHANGELOG.md": "MARKER_INVALID\n" }, "feature");
+    git("update-ref", "refs/remotes/origin/release", from);
+    const flags = kind === "three-dot" ? { range: `${from}...${tip}`, base: "release" } : { range: `${from}..${tip}`, base: "missing" };
+    await expect(reviewGateCommand({ config: { projectDir: dir }, flags, logger: { info() {}, warn() {}, error() {} } })).rejects.toThrow();
+    expect(reviewer).not.toHaveBeenCalled();
+  });
+
 });

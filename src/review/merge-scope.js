@@ -170,14 +170,18 @@ export async function rangeBaseline(projectDir, range, baseRef, run) {
 }
 
 /**
- * HU-6379: whether a stored verdict counts for the range in play (`judged`, null for a staged diff): one given without what the base brings names
- * the `baseline` its diff started at (rangeResolution's tree), and counts only for the same two commits from that same tree; one without it judged
+ * HU-6379: whether a stored verdict counts for the range in play (`judged`, null for a staged diff) of a change that goes to `base`: one that names the
+ * base it was given for, whose review rules and Sonar layout judged it, counts only for that one; one given without what the base brings names too the
+ * `baseline` its diff started at (rangeResolution's tree), and counts only for the same two commits from that same tree; one without it judged
  * the whole diff, or a merge in progress (mergeBindingHolds' to say), and always does.
  * @param {{range?: {from: string, to: string, base?: string, baseline?: string}}|null} verdict
  * @param {{from: string, to: string, baseline?: string}|null} judged
+ * @param {string} [base] left out, no base is compared
  * @returns {boolean}
  */
-export function baselineBindingHolds(verdict, judged) {
-  if (verdict?.range?.baseline === undefined) return true;
-  return rangeBindingHolds(verdict, judged ?? {}) && verdict.range.baseline === judged.baseline;
+export function baselineBindingHolds(verdict, judged, base = verdict?.range?.base) {
+  const bound = verdict?.range;
+  if (bound?.base !== undefined && bound.base !== base) return false;
+  if (bound?.baseline === undefined) return true;
+  return rangeBindingHolds(verdict, judged ?? {}) && bound.baseline === judged.baseline;
 }
