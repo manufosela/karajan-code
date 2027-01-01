@@ -54,15 +54,17 @@ function holdsPins(env, count) {
   return from >= 0 && PINS.every(([key, value], i) => env[`GIT_CONFIG_KEY_${from + i}`] === key && env[`GIT_CONFIG_VALUE_${from + i}`] === value);
 }
 
+const configCount = (env) => Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
+
+/** The variables that give git the config `pairs` ([key, value]) after what `env` already carries: the last value of a key wins. */
+export function gitConfigEnv(pairs, env = process.env) {
+  const count = configCount(env);
+  const added = pairs.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${count + i}`, key], [`GIT_CONFIG_VALUE_${count + i}`, value]]);
+  return Object.fromEntries([...added, ["GIT_CONFIG_COUNT", String(count + pairs.length)]]);
+}
+
 /** Pin git's diff headers to a/ and b/ for every git that inherits `env`; idempotent. */
 export function pinGitDiffFormat(env = process.env) {
-  const count = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
-  if (env[PINNED] && holdsPins(env, count)) return env;
-  PINS.forEach(([key, value], i) => {
-    env[`GIT_CONFIG_KEY_${count + i}`] = key;
-    env[`GIT_CONFIG_VALUE_${count + i}`] = value;
-  });
-  env.GIT_CONFIG_COUNT = String(count + PINS.length);
-  env[PINNED] = "1";
-  return env;
+  if (env[PINNED] && holdsPins(env, configCount(env))) return env;
+  return Object.assign(env, gitConfigEnv(PINS, env), { [PINNED]: "1" });
 }

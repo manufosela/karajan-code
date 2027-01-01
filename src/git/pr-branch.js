@@ -11,8 +11,8 @@ import { shellQuote } from "../docs/index-first.js";
 import { runCommand } from "../utils/process.js";
 import { headerLint } from "./header-lint.js";
 import { identityEnv } from "./run-identity.js";
-import { approvedVerdictOf } from "../review/publish-pr.js";
-import { isCleanMerge } from "../review/clean-merge.js";
+import { approvedVerdictOf, prBaseRef } from "../review/publish-pr.js";
+import { isAutomaticMerge } from "../review/merge-scope.js";
 import { isSealCommit, sealJudgeBase } from "../review/seal-commit.js";
 import { verifiedSupervisorFiles } from "../policy/supervisor-verify.js";
 import { rangeBlocks } from "../commands/privacy.js";
@@ -183,8 +183,8 @@ export async function uncoveredCommits({ projectDir, base, tip = "HEAD", baseSha
   const uncovered = [];
   let sealed = null;
   for (const [i, [sha, header]] of rows.entries()) {
-    if (await isCleanMerge(projectDir, sha, runCommand)) continue;
-    if (await approvedVerdictOf(projectDir, sha, runCommand, rows.slice(i + 1).map(([later]) => later))) continue;
+    if (await isAutomaticMerge(projectDir, sha, runCommand)) continue;
+    if (await approvedVerdictOf(projectDir, sha, runCommand, rows.slice(i + 1).map(([later]) => later), prBaseRef({ baseRefName: base }))) continue;
     sealed ??= verifiedSupervisorFiles({ projectDir, trackedOnly: true, ref: head, base: await sealJudgeBase(projectDir, runCommand, from, head) });
     if (await isSealCommit(projectDir, sha, runCommand, sealed, head)) continue;
     uncovered.push({ sha, header });

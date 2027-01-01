@@ -103,15 +103,15 @@ async function reviewUncovered({ projectDir, base, cardId, review, run }) {
     const alone = `${sha}^..${sha}`;
     const fixed = sha !== tip && (await rangeVerdict({ projectDir, range: alone, run })).verdict?.verdict === "rejected";
     const range = fixed ? `${sha}^..${tip}` : alone;
-    const res = await review({ projectDir, range });
+    const res = await review({ projectDir, range, base });
     const judged = fixed ? ` with the commits on top of it up to ${tip.slice(0, 7)}` : "";
     if (!res?.ok) fail(`review: commit ${sha.slice(0, 7)} (${header})${judged} was rejected and nothing was pushed: the coder fixes it (kj code --card ${cardId} --retry --range ${range}, which reads that rejection) in a commit on top, never an amend`);
   }
 }
 
-/** kj review --range in its own process; its output goes to stderr, so --json stays one document. */
-const reviewRange = async ({ projectDir, range }) => {
-  const res = spawnSync(process.execPath, [KJ_BIN, "review", "--range", range], { cwd: projectDir, stdio: ["ignore", 2, 2] });
+/** kj review --range in its own process, against the pull request's base (HU-6379); its output goes to stderr, so --json stays one document. */
+const reviewRange = async ({ projectDir, range, base }) => {
+  const res = spawnSync(process.execPath, [KJ_BIN, "review", "--range", range, "--base", base], { cwd: projectDir, stdio: ["ignore", 2, 2] });
   return { ok: res.status === 0, exitCode: res.status ?? 1 };
 };
 

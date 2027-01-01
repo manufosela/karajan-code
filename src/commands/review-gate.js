@@ -47,8 +47,9 @@ import { printableQuote } from "../hu/next-command.js";
 import { printable } from "../trust/sensitive.js";
 import { checkStagedDiff, loadPolicy } from "../policy/engine.js";
 import { commitSizeLimit } from "../review/commit-budget.js";
-import { mergeBinding, mergeBindingHolds, parentsInRemoteBase } from "../review/merge-scope.js";
-import { mergeBaselineTree, pinnedRange, rangeCommits, remergedTree } from "../review/range-commits.js";
+import { laterChanges } from "../review/later-changes.js";
+import { baselineBindingHolds, baselineRunner, commitBaseline, mergeBinding, mergeBindingHolds, parentsInRemoteBase, rangeBaseline, rangeResolution } from "../review/merge-scope.js";
+import { mergeBaselineTree, pinnedRange, rangeCommits } from "../review/range-commits.js";
 import { stewardBlocking } from "../steward/gate.js";
 import { traceMethod } from "../review/method-trace.js";
 import { loadStandingExceptions, recordPolicyException } from "../policy/exceptions.js";
@@ -441,8 +442,8 @@ async function pruneAction(projectDir, flags) {
 // KJC-BUG-0544: what the repo marks linguist-generated leaves Sonar and the budget.
 // HU-5201: the attributes are the base's (the range's, when given), so the diff cannot exempt or hide its
 // own files: `read` is what the gates read; the raw diff stays what the verdict hash binds to.
-async function diffContext({ config, projectDir, range, changedFiles, scopeRange = range }) {
-  const baseRef = `origin/${baseBranchFrom({ config, projectDir, announce: false })}`;
+async function diffContext({ config, projectDir, range, changedFiles, scopeRange = range, base = baseBranchFrom({ config, projectDir, announce: false }) }) {
+  const baseRef = `origin/${base}`;
   const attrBase = range ? (await sealBase(rawGit, range)) ?? "" : baseRef;
   const { read, generated } = await diffReading({ projectDir, range: scopeRange, attrBase, changedFiles });
   const liveFiles = (await rawDiff(scopeRange, ["--name-only", LIVE_FILTER])).split("\n").map((f) => f.trim()).filter(Boolean);
@@ -460,19 +461,30 @@ async function diffReading({ projectDir, range, attrBase, changedFiles }) {
 // HU-6401: asked for as security, the category a finding keeps blocking in when its code is in no final file (anchorFinding) and that no check lifts (settleHistory).
 const HISTORY_HARM = "What does harm by being in the history once pushed (a credential, personal data, malicious code or anything else that stays exposed) still blocks, although a later commit removes it: report it with the category security.";
 
+const UNSEEN_FINAL_STATE = "When this prompt shows only some files of the net diff and you cannot tell whether the final state still has a defect of the earlier commit, report it as blocking: kj checks it against the final state. A security one is not checked, it always blocks.";
+
 // HU-6401: the range is judged on its final state; what an earlier commit broke and a later one fixed is a note.
 const OWN_DIFF = [
   "## The commit this range starts with, on its own",
   "The net diff of this range, under \"Git diff:\" below, is its final state: what this commit (or a merge of the base solved by hand) brings with the commits on top of it. This review stands for that final state, and a defect it still has blocks, whichever commit brought it.",
   "What follows here is only an earlier commit's own diff, not the final state. A defect of it that the final state no longer has, because a later commit fixed or undid it, is at most a note in non_blocking_suggestions, never a blocking issue.",
   HISTORY_HARM,
-  "When this prompt shows only some files of the net diff and you cannot tell whether the final state still has a defect of the earlier commit, report it as blocking: kj checks it against the final state. A security one is not checked, it always blocks.",
+  UNSEEN_FINAL_STATE,
 ].join("\n");
 
-/** HU-5937: a bound `A..B`'s approval stands for its commits whose parent is A (approvedVerdictOf); with more than one commit in it, those go to the reviewer each with its own diff. */
-async function ownCommits(binding) {
-  const commits = binding ? await rangeCommits(rawGit, `${binding.from}..${binding.to}`) : [];
-  return commits.length > 1 ? commits.filter((c) => c.parent === binding.from) : [];
+/**
+ * HU-5937: a bound `A..B`'s approval stands for its commits whose parent is A (approvedVerdictOf, `starts`); with more than one commit in it, those go to
+ * the reviewer each with its own diff, `from`..`sha`. HU-6379: with `scope` (rangeResolution) the base's commits are not counted, and of the ones whose
+ * parent is A only a merge that adds nothing by hand (`automatic`) stays out. The merges solved by hand go wherever they are, each from git's automatic
+ * merge of its parents.
+ */
+async function ownCommits(binding, scope) {
+  if (!binding) return [];
+  const all = await rangeCommits(rawGit, `${binding.from}..${binding.to}`);
+  const commits = scope ? all.filter((c) => scope.work.has(c.sha)) : all;
+  const starts = (c) => commits.length > 1 && c.parent === binding.from && !scope?.automatic.has(c.sha);
+  return commits.filter((c) => scope?.solved.has(c.sha) || starts(c))
+    .map((c) => ({ ...c, from: scope?.solved.get(c.sha) ?? c.parent }));
 }
 
 const OWN_DIFF_NET_EMPTY = [
@@ -482,16 +494,25 @@ const OWN_DIFF_NET_EMPTY = [
   HISTORY_HARM,
 ].join("\n");
 
+// HU-6379: judged as OWN_DIFF is (HU-6401): on the final state, save what does harm by being in the history.
+const SOLVED_MERGES = [
+  "## The merges of the base in this range that were solved by hand, each on its own",
+  "Each diff goes from git's automatic merge of its parents, conflict markers included, to what was committed. None of them is the final state of this range: that is its net diff, under \"Git diff:\" below (empty when later commits undo everything), and a defect it still has blocks, whichever commit brought it.",
+  "A defect of a merge that the final state no longer has, because a later commit fixed or undid it, is at most a note in non_blocking_suggestions, never a blocking issue.",
+  HISTORY_HARM,
+  UNSEEN_FINAL_STATE,
+].join("\n");
+
 /** HU-6153: a bound range with an empty net diff has something to review only when a start commit has a diff of its own; else it is refused. */
 async function assertOwnDiffToReview({ diff, own, binding }) {
   if (!binding || diff.trim()) return;
-  const patches = await Promise.all(own.map((c) => rawDiff(`${c.parent}..${c.sha}`)));
+  const patches = await Promise.all(own.map((c) => rawDiff(`${c.from}..${c.sha}`)));
   if (!patches.some((patch) => patch.trim())) throw new Error("nothing to review: the range's net diff is empty and so is the own diff of its start commit");
 }
 
 /**
- * HU-6153: the files Sonar judges in a bound range: its live files, and those its start commits (ownCommits) leave alive that the range's
- * end still holds, read from git's trees. The range's approval stands for those commits, and publishing asks Sonar's proof of their files,
+ * HU-6153: the files Sonar judges in a bound range: its live files, and those its start commits (ownCommits; HU-6379: the merges solved by hand too)
+ * leave alive that the range's end still holds, read from git's trees. The range's approval stands for those commits, and publishing asks Sonar's proof of their files,
  * also of one a later commit puts back, which the net diff leaves out: that one ends as it was before the range, so an issue on it is a trend, never this range's veto. Which of them are generated is judged as for the others; git failing throws.
  */
 async function sonarScopeOf({ projectDir, range, attrBase, own, binding, liveFiles, generated }) {
@@ -502,7 +523,7 @@ async function sonarScopeOf({ projectDir, range, attrBase, own, binding, liveFil
   const held = new Set();
   for (const c of own) {
     const gone = new Set(await names(`${c.sha}..${binding.to}`, ["--no-renames", "--diff-filter=D"]));
-    for (const file of await names(`${c.parent}..${c.sha}`, [LIVE_FILTER])) if (!gone.has(file)) held.add(file);
+    for (const file of await names(`${c.from}..${c.sha}`, [LIVE_FILTER])) if (!gone.has(file)) held.add(file);
   }
   const added = [...held.difference(new Set(liveFiles))];
   if (added.length === 0) return { files: liveFiles, generated };
@@ -510,18 +531,30 @@ async function sonarScopeOf({ projectDir, range, attrBase, own, binding, liveFil
   return { files: [...liveFiles, ...added], generated: generated.union(theirs) };
 }
 
-/** HU-5937: the `own` commits' (ownCommits) own diffs for the reviewer; ownDiffPrivacyGate read what each adds, and every line withholdBlocked blocks (a context line no author can take out of the history) is withheld; a failed scan refuses. HU-6401: `history` is what a batch's findings are checked with (settleHistory); `later` is read only for that, under the same scan. */
-async function ownDiffNote({ own, binding, attrBase, generated, config, netEmpty = false }) {
+/**
+ * HU-5937: the `own` commits' (ownCommits) own diffs for the reviewer; ownDiffPrivacyGate read what each adds, and every line withholdBlocked blocks (a context line no author can take out of the history) is withheld; a failed scan refuses.
+ * HU-6401: `history` is what a batch's findings are checked with (settleHistory); `later` is read only for that, under the same scan. HU-6379: with
+ * `scope` (resolutionScope), `later` holds what the merges after each commit bring of the base only in the files related to it, and names the others (laterChanges).
+ */
+async function ownDiffNote({ projectDir, own, binding, scope, attrBase, generated, config, netEmpty = false }) {
   const read = async (range) => summarizeGeneratedFiles(await (await baseDiffReader({ base: attrBase, range, git: rawGit }))(), generated);
-  const diffs = await Promise.all(own.map(async (c) => ({ c, patch: await read(`${c.parent}..${c.sha}`) })));
+  const diffs = await Promise.all(own.map(async (c) => ({ c, patch: await read(`${c.from}..${c.sha}`) })));
   if (diffs.length === 0) return {};
   try {
     const list = loadPrivacyList();
     const shown = diffs.map(({ c, patch }) => ({ c, ...withholdBlocked(patch, { list, config }) }));
     for (const { c, withheld } of shown) for (const w of withheld) console.log(`⚠ privacy: [${w.type}] ${c.short}, line ${w.line} of its own diff, withheld from the reviewer → ${w.masked}`);
-    const laterOf = async (c) => withholdBlocked(await read(`${c.sha}..${binding.to}`), { list, config }).text;
-    const history = { own: shown.map(({ text }) => text).join("\n"), later: async () => (await Promise.all(own.map(laterOf))).join("\n") };
-    return { note: [netEmpty ? OWN_DIFF_NET_EMPTY : OWN_DIFF, ...shown.map(({ c, text }) => `### ${c.short}\n${text}`)].join("\n"), history };
+    const section = (heading, list) => (list.length > 0 ? [heading, ...list.map(({ c, text }) => `### ${c.short}\n${text}`)] : []);
+    // HU-6379: a merge solved by hand goes under its own heading also when the range starts with it: its diff starts at git's automatic merge.
+    const { true: merges = [], false: starts = [] } = Object.groupBy(shown, ({ c }) => scope?.solved.has(c.sha) ?? false);
+    const laterStart = async (c) => (scope ? rangeBaseline(projectDir, { from: c.sha, to: binding.to }, `origin/${scope.base}`, runCommand) : c.sha);
+    const laterOf = async ({ c, text }) => {
+      const [start, net] = await Promise.all([laterStart(c), read(`${c.sha}..${binding.to}`)]);
+      const later = start === c.sha ? net : laterChanges({ own: text, net, byHand: await read(`${start}..${binding.to}`), brought: await read(`${c.sha}..${start}`) });
+      return withholdBlocked(later, { list, config }).text;
+    };
+    const history = { own: shown.map(({ text }) => text).join("\n"), later: async () => (await Promise.all(shown.map(laterOf))).join("\n") };
+    return { note: [...section(netEmpty ? OWN_DIFF_NET_EMPTY : OWN_DIFF, starts), ...section(SOLVED_MERGES, merges)].join("\n"), history };
   } catch (err) {
     return { rejection: privacyGateError(err) }; // null in the build without the scanner: the note stays out, never sent unchecked
   }
@@ -531,9 +564,10 @@ async function ownDiffNote({ own, binding, attrBase, generated, config, netEmpty
  * HU-5749 (ADR 0083): what the line budget judges. Staged, the diff is the commit. A range, commit by commit
  * against each one's parent, a merge against git's automatic merge of its parents (range-commits.js), named
  * by its short sha and read with the RANGE base's attributes (HU-5201): no commit of the range exempts the
- * files of another.
+ * files of another. HU-6379: with `work` (rangeResolution), the commits the range's merges bring of the base are left out, and a merge
+ * is measured from the automatic one its reviewer is shown it from (commitBaseline), so the lines counted are the ones the reviewer gets.
  */
-async function budgetedCommits({ projectDir, range, attrBase: stagedAttrBase, generated, read }) {
+async function budgetedCommits({ projectDir, range, attrBase: stagedAttrBase, generated, read, work = null }) {
   if (!range) {
     const parents = await mergeInProgressParents(projectDir);
     if (!parents) return [{ range, generated, read, label: "" }];
@@ -541,8 +575,9 @@ async function budgetedCommits({ projectDir, range, attrBase: stagedAttrBase, ge
   }
   const attrBase = (await sealBase(rawGit, range)) ?? "";
   const commits = [];
-  for (const { sha, short, parent, merge, extraParents } of await rangeCommits(rawGit, range)) {
-    const own = `${merge ? await remergedTree((args) => runCommand("git", args), sha, extraParents) : parent}..${sha}`;
+  for (const { sha, short, parent, merge } of await rangeCommits(rawGit, range)) {
+    if (work && !work.has(sha)) continue;
+    const own = `${merge ? (await commitBaseline(projectDir, sha, runCommand)).from : parent}..${sha}`;
     const changedFiles = (await rawDiff(own, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
     commits.push({ range: own, label: `commit ${short}: `, ...(await diffReading({ projectDir, range: own, attrBase, changedFiles })) });
   }
@@ -552,26 +587,46 @@ async function budgetedCommits({ projectDir, range, attrBase: stagedAttrBase, ge
 /**
  * HU-5981: a merge in progress, staged, measured as a range measures its merge commit: the staged tree against
  * git's automatic merge of HEAD and the MERGE_HEAD parents, so what the base brings counts 0. Read with the
- * staged diff's attributes; git failing to give either tree throws its reason.
+ * staged diff's attributes; git failing to give either tree throws its reason. HU-6379: that merge is the one
+ * kj review --range redoes once this one is committed: a conflict this machine's settings solved is reviewed too.
  */
 async function mergeResolution({ projectDir, parents, attrBase }) {
   const staged = (await rawGit(["write-tree"])).trim();
-  const baseline = await mergeBaselineTree((args) => runCommand("git", args), "the merge in progress", ["HEAD", ...parents]);
+  const merging = baselineRunner(runCommand, "HEAD");
+  const baseline = await mergeBaselineTree((args) => merging("git", args), "the merge in progress", ["HEAD", ...parents]);
   const own = `${baseline}..${staged}`;
   const changedFiles = (await rawDiff(own, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
   return { range: own, label: "", ...(await diffReading({ projectDir, range: own, attrBase, changedFiles })) };
 }
 
 /**
+ * HU-6379: the base the change goes to, read once: what its merges bring of it, the project's review rules and the Sonar layout are all that branch's.
+ * It is the project's or, when the range's pull request goes to another (`named`), the one --base says. As that branch's rules judge the range, the
+ * approval counts only there (baselineBindingHolds): origin has to hold the branch here, and only a range between two commits records which one it was.
+ */
+async function targetBase({ config, projectDir, flags, binding }) {
+  const configured = baseBranchFrom({ config, projectDir, announce: false });
+  const base = flags.base ?? configured;
+  if (base === configured) return { base, named: false };
+  if (!binding) throw new Error(`kj review: --base ${base} needs --range A..B between two commits: the approval counts only for a pull request to ${base}, and no other range records that`);
+  await rawGit(["show-ref", "--verify", `refs/remotes/origin/${base}`]);
+  return { base, named: true };
+}
+
+/**
  * HU-6057: staged, with a merge in progress whose parents are all in the remote base, what is judged is
  * the resolution (the staged tree against git's automatic merge), with the merge's full parents, HEAD first;
  * null means the whole staged diff. Any doubt about the parents or the trees is null.
+ * HU-6379: a committed range (its `binding`) that merges the base is judged the same way, by rangeResolution. `base` is targetBase's.
  */
-async function resolutionScope({ config, projectDir, flags }) {
-  if (flags.range) return null;
+async function resolutionScope({ projectDir, flags, binding, base }) {
+  if (flags.range) {
+    if (!binding) return null;
+    const found = await rangeResolution({ projectDir, range: binding, base, run: runCommand });
+    return found && { ...found, base, range: `${found.tree}..${binding.to}` };
+  }
   try {
     const parents = await mergeInProgressParents(projectDir);
-    const base = baseBranchFrom({ config, projectDir, announce: false });
     if (!parents || !(await parentsInRemoteBase({ parents, base, run: (args) => runCommand("git", args) }))) return null;
     const head = (await rawGit(["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"])).trim();
     const { range } = await mergeResolution({ projectDir, parents, attrBase: `origin/${base}` });
@@ -579,17 +634,22 @@ async function resolutionScope({ config, projectDir, flags }) {
   } catch { return null; }
 }
 
-/** HU-6057: a merge that adds nothing by hand has nothing to review; the approval is for that exact staged diff and merge, no agent called. */
-async function approveWithoutHand({ projectDir, diff, parents }) {
+/** HU-6057: a merge that adds nothing by hand has nothing to review; the approval is for that exact diff and merge (HU-6379: and `range`), no agent called. */
+async function approveWithoutHand({ projectDir, diff, parents, range }) {
   console.log("✓ merge of the base: nothing added by hand, nothing to review; approved without calling a reviewer");
   const reason = "merge of the base with nothing added by hand";
-  const record = await saveVerdict(projectDir, diff, { verdict: "approved", reviewer: "kj", issues: [], reason, merge: mergeBinding(parents) });
+  const record = await saveVerdict(projectDir, diff, { verdict: "approved", reviewer: "kj", issues: [], reason, ...(parents ? { merge: mergeBinding(parents) } : {}), ...(range ? { range } : {}) });
   process.exitCode = 0;
   return record;
 }
 
 /** HU-6057: why --check refuses a verdict given on the resolution of another merge than the one in progress, or of none. */
 const OTHER_MERGE = "the verdict is of a merge that is not the one in progress (its review judged only that merge's resolution): run `kj review --staged`";
+
+/** HU-6379: why --check refuses a verdict given on a range for another base, or without what its merges bring of the base: a staged diff is no such range; a range is another, or starts at another baseline now. */
+const otherRange = (range) => (range
+  ? "the verdict judged a range for another base, or without what its merges brought of the base and git does not give that same scope now: run `kj review --range` again"
+  : "the verdict is of a committed range, judged for another base or without what its merges bring of the base: run `kj review --staged`");
 
 const sizeBinding = (config) => ({ ...config, method_gates: { ...config?.method_gates, pr_size: "block", commit_size: "block" } });
 
@@ -647,12 +707,12 @@ function refuseWithSplit(reviewer, { reason, split, proposal }) {
 }
 
 /** HU-6258: the one judge of the size; what it refuses it neither prints nor sets: {reason, split, proposal} or null. */
-async function sizeRefusal({ projectDir, config, range, attrBase, generated, read, ci = false, say = console.log }) {
+async function sizeRefusal({ projectDir, config, range, attrBase, generated, read, work, ci = false, say = console.log }) {
   const budget = commitSizeLimit({ projectDir, config, ci });
   if (budget.notice) say(budget.notice);
   if (budget.limit <= 0 && !budget.fromWorkflow) return null;
   const over = [];
-  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) over.push(...(await commitOverage(budget, commit, { projectDir, attrBase }, say)));
+  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read, work })) over.push(...(await commitOverage(budget, commit, { projectDir, attrBase }, say)));
   return over.length ? judgeOversize(budget, over, say) : null;
 }
 
@@ -762,9 +822,9 @@ const restoreCommand = (paths) => (paths.some((p) => PATHSPEC_MAGIC.test(p)) ? "
  * each one read as prSizeGate reads it (staged, the diff is the commit). A range with no commits adds no lines.
  * @returns {Promise<{raw: number, budget: number}>}
  */
-async function largestCommitLines({ projectDir, range, attrBase, generated, read }) {
+async function largestCommitLines({ projectDir, range, attrBase, generated, read, work }) {
   let largest = null;
-  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read })) {
+  for (const commit of await budgetedCommits({ projectDir, range, attrBase, generated, read, work })) {
     const { codeNet, codeBudget } = await weighedLines(commit);
     if (largest === null || codeBudget > largest.budget) largest = { raw: codeNet, budget: codeBudget };
   }
@@ -866,11 +926,13 @@ function privacyGateError(err) {
  * HU-5937: the privacy boundary over a bound range whose `own` commits (ownCommits) the reviewer is shown each with its own diff.
  * What one commit adds and a later one takes out is in no diff privacyGate reads, yet that own diff would carry it into the prompt.
  * rangeBlocks reads each commit of the range on its own, as kj pr's push does; its blocking hits stop the review before any diff is sent.
+ * HU-6379: with `work` (rangeResolution) it always runs: without the base's commits a lone merge has no note of its own, and the diff
+ * privacyGate reads says nothing of what a file git takes for binary holds.
  */
-async function ownDiffPrivacyGate({ projectDir, binding, own, config }) {
-  if (own.length === 0) return null;
+async function ownDiffPrivacyGate({ projectDir, binding, own, config, work }) {
+  if (own.length === 0 && !work) return null;
   try {
-    const blocks = await rangeBlocks(`${binding.from}..${binding.to}`, { cwd: projectDir, loadKjConfig: async () => config });
+    const blocks = await rangeBlocks(`${binding.from}..${binding.to}`, { cwd: projectDir, loadKjConfig: async () => config, only: work });
     if (blocks.length === 0) return null;
     for (const f of blocks) console.log(`✗ privacy: [${f.type}] ${f.source}:${f.line} in ${f.commit} → ${f.masked}`);
     const reason = `${blocks.length} personal-data or credential finding(s) in the range's commits, each read on its own: what a later commit takes out still ships in the history, so the review stops before any commit's own diff reaches the reviewer (a confirmed false positive goes in the allow list of ~/.karajan/privacy.yml; a credential shape's finding says how to declare it)`;
@@ -909,14 +971,14 @@ const atFile = (v) => (v.file ? ` (${v.file})` : "");
  * 0015); class=security cierra además sin arbitraje.
  * @returns {Promise<{rejection: object|null, gate: object, seal: Function}>} `seal` records the chokepoint's decisions
  */
-async function policyGate({ projectDir, diff, pol, changedFiles, std, range, check, attrBase, generated, read }) {
+async function policyGate({ projectDir, diff, pol, changedFiles, std, range, check, attrBase, generated, read, work }) {
   // KJC-BUG-0208: el mismo modulo que decide el presupuesto decide el metrico
   // del invariante. Sumar aqui el numstat entero daba dos cifras para la misma
   // regla en dos lineas seguidas del mismo comando.
   // HU-5525: the policy's net_lines_added is the code budget.
   // HU-5655: the invariant judges the lines weighed by language; its reasons name both numbers.
   // HU-5749 (ADR 0083): on a range, the largest commit's, as the size gate judges each; the rest stays range-wide.
-  const lines = await largestCommitLines({ projectDir, range, attrBase, generated, read });
+  const lines = await largestCommitLines({ projectDir, range, attrBase, generated, read, work });
   const gate = evaluatePolicyGate({
     policy: pol.policy, errors: pol.errors, files: changedFiles, netLinesAdded: lines.budget,
     diffHashValue: diffHash(diff),
@@ -1079,9 +1141,11 @@ const NO_VERDICT_HINT = "kj: no approved cross-AI verdict for the staged diff �
 
 /**
  * --check (the pre-commit): the staged diff enters only with an approved verdict that carries its proofs. HU-6057: one
- * given on a merge's resolution, only while that merge is in progress and judged so (`parents`, null for none).
+ * given on a merge's resolution, only while that merge is in progress and judged so (`parents`, null for none). HU-6379: one
+ * given on a range without what the base brings, only for that range judged so (`judged`, null for a staged diff), and with
+ * Sonar's proof of the files its review asked it of (`scanned`, sonarScopeOf); one that names its base, only for `base`.
  */
-async function checkPath({ projectDir, config, diff, range, liveFiles, std, gate, seal, generated, layout, parents }) {
+async function checkPath({ projectDir, config, diff, range, liveFiles, scanned, std, gate, seal, generated, layout, parents, judged, base }) {
   if (await isPureMerge({ projectDir, diff, range })) {
     console.log("✓ pure merge commit — empty staged diff, parents already reviewed; gate passes with trail");
     process.exitCode = 0;
@@ -1105,7 +1169,8 @@ async function checkPath({ projectDir, config, diff, range, liveFiles, std, gate
   let res = await checkVerdict(projectDir, diff);
   if (res.note) console.log(`ℹ ${res.note}`);
   if (res.ok && !mergeBindingHolds(res.verdict, parents)) res = { ok: false, verdict: res.verdict, reason: OTHER_MERGE };
-  if (res.ok) res = withSonarProof(res, { config, liveFiles, std, generated, layout });
+  if (res.ok && !baselineBindingHolds(res.verdict, judged, base)) res = { ok: false, verdict: res.verdict, reason: otherRange(range) };
+  if (res.ok) res = withSonarProof(res, { config, liveFiles: scanned.files, std, generated: scanned.generated, layout });
   const warnIds = gate.warns.map((w) => w.rule_id);
   if (res.ok) res = withRagProof(res, { config, liveFiles, std, projectDir, warnIds, generated });
   console.log(res.ok
@@ -1380,19 +1445,27 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // HU-5937: the range read once (pinnedRange): the diff, every gate and the commits its verdict is bound to are that one reading.
   const { range: pinned, binding } = await pinnedRange(rawGit, given.range);
   const flags = { ...given, range: pinned };
+  const { base, named } = await targetBase({ config, projectDir, flags, binding });
 
   const diff = await rawDiff(flags.range);
 
   const card = await enforceCardFirst({ config, projectDir, flags, diff });
   if (!card.ok) return { verdict: "rejected", reviewer: "card-first", issues: [{ severity: "high", description: card.reason }] };
 
-  // HU-6057: a merge of the base in progress is judged by its resolution (null: the whole staged diff).
-  const scope = await resolutionScope({ config, projectDir, flags });
+  // HU-6057: a merge of the base in progress is judged by its resolution (null: the whole diff). HU-6379: so is a range that merges the base, of which `work` are its own commits.
+  const scope = await resolutionScope({ projectDir, flags, binding, base });
+  const work = scope?.work ?? null;
+  // The binding of a range judged without the base's part names the tree it was judged from (baselineBindingHolds), also when it is one merge, bound
+  // to its parents too: with the same parents and diff, a machine with other local attributes or merge drivers gets another tree, one that shows what
+  // was not reviewed. The verdict stays under the hash of the whole `diff`, the one kj pr, publish-pr and verify-pr read again from the commits.
+  // It names its base too, and so does the binding of any range judged for another base than the project's (targetBase).
+  const judgedRange = work || named ? { ...binding, base, ...(work && { baseline: scope.tree }) } : binding;
   // HU-5826: a Solomon approval of this exact diff, kept or held by a gate's rejection: every gate still runs, the reviewer does not.
-  // HU-6057: one given on another merge's resolution, or on one when none is judged, is no ruling here.
+  // HU-6057: one given on another merge's resolution, or on one when none is judged, is no ruling here. HU-6379: nor is one of a committed range
+  // judged without the base's part, or for another base, which --check refuses for a staged diff.
   const stored = flags.staged && !flags.range && !flags.check ? await loadVerdict(projectDir, diffHash(diff)) : null;
   const storedRuling = heldSolomonRuling(stored);
-  const ruling = mergeBindingHolds(storedRuling, scope?.parents ?? null) ? storedRuling : null;
+  const ruling = mergeBindingHolds(storedRuling, scope?.parents ?? null) && baselineBindingHolds(storedRuling, judgedRange, base) ? storedRuling : null;
 
   // HU-5831 (ADR 0087): the card's table says whether a review is legal (rejected_3: kj solomon; settled_by_solomon: git
   // commit); a branch without a card keeps HU-5492's gate, 3 rejections since its last approval or ruling call Solomon.
@@ -1413,7 +1486,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // single test change warn (block via method_gates.tests_with_code).
   const scopeRange = scope?.range ?? flags.range;
   const changedFiles = (await rawDiff(scopeRange, ["--name-only"])).split("\n").map((f) => f.trim()).filter(Boolean);
-  if (scope && !flags.check) console.log(`ℹ merge of the base in progress: only what the merge adds by hand is reviewed (${changedFiles.length} file(s))`);
+  if (scope && !flags.check) console.log(`ℹ ${work ? "the range merges the base: what the base brings unchanged is not reviewed again" : "merge of the base in progress: only what the merge adds by hand is reviewed"} (${changedFiles.length} file(s))`);
   // KJC-BUG-0229: un fichero BORRADO no es una fuente que el scan pueda indexar
   // ni sobre la que el RAG pueda responder, asi que exigirlo era pedir lo
   // imposible: una PR que retiraba 45 ficheros se paro dos veces y acumulo tres
@@ -1421,16 +1494,18 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // se evaluan sobre lo que sigue VIVO tras el cambio (A, C, M, R y T, HU-4046); policy, LOC
   // y tests-with-code siguen viendo el diff entero, porque ahi un borrado si
   // cuenta. El borrado danino lo cubre la review cruzada, que lee todo el diff.
-  const { baseRef, attrBase, read, generated, liveFiles } = await diffContext({ config, projectDir, range: flags.range, changedFiles, scopeRange });
+  const { baseRef, attrBase, read, generated, liveFiles } = await diffContext({ projectDir, range: flags.range, changedFiles, scopeRange, base });
   const rendered = await read();
   const pol = loadPolicy({ projectDir });
   // HU-5937: the commits of a bound range the reviewer is shown each with its own diff (ownDiffNote); --check shows a reviewer none.
-  const own = flags.check ? [] : await ownCommits(binding);
-  if (!flags.check) await assertOwnDiffToReview({ diff, own, binding });
+  // HU-6379: with `work` it reads them too, for the files its review asked Sonar's proof of (sonarScopeOf).
+  const own = flags.check && !work ? [] : await ownCommits(binding, scope);
+  // HU-6379: with `work`, rangeResolution already says there is something to show or nothing done by hand, also when the whole diff is empty.
+  if (!flags.check && !work) await assertOwnDiffToReview({ diff, own, binding });
   // KJC-TSK-1257: the pre-gates in their order; the first rejection ends the review.
-  const preRejection = await prSizeGate({ projectDir, config, range: flags.range, attrBase, generated, read, ci: !flags.range })
+  const preRejection = await prSizeGate({ projectDir, config, range: flags.range, attrBase, generated, read, work, ci: !flags.range })
     ?? privacyGate({ diff: rendered, config })
-    ?? await ownDiffPrivacyGate({ projectDir, binding, own, config })
+    ?? await ownDiffPrivacyGate({ projectDir, binding, own, config, work })
     ?? await testsWithCodeGate({ config, projectDir, range: scopeRange, changedFiles, generated, read });
   if (preRejection) return preRejection;
 
@@ -1438,11 +1513,12 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // eximen su regla mientras viven; el descarte de líneas corruptas se dice.
   const std = loadStandingExceptions(projectDir);
   if (std.discarded > 0) console.log(`⚠ policy: ${std.discarded} línea(s) corruptas descartadas en policy-exceptions.jsonl — revísalo`);
-  const { rejection: policyRejection, gate, seal } = await policyGate({ projectDir, diff, pol, changedFiles, std, range: flags.range, check: flags.check, attrBase, generated, read });
+  const { rejection: policyRejection, gate, seal } = await policyGate({ projectDir, diff, pol, changedFiles, std, range: flags.range, check: flags.check, attrBase, generated, read, work });
   if (policyRejection) return policyRejection;
   // HU-4746: the Sonar layout of the BASE branch, read once (never the staged or working copy).
   const layout = await readBaseSonarLayout({ cwd: projectDir, base: baseRef });
-  if (flags.check) return checkPath({ projectDir, config, diff, range: flags.range, liveFiles, std, gate, seal, generated, layout, parents: scope?.parents ?? null });
+  const scanned = await sonarScopeOf({ projectDir, range: flags.range, attrBase, own, binding, liveFiles, generated });
+  if (flags.check) return checkPath({ projectDir, config, diff, range: flags.range, liveFiles, scanned, std, gate, seal, generated, layout, parents: scope?.parents ?? null, judged: judgedRange, base });
   // HU-5831: the ruling's evidence still opens the commit, so there is nothing to refresh: refused naming the commit. Else
   // the gates below rerun and settledBySolomon gives the ruling back with their evidence, a lapsed grant's replaced (HU-5835).
   // HU-6057: a ruling of another merge opens nothing, so the diff is reviewed.
@@ -1456,8 +1532,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   // does not run these, so their rejection is recorded for the diff, replacing an earlier APPROVED.
   // HU-5826: one that replaces a Solomon ruling holds it, so the ruling comes back once the gate passes.
   const recorded = (rejection) => saveVerdict(projectDir, diff, storedRuling ? { ...rejection, heldRuling: storedRuling } : rejection).then(() => rejection);
-  if (scope && changedFiles.length === 0) return approveWithoutHand({ projectDir, diff, parents: scope.parents });
-  const scanned = await sonarScopeOf({ projectDir, range: flags.range, attrBase, own, binding, liveFiles, generated });
+  if (scope && (scope.clean ?? changedFiles.length === 0)) return approveWithoutHand({ projectDir, diff, parents: scope.parents, range: judgedRange });
   const sonar = await sonarPregate({ config, logger, read, liveFiles: scanned.files, enabled: flags.sonar !== false, generated: scanned.generated, layout });
   if (sonar.rejection) return recorded(sonar.rejection);
   const sonarRejection = sonarRequirementGate({ config, liveFiles: scanned.files, std, record: sonar.record, generated: scanned.generated, layout });
@@ -1482,20 +1557,20 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   if (cooldown.rejection) return recorded(cooldown.rejection);
   if (ruling) return settledBySolomon({ projectDir, stored, ruling, evidence: gateEvidence({ sonar: sonar.record, rag: rag.record, ui: uiRecord }) });
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
-  const ownNote = await ownDiffNote({ own, binding, attrBase, generated: summarized, config, netEmpty: !diff.trim() });
+  const ownNote = await ownDiffNote({ projectDir, own, binding, scope, attrBase, generated: summarized, config, netEmpty: !(work ? rendered : diff).trim() });
   if (ownNote.rejection) return ownNote.rejection;
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note, ownNote.note].reduce(withNote, flags.task);
 
   const reviewConfig = await reviewerModelFromCard({ config, projectDir, card });
   const contract = reviewContractNote({ projectDir, card, logger: logger ?? CONSOLE_SAY });
   // HU-6057: the verdict of a merge's resolution is born bound to that merge, so it counts for that merge alone.
-  const merge = scope ? mergeBinding(scope.parents) : null;
+  const merge = scope?.parents ? mergeBinding(scope.parents) : null;
   const threads = flags.staged && !flags.range && card.huId ? await threadsShown(projectDir, card.huId) : []; // HU-5937: shown in every review while unsettled
   const shownThreads = threads.map((thread) => thread.id);
   const coders = coderRuns(projectDir, card.huId); // HU-6104: what kj code ran the card's coder on; a record kj cannot read stops the review
   // HU-6296: the project's rules from the base branch, for a range too: a commit of the branch never loosens the next one's.
-  const projectRules = await projectReviewRules({ projectDir, config, base: baseRef, range: flags.range ?? null, say: console.log });
-  const record = await runOneShotReview({ projectRules, diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0, history: ownNote.history ?? null, coders, cardFirst: card.contractCommit ? KJ_CONTRACT : null });
+  const projectRules = await projectReviewRules({ projectDir, config, base: baseRef, range: flags.range ? scopeRange : null, say: console.log });
+  const record = await runOneShotReview({ projectRules, diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: judgedRange, shownThreads, ownDiffShown: own.length > 0 || work !== null, history: ownNote.history ?? null, coders, cardFirst: card.contractCommit ? KJ_CONTRACT : null });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

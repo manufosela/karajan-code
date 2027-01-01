@@ -80,10 +80,11 @@ export async function rangeCommits(git, range) {
  * @param {(args: string[]) => Promise<{exitCode: number, stdout: string, stderr?: string}>} run git, exit code kept
  * @param {string} sha the merge commit
  * @param {string[]} [extraParents] its third and later parents
+ * @param {Map<string, string[]>} [conflicts] HU-6379: as in mergeBaselineTree; the markers here name `sha`, so a merge committed with git's own differs
  * @returns {Promise<string>} the tree's id
  */
-export async function remergedTree(run, sha, extraParents = []) {
-  return mergeBaselineTree(run, sha, [`${sha}^1`, `${sha}^2`, ...extraParents]);
+export async function remergedTree(run, sha, extraParents = [], conflicts = null) {
+  return mergeBaselineTree(run, sha, [`${sha}^1`, `${sha}^2`, ...extraParents], conflicts);
 }
 
 /**
@@ -92,19 +93,21 @@ export async function remergedTree(run, sha, extraParents = []) {
  * @param {(args: string[]) => Promise<{exitCode: number, stdout: string, stderr?: string}>} run git, exit code kept
  * @param {string} name what is measured, named in git's errors
  * @param {string[]} parents two or more, ours first
+ * @param {Map<string, string[]>} [conflicts] HU-6379: takes the paths in conflict (conflictedPaths), which git writes from the folder `run` works in
  * @returns {Promise<string>} the tree's id
  */
-export async function mergeBaselineTree(run, name, [first, second, ...extraParents]) {
-  let side = first;
-  let next = second;
-  let tree = await mergedTree(run, name, side, next);
+export async function mergeBaselineTree(run, name, parents, conflicts = null) {
+  return mergedTree(run, name, ...(await lastMergeSides(run, name, parents, conflicts)), conflicts);
+}
+
+/** HU-6379: the two sides of that fold's last merge, which isCleanMerge merges too: two parents, themselves; of an octopus, a commit merging all but the last, and the last. */
+export async function lastMergeSides(run, name, [first, second, ...extraParents], conflicts) {
+  let sides = [first, second];
   for (const parent of extraParents) {
     // merge-tree takes commits: one holding the merge so far lets git find the next merge base itself.
-    side = await treeCommit(run, name, tree, [side, next]);
-    next = parent;
-    tree = await mergedTree(run, name, side, next);
+    sides = [await treeCommit(run, name, await mergedTree(run, name, ...sides, conflicts), sides), parent];
   }
-  return tree;
+  return sides;
 }
 
 /** A dangling commit of `tree`, never referenced; its own identity, so a machine without one can measure. */
@@ -115,13 +118,35 @@ async function treeCommit(run, sha, tree, parents) {
   return res.stdout.trim();
 }
 
-async function mergedTree(run, sha, ours, theirs) {
+/**
+ * HU-6379: the paths in conflict, each with the blobs the two sides of the merge hold there (fewer when a side lacks it: deleted or moved there), from
+ * what `git merge-tree -z` prints after the tree: `<mode> <object> <stage>\t<path>` for each version of one (2 and 3 are the sides) and, after an empty
+ * field, each message: how many paths it names, those paths, its kind (never translated) and its text. "", which no diff holds, stands for a conflict
+ * that names none of them, such as a folder renamed to several.
+ */
+function conflictedPaths(fields) {
+  const end = fields.indexOf("");
+  const versions = Map.groupBy(fields.slice(0, end), (version) => version.slice(version.indexOf("\t") + 1));
+  const paths = new Map([...versions].map(([path, held]) => [path, held.flatMap((version) => /^\d+ (\w+) [23]\t/.exec(version)?.[1] ?? [])]));
+  const messages = fields.slice(end + 1);
+  while (messages.length > 1) {
+    const [, ...named] = messages.splice(0, Number(messages[0]) + 1);
+    const [kind] = messages.splice(0, 2);
+    if (kind.startsWith("CONFLICT") && !named.some((path) => paths.has(path))) paths.set("", []);
+  }
+  return paths.size > 0 ? paths : new Map([["", []]]);
+}
+
+async function mergedTree(run, sha, ours, theirs, conflicts) {
   // Unrelated histories too: --remerge-diff re-merges them over an empty base, and so does this.
-  const res = await run(["merge-tree", "--write-tree", "--allow-unrelated-histories", ours, theirs]);
-  const tree = (res.stdout || "").split("\n")[0].trim();
+  const res = await run(["merge-tree", "--write-tree", ...(conflicts ? ["-z"] : []), "--allow-unrelated-histories", ours, theirs]);
+  const [first, ...rest] = (res.stdout || "").split(conflicts ? "\0" : "\n");
+  const tree = first.trim();
   // Exit 1 is a merge with conflicts: the tree still comes first, its markers in it.
   if (![0, 1].includes(res.exitCode) || !/^[0-9a-f]{40,64}$/.test(tree)) {
     throw new Error(`git merge-tree of ${sha} gave no tree: ${(res.stderr || "").trim()}`);
   }
+  // One in conflict twice, in an octopus, has more than two sides: no pair of blobs tells them, as when a side lacks it.
+  if (conflicts && res.exitCode === 1) for (const [path, sides] of conflictedPaths(rest)) conflicts.set(path, conflicts.has(path) ? [] : sides);
   return tree;
 }
