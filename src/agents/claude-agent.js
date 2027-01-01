@@ -340,7 +340,7 @@ function cleanExecaOpts(extra = {}) {
  * Pick the best raw output from a claude subprocess result.
  * Claude 2.x sends structured output to stderr; stdout is often empty.
  */
-function pickOutput(res) {
+export function pickOutput(res) {
   return res.stdout || res.stderr || "";
 }
 

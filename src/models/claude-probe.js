@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { isSea } from "node:sea";
+import { pickOutput } from "../agents/claude-agent.js";
 import { resolveBin } from "../agents/resolve-bin.js";
 import { getKarajanHome } from "../utils/paths.js";
 import { runCommand } from "../utils/process.js";
@@ -38,8 +39,11 @@ export function candidates(models = {}) {
 }
 
 /** true: offered; false: not offered; null: the answer proves neither. */
-export function readAnswer(stdout, model) {
-  const answer = parseJson(stdout);
+export function readAnswer(output, model) {
+  // The answer is the whole output (the last of an array of events when the user has claude on verbose), or else one of
+  // its lines: claude may write others, like `[claude-code:unrecognized_model] {...}`
+  const texts = parseJson(output) === null ? output.split("\n") : [output];
+  const answer = texts.flatMap((text) => parseJson(text) ?? []).findLast((json) => typeof json?.is_error === "boolean");
   if (answer?.is_error === true) return String(answer.result).includes(NOT_OFFERED) ? false : null;
   return answer?.is_error === false && Object.hasOwn(answer.modelUsage ?? {}, model) ? true : null;
 }
@@ -55,10 +59,11 @@ function record(home, model, offered, now) {
 
 /** One call, with no tools, MCP servers or project context, outside any Claude session and leaving none saved. */
 async function askClaude(model, cwd) {
-  const { CLAUDECODE: _CLAUDECODE, ...env } = process.env;
+  const env = { ...process.env };
+  delete env.CLAUDECODE;
   const args = ["-p", "ok", "--model", model, "--output-format", "json", "--max-turns", "1", "--tools", "none", "--strict-mcp-config", "--permission-prompts", "none", "--no-session-persistence"];
-  const { stdout } = await runCommand(resolveBin("claude"), args, { cwd, env, extendEnv: false, timeout: CALL_MS });
-  return readAnswer(stdout, model);
+  const result = await runCommand(resolveBin("claude"), args, { cwd, env, extendEnv: false, timeout: CALL_MS });
+  return readAnswer(pickOutput(result), model);
 }
 
 export async function probeClaudeModels({ home = getKarajanHome(), now = Date.now(), ask = askClaude } = {}) {

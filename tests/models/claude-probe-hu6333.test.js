@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CLAUDE_NEWEST } from "../_helpers/claude-newest.js";
 import { candidates, makeProbe } from "../_helpers/claude-probe-hu6333.js";
 
@@ -27,6 +29,20 @@ describe("HU-6333 Claude model probe", () => {
     fixture.run(["models", "probe"]);
     expect(fixture.records()).toContain(target);
     expect(fixture.records()).toMatch(/(?:true|offered|available)/i);
+  });
+
+  it("records a missing candidate when Claude writes its answer to stderr", () => {
+    fixture = makeProbe("stderr-missing");
+    fixture.run(["models", "probe"]);
+    const record = JSON.parse(readFileSync(join(fixture.home, "claude-probe.json"), "utf8"));
+    expect(record.models[target]?.offered).toBe(false);
+  });
+
+  it("records a matching model when Claude writes its answer to stderr", () => {
+    fixture = makeProbe("stderr-offered");
+    fixture.run(["models", "probe"]);
+    const record = JSON.parse(readFileSync(join(fixture.home, "claude-probe.json"), "utf8"));
+    expect(record.models[target]?.offered).toBe(true);
   });
 
   it("does not record a successful fallback as the candidate", () => {

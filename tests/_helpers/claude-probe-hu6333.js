@@ -28,6 +28,8 @@ case "$MARKER_MODE:$model" in
   auth:*${candidates(CLAUDE_NEWEST.opus)[0]}) echo 'Invalid API key'; exit 1 ;;
   quota:*${candidates(CLAUDE_NEWEST.opus)[0]}) echo 'usage limit'; exit 1 ;;
   invalid:*${candidates(CLAUDE_NEWEST.opus)[0]}) echo 'not json'; exit 1 ;;
+  stderr-missing:*${candidates(CLAUDE_NEWEST.opus)[0]}) printf '[claude-code:unrecognized_model] {"model":"x"}\n{"is_error":true,"result":"It may not exist or you may not have access to it"}' >&2; exit 1 ;;
+  stderr-offered:*${candidates(CLAUDE_NEWEST.opus)[0]}) printf '{"is_error":false,"modelUsage":{"%s":{}}}' "$model" >&2; exit 0 ;;
   offered:*${candidates(CLAUDE_NEWEST.opus)[0]}) printf '{"is_error":false,"modelUsage":{"%s":{}}}' "$model"; exit 0 ;;
   alias:*${candidates(CLAUDE_NEWEST.opus)[0]}) echo '{"is_error":false,"modelUsage":{"claude-opus-other":{}}}'; exit 0 ;;
 esac

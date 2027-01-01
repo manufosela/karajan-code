@@ -22,6 +22,29 @@ describe("HU-6333 probe exports", () => {
     expect(readAnswer("MARKER_INVALID_HU6333", model)).toBeNull();
   });
 
+  it.each([
+    ["offered", { is_error: false, modelUsage: { "claude-opus-5-7": {} } }, true],
+    ["not offered", { is_error: true, result: "It may not exist or you may not have access to it" }, false],
+  ])("reads a multiline JSON answer when the model is %s", (_label, answer, expected) => {
+    expect(readAnswer(JSON.stringify(answer, null, 2), "claude-opus-5-7")).toBe(expected);
+  });
+
+  it.each([
+    ["offered", { is_error: false, modelUsage: { "claude-opus-5-7": {} } }, true],
+    ["not offered", { is_error: true, result: "It may not exist or you may not have access to it" }, false],
+  ])("reads the final verbose event when the model is %s", (_label, answer, expected) => {
+    const output = JSON.stringify([{ type: "system", message: "MARKER_EVENT_HU6333" }, answer]);
+    expect(readAnswer(output, "claude-opus-5-7")).toBe(expected);
+  });
+
+  it.each([
+    ["offered", { is_error: false, modelUsage: { "claude-opus-5-7": {} } }, true],
+    ["not offered", { is_error: true, result: "It may not exist or you may not have access to it" }, false],
+  ])("reads an answer after a diagnostic line when the model is %s", (_label, answer, expected) => {
+    const output = `[claude-code:unrecognized_model] MARKER_DIAGNOSTIC_HU6333\n${JSON.stringify(answer)}`;
+    expect(readAnswer(output, "claude-opus-5-7")).toBe(expected);
+  });
+
   it("probeClaudeModels records definitive answers with their date and skips unknown answers", async () => {
     const dir = home();
     const [offered, missing, unknown] = candidates();
