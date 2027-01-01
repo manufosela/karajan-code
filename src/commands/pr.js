@@ -30,6 +30,11 @@ import { onlyTestsAlreadyMet } from "../hu/card-flow.js";
 import { readContract } from "../test/contract.js";
 import { cyclePr } from "../hu/card-cycle-pr.js";
 import { arbitrateThreadDispute } from "../review/solomon-arbitration.js";
+import { askCrossReviewer } from "../review/one-shot-review.js";
+import { coderRuns } from "../hu/coder-runs.js";
+import { resolveRole } from "../config/role-resolver.js";
+import { reviewerModelForTier } from "../utils/model-selector.js";
+import { createLogger } from "../utils/logger.js";
 import { commitSizeNote } from "../review/commit-size-note.js";
 import { rangeVerdict } from "../review/retry-findings.js";
 
@@ -184,12 +189,23 @@ async function awaitHead({ gh, projectDir, pr, sha, wait }) {
   fail(`GitHub still names ${named.slice(0, 7) || "no commit"} as the head of pull request #${pr.number}, not ${sha.slice(0, 7)} that kj pushed, so nothing was published: run kj pr again and it goes on from there`);
 }
 
+/** HU-6351: the reviewer kj review picks for the card (its tier's model when none is pinned, never the AI kj code ran), asked about its threads; a failure comes back as the answer, and the threads stay open. */
+async function askThreadReviewer({ config, projectDir, card, prompt }) {
+  const { provider, model: pinned } = resolveRole(config, "reviewer");
+  const model = pinned ? null : reviewerModelForTier({ provider, tier: card.tier, byTier: config?.reviewer_model_by_tier });
+  const reviewConfig = model ? { ...config, roles: { ...config.roles, reviewer: { ...config.roles?.reviewer, provider, model } } } : config;
+  try {
+    return { ok: true, output: await askCrossReviewer({ prompt, config: reviewConfig, projectDir, coders: coderRuns(projectDir, card.huId), logger: createLogger("warn") }) }; // only warnings, on stderr: --json stays one document
+  } catch (err) { return { ok: false, error: err.message }; }
+}
+
 /** HU-5937: the open pull request's review threads, answered and resolved once their side dealt with them; in the card's cycle, with the open ones never handed over (`fresh`). */
 async function tendThreads({ projectDir, card, open, config, deps, gh, cycle }) {
   const readPr = async () => ({ baseRefName: open.baseRefName, headRefOid: await ok(gh, "git", ["-C", projectDir, "rev-parse", "HEAD"]) }); // the head kj just pushed
   const sizesFor = (thread) => commitSizeNote({ projectDir, config, threads: [thread], readPr }); // HU-6393
   const askSolomon = deps.askSolomon ?? (async (asked) => arbitrateThreadDispute({ config, projectDir, ...asked, sizes: await sizesFor(asked.thread) }));
-  const settled = await atStep("threads", () => settleThreads({ projectDir, cardId: card.huId, pr: open.number, author: open.author?.login, run: gh, askSolomon }));
+  const askReviewer = deps.askReviewer ?? (({ prompt }) => askThreadReviewer({ config, projectDir, card, prompt }));
+  const settled = await atStep("threads", () => settleThreads({ projectDir, cardId: card.huId, pr: open.number, author: open.author?.login, run: gh, askSolomon, askReviewer }));
   const handed = handOvers(readCardEvents(projectDir, card.huId));
   const all = await atStep("threads", () => openThreads({ projectDir, pr: open.number, author: open.author?.login, run: gh, outdated: true }));
   const fresh = all.filter((thread) => !handed.has(thread.id));

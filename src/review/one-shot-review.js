@@ -163,6 +163,68 @@ async function quotaFailover({ reviewer, declared = reviewer, tried = [], panel,
 }
 
 /**
+ * The reviewer of a card's work and how kj asks it, one way for every question (HU-6351: runOneShotReview's and askCrossReviewer's): the
+ * panel's, never the AI that wrote the work, then its backups, its candidates and its default model when its pin is retired.
+ */
+async function reviewerSeat({
+  config, logger, projectDir, coders = null, reviewerOverride = null, env = process.env, verdictOf,
+  hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents, candidateStatusFn = candidateStatus,
+}) {
+  // The override skips the author check on purpose: third-party reviews only (KJC-TSK-1075), never stored, so it unlocks no commit.
+  const reviewer = reviewerOverride || await pickCrossReviewer({ config, hostAgent, logger, detectAgents, coders });
+  // detectHostAgent() answers null, which would not trigger the default parameter.
+  if (!reviewer) throw new Error(noCrossReviewerMessage(config, hostAgent || undefined));
+
+  // HU-5674: roles.reviewer.fallback over the whole review. Who answered is kept as its link (provider, model and
+  // place in the chain): out of quota, it hands over to the links after its own, the declared reviewer to the first.
+  // HU-6104: a substitute never runs the declared reviewer's model pin, which may be of an author's family; nor does
+  // the declared reviewer kept for itself on its default model because its pin repeats an author's family.
+  const panel = panelOf(config, hostAgent, coders);
+  const declared = declaredAuthor(config, panel);
+  const substituted = reviewer !== declared.configured || (declared.author && config?.panel?.single_agent !== true);
+  const reviewConfig = !reviewerOverride && declared.configured && substituted ? withoutModelPin(config) : config;
+  const { model } = resolveRole(reviewConfig, "reviewer");
+  const declaredSameAi = reviewerOverride ? null : sameAiMark(reviewer, authorOf(reviewer, { ...panel, model }));
+  const chain = reviewerChain(reviewConfig, { reviewer, ...panel, logger, declaredSameAi });
+
+  const attempt = async (who, cfg, prompt) => {
+    // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.
+    const account = accountLabel(who, { env });
+    logger?.info?.(`kj review: host=${hostAgent || "none"} → reviewer=${who} (${crossLabel(who, cfg, panel)})${account ? ` [${account}]` : ""}`);
+    const answer = await traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf, ...callLimits(config) });
+    return withOwnError(answer, prompt); // HU-6307: quota and sign-in are judged on the reviewer's own error
+  };
+
+  // HU-4837: every question to the reviewer, the one asked again included, fails over the same
+  // way on exhausted quota, and its verdict names the reviewer that actually answered it.
+  const answerFrom = async (from, promptOf) => {
+    // HU-6290: each link's attempt, a backup's and a candidate's too, is asked once more on its default model when its pin is retired.
+    const run = async (link) => {
+      const prompt = await promptOf(link.provider);
+      return onDefaultModelIfRetired(link, prompt, (asked) => attempt(asked.provider, asked.config, prompt), logger);
+    };
+    const answer = await run(from).catch(quotaAnswerOf);
+    const walked = await chain.walk({ from, answer, run });
+    const { result, link } = needsQuotaFailover(walked.result, config)
+      ? await quotaFailover({ reviewer: walked.link.provider, declared: reviewer, tried: chain.backups(), panel, config, logger, candidateStatusFn, attempt: run })
+      : walked;
+    if (!result?.ok) {
+      throw new Error(reviewerFailureMessage(link.provider, result?.error, { account: accountLabel(link.provider, { env }), ownError: judgedError(result) }));
+    }
+    return { result, link };
+  };
+  return { reviewer, panel, chain, attempt, answerFrom };
+}
+
+/** HU-6351: a question to the reviewer kj review would pick for the card's work (`coders`: coderRuns), which binds to no diff and stores no verdict; its answer's text, or a throw that says why there is none. */
+export async function askCrossReviewer({ prompt, recordActive = recordRoleActing, ...opts }) {
+  const { reviewer, chain, answerFrom } = await reviewerSeat(opts);
+  const { result, link } = await answerFrom(chain.declared, () => prompt);
+  recordActive({ role: "reviewer", declared: reviewer, acting: link.provider });
+  return result.output;
+}
+
+/**
  * Review a raw diff with a cross-AI reviewer and persist the verdict.
  * @returns {Promise<object>} the stored verdict record.
  */
@@ -218,22 +280,7 @@ export async function runOneShotReview({
     throw new Error("nothing to review — the diff is empty (stage your changes or pass --range)");
   }
 
-  // The override skips the author check on purpose: third-party reviews only (KJC-TSK-1075), never stored, so it unlocks no commit.
-  const reviewer = reviewerOverride || await pickCrossReviewer({ config, hostAgent, logger, detectAgents, coders });
-  // detectHostAgent() answers null, which would not trigger the default parameter.
-  if (!reviewer) throw new Error(noCrossReviewerMessage(config, hostAgent || undefined));
-
-  // HU-5674: roles.reviewer.fallback over the whole review. Who answered is kept as its link (provider, model and
-  // place in the chain): out of quota, it hands over to the links after its own, the declared reviewer to the first.
-  // HU-6104: a substitute never runs the declared reviewer's model pin, which may be of an author's family; nor does
-  // the declared reviewer kept for itself on its default model because its pin repeats an author's family.
-  const panel = panelOf(config, hostAgent, coders);
-  const declared = declaredAuthor(config, panel);
-  const substituted = reviewer !== declared.configured || (declared.author && config?.panel?.single_agent !== true);
-  const reviewConfig = !reviewerOverride && declared.configured && substituted ? withoutModelPin(config) : config;
-  const { model } = resolveRole(reviewConfig, "reviewer");
-  const declaredSameAi = reviewerOverride ? null : sameAiMark(reviewer, authorOf(reviewer, { ...panel, model }));
-  const chain = reviewerChain(reviewConfig, { reviewer, ...panel, logger, declaredSameAi });
+  const { reviewer, panel, chain, attempt, answerFrom } = await reviewerSeat({ config, logger, projectDir, coders, reviewerOverride, env, verdictOf: verdictWordOf, hostAgent, createAgentFn, detectAgents, candidateStatusFn });
 
   const { rules } = await resolveReviewProfile({ mode: "standard", projectDir });
   // KJC-TSK-1380 (#3207): facts computed without a model; the reviewer starts from them.
@@ -249,31 +296,9 @@ export async function runOneShotReview({
     capturedFiles: keptMarkedFiles(text, generated),
     projectRules,
   }) + note;
-  const attempt = async (who, cfg, prompt) => {
-    // KJC-TSK-1344: with two subscriptions per CLI, say which account reviews.
-    const account = accountLabel(who, { env });
-    logger?.info?.(`kj review: host=${hostAgent || "none"} → reviewer=${who} (${crossLabel(who, cfg, panel)})${account ? ` [${account}]` : ""}`);
-    const answer = await traceActivity(createAgentFn(who, cfg, logger), { name: who, role: "reviewer", projectDir, logger, config: cfg }).reviewTask({ prompt, role: "reviewer", verdictOf: verdictWordOf, ...callLimits(config) });
-    return withOwnError(answer, prompt); // HU-6307: quota and sign-in are judged on the reviewer's own error
-  };
-
-  // HU-4837: every question to the reviewer, the one asked again included, fails over the same
-  // way on exhausted quota, and its verdict names the reviewer that actually answered it.
   const ask = async (from, note = "", text = shownText, batch = null) => {
-    // HU-6290: each link's attempt, a backup's and a candidate's too, is asked once more on its default model when its pin is retired.
-    const run = async (link) => {
-      const prompt = await promptFor(link.provider, note, text, batch);
-      return onDefaultModelIfRetired(link, prompt, (asked) => attempt(asked.provider, asked.config, prompt), logger);
-    };
-    const answer = await run(from).catch(quotaAnswerOf);
-    const walked = await chain.walk({ from, answer, run });
-    const { result, link } = needsQuotaFailover(walked.result, config)
-      ? await quotaFailover({ reviewer: walked.link.provider, declared: reviewer, tried: chain.backups(), panel, config, logger, candidateStatusFn, attempt: run })
-      : walked;
+    const { result, link } = await answerFrom(from, (who) => promptFor(who, note, text, batch));
     const activeReviewer = link.provider;
-    if (!result?.ok) {
-      throw new Error(reviewerFailureMessage(activeReviewer, result?.error, { account: accountLabel(activeReviewer, { env }), ownError: judgedError(result) }));
-    }
     // A third-party review stores nothing, the panel included.
     if (persist) recordActive({ role: "reviewer", declared: reviewer, acting: activeReviewer });
     // KJC-BUG-0146, second half: parseMaybeJsonString only PARSES — it returns whatever JSON came

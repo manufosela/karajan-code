@@ -543,9 +543,10 @@ const commentData = (thread) => [...["path", "line", "author"].map((key) => `${k
 /**
  * HU-5937 (ADR 0090): the side a review thread of the pull request was handed to disputes it. Solomon rules between the comment and the side's position, shown the file
  * as it is now. What others wrote is data, between markers: the comment, after its file, line and author as JSON with every control character escaped (a file name may hold a newline).
+ * HU-6351: `reviewerPosition` is the reviewer's last reason to keep the comment after the rounds of disagreement, shown as data too.
  * HU-6393: with `refusedByBoth`, `position` holds why neither side can fix it, and he rules whether the comment holds; `sizes` is commitSizeNote's text, for a thread about the size of the commits, shown as data too.
  */
-export async function arbitrateThreadDispute({ config, logger, projectDir, thread, position, refusedByBoth = false, sizes = null, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
+export async function arbitrateThreadDispute({ config, logger, projectDir, thread, position, reviewerPosition = null, refusedByBoth = false, sizes = null, hostAgent = detectHostAgent(), createAgentFn = createAgent, detectAgents = detectAvailableAgents }) {
   // HU-6163 (codex on #6178): each side on its own role's model: an agy reviewer on Gemini and an agy coder on Claude are two sides.
   const reviewers = ["reviewer", "coder"].filter((role) => config?.roles?.[role]?.provider).map((role) => ({ provider: config.roles[role].provider, role }));
   const pick = await pickArbiter({ config, hostAgent, reviewers, detectAgents, logger });
@@ -556,6 +557,7 @@ export async function arbitrateThreadDispute({ config, logger, projectDir, threa
     format,
     "", dataBlock("The review comment", "thread", commentData(thread), "the comment's file, line and author as GitHub gives them, then the comment, all written by others"),
     "", dataBlock(heading, "position", String(position ?? ""), what),
+    ...(reviewerPosition ? ["", dataBlock("The reviewer's position", "reviewer-position", String(reviewerPosition), "why the reviewer says that the comment still stands")] : []),
     ...(sizes ? ["", commitSizeBlock(sizes)] : []),
     "", dataBlock("The commented file as it is now", "file", threadFile(projectDir, thread.path), "the file the comment is on"),
   ].join("\n");

@@ -91,7 +91,7 @@ describe("HU-5937 delivery 5: kj pr --cycle and thread routing", () => {
     expect(ev).toMatchObject({ threads: [{ id: "PRRT_NEW", side: "coder" }], head, next: `kj code --card ${CARD} --brief --retry --cycle --base main` });
   });
 
-  it("hands a thread over twice before stopping as human with its address, and stops as human on re-dispute or person wait", async () => {
+  it("hands a thread over twice without progress and returns disputed threads to the coder after review", async () => {
     await fx.commitApproved("feat: MARKER_START", { [SRC]: "export const a = 1;\n" });
     const tLoop = mkThread("PRRT_30", SRC, { url: `${PR_URL}#discussion_r30` });
     fx.openPrFixture([tLoop]);
@@ -105,35 +105,25 @@ describe("HU-5937 delivery 5: kj pr --cycle and thread routing", () => {
     const tDispute = mkThread("PRRT_40", SRC, { url: `${PR_URL}#discussion_r40` });
     fx.writeFx({ threads: [tDispute] });
     appendCardEvent(fx.repo, CARD, { stop: "human", reason: "MARKER_RESET" });
-    const askSolomon = vi.fn(async () => ({ ruling: "reject", reasoning: "MARKER_STILL_BAD" }));
+    const askSolomon = vi.fn();
+    const askReviewer = vi.fn(async () => ({ ok: true, output: JSON.stringify({ threads: [{ id: "PRRT_40", stands: true, reason: "MARKER_STILL_BAD" }] }) }));
     const [ld1, ld2, ld3] = [mkLaunch(), mkLaunch(), mkLaunch()];
-    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: ld1, askSolomon } });
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: ld1, askSolomon, askReviewer } });
     appendCardEvent(fx.repo, CARD, { command: `kj code --card ${CARD} --brief --retry --cycle`, dispute: { against: "reviewer", finding: "PRRT_40", position: "MARKER_POS_1" } });
-    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: ld2, askSolomon } });
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: ld2, askSolomon, askReviewer } });
     const evBack = readCardEvents(fx.repo, CARD).at(-1);
     appendCardEvent(fx.repo, CARD, { command: `kj code --card ${CARD} --brief --retry --cycle`, dispute: { against: "reviewer", finding: "PRRT_40", position: "MARKER_POS_2" } });
-    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: ld3, askSolomon } });
+    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: ld3, askSolomon, askReviewer } });
     const evRedispute = readCardEvents(fx.repo, CARD).at(-1);
-
-    appendCardEvent(fx.repo, CARD, { stop: "human", reason: "MARKER_RESET_2" });
-    const tPerson = mkThread("PRRT_50", SRC, { url: `${PR_URL}#discussion_r50` });
-    fx.writeFx({ threads: [tPerson] });
-    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: mkLaunch() } });
-    appendCardEvent(fx.repo, CARD, { command: `kj code --card ${CARD} --brief --retry --cycle`, dispute: { against: "reviewer", finding: "PRRT_50", position: "MARKER_POS_H" } });
-    const lHuman = mkLaunch();
-    await prCommand({ config: fx.cfg(), flags: { card: CARD, cycle: true, base: "main" }, deps: { runRole: roleFn(), launch: lHuman, askSolomon: async () => ({ ruling: "human", reasoning: "MARKER_ASK_HUMAN" }) } });
-    const evHuman = readCardEvents(fx.repo, CARD).at(-1);
 
     expect([l1.mock.calls.length, l2.mock.calls.length, l3.mock.calls.length]).toEqual([1, 1, 0]);
     expect(evTwice).toMatchObject({ stop: "human", next: null });
     expect(evTwice.reason).toContain(tLoop.url);
-    expect([ld1.mock.calls.length, ld2.mock.calls.length, ld3.mock.calls.length]).toEqual([1, 1, 0]);
+    expect([ld1.mock.calls.length, ld2.mock.calls.length, ld3.mock.calls.length]).toEqual([1, 1, 1]);
     expect(evBack).toMatchObject({ threads: [{ id: "PRRT_40", side: "coder" }], next: `kj code --card ${CARD} --brief --retry --cycle --base main` });
-    expect(evRedispute).toMatchObject({ stop: "human", next: null });
-    expect(evRedispute.reason).toContain(tDispute.url);
-    expect(lHuman).not.toHaveBeenCalled();
-    expect(evHuman).toMatchObject({ stop: "human", next: null });
-    expect(evHuman.reason).toContain(tPerson.url);
+    expect(evRedispute).toMatchObject({ threads: [{ id: "PRRT_40", side: "coder" }], next: `kj code --card ${CARD} --brief --retry --cycle --base main` });
+    expect(askReviewer).toHaveBeenCalledTimes(2);
+    expect(askSolomon).not.toHaveBeenCalled();
   });
 
   it("filters PR findings by handed-over side with --cycle, keeps kj code --retry without --cycle unchanged", async () => {
