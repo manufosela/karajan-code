@@ -1,7 +1,7 @@
 // HU-5936 (ADR 0090): kj commit --card <id> commits the reviewed diff itself. The commiter role writes the message in the
 // project's convention, commitlint checks it, and only the index (the reviewed diff) goes in: kj never runs git add.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertStep } from "../hu/step-gate.js";
@@ -9,6 +9,7 @@ import { resolveCardContext } from "../prompts/card-context.js";
 import { commitConventionOf, commitConventionPhrase } from "../gates/summary.js";
 import { COMMITER_ROLE, writeCommitMessage } from "../hu/commit-writer.js";
 import { readOnlyRoleRunner } from "../brain/read-only-role.js";
+import { headerLint } from "../git/header-lint.js";
 import { identityEnv, resolveRunIdentity } from "../git/run-identity.js";
 import { diffHash } from "../review/verdict-store.js";
 import { SUBMODULE_DIFF_ARG, withMovedSubmodules } from "../utils/git-diff-format.js";
@@ -47,14 +48,12 @@ function assertIndexIsTheReview(projectDir) {
   if (dirty.length > 0) fail(`reviewed files have changes that are not staged: ${dirty.join(", ")}. Stage and review them again, or drop them`);
 }
 
-/** The project's own commitlint judges the message; with none installed, the commit-msg hook does. */
-const lintWith = (projectDir) => (text) => {
-  const bin = join(projectDir, "node_modules", ".bin", "commitlint");
-  if (!existsSync(bin)) return [];
-  return withTempFile(text, (file) => {
-    try { execFileSync(bin, ["--edit", file], { ...RUN, cwd: projectDir }); return []; } catch (err) { return [`commitlint: ${outputOf(err)}`]; }
-  });
-};
+/** The installed commitlint judges the message and says itself what it lacks; with none, what kj reads of its config (HU-6381). */
+function lintWith(projectDir, convention) {
+  const { installed, unread, judge } = headerLint(projectDir, convention);
+  if (unread && !installed) console.warn(`⚠ ${unread}`);
+  return judge;
+}
 
 function messageInputs({ config, projectDir, card, diff }) {
   const convention = commitConventionOf({ config, projectDir });
@@ -118,7 +117,8 @@ async function commitReviewed({ config, flags, deps }) {
   if (!identity) fail("no git identity resolves for this clone: declare it with kj identity set");
   const runRole = deps.runRole ?? readOnlyRoleRunner(config, COMMITER_ROLE);
   const diff = stagedDiff(projectDir);
-  const message = await writeCommitMessage({ ...messageInputs({ config, projectDir, card, diff }), runRole, lint: lintWith(projectDir) });
+  const inputs = messageInputs({ config, projectDir, card, diff });
+  const message = await writeCommitMessage({ ...inputs, runRole, lint: lintWith(projectDir, inputs.convention) });
   if (diffHash(stagedDiff(projectDir)) !== diffHash(diff)) fail("the index changed while the commiter wrote the message: review it again");
   const before = git(projectDir, ["rev-parse", "HEAD"]).trim();
   commitIndex(projectDir, message.text, identity);

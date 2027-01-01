@@ -28,10 +28,11 @@ const defaultDeps = (projectDir) => ({
 
 const tryRead = (readFile, rel) => { try { return readFile(rel); } catch { return null; } };
 
-function ownCommitlint(readFile) {
+/** The project's commitlint config file, or null; `skip(text)` passes over a file by its content. */
+export function findCommitlintConfig(readFile, skip = () => false) {
   for (const rel of COMMITLINT_FILES) {
     const text = tryRead(readFile, rel);
-    if (text !== null && !text.includes(KJ_MANAGED)) return rel;
+    if (text !== null && !skip(text)) return rel;
   }
   try {
     if (JSON.parse(tryRead(readFile, "package.json") ?? "{}").commitlint) return "package.json (commitlint)";
@@ -41,7 +42,7 @@ function ownCommitlint(readFile) {
 
 /** @returns {Record<string, {value: string, evidence: string}>} by rule id; empty when the project says nothing */
 export function detectProjectConventions(projectDir, deps = defaultDeps(projectDir)) {
-  const own = ownCommitlint(deps.readFile);
+  const own = findCommitlintConfig(deps.readFile, (text) => text.includes(KJ_MANAGED));
   if (own) return { "commit-convention": { value: "project", evidence: own } };
   let subjects = [];
   try { subjects = deps.gitSubjects(); } catch { /* no history yet: nothing to judge */ }
