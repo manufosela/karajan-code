@@ -9,6 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { shellQuote } from "../docs/index-first.js";
 import { runCommand } from "../utils/process.js";
+import { headerLint } from "./header-lint.js";
 import { identityEnv } from "./run-identity.js";
 import { approvedVerdictOf } from "../review/publish-pr.js";
 import { isCleanMerge } from "../review/clean-merge.js";
@@ -16,12 +17,12 @@ import { isSealCommit, sealJudgeBase } from "../review/seal-commit.js";
 import { verifiedSupervisorFiles } from "../policy/supervisor-verify.js";
 import { rangeBlocks } from "../commands/privacy.js";
 
-const git = (projectDir, args, env) => runCommand("git", ["-C", projectDir, ...args], env ? { env } : {});
+const git = (projectDir, args, options) => runCommand("git", ["-C", projectDir, ...args], options);
 
 const outputOf = (res) => `${res.stderr || ""}\n${res.stdout || ""}`.trim();
 
-async function gitOk(projectDir, args, env) {
-  const res = await git(projectDir, args, env);
+async function gitOk(projectDir, args, options) {
+  const res = await git(projectDir, args, options);
   if (res.exitCode !== 0) throw new Error(`git ${args[0]} failed: ${outputOf(res)}`);
   return (res.stdout || "").trim();
 }
@@ -163,7 +164,7 @@ export async function bringBase({ projectDir, base, identity }) {
   const mode = (await wantsMerge(projectDir, branch, upstream)) ? "merge" : "rebase";
   const args = mode === "merge" ? ["merge", "--no-ff", "--no-edit", upstream] : [...REBASE, upstream];
   return withChangelogDriver(projectDir, mode, async (options, solved) => {
-    const res = await git(projectDir, [...options, ...args], identityEnv(identity));
+    const res = await git(projectDir, [...options, ...args], { env: identityEnv(identity) });
     if (res.exitCode === 0) return { moved: mode };
     if (await operationInProgress(projectDir)) throw await abortConflict(projectDir, mode, res, solved());
     throw new Error(`git ${mode} ${upstream} failed: ${outputOf(res)}`);
@@ -273,17 +274,56 @@ export async function pushBranch({ projectDir, branch, base, tip, baseSha }) {
   await setUpstream(projectDir, branch, ref);
 }
 
+/** The refused messages among the commits of `<baseSha>..<tip>`, never a merge's, that none of origin's `heads` holds as far as this clone knows. */
+async function refusedMessages({ projectDir, tip, baseSha, heads, judge }) {
+  // Through stdin: thousands of heads would overflow a command line. --ignore-missing: this clone may lack some of them.
+  // -z: each commit ends with a NUL, which no trim takes, so the judge reads the message as it is stored: a rule may refuse its very blanks (header-trim).
+  const log = await gitOk(projectDir, ["log", "-z", "--ignore-missing", "--no-merges", "--format=%H%n%B", `${baseSha}..${tip}`, "--stdin"], { input: heads.map((head) => `^${head}`).join("\n") });
+  return log.split("\0").filter(Boolean).flatMap((entry) => {
+    const [sha, ...message] = entry.split("\n");
+    const problems = judge(message.join("\n"));
+    return problems.length > 0 ? [`${sha.slice(0, 7)} "${message[0]}": ${problems.join("; ")}`] : [];
+  });
+}
+
+/** Brings the history of the heads this clone lacks, by the SHA origin gave and into no ref; answers whether it lacked any. */
+async function bringMissing(projectDir, heads) {
+  const objects = lines(await gitOk(projectDir, ["cat-file", "--batch-check"], { input: heads.join("\n") }));
+  const missing = objects.filter((row) => row.endsWith(" missing")).map((row) => row.split(" ")[0]);
+  if (missing.length === 0) return false;
+  await gitOk(projectDir, ["fetch", "-q", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--stdin", "origin"], { input: missing.join("\n") });
+  return true;
+}
+
+/**
+ * HU-6381: the messages of the commits origin has in none of its branches yet, judged by the project's commitlint config
+ * before the push: rewording one of them still needs no forced push.
+ */
+async function assertMessagesAccepted({ projectDir, tip, baseSha, convention }, logger = console) {
+  const { config, unread, judge } = headerLint(projectDir, convention);
+  if (unread) logger.warn(`⚠ ${unread}`);
+  if (!config) return;
+  const heads = lines(await gitOk(projectDir, ["ls-remote", "origin", "refs/heads/*"])).map((row) => row.split("\t")[0]);
+  const judged = () => refusedMessages({ projectDir, tip, baseSha, heads, judge });
+  let refused = await judged();
+  // A head this clone lacks may hold a refused commit: only with its history can kj say that origin does not have it.
+  if (refused.length > 0 && (await bringMissing(projectDir, heads))) refused = await judged();
+  if (refused.length === 0) return;
+  throw new Error(`push refused: the project's commit convention (${config}) refuses:\n${refused.join("\n")}\nNothing was pushed. origin does not have these commits yet, so you can still reword them without a forced push`);
+}
+
 /**
  * The reviewed way out: the branch's tip and origin's base, fetched fresh, are read once before the verdicts are checked, and the
  * verdicts, the seal, the privacy scan and the push all judge that one range. While a commit lacks its approved verdict nothing is
  * pushed, and `uncovered` names it; if the branch or origin's base moves meanwhile it throws with nothing pushed, and the caller runs it again.
  * @returns {Promise<{pushed: boolean, uncovered: {sha: string, header: string}[]}>}
  */
-export async function pushReviewedBranch({ projectDir, branch, base }) {
+export async function pushReviewedBranch({ projectDir, branch, base, convention }) {
   const { sha: tip } = await branchTip(projectDir, branch);
   const baseSha = await commitOf(projectDir, await fetchBase(projectDir, base));
   const uncovered = await uncoveredCommits({ projectDir, base, tip, baseSha });
   if (uncovered.length > 0) return { pushed: false, uncovered };
+  await assertMessagesAccepted({ projectDir, tip, baseSha, convention });
   await pushBranch({ projectDir, branch, base, tip, baseSha });
   return { pushed: true, uncovered };
 }

@@ -233,7 +233,7 @@ async function openOrUpdate({ config, flags, deps }) {
   const { moved } = await atStep("base", () => bringBase({ projectDir, base, identity }));
   await atStep("review", () => reviewUncovered({ projectDir, base, cardId: card.huId, review: deps.review ?? reviewRange, run }));
   const text = open ? null : await atStep("text", async () => writeText({ projectDir, base, card, reference: await cardReference(projectDir, card, hu, repo), config, runRole: deps.runRole, run }));
-  const { pushed, uncovered } = await atStep("push", () => pushReviewedBranch({ projectDir, branch, base }));
+  const { pushed, uncovered } = await atStep("push", () => pushReviewedBranch({ projectDir, branch, base, convention: commitConventionOf({ config, projectDir }) }));
   if (!pushed) fail(`push: nothing was pushed, commits without an approved verdict: ${uncovered.map((c) => c.sha.slice(0, 7)).join(", ")}`);
   const pr = open ?? await atStep("pr create", () => createPr({ projectDir, base, branch, text, draft: flags.draft, run: gh }));
   const sha = await atStep("push", () => ok(run, "git", ["-C", projectDir, "rev-parse", "HEAD"]));
