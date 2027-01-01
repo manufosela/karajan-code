@@ -7,7 +7,7 @@ import { printable } from "../trust/sensitive.js";
 import { createLogger } from "../utils/logger.js";
 
 /** Told to the coder with the threads it is handed. */
-export const ALREADY_FIXED_RULE = 'If a commit of the pushed branch already fixes some of these threads, change nothing for them and end your answer, after any prose, with {"alreadyFixed":[{"finding":"<thread id>","commit":"<sha of the commit that fixes it>","test":"<test file, and its case, that proves it>"}]}, every such thread in that one answer. You may change files for the other threads in the same run. The reviewer checks each one: a comment that still stands comes back to you with its reason.';
+export const ALREADY_FIXED_RULE = 'If a commit of the pushed branch already fixes some of these threads, change nothing for them and end your answer, after any prose, with {"alreadyFixed":[{"finding":"<thread id>","commit":"<sha of the commit that fixes it>","test":"<test file, and the exact name of its case, that proves it>"}]}, every such thread in that one answer. You may change files for the other threads in the same run. The reviewer checks each one: a comment that still stands comes back to you with its reason.';
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 

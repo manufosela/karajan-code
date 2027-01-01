@@ -94,3 +94,79 @@ it("does not add test evidence for a dispute", async () => {
   expect(prompt).not.toContain("MARKER_TEST_PUSHED_HEAD");
   expect(prompt).not.toContain("MARKER_TEST_WORKTREE");
 });
+
+const filler = (count) => Array.from({ length: count }, (_, i) => `filler line ${i} ................................................\n`).join("");
+const pushFile = async (path, body) => {
+  write(path, body);
+  await git("add", path);
+  await git("commit", "-qm", "add evidence");
+  head = await git("rev-parse", "HEAD");
+};
+
+it("shows the start and the complete named case beyond the clip, with its line and a cut note", async () => {
+  const test = 'it("MARKER_late_case proves the fix", () => { MARKER_CASE_BODY; });';
+  await pushFile("tests/long.test.js", `MARKER_FILE_START\n${filler(400)}${test}\n${filler(400)}`);
+  const { prompt } = await review([fixed("MARKER_THREAD_LONG", "tests/long.test.js MARKER_late_case proves the fix")]);
+  expect(occurrences(prompt, "MARKER_FILE_START")).toBe(1);
+  expect(occurrences(prompt, test)).toBe(1);
+  expect(prompt).toMatch(/The file "tests\/long\.test\.js"[^\n]*from line \d+/);
+  expect(prompt).toMatch(/NOTE FROM KJ:[^\n]*left out/);
+});
+
+it("shows both distant named cases from one long test file once each", async () => {
+  await pushFile("tests/long.test.js", `MARKER_START\n${filler(400)}it('MARKER_first_distant_case', () => MARKER_BODY_FIRST);\n${filler(400)}it('MARKER_second_distant_case', () => MARKER_BODY_SECOND);\n${filler(400)}`);
+  const { prompt } = await review([fixed("MARKER_THREAD_A", "tests/long.test.js MARKER_first_distant_case"), fixed("MARKER_THREAD_B", "tests/long.test.js MARKER_second_distant_case")]);
+  expect(occurrences(prompt, "MARKER_BODY_FIRST")).toBe(1);
+  expect(occurrences(prompt, "MARKER_BODY_SECOND")).toBe(1);
+  expect(occurrences(prompt, "MARKER_START")).toBe(1);
+});
+
+it.each([
+  ["MARKER_name truncated case", 'it("MARKER_name truncated case with a longer ending", () => MARKER_BODY_VARIANT);'],
+  ["MARKER_parameterized case blue works", 'it.each(["blue"])("MARKER_parameterized case %s works", () => MARKER_BODY_VARIANT);'],
+  ['MARKER_escaped says "hello" correctly', 'it("MARKER_escaped says \\"hello\\" correctly", () => MARKER_BODY_VARIANT);'],
+  ["tests/long.test.js::TestWidget::test_MARKER_pytest_case", "class TestWidget:\n    def test_MARKER_pytest_case(self): MARKER_BODY_VARIANT"],
+])("finds the named case when the answer uses %s", async (name, source) => {
+  await pushFile("tests/long.test.js", `MARKER_START\n${filler(400)}${source}\n${filler(400)}`);
+  const { prompt } = await review([fixed("MARKER_THREAD_VARIANT", `tests/long.test.js ${name}`)]);
+  expect(occurrences(prompt, "MARKER_BODY_VARIANT")).toBe(1);
+  expect(occurrences(prompt, "MARKER_START")).toBe(1);
+});
+
+it("shows only the start of a long file when no word of the named case occurs", async () => {
+  await pushFile("tests/long.test.js", `MARKER_START\n${filler(600)}MARKER_END\n`);
+  const { prompt } = await review([fixed("MARKER_THREAD_NONE", "tests/long.test.js MARKER_unmatched_case")]);
+  expect(occurrences(prompt, "MARKER_START")).toBe(1);
+  expect(prompt).not.toContain("MARKER_END");
+  expect(prompt.match(/The file "tests\/long\.test\.js"[^\n]*from line \d+/g) ?? []).toHaveLength(0);
+});
+
+it.each([[401, null], [null, 401]])("shows the commented line in a dispute with line %s and originalLine %s", async (line, originalLine) => {
+  await pushFile("src/long.js", `${filler(400)}MARKER_COMMENTED_LINE\n${filler(400)}`);
+  const item = { thread: { id: "MARKER_THREAD_LINE", path: "src/long.js", body: "MARKER_COMMENT", line, originalLine }, side: "coder", answer: { at: 1, position: "MARKER_DISPUTE" } };
+  const { prompt } = await review([item]);
+  expect(occurrences(prompt, "MARKER_COMMENTED_LINE")).toBe(1);
+  expect(prompt).toMatch(/The file "src\/long\.js"[^\n]*from line \d+/);
+});
+
+it.each(["src/z.js", "src/café.js"])("shows the commented file section beyond the clipped commit diff for %s", async (path) => {
+  write("src/a-large.js", filler(500));
+  write(path, "MARKER_DIFF_COMMENTED_FILE\n");
+  await git("add", "src/a-large.js", path);
+  await git("commit", "-qm", "large fix");
+  fix = await git("rev-parse", "HEAD");
+  head = fix;
+  const { prompt } = await review([fixed("MARKER_THREAD_DIFF", "tests/a.test.js MARKER_CASE", path)]);
+  const diff = prompt.slice(prompt.indexOf(`The diff of commit ${fix}`), prompt.indexOf('The file "'));
+  expect(diff).toContain("MARKER_DIFF_COMMENTED_FILE");
+  expect(occurrences(diff, "MARKER_DIFF_COMMENTED_FILE")).toBe(1);
+  expect(diff).toMatch(/from line \d+/);
+});
+
+it("shows a short test file whole and once", async () => {
+  const body = "MARKER_SHORT_START\nMARKER_SHORT_CASE\nMARKER_SHORT_END\n";
+  await pushFile("tests/short.test.js", body);
+  const { prompt } = await review([fixed("MARKER_THREAD_SHORT", "tests/short.test.js MARKER_SHORT_CASE")]);
+  expect(occurrences(prompt, body)).toBe(1);
+  expect(prompt).not.toMatch(/The file "tests\/short\.test\.js"[^\n]*from line \d+/);
+});

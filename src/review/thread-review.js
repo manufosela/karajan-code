@@ -1,16 +1,21 @@
 // HU-6351: the reviewer checks, in one review per run, every handed-over thread with a new answer of its side: already fixed by a commit, or a dispute of
-// the comment. It sees each comment with that answer, the commits' diffs and, at the pushed head, the commented files and the tests the answers name; kj
-// keeps what it says of each answer.
+// the comment. It sees each comment with that answer, the commits' diffs and, at the pushed head, the commented files and the tests the answers name (when
+// one does not fit, the places in it that the threads are about); kj keeps what it says of each answer.
 import { relative } from "node:path";
 import { dataBlock } from "../hu/role-answer.js";
 import { cardEventsFile, readCardEvents } from "../hu/card-events.js";
+import { lineAt } from "../lang/chunk-span.js";
 import { printable } from "../trust/sensitive.js";
 import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 import { escapeRegExp } from "../utils/escape-regexp.js";
+import { newPath } from "./diff-facts.js";
 import { agentAnswerText, parseMaybeJsonString } from "./parser.js";
 import { appendRecord, readReviews, reviewsFile } from "./thread-records.js";
 
 const PROMPT_CHARS = 90_000; // of comments, answers, diffs and files in the whole prompt; each one takes DIFF_CLIP_CHARS at most
+const WORD = /[\p{L}\p{N}_]+/gu;
+const IDENTIFIER = /_|\p{Ll}\p{Lu}/u; // test_expires, expiresOldEntries: prose has none
+const NAME_CHARS = 20; // of words in a row that an answer and the test file it names share: no chance, the name of a case
 const INTRO = [
   "You are the reviewer of a pull request. Each review thread below was handed to a side (the coder or the tester), which answers that a commit already fixes it, or disputes the comment.",
   "Judge each thread on its own, against the code at the pushed head: does its comment still stand? For an already-fixed answer, check that the commit solves it, that the code still has the fix and that the test named proves it. For a dispute, check whether the side is right.",
@@ -25,11 +30,24 @@ function limitOf(blocks) {
   return limit;
 }
 
-/** A data block for the prompt, its `head` whole and its `body` up to `limit`, and after it what was left out and its `source`, if anything: never cut in silence. Its own `note`, when it has one, goes last. */
-function fitted({ heading, name, head = "", body, what, source, note }, limit) {
-  const shown = body.slice(0, limit);
-  const cut = shown.length < body.length && `${body.length - shown.length} of the ${body.length} characters of "${heading}" did not fit and were left out; the cut is kj's. The whole text: ${source}`;
-  return [dataBlock(heading, name, head + shown, what), ...[cut, note].filter(Boolean).map((text) => `NOTE FROM KJ: ${text}`)].join("\n");
+/** What of `body` goes in the prompt, as [from, to] pairs in order: all of it when it fits `limit`; else what surrounds each of `places` (its start, with none), an equal share each, a quarter of it before the place. */
+function partsOf(body, places, limit) {
+  if (body.length <= limit) return [[0, body.length]];
+  const apart = [...new Set(places.length ? places : [0])].toSorted((a, b) => a - b), share = Math.floor(limit / apart.length), parts = [];
+  for (const place of apart) {
+    const from = Math.max(0, Math.min(place - Math.floor(share / 4), body.length - share)), last = parts.at(-1);
+    if (last && from <= last[1]) last[1] = Math.min(body.length, last[1] + share);
+    else parts.push([from, from + share]);
+  }
+  return parts;
+}
+
+/** The data blocks for the prompt of a text: its `head` whole and its `body` up to `limit`, from the `places` that the threads are about, and after them what was left out and its `source`, if anything: never cut in silence. Its own `note`, when it has one, goes last. */
+function fitted({ heading, name, head = "", body, places = [], what, source, note }, limit) {
+  const parts = partsOf(body, places, limit), left = body.length - parts.reduce((sum, [from, to]) => sum + to - from, 0);
+  const shown = parts.map(([from, to]) => dataBlock(from ? `${heading}, from line ${lineAt(body, from)}` : heading, name, (from ? "" : head) + body.slice(from, to), what));
+  const cut = left > 0 && `${left} of the ${body.length} characters of "${heading}" did not fit and were left out; the cut is kj's. The whole text: ${source}`;
+  return [shown.join("\n\n"), ...[cut, note].filter(Boolean).map((text) => `NOTE FROM KJ: ${text}`)].join("\n");
 }
 
 const gitShow = async (ctx, ...args) => {
@@ -61,6 +79,31 @@ async function withTests(ctx, pending) {
   });
 }
 
+/** Each run of words that `text` and `body` share, as long as it gets, with its places in `body`. Only the words count: a title is found with its quotes escaped, and the rest of it when it is cut short or its %s is filled in. */
+function sharedRuns(text, body) {
+  const starts = new Map(), words = text.match(WORD) ?? [], runs = [];
+  let flat = " ";
+  for (const { 0: word, index } of body.matchAll(WORD)) {
+    starts.set(flat.length, index);
+    flat += `${word} `;
+  }
+  const runOf = (from, to) => words.slice(from, to).join(" ");
+  for (let from = 0, to = 0; from < words.length; from += 1) {
+    const before = Math.max(from, to);
+    to = before;
+    while (to < words.length && flat.includes(` ${runOf(from, to + 1)} `)) to += 1;
+    if (to > before) runs.push(runOf(from, to));
+  }
+  return runs.map((run) => ({ run, places: [...starts].filter(([at]) => flat.startsWith(`${run} `, at)).map(([, place]) => place) }));
+}
+
+/** Where `body` has the cases that `text` names: the longest run that both share, and any other of NAME_CHARS or with an identifier, which is no chance. One that `body` has more than 3 times names no case. */
+function casesNamedIn(text, body) {
+  const runs = sharedRuns(text, body).filter(({ places }) => places.length <= 3);
+  const least = Math.min(NAME_CHARS, Math.max(0, ...runs.map(({ run }) => run.length)));
+  return runs.filter(({ run }) => run.length >= least || IDENTIFIER.test(run)).flatMap(({ places }) => places);
+}
+
 /** What the side answered, in words: the reviewer reads it, and Solomon after it. */
 export const positionOf = (answer) => answer.position ?? `It is already fixed in commit ${answer.commit}. The test that proves it: ${answer.test}`;
 
@@ -74,16 +117,30 @@ function threadBlocks({ projectDir, cardId }, { thread, side, answer, note }) {
   ];
 }
 
+/** Where the commit's `diff` changes the files commented in the threads that it fixes. */
+function commentedIn(diff, sha, pending) {
+  const commented = new Set(pending.filter(({ answer }) => answer.commit === sha).map(({ thread }) => thread.path));
+  return [...diff.matchAll(/^diff --git .+$/gm)].filter(([head]) => commented.has(newPath(head))).map(({ index }) => index);
+}
+
+/** The commented lines of the file `path` (of an outdated comment, the one it was written on) and the cases that the answers name in it, with its start, where the helpers of a test are. */
+function placesIn(body, path, pending) {
+  const lines = pending.filter(({ thread }) => thread.path === path).map(({ thread }) => thread.line ?? thread.originalLine).filter(Boolean);
+  const cases = pending.filter(({ tests }) => tests.includes(path)).flatMap(({ answer }) => [0, ...casesNamedIn(answer.test.replaceAll(path, " "), body)]);
+  return [...lines.map((line) => body.split("\n", line - 1).join("\n").length), ...cases];
+}
+
 /** The one prompt for every pending thread; a commit or a file that several name is shown once. */
 async function reviewPrompt(ctx, answered) {
   const pending = await withTests(ctx, answered);
   const blocks = pending.flatMap((one) => threadBlocks(ctx, one));
   for (const sha of new Set(pending.map(({ answer }) => answer.commit).filter(Boolean))) {
-    blocks.push({ heading: `The diff of commit ${sha}`, name: "commit", body: await gitShow(ctx, "--format=", sha), what: "what the commit changed", source: `git show ${sha}` });
+    const body = await gitShow(ctx, "--format=", sha);
+    blocks.push({ heading: `The diff of commit ${sha}`, name: "commit", body, places: commentedIn(body, sha, pending), what: "what the commit changed", source: `git show ${sha}` });
   }
   for (const path of new Set(pending.flatMap(({ thread, tests }) => [thread.path, ...tests]).filter(Boolean))) {
-    const named = printable(JSON.stringify(path));
-    blocks.push({ heading: `The file ${named} at the pushed head ${ctx.prHead}`, name: "file", body: await gitShow(ctx, `${ctx.prHead}:${path}`), what: "a commented file, or one that an answer names as its test", source: `git show ${ctx.prHead}:${named}` });
+    const named = printable(JSON.stringify(path)), body = await gitShow(ctx, `${ctx.prHead}:${path}`);
+    blocks.push({ heading: `The file ${named} at the pushed head ${ctx.prHead}`, name: "file", body, places: placesIn(body, path, pending), what: "a commented file, or one that an answer names as its test", source: `git show ${ctx.prHead}:${named}` });
   }
   const limit = limitOf(blocks);
   return [...INTRO, ...blocks.map((block) => fitted(block, limit))].join("\n\n");

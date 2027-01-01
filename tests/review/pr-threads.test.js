@@ -14,7 +14,7 @@ import { isolatedGitEnv } from "../_helpers/isolated-git.js";
 
 const CARD = "HU-5937", ENV_KEYS = ["KJ_PRIVACY_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"];
 const HUMAN = { GIT_AUTHOR_NAME: "Human", GIT_AUTHOR_EMAIL: "human@example.test", GIT_COMMITTER_NAME: "Human", GIT_COMMITTER_EMAIL: "human@example.test" };
-const mkThread = (over = {}) => ({ id: "PRRT_1", commentId: 101, isResolved: false, isOutdated: false, path: "src/a.js", line: 10, author: "codex", body: "Fix null check", url: "https://github.com/acme/app/pull/7#discussion_r101", ...over });
+const mkThread = (over = {}) => ({ id: "PRRT_1", commentId: 101, isResolved: false, isOutdated: false, path: "src/a.js", line: 10, originalLine: 10, author: "codex", body: "Fix null check", url: "https://github.com/acme/app/pull/7#discussion_r101", ...over });
 const mkFx = (threads, extra = {}) => ({ threads, replies: [], resolved: [], ...extra });
 let root, originDir, repo, savedEnv;
 const git = (dir, args, env = {}) => execFileSync("git", ["-C", dir, ...args], { env: { ...isolatedGitEnv(), ...env }, encoding: "utf8", stdio: "pipe" });
@@ -74,11 +74,11 @@ beforeEach(() => {
 afterEach(() => { for (const k of ENV_KEYS) if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; rmSync(root, { recursive: true, force: true }); });
 describe("openThreads and retry-brief integration", () => {
   it("reads open current threads of others with id and commentId, supports outdated: true, and fails loudly on gh error", async () => {
-    const calls = [], fx = mkFx([mkThread(), mkThread({ id: "PRRT_RES", isResolved: true }), mkThread({ id: "PRRT_OUT", isOutdated: true }), mkThread({ id: "PRRT_OWN", author: "alice" })]);
-    expect(await openThreads({ projectDir: repo, pr: 7, author: "alice", run: makeRun(fx, calls) })).toEqual([{ id: "PRRT_1", commentId: 101, path: "src/a.js", line: 10, author: "codex", body: "Fix null check", url: "https://github.com/acme/app/pull/7#discussion_r101" }]);
+    const calls = [], fx = mkFx([mkThread(), mkThread({ id: "PRRT_RES", isResolved: true }), mkThread({ id: "PRRT_OUT", isOutdated: true, line: null, originalLine: 47 }), mkThread({ id: "PRRT_OWN", author: "alice" })]);
+    expect(await openThreads({ projectDir: repo, pr: 7, author: "alice", run: makeRun(fx, calls) })).toEqual([{ id: "PRRT_1", commentId: 101, path: "src/a.js", line: 10, originalLine: 10, author: "codex", body: "Fix null check", url: "https://github.com/acme/app/pull/7#discussion_r101" }]);
     const query = calls[0][calls[0].indexOf("-f") + 1]; expect(calls[0].slice(0, 3)).toEqual(["api", "graphql", "--paginate"]);
-    expect(query).toMatch(/\bid\b/); expect(query).toMatch(/\bdatabaseId\b/); expect(query).toMatch(/\bbody\b/); expect(query).toMatch(/\burl\b/);
-    expect((await openThreads({ projectDir: repo, pr: 7, author: "alice", run: makeRun(fx), outdated: true })).map((t) => t.id)).toEqual(["PRRT_1", "PRRT_OUT"]);
+    expect(query).toMatch(/\bid\b/); expect(query).toMatch(/\bdatabaseId\b/); expect(query).toMatch(/\boriginalLine\b/); expect(calls[0][calls[0].indexOf("--jq") + 1]).toMatch(/\boriginalLine\b/); expect(query).toMatch(/\bbody\b/); expect(query).toMatch(/\burl\b/);
+    expect(await openThreads({ projectDir: repo, pr: 7, author: "alice", run: makeRun(fx), outdated: true })).toEqual([expect.objectContaining({ id: "PRRT_1", line: 10, originalLine: 10 }), expect.objectContaining({ id: "PRRT_OUT", line: null, originalLine: 47 })]);
     expect(await unresolvedThreadProblems({ projectDir: repo, pr: 7, author: "alice", run: makeRun(fx) })).toEqual(["src/a.js:10 has an unresolved review thread by codex: resolve it on the PR"]);
     await expect(openThreads({ projectDir: repo, pr: 7, author: "alice", run: async () => ({ exitCode: 1, stdout: "", stderr: "HTTP 503" }) })).rejects.toThrow(/HTTP 503/);
   });
