@@ -17,9 +17,9 @@ kj worktree list
 kj worktree done <slug>
 ```
 
-- `kj worktree start <slug>` crea el worktree, corta la rama `feat/<slug>` desde `origin/<base>` y prepara las dependencias. `--base <rama>` corta el carril desde `origin/<rama>` y la mantiene como base del carril para el tamaño de la PR, `kj check` y el gate de review.
+- `kj worktree start <slug>` crea el worktree, corta la rama `feat/<slug>` desde `origin/<base>` y prepara las dependencias. `--base <rama>` corta el carril desde `origin/<rama>` y la mantiene como base del carril para el tamaño de la PR, `kj check` y el gate de review. Antes descarga la base de origin y nombra el commit del que parte el carril; si la descarga falla, lo dice y usa la referencia local.
 - `kj worktree list` muestra los carriles activos. Con `--json` añade los commits de cada carril por delante de la base y las cards que nombra su rama; con `--json --prs` añade además la PR de cada carril.
-- `kj worktree done <slug>` borra el carril y elimina su rama cuando ya está mergeada en la base. Se niega a borrar un carril con cambios sin commitear salvo que pases `--force`, que además elimina la rama aunque no esté mergeada.
+- `kj worktree done <slug>` borra el carril y elimina su rama cuando ya está mergeada en la base. Se niega a borrar un carril con cambios sin commitear salvo que pases `--force`, que además elimina la rama aunque no esté mergeada. Descarga la base de origin antes de comprobar el merge, y avisa si la descarga falla.
 
 Para comprobar que estás en un carril y no en el checkout principal, `git rev-parse --git-dir` debe ser distinto de `git rev-parse --git-common-dir`.
 
