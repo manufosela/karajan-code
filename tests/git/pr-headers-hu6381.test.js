@@ -11,8 +11,8 @@ let root, repo, origin, output, sequence;
 const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: "pipe", env: { ...isolatedGitEnv(), GIT_AUTHOR_NAME: "MARKER_AUTHOR", GIT_AUTHOR_EMAIL: "marker@example.test", GIT_COMMITTER_NAME: "MARKER_AUTHOR", GIT_COMMITTER_EMAIL: "marker@example.test" } });
 const put = (path, data) => { const p = join(repo, path); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, data); };
 const config = () => put(".commitlintrc.json", JSON.stringify({ extends: ["@commitlint/config-conventional"] }));
-const commit = async (header) => {
-  const file = `change-${sequence++}.txt`; put(file, "MARKER_CHANGE\n"); git("add", file); git("commit", "-qm", header);
+const commit = async (header, ...options) => {
+  const file = `change-${sequence++}.txt`; put(file, "MARKER_CHANGE\n"); git("add", file); git("commit", "-qm", header, ...options);
   const sha = git("rev-parse", "HEAD").trim(); await saveVerdict(repo, git("diff", `${sha}^`, sha), { verdict: "approved", reviewer: "codex" }); return sha;
 };
 const push = (convention) => pushReviewedBranch({ projectDir: repo, branch: "feat/demo", base: "main", convention });
@@ -39,6 +39,17 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
 describe("HU-6381 PR headers", () => {
+  it("refuses an unpublished verbatim header with a trailing space", async () => {
+    const sha = await commit("feat: valid ", "--cleanup=verbatim"); const before = remote();
+    const error = await push().catch((e) => e);
+    expect(error).toBeInstanceOf(Error); expect(error.message).toContain(sha.slice(0, 7));
+    expect(error.message).toContain("header-trim"); expect(remote()).toBe(before);
+  });
+  it("passes a verbatim trailing space to installed commitlint", async () => {
+    lint('while [ "$#" -gt 0 ]; do if [ "$1" = "--edit" ]; then shift; if grep -q " $" "$1"; then echo MARKER_TRAILING_SPACE >&2; exit 1; fi; exit 0; fi; shift; done; exit 0');
+    await commit("feat: valid ", "--cleanup=verbatim"); const before = remote();
+    await expect(push()).rejects.toThrow(/MARKER_TRAILING_SPACE/); expect(remote()).toBe(before);
+  });
   it("refuses an unpublished invalid header before push and explains rewording", async () => {
     const header = "feat: Uppercase subject"; const sha = await commit(header); const before = remote();
     const error = await push().catch((e) => e);

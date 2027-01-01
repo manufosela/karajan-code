@@ -277,10 +277,11 @@ export async function pushBranch({ projectDir, branch, base, tip, baseSha }) {
 /** The refused messages among the commits of `<baseSha>..<tip>`, never a merge's, that none of origin's `heads` holds as far as this clone knows. */
 async function refusedMessages({ projectDir, tip, baseSha, heads, judge }) {
   // Through stdin: thousands of heads would overflow a command line. --ignore-missing: this clone may lack some of them.
-  const log = await gitOk(projectDir, ["log", "--ignore-missing", "--no-merges", "--format=%H%n%B%x00", `${baseSha}..${tip}`, "--stdin"], { input: heads.map((head) => `^${head}`).join("\n") });
-  return log.split("\0").map((entry) => entry.trim()).filter(Boolean).flatMap((entry) => {
+  // -z: each commit ends with a NUL, which no trim takes, so the judge reads the message as it is stored: a rule may refuse its very blanks (header-trim).
+  const log = await gitOk(projectDir, ["log", "-z", "--ignore-missing", "--no-merges", "--format=%H%n%B", `${baseSha}..${tip}`, "--stdin"], { input: heads.map((head) => `^${head}`).join("\n") });
+  return log.split("\0").filter(Boolean).flatMap((entry) => {
     const [sha, ...message] = entry.split("\n");
-    const problems = judge(`${message.join("\n")}\n`);
+    const problems = judge(message.join("\n"));
     return problems.length > 0 ? [`${sha.slice(0, 7)} "${message[0]}": ${problems.join("; ")}`] : [];
   });
 }

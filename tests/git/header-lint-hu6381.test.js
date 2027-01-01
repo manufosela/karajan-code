@@ -147,6 +147,24 @@ describe("headerLint", () => {
     expect(judge.judge("Merge the helpers").join(" ")).toContain("type-empty");
   });
 
+  it.each([
+    ["feat: valid ", "header-trim"],
+    ["Revert ", "type-empty"],
+    ["Merge branch ", "type-empty"],
+    ["\nRevert x", "type-empty"],
+    [" chore: 1.2.3", "header-trim"],
+  ])("judges whitespace in %j using %s", (message, rule) => {
+    put(".commitlintrc.json", config());
+    expect(headerLint(dir).judge(message).join(" ")).toContain(rule);
+  });
+
+  it.each(["", "  \n  ", "feat: valid\r", "chore: 1.2.3 \n\nbody"]) (
+    "accepts or ignores message %j", (message) => {
+      put(".commitlintrc.json", config());
+      expect(headerLint(dir).judge(message)).toEqual([]);
+    },
+  );
+
   it.each(["project", "conventional", "free"])("reports a missing config for %s only when needed", (convention) => {
     const judge = headerLint(dir, convention);
     if (convention === "project") expect(judge.unread).toMatch(/config.*(none|no |not found)|finds none/i);

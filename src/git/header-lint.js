@@ -37,11 +37,11 @@ const IGNORED = [
   /^(Automatic merge|Auto-merged .* into )/,
   /^([Rr]e(vert|apply) |(fixup|squash|amend)!)/,
 ];
-const RELEASE = /^(chore(\([^)]+\))?:)?\s*v?\d+(\.\d+){2}([-+]\S+)?$/; // once its mark to skip the CI is out
+const RELEASE = /^(chore(\([^)]+\))?:)?\s*v?\d+(\.\d+){2}([-+]\S+)?\s*$/; // once its mark to skip the CI is out
 // The long lines commitlint lets pass, as they cannot be wrapped: one with a URL, or a trailer with an email.
 const UNWRAPPABLE = [/\bhttps?:\/\/\S/, /^[\w-]+:\s.*<[^<>\s@]+@[^<>\s@]+>\s*$/];
 const matchesAny = (patterns, text) => patterns.some((pattern) => pattern.test(text));
-const isIgnored = (header) => matchesAny(IGNORED, header) || RELEASE.test(header.replaceAll(/[[(](skip|ci)[-\s](ci|skip)[\])]/gi, "").trim());
+const isIgnored = (text) => matchesAny(IGNORED, text) || RELEASE.test(text.split("\n")[0].replaceAll(/[[(](skip|ci)[-\s](ci|skip)[\])]/gi, ""));
 
 // commitlint judges the case of a subject that starts, blanks aside, with one of these. Its sentence-case is upperFirst(text) === text (@commitlint/ensure):
 // only that first letter counts, so "API responses are cached" is in it, and so is all that the other three cases of the preset match.
@@ -112,9 +112,9 @@ function readRules(file, read) {
   }
 }
 
-/** The message as commitlint's parser splits it: header (its type and subject "" when no pattern reads them), and the lines of body and footer. */
+/** The message as commitlint's parser splits it, without the line breaks around it but with every other blank: header (its type and subject "" when no pattern reads them), and the lines of body and footer. */
 function partsOf(message, patterns) {
-  const [header, ...rest] = message.replace(/^[\r\n]+/, "").split(/\r?\n/);
+  const [header, ...rest] = message.replace(/^[\r\n]+/, "").split(/\r?\n|\r$/);
   const [, type = "", subject = ""] = patterns.map((pattern) => pattern.exec(header)).find(Boolean) ?? [];
   const footerAt = rest.findIndex((line) => matchesAny(FOOTER, line));
   const body = footerAt === -1 ? rest : rest.slice(0, footerAt);
@@ -122,8 +122,9 @@ function partsOf(message, patterns) {
 }
 
 function messageProblems(message, { rules, patterns, skipsIgnored }) {
+  const text = message.trimEnd(); // commitlint passes over a blank message, and looks for those it ignores with only the end trimmed
+  if (text === "" || (skipsIgnored && isIgnored(text))) return [];
   const parts = partsOf(message, patterns);
-  if (skipsIgnored && isIgnored(parts.header)) return [];
   return rules.filter(({ name, value }) => JUDGES[name].broken(parts, value)).map(({ name, value }) => `${name}: ${JUDGES[name].says(value)}`);
 }
 
