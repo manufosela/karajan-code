@@ -32,10 +32,10 @@ export function hunkFor(diff, { file, line }) {
 
 // The finding's text and its hunk come from the PR and its reviewer: fenced between
 // markers they cannot forge (any copy is removed), as data, never instructions.
-const OPEN = "<<<UNTRUSTED_FINDING>>>";
-const CLOSE = "<<<END_UNTRUSTED_FINDING>>>";
+export const OPEN = "<<<UNTRUSTED_FINDING>>>";
+export const CLOSE = "<<<END_UNTRUSTED_FINDING>>>";
 const MARKER = /UNTRUSTED_FINDING/gi;
-const scrub = (text) => String(text ?? "").replaceAll(MARKER, "[marker removed]");
+export const scrub = (text) => String(text ?? "").replaceAll(MARKER, "[marker removed]");
 
 /** One prompt with every finding numbered, its text and hunk fenced as data, and the answer's exact shape. */
 export function buildVerifierPrompt(findings, diff) {

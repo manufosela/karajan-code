@@ -220,6 +220,7 @@ const issueWhere = (issue) => (issue.file ? ` [${issue.file}${issue.line ? `:${i
 const blockingLines = (issue) => {
   const marked = issue.unanchored ? ` (not anchored: ${issue.unanchored})` : "";
   const lines = [`  - (${issue.severity || "high"})${issueWhere(issue)} ${issue.description || issue.id}${contractMark(issue)}${marked}`]; // HU-5708: inside or outside a signed contract
+  if (issue.unchecked) lines.push(`    ⚠ it could not be checked against the final state of the range, so it keeps blocking: ${issue.unchecked}`); // HU-6401
   if (issue.suggested_fix) lines.push(`    fix: ${issue.suggested_fix}`);
   return lines;
 };
@@ -456,7 +457,17 @@ async function diffReading({ projectDir, range, attrBase, changedFiles }) {
   return { read, generated };
 }
 
-const OWN_DIFF = "## The commit this range starts with, on its own\nThe diff above is what it brings with the commits on top of it, and this review stands for it. Its own diff follows: what it changes that a later commit undid is not in the diff above, yet it ships in the history, so judge it too.";
+// HU-6401: asked for as security, the category a finding keeps blocking in when its code is in no final file (anchorFinding) and that no check lifts (settleHistory).
+const HISTORY_HARM = "What does harm by being in the history once pushed (a credential, personal data, malicious code or anything else that stays exposed) still blocks, although a later commit removes it: report it with the category security.";
+
+// HU-6401: the range is judged on its final state; what an earlier commit broke and a later one fixed is a note.
+const OWN_DIFF = [
+  "## The commit this range starts with, on its own",
+  "The net diff of this range, under \"Git diff:\" below, is its final state: what this commit (or a merge of the base solved by hand) brings with the commits on top of it. This review stands for that final state, and a defect it still has blocks, whichever commit brought it.",
+  "What follows here is only an earlier commit's own diff, not the final state. A defect of it that the final state no longer has, because a later commit fixed or undid it, is at most a note in non_blocking_suggestions, never a blocking issue.",
+  HISTORY_HARM,
+  "When this prompt shows only some files of the net diff and you cannot tell whether the final state still has a defect of the earlier commit, report it as blocking: kj checks it against the final state. A security one is not checked, it always blocks.",
+].join("\n");
 
 /** HU-5937: a bound `A..B`'s approval stands for its commits whose parent is A (approvedVerdictOf); with more than one commit in it, those go to the reviewer each with its own diff. */
 async function ownCommits(binding) {
@@ -464,7 +475,12 @@ async function ownCommits(binding) {
   return commits.length > 1 ? commits.filter((c) => c.parent === binding.from) : [];
 }
 
-const OWN_DIFF_NET_EMPTY = "## The commit this range starts with, on its own\nThe net diff of this range is empty: what the commits on top of it bring undoes it entirely. Yet it ships in the history, so its own diff follows and is what you are asked to judge.";
+const OWN_DIFF_NET_EMPTY = [
+  "## The commit this range starts with, on its own",
+  "The net diff of this range is empty: what the commits on top of it bring undoes it entirely, so the final state holds nothing of this commit. Its own diff follows because it ships in the history.",
+  "Only what does harm by being in the history blocks; any other defect of it is at most a note in non_blocking_suggestions.",
+  HISTORY_HARM,
+].join("\n");
 
 /** HU-6153: a bound range with an empty net diff has something to review only when a start commit has a diff of its own; else it is refused. */
 async function assertOwnDiffToReview({ diff, own, binding }) {
@@ -494,16 +510,18 @@ async function sonarScopeOf({ projectDir, range, attrBase, own, binding, liveFil
   return { files: [...liveFiles, ...added], generated: generated.union(theirs) };
 }
 
-/** HU-5937: the `own` commits' (ownCommits) own diffs for the reviewer; ownDiffPrivacyGate read what each adds, and every line withholdBlocked blocks (a context line no author can take out of the history) is withheld; a failed scan refuses. */
-async function ownDiffNote({ own, attrBase, generated, config, netEmpty = false }) {
-  const read = async (c) => summarizeGeneratedFiles(await (await baseDiffReader({ base: attrBase, range: `${c.parent}..${c.sha}`, git: rawGit }))(), generated);
-  const diffs = await Promise.all(own.map(async (c) => ({ c, patch: await read(c) })));
+/** HU-5937: the `own` commits' (ownCommits) own diffs for the reviewer; ownDiffPrivacyGate read what each adds, and every line withholdBlocked blocks (a context line no author can take out of the history) is withheld; a failed scan refuses. HU-6401: `history` is what a batch's findings are checked with (settleHistory); `later` is read only for that, under the same scan. */
+async function ownDiffNote({ own, binding, attrBase, generated, config, netEmpty = false }) {
+  const read = async (range) => summarizeGeneratedFiles(await (await baseDiffReader({ base: attrBase, range, git: rawGit }))(), generated);
+  const diffs = await Promise.all(own.map(async (c) => ({ c, patch: await read(`${c.parent}..${c.sha}`) })));
   if (diffs.length === 0) return {};
   try {
     const list = loadPrivacyList();
     const shown = diffs.map(({ c, patch }) => ({ c, ...withholdBlocked(patch, { list, config }) }));
     for (const { c, withheld } of shown) for (const w of withheld) console.log(`⚠ privacy: [${w.type}] ${c.short}, line ${w.line} of its own diff, withheld from the reviewer → ${w.masked}`);
-    return { note: [netEmpty ? OWN_DIFF_NET_EMPTY : OWN_DIFF, ...shown.map(({ c, text }) => `### ${c.short}\n${text}`)].join("\n") };
+    const laterOf = async (c) => withholdBlocked(await read(`${c.sha}..${binding.to}`), { list, config }).text;
+    const history = { own: shown.map(({ text }) => text).join("\n"), later: async () => (await Promise.all(own.map(laterOf))).join("\n") };
+    return { note: [netEmpty ? OWN_DIFF_NET_EMPTY : OWN_DIFF, ...shown.map(({ c, text }) => `### ${c.short}\n${text}`)].join("\n"), history };
   } catch (err) {
     return { rejection: privacyGateError(err) }; // null in the build without the scanner: the note stays out, never sent unchecked
   }
@@ -1464,7 +1482,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   if (cooldown.rejection) return recorded(cooldown.rejection);
   if (ruling) return settledBySolomon({ projectDir, stored, ruling, evidence: gateEvidence({ sonar: sonar.record, rag: rag.record, ui: uiRecord }) });
   const summarized = generatedForPrompt(changedFiles, { cwd: projectDir, base: baseRef });
-  const ownNote = await ownDiffNote({ own, attrBase, generated: summarized, config, netEmpty: !diff.trim() });
+  const ownNote = await ownDiffNote({ own, binding, attrBase, generated: summarized, config, netEmpty: !diff.trim() });
   if (ownNote.rejection) return ownNote.rejection;
   const task = [sonar.note, rag.note, mutation.note, diffTests.note, cooldown.note, ownNote.note].reduce(withNote, flags.task);
 
@@ -1477,7 +1495,7 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const coders = coderRuns(projectDir, card.huId); // HU-6104: what kj code ran the card's coder on; a record kj cannot read stops the review
   // HU-6296: the project's rules from the base branch, for a range too: a commit of the branch never loosens the next one's.
   const projectRules = await projectReviewRules({ projectDir, config, base: baseRef, range: flags.range ?? null, say: console.log });
-  const record = await runOneShotReview({ projectRules, diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0, coders, cardFirst: card.contractCommit ? KJ_CONTRACT : null });
+  const record = await runOneShotReview({ projectRules, diff, rendered, task: withNote(withNote(task, contract), threads.length ? threadsToSolve(threads) : null), config: reviewConfig, logger, projectDir, sonar: sonar.record, rag: rag.record, ui: uiRecord, generated: summarized, contract: contract !== null, merge, range: binding, shownThreads, ownDiffShown: own.length > 0, history: ownNote.history ?? null, coders, cardFirst: card.contractCommit ? KJ_CONTRACT : null });
   printVerdict(record, record.verdict === "approved" ? await reviewCorrectionRounds(projectDir, record) : 0);
   if (contract) proposeToNotebook({ projectDir, card, record });
   process.exitCode = record.verdict === "approved" ? 0 : 1;

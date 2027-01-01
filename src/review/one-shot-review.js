@@ -37,6 +37,7 @@ import { authorOf, autoFallbackOn, outOfQuota, quotaAnswerOf, reviewerChain, sam
 import { projectFileReader, splitFindings, unanchoredNote } from "./unanchored-findings.js";
 import { DIFF_CLIP_CHARS } from "../prompts/diff-clip.js";
 import { batchDiff, MAX_REVIEW_BATCHES } from "./diff-batches.js";
+import { settleHistory, wholeFiles } from "./history-check.js";
 import { printable } from "../trust/sensitive.js";
 
 // Cross-AI preference when the configured reviewer IS the host or the panel coder, or runs a model of their family.
@@ -205,6 +206,8 @@ export async function runOneShotReview({
   coders = null,
   // HU-6153: a bound range whose net diff is empty is reviewed on the own diff of its start commit(s), which the task carries.
   ownDiffShown = false,
+  // HU-6401: the own diffs of a range's start commits and what its later commits changed ({ own, later }, settleHistory); null for none.
+  history = null,
   // HU-6269: "kj-contract" when card-first let kj's own contract review through; its --check reads it.
   cardFirst = null,
   // HU-6296: the project's review rules of the base branch ({ path, text, edited }), in every prompt; null for none.
@@ -282,13 +285,18 @@ export async function runOneShotReview({
   // HU-4837: what does not anchor is kept apart; a rejection made only of it is asked again once.
   const readFile = projectFileReader(projectDir);
   const splitOf = (verdict) => (verdict.approved ? { blocking: [], unanchored: [] } : splitFindings(verdict.blocking_issues, { diff: rendered, readFile }));
+  // HU-6401: in a batch, a finding a later commit of the range may have fixed is checked by the reviewer that gave it; an exempt one blocks with no anchor in the final files.
+  const settle = async (answer, batch) => {
+    if (!history || !batch) return { ...answer, split: splitOf(answer.parsed) };
+    const askAgain = (prompt) => onDefaultModelIfRetired(answer.link, prompt, (asked) => attempt(asked.provider, asked.config, prompt), logger);
+    const { verdict: parsed, exempt } = await settleHistory(answer.parsed, { whole: batch.whole, history, ask: askAgain });
+    const { blocking, unanchored } = splitOf({ ...parsed, blocking_issues: parsed.blocking_issues?.filter((f) => !exempt.includes(f)) });
+    return { ...answer, parsed, split: { blocking: [...blocking, ...exempt], unanchored } };
+  };
   const reviewText = async (text, batch = null) => {
-    let { link, substitute, parsed } = await ask(chain.declared, "", text, batch);
-    let split = splitOf(parsed);
-    if (onlyUnanchored(split)) {
-      ({ link, substitute, parsed } = await ask(link, unanchoredNote(split.unanchored), text, batch));
-      split = splitOf(parsed);
-    }
+    let settled = await settle(await ask(chain.declared, "", text, batch), batch);
+    if (onlyUnanchored(settled.split)) settled = await settle(await ask(settled.link, unanchoredNote(settled.split.unanchored), text, batch), batch);
+    const { link, substitute, parsed, split } = settled;
     const ran = resolveRole(link.config, "reviewer").model;
     // HU-6163 (codex on #6178): the model it reviewed with, as its agent passes it on (null: its default), kept with the verdict;
     // HU-6329: the one that took over a refused one, now or remembered; the family and the same-AI mark are judged on it.
@@ -303,7 +311,7 @@ export async function runOneShotReview({
   // HU-4907: a diff larger than one prompt is reviewed whole, in batches of whole files.
   const plan = shown ? null : planBatches(shownText, logger);
   const { activeReviewer, activeModel, batchReviewers, sameAi, unknownFamily, parsed, split } = plan
-    ? mergeBatches(await reviewEach(plan.batches, reviewText), plan.coverage, reviewer)
+    ? mergeBatches(await reviewEach(plan, reviewText), plan.coverage, reviewer)
     : await reviewText(shownText);
 
   const record = await verdictRecord(parsed, { reviewer: activeReviewer, model: activeModel, hostAgent, projectDir, sonar, rag, ui, merge, range });
@@ -332,10 +340,10 @@ function planBatches(text, logger) {
   return plan;
 }
 
-async function reviewEach(batches, reviewText) {
+async function reviewEach({ batches, coverage }, reviewText) {
   const results = [];
   for (const [i, batch] of batches.entries()) {
-    results.push(await reviewText(batch.text, { files: batch.files, index: i + 1, total: batches.length }));
+    results.push(await reviewText(batch.text, { files: batch.files, whole: wholeFiles(batch, { batches, coverage }), index: i + 1, total: batches.length }));
   }
   return results;
 }
