@@ -145,7 +145,7 @@ async function runTestAuthor({ config, logger, flags = {}, deps = {} }) {
     if (ran.error) return refuse(logger, ran.error, who);
     const head = headOf(projectDir); // HU-6279: the commit the round is written over; the card's commits after it are the coder's
     const writer = result.substituteModel && !result.backupOf ? { ...tester, model: result.substituteModel } : tester; // HU-6329: the declared tester, on the model that ran
-    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester: writer, ranBy, files: ran.files, red: ran.red, ...(head && { head }),...(ran.passesNow && { passesNow: ran.passesNow }), ...(ran.correction && { correction: ran.correction }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
+    recorded = record({ projectDir, logger, backupOf: result.backupOf, manifest: { card: card.huId, tester: writer, ranBy, files: ran.files, red: ran.red, ...(head && { head }), ...(ran.unbuilt && { unbuilt: true }), ...(ran.passesNow && { passesNow: ran.passesNow }), ...(ran.correction && { correction: ran.correction }), ...(ran.greenFromStart && { greenFromStart: true }), ...(ran.retired?.length && { retired: ran.retired }), at: new Date().toISOString(), ...sameAi } });
     if (recorded.greenFromStart) logger.info(`The code there already meets the criteria of ${card.huId}: every test the tester wrote passes on it, so kj keeps them.`);
     if (prior) narrowGap({ projectDir, contract: recorded, logger }); // HU-5953
     await syncStep({ config, projectDir, logger, cardId: card.huId, base: flags.base }); // HU-5834: the card follows its table
@@ -398,7 +398,7 @@ async function redAndUnchanged({ projectDir, base, paths, failing = paths, drop 
   const [red, changed] = await watching(projectDir, base, () => (inHeadCopy ? redInHeadCopy({ projectDir, base: copyOf, paths, failing, drop, logger, deps }) : checkRed({ projectDir, paths: failing, logger, deps })));
   const all = [...new Set([...(red.copyChanged ?? []), ...changed])].toSorted();
   if (red.error && !(all.length && (red.noneRan || setAside))) return red; // HU-6250: a refusal kj sets aside (no file ran, or a retry's second run) never hides the files its run changed; any other keeps its message
-  return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files, ...(red.noneRan && { noneRan: true }) };
+  return all.length ? { error: `the tests changed files while running: ${all.join(", ")}` } : { red: red.status, files, ...(red.noneRan && { noneRan: true }), ...(red.unbuilt && { unbuilt: true }) }; // HU-6134: unverified as the tests do not build
 }
 async function redInHeadCopy({ projectDir, base, paths, failing, drop, logger, deps }) { // HU-5466: in a throwaway worktree of the commit the tester started from (never one it made; HU-6158: or of where the card's branch left its base), with only its files copied over, always removed
   const [wt, git] = [fs.mkdtempSync(join(os.tmpdir(), "kj-red-head-")), (args) => spawnSync("git", args, { cwd: projectDir, encoding: "utf8" })];
@@ -516,7 +516,8 @@ function mergedRuns(logger, runs) {
   const [status, aside] = [mergedRed(ran.map((r) => r.status)), ran.length < runs.length];
   const kept = ran.find((r) => r.refusal); // HU-6235: a green from the start holds only when every runner's files are green
   if (kept && (status !== "green" || aside)) return refused(logger, kept.refusal);
-  return status === "green" && aside ? unverified(logger, NEVER_GREEN) : { status, reason: ran.find((r) => r.reason)?.reason };
+  const unbuilt = status === "unverified" && ran.some((r) => r.unbuilt); // HU-6134: unverified as the tests do not build
+  return status === "green" && aside ? unverified(logger, NEVER_GREEN) : { status, reason: ran.find((r) => r.reason)?.reason, ...(unbuilt && { unbuilt }) };
 }
 const NEVER_GREEN = "some of the tester's files did not run, and a file that never ran is never green";
 /** HU-6250: no runner ran any of its files: the first refusal, else the first runner's unverified verdict, said only now. */
@@ -570,7 +571,7 @@ async function checkRedIn({ projectDir, cwd, boundary, paths, ownRunner, nameUnr
     if (unrun) nameUnrun(unrun); // HU-6250: the files that ran give the verdict, the others are named with their reason
     if (noneRan && !offline.length) return setAside({ verdict, reason, output }); // HU-6250: checkRed judges it once every runner has run; HU-5605: with no device, unverified
     if (verdict === "red") return { status: offline.length ? "unverified" : "verified" };
-    if (verdict === "unverified") return unjudged(logger, reason);
+    if (verdict === "unverified") return { ...unjudged(logger, reason), ...(UNBUILT.test(reason) && { unbuilt: true }) };
     if (verdict === "green" && allowGreen) return offline.length ? { status: "unverified" } : addTestsRun(logger, files.map((file) => judge([file])), exitCode); // HU-6014: an add-tests card's tests may pin code that already works; one that never ran tells nothing
     const green = verdict === "green"; // HU-6041: said by data, so a retry can name the files it asked red of
     const refusal = { error: green ? `the tester's tests already pass, they encode nothing new: ${reason}` : `the tester's tests do not run: ${reason}`, green, output: lastLines(output) };
@@ -622,6 +623,7 @@ function reportsIn({ root, dir, since, logger }) { // the TEST-*.xml this run wr
     return [];
   }
 }
+const UNBUILT = /code the card has not written yet/; // HU-6134: the reasons classify gives a test file that does not build
 const unverified = (logger, why) => { logger.warn(`The tests stay unverified: ${why}.`); return { status: "unverified" }; };
 const unjudged = (logger, reason) => ({ ...unverified(logger, reason), reason }); // HU-6366: a run that proved nothing, with what its report says: the card's cycle reads whether a file did not load
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
