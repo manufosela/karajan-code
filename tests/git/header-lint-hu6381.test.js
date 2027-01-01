@@ -24,8 +24,24 @@ afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 describe("findCommitlintConfig", () => {
   it("finds a standalone config and can skip one by content", () => {
     const read = reader({ "commitlint.config.js": "MARKER_MANAGED", ".commitlintrc.json": "{}" });
-    expect(findCommitlintConfig(read)).toBe("commitlint.config.js");
-    expect(findCommitlintConfig(read, (text) => text.includes("MARKER_MANAGED"))).toBe(".commitlintrc.json");
+    expect(findCommitlintConfig(read)).toBe(".commitlintrc.json");
+    expect(findCommitlintConfig(read, (text) => text === "{}")).toBe("commitlint.config.js");
+  });
+
+  it.each([
+    ["package.json", '{"commitlint":{"rules":{}}}', "package.json (commitlint)", ".commitlintrc"],
+    ["package.yaml", "commitlint:\n  rules: {}\n", "package.yaml (commitlint)", ".commitlintrc"],
+    [".commitlintrc.yaml", "rules: {}", ".commitlintrc.yaml", ".commitlintrc.yml"],
+    [".commitlintrc.mjs", "export default {}", ".commitlintrc.mjs", "commitlint.config.js"],
+    ["commitlint.config.mjs", "export default {}", "commitlint.config.mjs", ".commitlintrc.ts"],
+    [".commitlintrc.cts", "module.exports = {}", ".commitlintrc.cts", "commitlint.config.ts"],
+  ])("prefers %s in commitlint search order", (first, contents, expected, second) => {
+    expect(findCommitlintConfig(reader({ [first]: contents, [second]: "{}" }))).toBe(expected);
+  });
+
+  it.each(["package.json", "package.yaml", ".commitlintrc"])("passes over %s without config", (file) => {
+    const contents = file === "package.json" ? '{}' : file === "package.yaml" ? "name: example" : "";
+    expect(findCommitlintConfig(reader({ [file]: contents, "commitlint.config.js": "{}" }))).toBe("commitlint.config.js");
   });
 
   it("finds package.json configuration and returns null when none exists", () => {
@@ -50,6 +66,48 @@ describe("headerLint", () => {
   it("accepts a header satisfying the preset", () => {
     put(".commitlintrc.json", config());
     expect(headerLint(dir).judge("feat(cycle): handle returned tests")).toEqual([]);
+  });
+
+  it.each(["feat(): support empty scope", "feat:  support two spaces", "feat(a(b)c): nested parentheses"])(
+    "accepts commitlint-compatible header %s", (header) => {
+      put(".commitlintrc.json", config());
+      expect(headerLint(dir).judge(header)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["feat:no space", ["type-empty", "subject-empty"]],
+    ["feat(): Uppercase", ["subject-case"]],
+    ["feat:  Uppercase", ["subject-case"]],
+    ["feat:   ", ["header-trim"]],
+  ])("reports commitlint parser rules for %s", (header, rules) => {
+    put(".commitlintrc.json", config());
+    const problems = headerLint(dir).judge(header).join(" ");
+    for (const rule of rules) expect(problems).toContain(rule);
+  });
+
+  it("uses the default parser without the conventional preset", () => {
+    put(".commitlintrc.json", JSON.stringify({ rules: { "type-empty": [2, "never"] } }));
+    const judge = headerLint(dir);
+    expect(judge.judge("feat!: x").join(" ")).toContain("type-empty");
+    expect(judge.judge("feat: x")).toEqual([]);
+  });
+
+  it("uses the conventional parser with the preset", () => {
+    put(".commitlintrc.json", config());
+    expect(headerLint(dir).judge("feat!: x")).toEqual([]);
+  });
+
+  it.each([
+    ["package.json", JSON.stringify({ commitlint: { extends: ["@commitlint/config-conventional"], rules: { "type-enum": [2, "always", ["card"]] } } })],
+    ["package.yaml", "commitlint:\n  extends:\n    - '@commitlint/config-conventional'\n  rules:\n    type-enum: [2, always, [card]]\n"],
+  ])("uses the config in %s before a JavaScript config", (file, contents) => {
+    put(file, contents);
+    put("commitlint.config.js", "export default {};");
+    const judge = headerLint(dir);
+    expect(judge.unread).toBe("");
+    expect(judge.judge("feat: subject").join(" ")).toContain("type-enum");
+    expect(judge.judge("card: subject")).toEqual([]);
   });
 
   it("matches commitlint's subject case and default ignores", () => {

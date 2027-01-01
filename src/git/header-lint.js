@@ -4,12 +4,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parse as parseYaml } from "yaml";
-import { findCommitlintConfig } from "../gates/project-conventions.js";
-import { CONVENTIONAL_HEADER, CONVENTIONAL_TYPES } from "../harden/hook-templates.js";
+import { commitlintIn, findCommitlintConfig } from "../gates/project-conventions.js";
+import { CONVENTIONAL_TYPES } from "../harden/hook-templates.js";
 
 const PRESET = "@commitlint/config-conventional";
-const PARSER = "conventional-changelog-conventionalcommits"; // the preset's own: it reads the header as HEADER does
+const PARSER = "conventional-changelog-conventionalcommits"; // the preset's own
 const UPPER_CASES = ["pascal-case", "sentence-case", "start-case", "upper-case"];
 // Every error-level rule of the preset; its warnings refuse nothing.
 const PRESET_RULES = {
@@ -25,33 +24,40 @@ const PRESET_RULES = {
   "body-max-line-length": [2, "always", 100],
   "footer-max-line-length": [2, "always", 100],
 };
-// The hook's header pattern with any word as the type, as commitlint's parser: which types are allowed is type-enum's word.
-const HEADER = new RegExp(CONVENTIONAL_HEADER.replace(`(${CONVENTIONAL_TYPES})`, String.raw`([\w\u0080-\uffff]+)`));
+// The header (type, then subject) as commitlint's parsers read it, not as the stricter hook kj writes. commitlint's default parser knows
+// no "!"; the preset's tries the pattern with "!" first. Both try again with a type in any script, which here is the only try.
+const HEADER = /^([\p{L}\p{M}\p{N}_]*)(?:\(.*\))?: (.*)$/u;
+const BREAKING_HEADER = /^([\p{L}\p{M}\p{N}_]*)(?:\(.*\))?!: (.*)$/u;
 // Where commitlint's parser starts the footer: a BREAKING CHANGE note or a trailer (Token: value, Closes #1).
-const FOOTER = /^(?:(?:\*\s+)?BREAKING[ -]CHANGE:|(?:BREAKING CHANGE|[\w-]+)(?::\s+|\s+#).)/i;
+const FOOTER = [/^(?:\*\s+)?BREAKING[ -]CHANGE:/i, /^(?:BREAKING CHANGE|[\w-]+)(?::\s+|\s+#)./i];
 // What commitlint ignores whole, unless defaultIgnores is false (@commitlint/is-ignored): merges, reverts, fixups, and a release's bare version.
 const IGNORED = [
-  /^(Merge (pull request|branch |tag |remote-tracking branch|.* into )|Merged (.*in(to)? |PR .*: )|Automatic merge|Auto-merged .* into |[Rr]e(vert|apply) |(fixup|squash|amend)!)/,
-  /^(chore(\([^)]+\))?: )?v?\d+(\.\d+){2}([-+]\S+)?$/,
+  /^Merge (pull request|branch |tag |remote-tracking branch|.* into )/,
+  /^Merged (.*in(to)? |PR .*: )/,
+  /^(Automatic merge|Auto-merged .* into )/,
+  /^([Rr]e(vert|apply) |(fixup|squash|amend)!)/,
 ];
+const RELEASE = /^(chore(\([^)]+\))?:)?\s*v?\d+(\.\d+){2}([-+]\S+)?$/; // once its mark to skip the CI is out
 // The long lines commitlint lets pass, as they cannot be wrapped: one with a URL, or a trailer with an email.
 const UNWRAPPABLE = [/\bhttps?:\/\/\S/, /^[\w-]+:\s.*<[^<>\s@]+@[^<>\s@]+>\s*$/];
+const matchesAny = (patterns, text) => patterns.some((pattern) => pattern.test(text));
+const isIgnored = (header) => matchesAny(IGNORED, header) || RELEASE.test(header.replaceAll(/[[(](skip|ci)[-\s](ci|skip)[\])]/gi, "").trim());
 
-// commitlint judges the case of a subject that starts with one of these. Its sentence-case is upperFirst(text) === text (@commitlint/ensure):
+// commitlint judges the case of a subject that starts, blanks aside, with one of these. Its sentence-case is upperFirst(text) === text (@commitlint/ensure):
 // only that first letter counts, so "API responses are cached" is in it, and so is all that the other three cases of the preset match.
 const CASED = /^[\p{Ll}\p{Lu}\p{Lt}]/iu;
-const inSentenceCase = (text) => text.charAt(0).toUpperCase() === text.charAt(0);
+const inSentenceCase = (text) => CASED.test(text) && text.charAt(0).toUpperCase() === text.charAt(0);
 
 const isLimit = (when, value) => when === "always" && Number.isInteger(value);
-const overlong = (lines, max) => lines.some((line) => line.length > max && !UNWRAPPABLE.some((pattern) => pattern.test(line)));
+const overlong = (lines, max) => lines.some((line) => line.length > max && !matchesAny(UNWRAPPABLE, line));
 
 // Each rule kj knows: whether it can judge that condition and value, and when a message breaks it.
 const JUDGES = {
   "type-enum": { knows: (when, value) => when === "always" && Array.isArray(value), broken: ({ type }, types) => type !== "" && !types.includes(type), says: (types) => `the type must be one of ${types.join(", ")}` },
-  "type-case": { knows: (when, value) => when === "always" && value === "lower-case", broken: ({ type }) => type !== type.toLowerCase(), says: () => "the type must be in lowercase" },
+  "type-case": { knows: (when, value) => when === "always" && value === "lower-case", broken: ({ type }) => /^\D/.test(type) && type !== type.toLowerCase(), says: () => "the type must be in lowercase" },
   "type-empty": { knows: (when) => when === "never", broken: ({ type }) => type === "", says: () => "the header needs a type (type(scope): subject)" },
   "subject-empty": { knows: (when) => when === "never", broken: ({ subject }) => subject === "", says: () => "the header needs a subject (type(scope): subject)" },
-  "subject-case": { knows: (when, value) => when === "never" && Array.isArray(value) && value.toSorted().join() === UPPER_CASES.join(), broken: ({ subject }) => CASED.test(subject) && inSentenceCase(subject), says: () => "the subject must not start with an uppercase letter" },
+  "subject-case": { knows: (when, value) => when === "never" && Array.isArray(value) && value.toSorted().join() === UPPER_CASES.join(), broken: ({ subject }) => inSentenceCase(subject.trimStart()), says: () => "the subject must not start with an uppercase letter" },
   "subject-full-stop": { knows: (when, value) => when === "never" && value === ".", broken: ({ header }) => header.endsWith(".") && !header.endsWith("..."), says: () => "the subject must not end with a full stop" },
   "header-max-length": { knows: isLimit, broken: ({ header }, max) => header.length > max, says: (max) => `the header must be ${max} characters at most` },
   "header-trim": { knows: (when) => when === "always", broken: ({ header }) => header !== header.trim(), says: () => "the header must not start or end with a space" },
@@ -63,21 +69,28 @@ const JUDGES = {
 /** The config's object, or a throw saying why kj cannot read it. */
 function parseConfig(file, read) {
   if (/\.[cm]?[jt]s$/.test(file)) throw new Error("kj does not execute a JavaScript or TypeScript config");
-  const inPackage = file.startsWith("package.json");
-  const text = read(inPackage ? "package.json" : file);
-  const parse = file.endsWith(".json") || inPackage ? JSON.parse : parseYaml;
-  const parsed = inPackage ? parse(text).commitlint : parse(text);
+  const [name] = file.split(" "); // a package file is named with its key: "package.json (commitlint)"
+  const parsed = commitlintIn(name, read(name));
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("it does not hold a config object");
   return parsed;
 }
 
-/** The rules kj applies from the config, whether it skips the headers commitlint ignores by default, and what it leaves unchecked. */
-function rulesOf(config) {
-  const { defaultIgnores = true, parserPreset } = config;
-  // With another parser or header pattern, the type and the subject are not the ones kj reads: it does not judge their rules.
+/** The patterns commitlint tries on the header with this config, in order, and the rules kj does not judge: another parser may read its type or subject another way. */
+function headerReading({ parserPreset }, presets) {
+  const guesses = ["type-empty", "subject-empty", "subject-case"];
   const ownHeader = (typeof parserPreset === "string" && parserPreset !== PARSER) || Boolean(parserPreset?.parserOpts?.headerPattern);
-  const canJudge = (name) => Object.hasOwn(JUDGES, name) && !(ownHeader && /^type-|^subject-(empty|case)$/.test(name));
+  if (ownHeader) return { patterns: [], unjudged: [...guesses, "type-enum", "type-case"] };
+  // The last preset decides the parser. One kj does not know may bring its own: only the type of a plain "type(scope): subject" is no guess.
+  if (parserPreset === PARSER || presets.at(-1) === PRESET) return { patterns: [BREAKING_HEADER, HEADER], unjudged: [] };
+  return { patterns: [HEADER], unjudged: presets.length > 0 ? guesses : [] };
+}
+
+/** The rules kj applies from the config, how it reads the header, whether it skips those commitlint ignores by default, and what it leaves unchecked. */
+function rulesOf(config) {
+  const { defaultIgnores = true } = config;
   const presets = [config.extends ?? []].flat();
+  const { patterns, unjudged } = headerReading(config, presets);
+  const canJudge = (name) => Object.hasOwn(JUDGES, name) && !unjudged.includes(name);
   const unread = presets.filter((name) => name !== PRESET).map((name) => `the preset ${name} (kj does not know it)`);
   unread.push(...["parserPreset", "plugins", "ignores"].filter((key) => key in config && config[key] !== PARSER).map((key) => `${key} (kj does not apply it)`));
   if (typeof defaultIgnores !== "boolean") unread.push("defaultIgnores (it is neither true nor false)");
@@ -89,29 +102,29 @@ function rulesOf(config) {
     if (level === 2 && canJudge(name) && JUDGES[name].knows(when, value)) rules.push({ name, value });
     else unread.push(`the rule ${name} (kj cannot judge it)`);
   }
-  return { rules, skipsIgnored: defaultIgnores !== false, unread };
+  return { rules, patterns, skipsIgnored: defaultIgnores !== false, unread };
 }
 
 function readRules(file, read) {
   try {
     return rulesOf(parseConfig(file, read));
   } catch (err) {
-    return { rules: [], skipsIgnored: true, unread: [`any of its rules (it cannot be read: ${err.message.split("\n")[0]})`] };
+    return { rules: [], patterns: [], skipsIgnored: true, unread: [`any of its rules (it cannot be read: ${err.message.split("\n")[0]})`] };
   }
 }
 
-/** The message as commitlint's parser splits it: header (its type and subject "" when it has none), and the lines of body and footer. */
-function partsOf(message) {
+/** The message as commitlint's parser splits it: header (its type and subject "" when no pattern reads them), and the lines of body and footer. */
+function partsOf(message, patterns) {
   const [header, ...rest] = message.replace(/^[\r\n]+/, "").split(/\r?\n/);
-  const match = HEADER.exec(header);
-  const footerAt = rest.findIndex((line) => FOOTER.test(line));
+  const [, type = "", subject = ""] = patterns.map((pattern) => pattern.exec(header)).find(Boolean) ?? [];
+  const footerAt = rest.findIndex((line) => matchesAny(FOOTER, line));
   const body = footerAt === -1 ? rest : rest.slice(0, footerAt);
-  return { header, type: match?.[1] ?? "", subject: match ? header.slice(match[0].length - 1) : "", body, footer: rest.slice(body.length) };
+  return { header, type, subject, body, footer: rest.slice(body.length) };
 }
 
-function messageProblems(message, { rules, skipsIgnored }) {
-  const parts = partsOf(message);
-  if (skipsIgnored && IGNORED.some((pattern) => pattern.test(parts.header))) return [];
+function messageProblems(message, { rules, patterns, skipsIgnored }) {
+  const parts = partsOf(message, patterns);
+  if (skipsIgnored && isIgnored(parts.header)) return [];
   return rules.filter(({ name, value }) => JUDGES[name].broken(parts, value)).map(({ name, value }) => `${name}: ${JUDGES[name].says(value)}`);
 }
 
@@ -144,7 +157,7 @@ export function headerLint(projectDir, convention) {
   const installed = existsSync(bin);
   if (installed) return { config, installed, unread: missing, judge: (message) => runCommitlint(bin, projectDir, message) };
   if (!config) return { config, installed, unread: missing, judge: () => [] };
-  const { rules, skipsIgnored, unread } = readRules(config, read);
+  const { unread, ...known } = readRules(config, read);
   const note = unread.length > 0 ? `commitlint is not installed, and kj did not check from ${config}: ${unread.join("; ")}` : "";
-  return { config, installed, unread: note, judge: (message) => messageProblems(message, { rules, skipsIgnored }) };
+  return { config, installed, unread: note, judge: (message) => messageProblems(message, known) };
 }
