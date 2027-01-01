@@ -20,6 +20,7 @@ import { printUpdateNotice } from "./utils/update-check.js";
 import { printNodeReminder } from "./utils/node-reminder.js";
 import { printEventPolicyReminder } from "./utils/event-policy-reminder.js";
 import { printModelsNotice } from "./models/model-choices.js";
+import { startClaudeProbe } from "./models/claude-probe.js";
 import { printWelcomeScreen } from "./utils/welcome.js";
 import { migrateKjToKarajan } from "./utils/home-migration.js";
 import { migrateCurrentProject } from "./migrations/governed.js";
@@ -45,6 +46,7 @@ printUpdateNotice(PKG_VERSION).catch(() => {});
 printNodeReminder();
 if (HAS_CWD) printEventPolicyReminder(); // HU-5005: not awaited, never throws
 printModelsNotice(); // HU-5437: once a day, stderr only, never throws
+startClaudeProbe(); // HU-6333: once a day, detached, never throws
 
 const program = new Command();
 program
