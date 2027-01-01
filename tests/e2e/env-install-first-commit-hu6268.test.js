@@ -28,9 +28,12 @@ const setup = (fresh = true, prerequisites = true) => {
   if (fresh) {
     p.git("update-ref", "-d", "HEAD");
     p.git("read-tree", "--empty");
+    fs.rmSync(path.join(p.dir, "package.json"));
   } else p.git("checkout", "-qb", "chore/setup");
-  fs.mkdirSync(path.join(p.dir, "src"), { recursive: true });
-  fs.writeFileSync(path.join(p.dir, "src/person.js"), "export const MARKER_PERSON_HU6268 = 1;\n");
+  if (!fresh) {
+    fs.mkdirSync(path.join(p.dir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(p.dir, "src/person.js"), "export const MARKER_PERSON_HU6268 = 1;\n");
+  }
 };
 afterEach(() => { p?.cleanup(); p = null; });
 
@@ -45,8 +48,6 @@ describe("HU-6268 env install without prior init", () => {
     expect(files().some((f) => /^\.github\/workflows\/kj-.*\.yml$/.test(f))).toBe(true);
     expect(files()).not.toContain("src/person.js");
     expect(files()).not.toContain("package.json");
-    expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("src/person.js");
-    expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("package.json");
     expect(fs.existsSync(path.join(p.root, "reviewer-calls"))).toBe(false);
   }, 300000);
 
@@ -63,8 +64,6 @@ describe("HU-6268 env install without prior init", () => {
     expect(files().some((f) => /^\.github\/workflows\/kj-.*\.yml$/.test(f))).toBe(true);
     expect(files()).not.toContain("src/person.js");
     expect(files()).not.toContain("package.json");
-    expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("src/person.js");
-    expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("package.json");
     expect(fs.existsSync(path.join(p.root, "reviewer-calls"))).toBe(false);
   }, 300000);
 
@@ -79,7 +78,6 @@ describe("HU-6268 env install without prior init", () => {
     expect(files()).not.toContain(".mcp.json");
     expect(files()).not.toContain("package.json");
     expect(files()).not.toContain("src/person.js");
-    expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("src/person.js");
     expect(fs.existsSync(path.join(p.root, "reviewer-calls"))).toBe(false);
   }, 300000);
 
@@ -88,6 +86,8 @@ describe("HU-6268 env install without prior init", () => {
     expect(identity().status).toBe(0);
     const result = install();
     expect(result.status, result.output).toBe(0);
+    fs.mkdirSync(path.join(p.dir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(p.dir, "src/person.js"), "MARKER_PERSON_HU6268\n");
     expect(git("add", "src/person.js").status).toBe(0);
     const commit = git("commit", "-m", "feat: add person code");
     expect(commit.status, commit.output).not.toBe(0);
@@ -115,7 +115,5 @@ describe("HU-6268 env install without prior init", () => {
     expect(files().some((f) => /^\.github\/workflows\/kj-.*\.yml$/.test(f))).toBe(true);
     expect(files()).not.toContain("src/person.js");
     expect(files()).not.toContain("package.json");
-    expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("src/person.js");
-    expect(git("status", "--porcelain", "--untracked-files=all").output).toContain("package.json");
   }, 300000);
 });

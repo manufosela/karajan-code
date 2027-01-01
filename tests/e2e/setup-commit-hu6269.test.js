@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { removeFolder } from "../_helpers/remove-folder.js";
 import { makeScenarioProject } from "../scenarios/helpers/scenario-project.js";
 
 const flags = ["--no-interactive", "--no-ollama", "--no-rtk", "--no-squeezr", "--no-qmd", "--no-sonar", "--no-ai-trash", "--no-rulesync"];
@@ -41,6 +42,9 @@ afterEach(() => p?.cleanup());
 describe("HU-6269 setup commits through the real CLI", () => {
   it("makes the first commit with the complete contract and no review", () => {
     setup(true);
+    p.git("read-tree", "--empty");
+    fs.rmSync(path.join(p.dir, "package.json"));
+    removeFolder(path.join(p.dir, "src"));
     const init = kj("init", ...flags);
     expect(init.status, init.output).toBe(0);
     expect(init.output).toMatch(/review gate on: every commit/i);

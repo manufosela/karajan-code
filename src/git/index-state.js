@@ -8,8 +8,25 @@ const NOTHING_STAGED = new Set([" ", "?"]);
 
 /** git in projectDir with literal pathspecs: its output as text, or as raw bytes with encoding "buffer" (a blob, read whole). */
 const git = (projectDir, args, encoding = "utf8") => execFileSync("git", args, {
-  cwd: projectDir, encoding, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_LITERAL_PATHSPECS: "1" },
+  cwd: projectDir, encoding, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_LITERAL_PATHSPECS: "1", LC_ALL: "C" },
 });
+
+/** The line git died on, the first "fatal:" of its stderr: a warning or a trace can come before it. */
+const fatalLine = (err) => String(err.stderr).split("\n").find((line) => line.startsWith("fatal: ")) ?? "";
+
+/**
+ * HU-6396: whether projectDir is in a repository; git's refusal for any other reason (a folder of another owner, a .git that
+ * links to a repository that is gone) is thrown. Only the start of git's line tells them apart: a path in it can hold any words.
+ */
+export function inRepository(projectDir) {
+  try {
+    git(projectDir, ["rev-parse", "--git-dir"]);
+    return true;
+  } catch (err) {
+    if (/^fatal: not a git repository \(or any/i.test(fatalLine(err))) return false; // "(or any of the parent directories)" or "(or any parent up to mount point /mnt)"
+    throw err;
+  }
+}
 
 export const sha256Of = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -19,14 +36,18 @@ export const tracksMode = (projectDir) => git(projectDir, ["config", "--type=boo
 /** projectDir's path from the repository's root, "app/" ("" at the root): git status and git diff name paths from there. */
 export const repoPrefix = (projectDir) => git(projectDir, ["rev-parse", "--show-prefix"]).replace(/\r?\n$/, "");
 
+/** HU-6396: the root of the worktree projectDir is in: `git add -A` stages all of it, from a subfolder too. */
+export const repoRoot = (projectDir) => git(projectDir, ["rev-parse", "--show-toplevel"]).replace(/\r?\n$/, "");
+
 /**
  * The paths git shows uncommitted (untracked but not ignored, or changed against HEAD) among `files`, each mapped to
  * whether the index stages a change to it. A staged deletion with the file back on disk is two entries: both are read.
  * Porcelain names each path from the repository's root; the map, like the record, from projectDir.
+ * HU-6396: with no optional locks git answers without rewriting the index: a command that stops says it wrote nothing.
  */
 export function uncommitted(projectDir, files) {
   const prefix = repoPrefix(projectDir);
-  const status = git(projectDir, ["status", "--porcelain", "--untracked-files=all", "--no-renames", "-z", "--", ...files]);
+  const status = git(projectDir, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--no-renames", "-z", "--", ...files]);
   const open = new Map();
   for (const entry of status.split("\0").filter(Boolean)) {
     const file = entry.slice(3 + prefix.length); // every pathspec is under projectDir

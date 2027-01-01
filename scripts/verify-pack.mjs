@@ -75,6 +75,7 @@ let tmpDir = null;
 let gTmp = null;
 let pnpmTmp = null;
 let qsTmp = null;
+let qsHome = null;
 try {
   console.log(`verify-pack: packing ${pkgName}@${expectedVersion}…`);
   // --json gives us the exact filename without parsing human output.
@@ -199,8 +200,11 @@ try {
   // KARAJAN_HOME points at an isolated dir: faithful to a brand-new user
   // (no pre-existing global config — `--local` without one is rejected by
   // design, which is exactly what this smoke caught on its first CI run)
-  // AND hermetic (never touches the real ~/.karajan).
-  const qsEnv = { ...childEnv, KARAJAN_HOME: path.join(qsTmp, "karajan-home") };
+  // AND hermetic (never touches the real ~/.karajan). Outside the project, as
+  // a real home is: inside it, kj's own files would count as the person's and
+  // init would stop, since the repo has no commit yet (HU-6396).
+  qsHome = fs.mkdtempSync(path.join(os.tmpdir(), "kj-verify-qs-home-"));
+  const qsEnv = { ...childEnv, KARAJAN_HOME: qsHome };
   delete qsEnv.CLAUDECODE;
   const initRes = spawnSync(gBin, ["init", "--no-interactive", "--no-ollama", "--no-rtk", "--no-squeezr", "--no-qmd", "--no-harden"], {
     encoding: "utf8", cwd: qsTmp, env: qsEnv, timeout: 180000,
@@ -209,7 +213,7 @@ try {
     fail("`kj init --no-interactive` failed on a fresh no-remote repo", (initRes.stderr || initRes.stdout || "").slice(-800));
   }
   const qsCfgLocal = path.join(qsTmp, ".karajan", "kj.config.yml");
-  const qsCfgGlobal = path.join(qsTmp, "karajan-home", "kj.config.yml");
+  const qsCfgGlobal = path.join(qsHome, "kj.config.yml");
   const qsCfg = fs.existsSync(qsCfgLocal) ? qsCfgLocal : qsCfgGlobal;
   if (!fs.existsSync(qsCfg)) fail(`kj init did not write ${qsCfg}`);
   if (!/coder:\s*\S+/.test(fs.readFileSync(qsCfg, "utf8"))) {
@@ -322,4 +326,5 @@ try {
   if (gTmp && fs.existsSync(gTmp)) fs.rmSync(gTmp, { recursive: true, force: true });
   if (pnpmTmp && fs.existsSync(pnpmTmp)) fs.rmSync(pnpmTmp, { recursive: true, force: true });
   if (qsTmp && fs.existsSync(qsTmp)) fs.rmSync(qsTmp, { recursive: true, force: true });
+  if (qsHome && fs.existsSync(qsHome)) fs.rmSync(qsHome, { recursive: true, force: true });
 }

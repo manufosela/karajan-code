@@ -1,4 +1,5 @@
 import { initCommand } from "../commands/init.js";
+import { installInCommittedProject } from "../environment/project-first.js";
 import { ollamaStartCommand, ollamaStopCommand, ollamaStatusCommand, ollamaPullCommand } from "../commands/ollama.js";
 import { configCommand } from "../commands/config.js";
 import { checkSecretsCommand } from "../config/secrets.js";
@@ -56,9 +57,9 @@ export function registerPipeline(program, { pkgVersion }) {
     .option("--no-sonar", "Do not start the SonarQube container (Docker). The review gate still needs it: start it later with 'kj sonar start'")
     .option("--json", "Emit a machine-readable summary of what init did (AB-B: for host agents)")
     .action(async (flags) => {
-      await withConfig(pkgVersion, "init", flags, async ({ config: _config, logger }) => {
+      await installInCommittedProject(() => withConfig(pkgVersion, "init", flags, async ({ config: _config, logger }) => {
         await initCommand({ logger, flags });
-      });
+      }), { json: flags.json });
     });
 
   program

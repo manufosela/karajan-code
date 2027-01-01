@@ -78,6 +78,8 @@ kj bootstrap
 
 `kj bootstrap` pone el repositorio nuevo bajo el método sin preguntar nada: la configuración, el método en los ficheros de reglas de tu agente (`AGENTS.md`, `CLAUDE.md`), los gates (hooks de git, el Sentinel y el gate de review), el índice RAG y un primer commit con los ficheros que ha generado kj. Si un paso te necesita, se para y dice cuál.
 
+En una carpeta que ya tiene tu código, haz antes el commit del proyecto en git: si aún no hay ninguno, kj se para e imprime el comando.
+
 Después abre Claude Code en la carpeta y pídele el cambio. Trabaja la tarjeta con estos comandos en su propia sesión, donde los hooks del Sentinel registran lo que hace (Claude Code es el anfitrión que los ejecuta) y la review comprueba ese registro.
 
 ```bash

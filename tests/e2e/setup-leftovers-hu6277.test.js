@@ -152,6 +152,8 @@ describe("HU-6277 first card after kj init -> env install -> identity set -> env
 
   it("exits 0, names uncommitted contract files and commit command, and prints the method when kj env install runs on base branch with gate marker in HEAD", () => {
     setup(true);
+    p.git("read-tree", "--empty");
+    fs.rmSync(path.join(p.dir, "package.json"));
     expect(kj("init", ...flags).status).toBe(0);
     expect(kj("identity", "set", "--gh", "scenario-user", "--email", "scenario@test.local").status).toBe(0);
     const onBase = kj("env", "install", "--no-rag");

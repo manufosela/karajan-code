@@ -30,6 +30,8 @@ import { mutateCommand } from "../commands/mutate.js";
 import { commitCommand } from "../commands/commit.js";
 import { prCommand } from "../commands/pr.js";
 import { hardenCommand } from "../commands/harden.js";
+import { installInCommittedProject } from "../environment/project-first.js";
+import { isTransversalParent } from "../harden/transversal-install.js";
 import { telemetryPreviewCommand, telemetryStatusCommand } from "../commands/telemetry.js";
 import { envInstallCommand, briefCommand } from "../commands/env.js";
 import { docCommand } from "../commands/doc.js";
@@ -259,10 +261,10 @@ export function registerMeta(program, { pkgVersion }) {
     .command("bootstrap")
     .description("Del directorio vacío al método listo: repositorio, configuración, harness, gate y RAG, en el orden que funciona")
     .action(async (flags) => {
-      await withConfig(pkgVersion, "bootstrap", flags, async ({ config, logger }) => {
+      await installInCommittedProject(() => withConfig(pkgVersion, "bootstrap", flags, async ({ config, logger }) => {
         const res = await bootstrapCommand({ config, logger, flags });
         if (!res.ok) process.exitCode = PENDING_EXIT_CODE;
-      });
+      }), { lang: "es", recordsItself: true });
     });
 
   // MGL-A (KJC-TSK-0808): the muggle launcher — one command, at most one
@@ -274,9 +276,9 @@ export function registerMeta(program, { pkgVersion }) {
     .option("--ai-trash", "Instala en este proyecto el hook de ai-trash, que guarda copia de lo que borra un comando destructivo (por defecto, no)")
     .option("--no-ai-trash", "No instala el hook de ai-trash (es lo normal)")
     .action(async (flags) => {
-      await withConfig(pkgVersion, "go", flags, async ({ config, logger }) => {
+      await installInCommittedProject(() => withConfig(pkgVersion, "go", flags, async ({ config, logger }) => {
         await goCommand({ config, logger, flags });
-      });
+      }), { lang: "es", recordsItself: true });
     });
 
   program
@@ -301,12 +303,11 @@ export function registerMeta(program, { pkgVersion }) {
     .option("--no-rag", "Skip building the RAG index when the project has none (ENV-E1)")
     .option("--no-enforce", "Skip installing the git hooks + verdict gate (KJC-BUG-0133 — installing IS activating; skipping this leaves the method narratable)")
     .action(async (flags) => {
-      await withConfig(pkgVersion, "env-install", flags, async ({ config, logger }) => {
-        const r = await envInstallCommand({ config, logger, flags });
-        // KJC-TSK-0659: exit 3 = pending user action (RAG cannot index) —
-        // a driving agent must stop and wait, never continue degraded.
-        if (Number.isInteger(r?.exitCode) && r.exitCode !== 0) process.exit(r.exitCode);
-      });
+      const install = ({ config, logger }) => envInstallCommand({ config, logger, flags });
+      const r = await installInCommittedProject(() => withConfig(pkgVersion, "env-install", flags, install), { recordsItself: true });
+      // KJC-TSK-0659: exit 3 = pending user action (RAG cannot index) —
+      // a driving agent must stop and wait, never continue degraded.
+      if (Number.isInteger(r?.exitCode) && r.exitCode !== 0) process.exit(r.exitCode);
     });
 
   // AB-D (KJC-TSK-0654): the brain's inter-agent bus.
@@ -1459,7 +1460,7 @@ export function registerMeta(program, { pkgVersion }) {
     .option("--commit", "Versiona la regeneración del supervisor con procedencia sellada (acto humano, ADR 0009)")
     .option("--uninstall-transversal", "In a .claude-transversal parent: remove kj's hooks from its settings.local.json")
     .action(async (flags) => {
-      await withConfig(pkgVersion, "harden", flags, async ({ logger }) => {
+      const harden = () => withConfig(pkgVersion, "harden", flags, async ({ logger }) => {
         const result = await hardenCommand({
           uninstallTransversal: Boolean(flags.uninstallTransversal),
           profile: flags.profile,
@@ -1482,6 +1483,9 @@ export function registerMeta(program, { pkgVersion }) {
         // does not close the seal's handoff as done and a script sees the failure.
         if (result?.ok === false) process.exitCode = 1;
       });
+      // HU-6396: a read-only run installs nothing, and a transversal parent (ADR 0055) is no repository, only its hook wiring.
+      const installs = !flags.report && !flags.dryRun && !flags.uninstallTransversal && !isTransversalParent(process.cwd());
+      await (installs ? installInCommittedProject(harden, { json: flags.json }) : harden());
     });
 
   program
