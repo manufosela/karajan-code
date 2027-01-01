@@ -44,6 +44,21 @@ describe("findCommitlintConfig", () => {
     expect(findCommitlintConfig(reader({ [file]: contents, "commitlint.config.js": "{}" }))).toBe("commitlint.config.js");
   });
 
+  it.each([
+    ...[".commitlintrc", ".commitlintrc.yaml", ".commitlintrc.yml"].flatMap((file) =>
+      ["# comment only\n", "---\n", "null\n"].map((contents) => [file, contents])),
+    [".commitlintrc.json", "null"],
+  ])("passes over %s containing %j to find the next config", (file, contents) => {
+    expect(findCommitlintConfig(reader({ [file]: contents, "commitlint.config.js": "{}" }))).toBe("commitlint.config.js");
+  });
+
+  it.each([
+    ["package.json", '{"commitlint":false}'],
+    ["package.yaml", "commitlint: false\n"],
+  ])("stops at a false commitlint key in %s", (file, contents) => {
+    expect(findCommitlintConfig(reader({ [file]: contents, ".commitlintrc.yml": "rules: {}" }))).toBe(`${file} (commitlint)`);
+  });
+
   it("finds package.json configuration and returns null when none exists", () => {
     expect(findCommitlintConfig(reader({ "package.json": '{"commitlint":{"rules":{}}}' }))).toBe("package.json (commitlint)");
     expect(findCommitlintConfig(reader({ "package.json": "{ invalid" }))).toBeNull();
@@ -51,6 +66,19 @@ describe("findCommitlintConfig", () => {
 });
 
 describe("headerLint", () => {
+  it.each([
+    ["package.json", '{"commitlint":false}'],
+    ["package.yaml", "commitlint: false\n"],
+  ])("reports the false config in %s as unread without applying a later config", (file, contents) => {
+    put(file, contents);
+    put(".commitlintrc.yml", "extends: ['@commitlint/config-conventional']\n");
+    const judge = headerLint(dir);
+    expect(judge.config).toBe(`${file} (commitlint)`);
+    expect(judge.unread).toContain(file);
+    expect(judge.unread).toMatch(/read|check/i);
+    expect(judge.judge("MARKER arbitrary header")).toEqual([]);
+  });
+
   it.each([
     ["other: good subject", "type-enum"],
     ["feat: Uppercase subject", "subject-case"],

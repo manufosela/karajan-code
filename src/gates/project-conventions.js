@@ -35,16 +35,17 @@ const tryRead = (readFile, rel) => { try { return readFile(rel); } catch { retur
 
 const isPackage = (rel) => rel.startsWith("package.");
 
-/** What a JSON or YAML file says to commitlint: all of it, or the commitlint key of a package file. Throws when it does not parse. */
+/** What a file says to commitlint: all of it, or the commitlint key of a package file. Throws when kj cannot read it: it does not parse, or it is code, which kj never executes. */
 export function commitlintIn(rel, text) {
+  if (/\.[cm]?[jt]s$/.test(rel)) throw new Error("kj does not execute a JavaScript or TypeScript config");
   const parsed = rel.endsWith(".json") ? JSON.parse(text) : yaml.load(text);
   return isPackage(rel) ? parsed?.commitlint : parsed;
 }
 
-/** commitlint passes over an empty file, and over a package file without its key. */
+/** commitlint passes over a file that says nothing to it: an empty one, only comments, null, or a package file without its key. Any other is the config, even one kj cannot read. */
 function holdsConfig(rel, text) {
-  if (!isPackage(rel)) return text.trim() !== "";
-  try { return Boolean(commitlintIn(rel, text)); } catch { return false; } // an unreadable package file says nothing about commits
+  if (text.trim() === "") return false;
+  try { return (commitlintIn(rel, text) ?? null) !== null; } catch { return !isPackage(rel); } // an unreadable package file says nothing about commits
 }
 
 /** The project's commitlint config file, or null; `skip(text)` passes over a file by its content. */

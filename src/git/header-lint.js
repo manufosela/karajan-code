@@ -68,7 +68,6 @@ const JUDGES = {
 
 /** The config's object, or a throw saying why kj cannot read it. */
 function parseConfig(file, read) {
-  if (/\.[cm]?[jt]s$/.test(file)) throw new Error("kj does not execute a JavaScript or TypeScript config");
   const [name] = file.split(" "); // a package file is named with its key: "package.json (commitlint)"
   const parsed = commitlintIn(name, read(name));
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("it does not hold a config object");
