@@ -17,9 +17,9 @@ kj worktree list
 kj worktree done <slug>
 ```
 
-- `kj worktree start <slug>` creates the worktree, cuts the branch `feat/<slug>` from `origin/<base>` and bootstraps the dependencies. `--base <branch>` cuts the lane from `origin/<branch>` and keeps that branch as the lane's base for the size check, `kj check` and the review gate.
+- `kj worktree start <slug>` creates the worktree, cuts the branch `feat/<slug>` from `origin/<base>` and bootstraps the dependencies. `--base <branch>` cuts the lane from `origin/<branch>` and keeps that branch as the lane's base for the size check, `kj check` and the review gate. It fetches the base from origin first and names the commit the lane starts from; if the fetch fails, it says so and uses the local ref.
 - `kj worktree list` shows the active lanes. With `--json` it adds each lane's commits ahead of the base and the cards its branch names; with `--json --prs` it also adds each lane's PR.
-- `kj worktree done <slug>` removes the lane and deletes its branch when it is merged into the base. It refuses to remove a lane with uncommitted changes unless you pass `--force`, which also deletes the branch even if it is not merged.
+- `kj worktree done <slug>` removes the lane and deletes its branch when it is merged into the base. It refuses to remove a lane with uncommitted changes unless you pass `--force`, which also deletes the branch even if it is not merged. It fetches the base from origin before it checks the merge, and says so if the fetch fails.
 
 To check that you are in a lane and not in the main checkout, `git rev-parse --git-dir` must differ from `git rev-parse --git-common-dir`.
 
