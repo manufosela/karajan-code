@@ -7,10 +7,15 @@ import { join } from "node:path";
 
 import { resolveBin } from "../agents/resolve-bin.js";
 import { getDefaultModelTiers, overlayTable, REVIEWER_MODEL_BY_TIER } from "../utils/model-selector.js";
+import { getKarajanHome } from "../utils/paths.js";
+import { offeredIds, readModels, versionOf } from "./claude-probe.js";
 
-// The aliases claude's CLI takes: one a person pins is not retired. kj has no list of Claude's models to compare with, so
-// the ids of its table (CLAUDE_NEWEST, updated by hand) are neither proposed nor retired (HU-6328).
+// The aliases claude's CLI takes: one a person pins is neither proposed nor retired. kj has no list of the account's Claude
+// models: a full id is proposed when the daily probe recorded it as offered (HU-6334), and never retired (HU-6328).
 export const CLAUDE_ALIASES = ["haiku", "sonnet", "opus"];
+
+/** The aliases plus the ids the probe's record holds as offered. It only reads: it never calls the claude CLI. */
+export const readClaudeModels = (home = getKarajanHome()) => [...CLAUDE_ALIASES, ...offeredIds(readModels(home))];
 
 export function readCodexModels(env = process.env) {
   const file = join(env.CODEX_HOME || join(homedir(), ".codex"), "models_cache.json");
@@ -34,16 +39,28 @@ export function tableModels(provider, tables = [getDefaultModelTiers(), REVIEWER
   return [...new Set(tables.flatMap((t) => Object.values(t[provider] ?? {})).filter(Boolean))];
 }
 
-const parseGpt = (id) => /^gpt-(\d+(?:\.\d+)*)-([a-z0-9-]+)$/.exec(id)?.slice(1) ?? [];
+const parseGpt = (id) => {
+  const [, version, family] = /^gpt-(\d+(?:\.\d+)*)-([a-z0-9-]+)$/.exec(id) ?? [];
+  return version ? { id, family: `gpt-${family}`, version } : null;
+};
+const parseClaude = (id) => {
+  const family = /^claude-[a-z]+(?=-\d)/.exec(id)?.[0];
+  const version = family ? versionOf(family, id) : null;
+  return version ? { id, family, version: version.join(".") } : null;
+};
+const parseModel = (id) => parseGpt(id) ?? parseClaude(id);
 // Numeric per segment: 6 < 6.1 < 6.2 < 6.10.
 const compareVersions = (a, b) => a.localeCompare(b, "en", { numeric: true });
+const sameVersion = (a, b) => a?.family === b.family && compareVersions(a.version, b.version) === 0;
 
 /** The highest offered model of the same family, newer than `current` and unused by its role's table. */
 function newerOf(current, offeredModels, used) {
-  const [version, family] = parseGpt(current);
-  const newer = offeredModels.map(parseGpt).filter(([v, f]) => f && f === family && compareVersions(v, version) > 0);
-  const best = newer.filter(([v, f]) => !used.includes(`gpt-${v}-${f}`)).toSorted(([a], [b]) => compareVersions(b, a))[0];
-  return best ? `gpt-${best[0]}-${best[1]}` : null;
+  const from = parseModel(current);
+  if (!from) return null;
+  const taken = used.map(parseModel);
+  const newer = offeredModels.map(parseModel)
+    .filter((m) => m?.family === from.family && compareVersions(m.version, from.version) > 0 && !taken.some((u) => sameVersion(u, m)));
+  return newer.toSorted((a, b) => compareVersions(b.version, a.version))[0]?.id ?? null;
 }
 
 /** Proposals per role, each against that role's own models, and retired models of one agent ({ role: [models] }). */
@@ -52,11 +69,13 @@ export function compareAgent(agent, offeredModels, usedByRole) {
   const proposals = Object.entries(usedByRole)
     .flatMap(([role, models]) => models.map((current) => ({ agent, role, current, proposed: newerOf(current, offeredModels, models) })))
     .filter((p) => p.proposed);
-  const retired = used.filter((model) => !offeredModels.includes(model)).map((model) => ({ agent, model }));
+  // The probe only asks for a few ids, so what claude's list lacks is not retired.
+  const gone = agent === "claude" ? [] : used.filter((model) => !offeredModels.includes(model));
+  const retired = gone.map((model) => ({ agent, model }));
   return { proposals, retired };
 }
 
-const DEFAULT_READERS = { codex: () => readCodexModels(), agy: readAgyModels, claude: () => CLAUDE_ALIASES };
+const DEFAULT_READERS = { codex: () => readCodexModels(), agy: readAgyModels, claude: () => readClaudeModels() };
 // HU-5436: the coder takes the per-level tiers, the reviewer the per-card-tier table.
 // HU-5451: overlaid with the config's model_routing.by_provider and reviewer_model_by_tier.
 export const effectiveRoleTables = (config = {}) => ({
@@ -73,7 +92,7 @@ export function modelRadar({ readers = DEFAULT_READERS, tables = defaultRoleTabl
     const { models, note } = offered(agent, reader);
     result.agents[agent] = models;
     if (note) result.notes.push(note);
-    const used = agent === "claude" || note ? {} : usedByRole(agent, tables);
+    const used = note ? {} : usedByRole(agent, tables);
     const { proposals, retired } = compareAgent(agent, models, used);
     result.proposals.push(...proposals);
     result.retired.push(...retired);
