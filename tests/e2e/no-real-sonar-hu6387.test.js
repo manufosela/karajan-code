@@ -9,6 +9,7 @@ import { makeGovernedRepo } from "./helpers/governed-repo.js";
 import { runKj } from "./helpers/spawn-kj.js";
 import { makeTmpProject } from "./helpers/tmp-project.js";
 import { SONAR_PRELOAD } from "../_helpers/fake-sonar-for-kj.js";
+import { removeFolder } from "../_helpers/remove-folder.js";
 
 const flags = ["--no-interactive", "--no-ollama", "--no-rtk", "--no-squeezr", "--no-qmd", "--no-sonar", "--no-ai-trash", "--no-rulesync"];
 const files = [".karajan/coder-rules.md", ".karajan/review-rules.md", ".karajan/atril.lock.json"];
@@ -26,7 +27,7 @@ afterEach(() => {
   process.env.PATH = originalPath;
   project?.cleanup();
   project = undefined;
-  fs.rmSync(root, { recursive: true, force: true });
+  removeFolder(root);
 });
 const calls = (command) => {
   const file = path.join(root, `${command}.log`);

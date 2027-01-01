@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { removeFolder } from "./remove-folder.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCANNER = path.resolve(HERE, "..", "scenarios", "helpers", "fake-sonar-scanner.js");
@@ -49,7 +50,7 @@ let shared;
 export function sharedFakeSonarBin() {
   if (!shared) {
     shared = fs.mkdtempSync(path.join(os.tmpdir(), "kj-fake-sonar-"));
-    process.once("exit", () => fs.rmSync(shared, { recursive: true, force: true }));
+    process.once("exit", () => removeFolder(shared));
     addFakeSonarTools(shared);
   }
   return shared;
