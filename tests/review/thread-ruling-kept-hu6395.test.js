@@ -146,3 +146,62 @@ it("leaves card events unchanged when keeping a ruling", async () => {
   const ask = vi.fn().mockResolvedValue(answer("human")); await settle(ask); await settle(ask);
   expect(readFileSync(cardEventsFile(repo, CARD), "utf8")).toBe(before); expect(ask).toHaveBeenCalledTimes(1);
 });
+
+const rulingFile = () => join(repo, ".karajan", "traces", "pr-thread-rulings", `${CARD}.jsonl`);
+const writeRulings = (text) => { mkdirSync(join(repo, ".karajan", "traces", "pr-thread-rulings"), { recursive: true }); writeFileSync(rulingFile(), text); };
+
+it.each(["refused", "disputed"])("holds a %s thread when its ruling was cut short, and retries after repair", async (kind) => {
+  hand(); if (kind === "refused") both(); else dispute();
+  const ask = vi.fn().mockResolvedValueOnce(answer("human")).mockResolvedValue(answer("approve", "MARKER_NEW_REASON"));
+  await settle(ask);
+  const line = readFileSync(rulingFile(), "utf8").trim(); writeRulings(`${line.slice(0, Math.floor(line.length / 2))}\n`);
+  const damaged = await settle(ask);
+  expect(ask).toHaveBeenCalledTimes(1); expect(replies).toEqual([]); expect(resolved).toEqual([]);
+  expect(damaged.open).toHaveLength(1); expect(damaged.open[0].why).toMatch(/^waiting for a person/i);
+  expect(backToSide(damaged.open[0].why)).toBe(false); expect(damaged.open[0].why).toContain(rulingFile());
+  expect(damaged.open[0].why).toMatch(/line\s+1\b/i);
+  writeRulings(""); const repaired = await settle(ask);
+  expect(ask).toHaveBeenCalledTimes(2); expect(repaired.open).toEqual([]);
+  expect(replies).toHaveLength(1); expect(replies[0].body).toContain("MARKER_NEW_REASON"); expect(resolved).toEqual(["PRRT_1"]);
+});
+
+it.each(["null", "{}", JSON.stringify({ thread: "PRRT_1", lastAt: 2, ruling: "human" })])("holds a thread for an invalid ruling record %s", async (line) => {
+  hand(); both(); writeRulings(`${line}\n`);
+  const ask = vi.fn().mockResolvedValue(answer("approve")); const result = await settle(ask);
+  expect(ask).not.toHaveBeenCalled(); expect(replies).toEqual([]); expect(resolved).toEqual([]);
+  expect(result.open).toHaveLength(1); expect(result.open[0].why).toMatch(/^waiting for a person/i);
+  expect(backToSide(result.open[0].why)).toBe(false); expect(result.open[0].why).toContain(rulingFile());
+  expect(result.open[0].why).toMatch(/line\s+1\b/i);
+});
+
+it("uses a valid later ruling for its thread while another waits on the damaged line", async () => {
+  threads.push(thread("PRRT_2", 102)); hand(["PRRT_1", "PRRT_2"]); both("PRRT_1");
+  const ask = vi.fn().mockResolvedValue(answer("human")); const first = await settle(ask);
+  const valid = readFileSync(rulingFile(), "utf8").trim(); both("PRRT_2"); writeRulings(`{\n${valid}\n`);
+  const second = await settle(ask);
+  expect(ask).toHaveBeenCalledTimes(1); expect(second.open.find((item) => item.id === "PRRT_1")).toEqual(first.open[0]);
+  const waiting = second.open.find((item) => item.id === "PRRT_2");
+  expect(waiting.why).toMatch(/^waiting for a person/i); expect(backToSide(waiting.why)).toBe(false);
+  expect(waiting.why).toContain(rulingFile()); expect(waiting.why).toMatch(/line\s+1\b/i);
+  expect(replies).toEqual([]); expect(resolved).toEqual([]);
+});
+
+it("still resolves an approved fix and reports an untouched thread with a damaged record", async () => {
+  threads.push(thread("PRRT_2", 102)); hand(["PRRT_1", "PRRT_2"]); both("PRRT_1");
+  writeRulings("{\n");
+  const sha = commit("fix: MARKER_SOLVING_COMMIT", "src/a.js", "export const a = 2;\n");
+  await saveVerdict(repo, git(repo, ["diff", `${sha}^`, sha]), { verdict: "approved", reviewer: "codex", sonar: { ran: true, covered: ["src/a.js"] }, solvedThreads: ["PRRT_1"] });
+  push(); const ask = vi.fn().mockResolvedValue(answer("approve")); const result = await settle(ask);
+  expect(ask).not.toHaveBeenCalled(); expect(result).toMatchObject({ answered: 1, resolved: 1 });
+  expect(replies).toHaveLength(1); expect(replies[0].body).toContain(sha.slice(0, 7)); expect(resolved).toEqual(["PRRT_1"]);
+  expect(result.open).toHaveLength(1); expect(result.open[0].id).toBe("PRRT_2");
+  expect(result.open[0].why).toMatch(/^no pushed, approved commit/);
+});
+
+it("ignores blank lines in the ruling record", async () => {
+  hand(); both(); const ask = vi.fn().mockResolvedValue(answer("human")); const first = await settle(ask);
+  const valid = readFileSync(rulingFile(), "utf8").trim(); writeRulings(`\n\n${valid}\n\n`);
+  const second = await settle(ask);
+  expect(ask).toHaveBeenCalledTimes(1); expect(second.open).toEqual(first.open);
+  expect(replies).toEqual([]); expect(resolved).toEqual([]);
+});

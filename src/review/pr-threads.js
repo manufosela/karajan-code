@@ -93,18 +93,39 @@ function appendRecord(file, record) {
 /** HU-6395: the rulings that left a thread waiting for a person, in the lane's state and never in the card's events: kj next reads the last one. */
 const rulingsFile = (ctx) => join(ctx.projectDir, ".karajan", "traces", "pr-thread-rulings", `${ctx.cardId}.jsonl`);
 
-/** The ruling kept for the thread while its last event is still the one at `lastAt`, or null; a line kj cannot read is no ruling. */
-function keptRuling(ctx, id, lastAt, waits) {
-  const kept = linesOf(rulingsFile(ctx)).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
-  return kept.findLast((rule) => rule?.thread === id && rule.lastAt === lastAt && waits.includes(rule.ruling) && typeof rule.reasoning === "string") ?? null;
+const KEPT = ["reject", "human"]; // the only rulings kj keeps: the ones that can leave a thread to a person
+
+/** The ruling a line of the record holds, whole as kj writes it, or null. */
+function rulingIn(line) {
+  try {
+    const rule = JSON.parse(line);
+    return typeof rule?.thread === "string" && Number.isInteger(rule.lastAt) && KEPT.includes(rule.ruling) && typeof rule.reasoning === "string" ? rule : null;
+  } catch { return null; }
 }
 
-/** The thread's kept ruling, else Solomon's, kept when it is one of `waits` (the ones that leave the thread to a person); null with neither. */
+/** The record's rulings, oldest first, and by number the lines kj cannot read as one; a blank line is neither (appendRecord writes them). */
+function readRulings(ctx) {
+  const rulings = [], unreadable = [];
+  for (const [at, line] of linesOf(rulingsFile(ctx)).entries()) {
+    const rule = rulingIn(line);
+    if (rule) rulings.push(rule);
+    else if (line.trim()) unreadable.push(`line ${at + 1}`);
+  }
+  return { rulings, unreadable };
+}
+
+/**
+ * The ruling kept for the thread while its last event is still the one at `lastAt`, else Solomon's, kept when it is one of `waits` (the ones that leave the thread to a person);
+ * null with neither. A line kj cannot read may be the kept one, and a new answer could close the thread: he is not asked, and `{ unreadable }` says why it waits for a person.
+ */
 async function rulingOn(ctx, thread, lastAt, { waits, ...asked }) {
-  const kept = keptRuling(ctx, thread.id, lastAt, waits);
+  const { rulings, unreadable } = readRulings(ctx);
+  const kept = rulings.findLast((rule) => rule.thread === thread.id && rule.lastAt === lastAt && waits.includes(rule.ruling)) ?? null;
   if (kept || !ctx.askSolomon) return kept;
+  if (unreadable.length > 0) return { unreadable: `kj cannot read ${unreadable.join(", ")} of ${rulingsFile(ctx)}, and Solomon's ruling on this thread may be there: once every line it cannot read is deleted, the next kj pr asks Solomon again` };
   const ruled = await ctx.askSolomon({ thread, ...asked });
-  if (waits.includes(ruled.ruling)) appendRecord(rulingsFile(ctx), JSON.stringify({ thread: thread.id, lastAt, ruling: ruled.ruling, reasoning: ruled.reasoning }));
+  // String: his answer may bring a reasoning that is no text, and kj must be able to read every line it writes
+  if (waits.includes(ruled.ruling)) appendRecord(rulingsFile(ctx), JSON.stringify({ thread: thread.id, lastAt, ruling: ruled.ruling, reasoning: String(ruled.reasoning) }));
   return ruled;
 }
 
@@ -157,6 +178,7 @@ async function answer(ctx, thread, text, marker) {
 async function settleDispute(ctx, thread, side, { dispute, lastAt }) {
   const ruled = await rulingOn(ctx, thread, lastAt, { waits: ["human"], position: dispute.position });
   if (!ruled) return "disputed, and no Solomon to rule on it";
+  if (ruled.unreadable) return `waiting for a person, ${ruled.unreadable}`;
   const { ruling, reasoning, same_ai: sameAi } = ruled;
   if (ruling === "approve") return answer(ctx, thread, [`Solomon ruled for the ${side}`, sameAi && ` (${sameAi})`, `: ${reasoning}`].filter(Boolean).join(""), MARKER("ruling", ctx.prHead));
   if (ruling === "reject") return `Solomon ruled against the ${side}, back to it: ${reasoning}`;
@@ -168,8 +190,9 @@ async function settleDispute(ctx, thread, side, { dispute, lastAt }) {
 async function settleRefused(ctx, thread, { refusals, lastAt }) {
   const said = reasonsText(refusals);
   const waits = `waiting for a person, neither side can fix it. ${said.replaceAll("\n", ". ")}`;
-  const ruled = await rulingOn(ctx, thread, lastAt, { waits: ["reject", "human"], position: said, refusedByBoth: true });
+  const ruled = await rulingOn(ctx, thread, lastAt, { waits: KEPT, position: said, refusedByBoth: true });
   if (!ruled) return `${waits}. There is no Solomon to rule on it`;
+  if (ruled.unreadable) return `${waits}. ${ruled.unreadable}`;
   const { ruling, reasoning, same_ai: sameAi } = ruled;
   if (ruling === "approve") return answer(ctx, thread, ["Solomon ruled that this thread does not hold", sameAi && ` (${sameAi})`, `: ${reasoning}`].filter(Boolean).join(""), MARKER("ruling", ctx.prHead));
   if (ruling === "reject") return `${waits}. Solomon ruled that the thread holds: ${reasoning}`;
