@@ -13,6 +13,7 @@ import { contractFilesChangedSinceHead, readContract, recordContractHead, testFi
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { withoutPendingSeal } from "../harden/pending-seal.js";
 import { handOvers } from "../review/pr-threads.js";
+import { fixedAnswers } from "./already-fixed.js";
 import { cannotFixIn, cannotFixProblem } from "./cannot-fix.js";
 import { readCardEvents } from "./card-events.js";
 import { assertStep, prOf } from "./step-gate.js";
@@ -168,8 +169,18 @@ function coderCannotFix({ projectDir, said, handed, changed, head }) {
   return problem ? { outcome: "failed", stop: anomaly(problem) } : cannotFixRoute("coder", said);
 }
 
-/** Where the coder's answer goes: Solomon on a dispute (an anomaly when it changed files), kj pr on a thread it cannot fix, else its files are staged with the tester's for the review, or for the tester on an export gap (an anomaly while other code stays unstaged). */
-function afterCoder({ projectDir, cardId, agent, base, res, before, head }) {
+const fixedOutcome = ({ alreadyFixed = [], refusedFixed = [] }) => `${alreadyFixed.length} thread(s) answered as already fixed${refusedFixed.length ? `, ${refusedFixed.length} answer(s) refused` : ""}`;
+
+/** HU-6351: the coder's route, whose hop carries the threads it answered as already fixed, whatever else the run did; with nothing else, they go to kj pr, where the reviewer checks them. */
+function coderRoute({ config, ...ctx }) {
+  const { projectDir, base, res } = ctx;
+  const fixed = res.ok ? fixedAnswers({ projectDir, output: res.output, handed: res.handed, base, config }) : null;
+  const route = afterCoder({ ...ctx, fixed });
+  return fixed ? { ...route, extra: { ...route.extra, ...fixed } } : route;
+}
+
+/** Where the coder's answer goes: Solomon on a dispute (an anomaly when it changed files), kj pr on a thread it cannot fix or with only `fixed` answers, else its files are staged with the tester's for the review, or for the tester on an export gap (an anomaly while other code stays unstaged). */
+function afterCoder({ projectDir, cardId, agent, base, res, before, head, fixed }) {
   if (!res.ok) return { outcome: "failed", stop: anomaly(res.error) };
   const dispute = disputeIn(res.output);
   const changed = changedSince(projectDir, before);
@@ -180,6 +191,7 @@ function afterCoder({ projectDir, cardId, agent, base, res, before, head }) {
   const asked = takeTestRequests({ projectDir, cardId, changed, output: res.output, dirty: new Set(before.keys()) }); // HU-6026: a test it had to change goes to the tester, never to the review
   if (asked?.failed) return { outcome: "failed", stop: anomaly(asked.failed) };
   if (asked?.dirty) return { outcome: "failed", stop: anomaly(`the coder edited tests that already had changes, and kj undid nothing: ${asked.dirty.join(", ")}. Commit or set aside their changes, then run the step again`) };
+  if (!asked && !changed.length && fixed && headOf(projectDir) === head) return { outcome: fixedOutcome(fixed), next: "pr", ...(fixed.alreadyFixed && { extra: { answersOnly: true } }) }; // answersOnly: an outcome of its own, which stepOrAnomaly exits by
   if (!asked && !changed.length) return { outcome: "failed", stop: noFileChanged() };
   const kept = asked ? asked.kept : changed;
   const weakened = fewerAssertions(projectDir, kept, cardId);
@@ -199,7 +211,7 @@ export async function cycleCode({ config, flags, deps = {}, run }) {
     const foreign = await foreignBranch({ projectDir, cardId, config, base: flags.base });
     const [before, head] = [treeSnapshot(projectDir), headOf(projectDir)];
     const res = foreign ? { ok: false, error: `kj did not run ${cardId}'s coder: ${foreign}` } : await run();
-    const { outcome, ...route } = afterCoder({ projectDir, cardId, agent, base: flags.base, res, before, head });
+    const { outcome, ...route } = coderRoute({ config, projectDir, cardId, agent, base: flags.base, res, before, head });
     return { ...res, ok: outcome !== "failed", cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
   } });
 }

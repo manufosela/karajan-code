@@ -36,6 +36,7 @@ import { recordGap } from "./export-gap.js";
 import { packageManagerGuard } from "./package-manager-guard.js";
 import { cardBranch } from "../hu/card-branch.js";
 import { cycleCode, DISPUTE_RULE, disputeIn, rulingNote } from "../hu/card-cycle-steps.js";
+import { alreadyFixedIn } from "../hu/already-fixed.js";
 import { cannotFixIn } from "../hu/cannot-fix.js";
 import { leftUnchanged, treeMark } from "../hu/card-cycle.js";
 import { testRequestsIn } from "../hu/card-cycle-test-requests.js";
@@ -211,8 +212,8 @@ async function runCode({ task, config, logger, flags }) {
   });
 }
 
-/** HU-6233: in a card cycle a dispute (as DISPUTE_RULE asks it), a request for tests and (HU-6393) a thread the coder cannot fix are answers that change no file. */
-const answersWithoutFiles = (output, inCycle) => Boolean(inCycle && (disputeIn(output) || testRequestsIn(output).length || cannotFixIn(output)));
+/** HU-6233: in a card cycle a dispute (as DISPUTE_RULE asks it), a request for tests, (HU-6393) a thread the coder cannot fix and (HU-6351) the ones already fixed are answers that change no file. */
+const answersWithoutFiles = (output, inCycle) => Boolean(inCycle && (disputeIn(output) || testRequestsIn(output).length || cannotFixIn(output) || alreadyFixedIn(output)));
 
 // HU-6158: kj test --retry is legal from tests_written, code_written and pr_open, and shows the tester what changed
 const DRIFT_WAY_OUT = (cardId) => `Run kj test --card ${cardId} --retry: the tester sees what changed and keeps it or puts it back, then kj code --card ${cardId} --retry`;

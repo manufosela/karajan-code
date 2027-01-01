@@ -1,16 +1,19 @@
 // HU-5937 (ADR 0090): the review threads of the card's pull request, answered and resolved by kj once the side they were
-// handed to dealt with them: the last pushed, approved commit whose verdict names the thread in solvedThreads, while the files it watches (the ones it changed and the thread's) are the same at the pushed head, or a dispute Solomon ruled for. Never a security finding: a person resolves it.
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// handed to dealt with them: the last pushed, approved commit whose verdict names the thread in solvedThreads, while the files it watches (the ones it changed and the thread's) are the same at the pushed head, an answer of the side that the reviewer confirms (HU-6351), or a dispute Solomon ruled for. Never a security finding: a person resolves it.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { runCommand } from "../utils/process.js";
 import { readCardEvents } from "../hu/card-events.js";
 import { otherSide, reasonsText, refusalsOf, refusedByBoth, refusedSince } from "../hu/cannot-fix.js";
 import { scanText } from "../privacy/scan.js";
 import { gitListedFiles, readContract, testFiles } from "../test/contract.js";
+import { SOLOMON_AFTER_REJECTIONS } from "./correction-rounds.js";
 import { approvedVerdictOf } from "./publish-pr.js";
 import { openThreads } from "./review-threads.js";
 import { securityReason } from "./solomon-arbitration.js";
+import { appendRecord, KEPT, linesOf, openRounds, readRulings, repliesFile, reviewsFile, rulingsFile } from "./thread-records.js";
+import { positionOf, reviewAnswers } from "./thread-review.js";
 
 const MARKER = (kind, sha) => `<!-- kj-thread ${kind}=${sha} -->`;
 const RESOLVE = "mutation($threadId: ID!) { resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } } }";
@@ -33,12 +36,18 @@ export function threadSide({ projectDir, cardId, thread }) {
 
 /** Each thread handed over, by id: its side, the HEAD the side started from and where in the card's events it was handed (a later hand-over wins). */
 export const handOvers = (events) => new Map(events.flatMap((event, at) => (Array.isArray(event.threads) && typeof event.head === "string" ? event.threads.map(({ id, side }) => [id, { side, head: event.head, at }]) : [])));
-// The reasons a thread stays open that its side answers, so kj pr --cycle hands it over again: no fix, a fix undone or lost to a rebase, a ruling against it, or (HU-6393) the other side cannot fix it; any other waits for a person.
-const BACK_TO_SIDE = /^(?:no pushed, approved commit|a later commit changed|its hand-over|Solomon ruled against|the (?:tester|coder) cannot fix it)/;
+// The reasons a thread stays open that its side answers, so kj pr --cycle hands it over again: no fix, a fix undone or lost to a rebase, a ruling or (HU-6351) the reviewer against it, or (HU-6393) the other side cannot fix it; any other waits for a person.
+const BACK_TO_SIDE = /^(?:no pushed, approved commit|a later commit changed|its hand-over|its answer names commit|the reviewer says|Solomon ruled against|the (?:tester|coder) cannot fix it)/;
 export const backToSide = (why) => BACK_TO_SIDE.test(why);
-const disputeAfter = (events, at, id) => events.slice(at + 1).findLast((event) => event.dispute?.finding === id)?.dispute ?? null;
-/** HU-6395: the place in the card's events of the thread's last one: its hand-over at `at`, or a later dispute or refusal naming it. */
-const lastEventAt = (events, at, id) => Math.max(at, events.findLastIndex((event) => event.dispute?.finding === id || event.cannotFix?.finding === id));
+const lastRefusalAt = (events, id) => events.findLastIndex((event) => event.cannotFix?.finding === id);
+/** The side's last answer about the thread after its hand-over, with its place in the events: a dispute's `position`, or (HU-6351) the `commit` and `test` of an already-fixed one; null with none, or once a refusal came after it: the last thing said of the thread decides where it goes. */
+function answerAfter(events, handedAt, id) {
+  const fixedIn = (event) => event.alreadyFixed?.find((one) => one.finding === id);
+  const at = events.findLastIndex((event) => event.dispute?.finding === id || fixedIn(event));
+  return at > Math.max(handedAt, lastRefusalAt(events, id)) ? { at, ...(fixedIn(events[at]) ?? { position: events[at].dispute.position }) } : null;
+}
+/** HU-6395: the place in the card's events of the thread's last one: its hand-over at `at`, or a later answer or refusal naming it. */
+const lastEventAt = (events, at, id) => Math.max(at, answerAfter(events, at, id)?.at ?? -1, lastRefusalAt(events, id));
 
 /** The PR's head on GitHub: what was pushed. */
 async function pushedHead(projectDir, pr, run) {
@@ -80,46 +89,12 @@ async function fixOf(ctx, head, thread) {
   return { fix };
 }
 
-/** kj's own record of the replies it posted, in the lane's state: only it says a reply was posted, never a marker anyone can copy into a comment. */
-const repliesFile = (ctx) => join(ctx.projectDir, ".karajan", "traces", "pr-thread-replies", `${ctx.cardId}.jsonl`);
-const linesOf = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n") : []);
-
-/** Appends the record as a line of its own, even after an append that was cut short. */
-function appendRecord(file, record) {
-  mkdirSync(dirname(file), { recursive: true });
-  appendFileSync(file, `\n${record}\n`);
-}
-
-/** HU-6395: the rulings that left a thread waiting for a person, in the lane's state and never in the card's events: kj next reads the last one. */
-const rulingsFile = (ctx) => join(ctx.projectDir, ".karajan", "traces", "pr-thread-rulings", `${ctx.cardId}.jsonl`);
-
-const KEPT = ["reject", "human"]; // the only rulings kj keeps: the ones that can leave a thread to a person
-
-/** The ruling a line of the record holds, whole as kj writes it, or null. */
-function rulingIn(line) {
-  try {
-    const rule = JSON.parse(line);
-    return typeof rule?.thread === "string" && Number.isInteger(rule.lastAt) && KEPT.includes(rule.ruling) && typeof rule.reasoning === "string" ? rule : null;
-  } catch { return null; }
-}
-
-/** The record's rulings, oldest first, and by number the lines kj cannot read as one; a blank line is neither (appendRecord writes them). */
-function readRulings(ctx) {
-  const rulings = [], unreadable = [];
-  for (const [at, line] of linesOf(rulingsFile(ctx)).entries()) {
-    const rule = rulingIn(line);
-    if (rule) rulings.push(rule);
-    else if (line.trim()) unreadable.push(`line ${at + 1}`);
-  }
-  return { rulings, unreadable };
-}
-
 /**
  * The ruling kept for the thread while its last event is still the one at `lastAt`, else Solomon's, kept when it is one of `waits` (the ones that leave the thread to a person);
  * null with neither. A line kj cannot read may be the kept one, and a new answer could close the thread: he is not asked, and `{ unreadable }` says why it waits for a person.
  */
 async function rulingOn(ctx, thread, lastAt, { waits, ...asked }) {
-  const { rulings, unreadable } = readRulings(ctx);
+  const { records: rulings, unreadable } = readRulings(ctx);
   const kept = rulings.findLast((rule) => rule.thread === thread.id && rule.lastAt === lastAt && waits.includes(rule.ruling)) ?? null;
   if (kept || !ctx.askSolomon) return kept;
   if (unreadable.length > 0) return { unreadable: `kj cannot read ${unreadable.join(", ")} of ${rulingsFile(ctx)}, and Solomon's ruling on this thread may be there: once every line it cannot read is deleted, the next kj pr asks Solomon again` };
@@ -174,9 +149,9 @@ async function answer(ctx, thread, text, marker) {
   return null;
 }
 
-/** A disputed thread, never a security finding (settleOne keeps those open): Solomon rules; returns why it stays open, or null. */
-async function settleDispute(ctx, thread, side, { dispute, lastAt }) {
-  const ruled = await rulingOn(ctx, thread, lastAt, { waits: ["human"], position: dispute.position });
+/** A disputed thread, never a security finding (weigh keeps those open): Solomon rules; returns why it stays open, or null. */
+async function settleDispute(ctx, thread, side, { lastAt, waits = ["human"], ...positions }) {
+  const ruled = await rulingOn(ctx, thread, lastAt, { waits, ...positions });
   if (!ruled) return "disputed, and no Solomon to rule on it";
   if (ruled.unreadable) return `waiting for a person, ${ruled.unreadable}`;
   const { ruling, reasoning, same_ai: sameAi } = ruled;
@@ -184,6 +159,21 @@ async function settleDispute(ctx, thread, side, { dispute, lastAt }) {
   if (ruling === "reject") return `Solomon ruled against the ${side}, back to it: ${reasoning}`;
   if (ruling === "human") return `waiting for a person, Solomon could not settle it: ${reasoning}`;
   throw new Error(`Solomon ruled ${ruling} on thread ${thread.id}: only approve, reject or human settle it`);
+}
+
+/** HU-6351: confirmed by the reviewer, the thread is answered and resolved; while its comment stands it goes back to its side, until the last round of disagreement takes it to Solomon with both positions. */
+async function settleReviewed(ctx, thread, side, { said, review }) {
+  if (review.unread) return review.unread;
+  if (!review.stands) {
+    const text = said.commit ? `Already fixed in ${said.commit.slice(0, 7)}, proved by ${said.test}. The reviewer confirmed it: ${review.reason}` : `The reviewer agrees with the ${side}: ${review.reason}`;
+    return answer(ctx, thread, text, said.commit ? MARKER("fixed", said.commit) : MARKER("agreed", ctx.prHead));
+  }
+  const rounds = openRounds(ctx, thread.id).length;
+  const ruled = readRulings(ctx).records.some((rule) => rule.thread === thread.id && rule.lastAt === said.at); // kept, so it is told again and never asked again
+  if (!ruled && rounds < SOLOMON_AFTER_REJECTIONS) return `the reviewer says that the comment still stands (round ${rounds} of ${SOLOMON_AFTER_REJECTIONS}), back to the ${side}: ${review.reason}`;
+  const why = await settleDispute(ctx, thread, side, { lastAt: said.at, waits: KEPT, position: positionOf(said), reviewerPosition: review.reason });
+  if (why === null) appendRecord(reviewsFile(ctx), JSON.stringify({ thread: thread.id, lastAt: said.at, stands: false, reason: "Solomon ruled for the side", head: ctx.prHead, ruled: true })); // the count starts again
+  return why;
 }
 
 /** HU-6393: a thread neither side can fix, never a security finding: Solomon rules whether it holds. One that does, or that he cannot settle, waits for a person with every reason. */
@@ -200,32 +190,55 @@ async function settleRefused(ctx, thread, { refusals, lastAt }) {
   throw new Error(`Solomon ruled ${ruling} on thread ${thread.id}: only approve, reject or human settle it`);
 }
 
-async function settleOne(ctx, thread, { side, head, at }, { dispute, refusals, lastAt }) {
-  if (securityReason({ description: thread.body ?? "" })) return "a security finding: kj never resolves it, a verdict naming it does not show it fixed; a person checks the fix and resolves it"; // first: a verdict naming it, or a ruling, would close it
-  if (ctx.movedTo) return movedWhy(ctx); // weighed at a head that is gone, it would say nothing of the new one (nor ask Solomon for a ruling kj could not use)
-  if (!SHA.test(head)) return "its hand-over names no commit to start from";
+/** Why the commit an already-fixed answer names does not count, or null: it must be on the branch as GitHub has it now. */
+async function commitGone(ctx, commit) {
+  const res = commit ? await ctx.run("git", ["-C", ctx.projectDir, "merge-base", "--is-ancestor", commit, ctx.prHead], { cwd: ctx.projectDir }) : { exitCode: 0 };
+  return res.exitCode === 0 ? null : `its answer names commit ${commit.slice(0, 7)}, which is not on the pushed branch: it has to be answered again`;
+}
+
+/** What the thread comes to before anyone is asked: `why` it stays open, its `fix`, both sides' refusal (`refused`), or the answer the side `said`. */
+async function weigh(ctx, thread, { side, head, at }, { said, refusals }) {
+  if (securityReason({ description: thread.body ?? "" })) return { security: true, why: "a security finding: kj never resolves it, a verdict naming it does not show it fixed; a person checks the fix and resolves it" }; // first: a verdict naming it, the reviewer or a ruling would close it
+  if (!SHA.test(head)) return { why: "its hand-over names no commit to start from" };
   const { fix, why } = await fixOf(ctx, head, thread);
+  if (fix) return { fix };
+  if (said) return { said, why: await commitGone(ctx, said.commit) };
+  if (refusedByBoth(refusals)) return { refused: true };
+  return { why: refusedSince(refusals, { side, at }) ? `the ${side} cannot fix it, so it goes to the ${otherSide(side)}: ${refusals[side].reason}` : why };
+}
+
+async function settleOne(ctx, { thread, side, weighed, refusals, lastAt }, review) {
+  const { security, why, fix, refused, said } = weighed;
+  if (ctx.movedTo && !security) return movedWhy(ctx); // weighed at a head that is gone, it would say nothing of the new one (nor ask Solomon for a ruling kj could not use)
+  if (why) return why;
   if (fix) return answer(ctx, thread, `Fixed in ${fix.sha.slice(0, 7)}: ${fix.header}.`, MARKER("fixed", fix.sha));
-  if (refusedByBoth(refusals)) return settleRefused(ctx, thread, { refusals, lastAt });
-  if (dispute) return settleDispute(ctx, thread, side, { dispute, lastAt });
-  return refusedSince(refusals, { side, at }) ? `the ${side} cannot fix it, so it goes to the ${otherSide(side)}: ${refusals[side].reason}` : why;
+  if (refused) return settleRefused(ctx, thread, { refusals, lastAt });
+  if (ctx.askReviewer) return settleReviewed(ctx, thread, side, { said, review });
+  return said.commit ? "answered as already fixed, and there is no reviewer to confirm it" : settleDispute(ctx, thread, side, { position: said.position, lastAt });
 }
 
 /**
  * Settles each open thread of the PR handed over to a side (a card event `{ threads: [{ id, side }], head }`); one never handed
  * over is not answered, nor a security finding (it stays open for a person). Returns `{ answered, resolved, open: [{ id, url, side, why }] }`.
+ * HU-6351: `askReviewer({ prompt })` is called once at most, with every thread that has a new answer of its side; without it a dispute goes straight to Solomon.
  */
-export async function settleThreads({ projectDir, cardId, pr, author, run = runCommand, askSolomon = null }) {
+export async function settleThreads({ projectDir, cardId, pr, author, run = runCommand, askSolomon = null, askReviewer = null }) {
   const events = readCardEvents(projectDir, cardId), handed = handOvers(events);
   // A fix that changes the commented line leaves its thread outdated, and still unresolved: those are read too.
   const threads = (await openThreads({ projectDir, pr, author, run, outdated: true })).filter((thread) => handed.has(thread.id));
-  const ctx = { projectDir, cardId, pr, run, askSolomon, answered: 0, resolved: 0, movedTo: null, prHead: threads.length > 0 ? await pushedHead(projectDir, pr, run) : null };
-  const open = [];
+  const ctx = { projectDir, cardId, pr, run, askSolomon, askReviewer, answered: 0, resolved: 0, movedTo: null, prHead: threads.length > 0 ? await pushedHead(projectDir, pr, run) : null };
+  const cases = [];
   for (const thread of threads) {
-    const hand = handed.get(thread.id), refusals = refusalsOf(events, thread.id), dispute = disputeAfter(events, hand.at, thread.id);
-    const why = await settleOne(ctx, thread, hand, { dispute, refusals, lastAt: lastEventAt(events, hand.at, thread.id) });
-    const side = !dispute && refusedSince(refusals, hand) ? otherSide(hand.side) : hand.side; // HU-6393: the side it goes to next
-    if (why) open.push({ id: thread.id, url: thread.url, side, why });
+    const hand = handed.get(thread.id), refusals = refusalsOf(events, thread.id), said = answerAfter(events, hand.at, thread.id);
+    const next = !said && refusedSince(refusals, hand) ? otherSide(hand.side) : hand.side; // HU-6393: the side it goes to next
+    cases.push({ thread, side: hand.side, next, refusals, lastAt: lastEventAt(events, hand.at, thread.id), weighed: await weigh(ctx, thread, hand, { said, refusals }) });
+  }
+  const answers = cases.filter(({ weighed }) => weighed.said && !weighed.why).map(({ thread, side, weighed }) => ({ thread, side, answer: weighed.said }));
+  const reviews = askReviewer ? await reviewAnswers(ctx, answers, headMoved) : new Map();
+  const open = [];
+  for (const one of cases) {
+    const why = await settleOne(ctx, one, reviews.get(one.thread.id));
+    if (why) open.push({ id: one.thread.id, url: one.thread.url, side: one.next, why });
   }
   return { answered: ctx.answered, resolved: ctx.resolved, open };
 }

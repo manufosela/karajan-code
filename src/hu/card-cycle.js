@@ -94,8 +94,12 @@ const lastRuling = (hops) => hops.findLast((h) => h.command === CYCLE_COMMANDS.s
 // HU-6259: a split hop's paths that wait are part of its state: the review of its first part leaves the same index and is no repeat, a split that leaves the same first part again is.
 const fingerprintOf = (projectDir, hops, dispute = null, waiting = null) => sha(JSON.stringify([[...treeSnapshot(projectDir)].toSorted(), stagedDiff(projectDir), headOf(projectDir), lastRuling(hops), dispute, ...(waiting ? [waiting] : [])]));
 
-/** A hop exempt from the same-state check: on the way to the commit or out of it (a commit is progress), or a hand-over of review threads, which kj pr stops once a thread went round twice. */
-const progresses = (cardId, hop, next, extra) => next === "commit" || hop.command === CYCLE_COMMANDS.commit(cardId) || Boolean(extra.threads);
+/**
+ * A hop exempt from the same-state check: on the way to the commit or out of it (a commit is progress), or a hand-over of review threads, which kj pr stops once a thread went round twice.
+ * HU-6351: a side's answer about one on its way to kj pr too, even in the same words: it is a round there, the last one goes to Solomon, and a thread he sends back twice stops.
+ */
+const progresses = (cardId, hop, next, extra) => next === "commit" || hop.command === CYCLE_COMMANDS.commit(cardId) || Boolean(extra.threads)
+  || (next === "pr" && Boolean(extra.dispute ?? extra.alreadyFixed ?? extra.refusedFixed));
 
 const gitLiteral = (projectDir, ...args) => git(projectDir, "--literal-pathspecs", ...args);
 
@@ -271,13 +275,16 @@ export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = nu
 /**
  * Runs the step. A chain's first one writes its start before it works: whoever follows the card must not take the last
  * chain's stop for this one's. One that throws stops the chain as an anomaly with its error, and the error still propagates.
- * Every process of a chain exits as the chain ended, whatever its own step left: 0 only when it ended done (the pull request with no thread left open).
+ * Every process of a chain exits by what its last event records, whatever its own step left or its launcher said: 0 only when it ended done (the pull request with no
+ * thread left open) or, HU-6351, when it pauses on a hop that holds the coder's valid answers alone (`answersOnly`), which any later kj pr goes on from. A launched step
+ * that ended with no event of its own, even with exit code 0, left an anomaly there, and any other hop is a chain still open.
  */
 export async function stepOrAnomaly({ projectDir, cardId, hop, run }) {
   if (!currentChain(projectDir, cardId).length) appendCardEvent(projectDir, cardId, { start: true, ...hop });
   try {
     const res = await run();
-    process.exitCode = readCardEvents(projectDir, cardId).at(-1).stop === "done" ? 0 : 1;
+    const { stop, answersOnly } = readCardEvents(projectDir, cardId).at(-1);
+    process.exitCode = stop === "done" || (!stop && answersOnly) ? 0 : 1;
     return res;
   } catch (err) {
     appendCardEvent(projectDir, cardId, { ...hop, outcome: "failed", next: null, ...anomaly(err.message) });

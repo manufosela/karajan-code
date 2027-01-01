@@ -8,7 +8,9 @@ import { dataBlock } from "../hu/role-answer.js";
 import { NO_REJECTION, rejectedReview } from "./retry-findings.js";
 import { openThreads } from "./review-threads.js";
 import { handOvers } from "./pr-threads.js";
+import { returnedReasons } from "./thread-review.js";
 import { readCardEvents } from "../hu/card-events.js";
+import { ALREADY_FIXED_RULE } from "../hu/already-fixed.js";
 import { CANNOT_FIX_RULE, otherSide, refusalsOf, refusedSince } from "../hu/cannot-fix.js";
 import { commitSizeBlock, commitSizeNote } from "./commit-size-note.js";
 import { askResult, branchPullRequest } from "../hu/branch-pr.js";
@@ -59,7 +61,8 @@ export async function sideFindings({ projectDir, cardId, side, run = runCommand,
   const ids = handedTo(projectDir, cardId, side);
   if (!ids.size) return { section: null, count: 0, error: null };
   const pr = await prFindings({ projectDir, run, ids, config });
-  if (pr.section) return { ...pr, section: `${pr.section}${otherSideReasons({ projectDir, cardId, side, ids: pr.handed })}\n${CANNOT_FIX_RULE}` };
+  const rules = side === "coder" ? `${CANNOT_FIX_RULE}\n${ALREADY_FIXED_RULE}` : CANNOT_FIX_RULE; // HU-6351
+  if (pr.section) return { ...pr, section: `${pr.section}${otherSideReasons({ projectDir, cardId, side, ids: pr.handed })}${returnedReasons({ projectDir, cardId, ids: pr.handed })}\n${rules}` };
   return pr.error ? { ...pr, refusal: `could not read the review threads handed to the ${side} from the PR, so it does not start: ${pr.error}` } : pr;
 }
 
