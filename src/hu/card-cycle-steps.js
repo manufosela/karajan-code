@@ -101,11 +101,14 @@ function coderPending(projectDir, cardId) {
   return routed?.coderPending === diffHash(stagedDiff(projectDir));
 }
 
+/** The paths of the tester's delivery: its files, the tests it retired and, HU-6423, the files a confirmed correction dropped that the index still has, so the review takes them as gone beside their replacement. */
+const deliveredPaths = (projectDir, res) => [...res.files.map((f) => f.path), ...(res.retired ?? []), ...unstagedPaths(projectDir).filter((path) => res.correction?.dropped?.includes(path))];
+
 /** An add-tests delivery that passes, with no code in the tree: on the card's own branch the tester's files are staged by name and go to the review. */
 async function addTestsToReview({ projectDir, cardId, config, base, res }) {
   const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the tester's passing tests to ${cardId} nor launch their review: ${foreign}`) };
-  stageByName(projectDir, [...res.files.map((f) => f.path), ...(res.retired ?? [])]);
+  stageByName(projectDir, deliveredPaths(projectDir, res));
   return { next: "review" };
 }
 
@@ -127,6 +130,7 @@ async function afterTester({ projectDir, cardId, config, base, res, diffTests = 
   const { code } = codeIn(projectDir, cardId);
   if (!code.length) {
     if (res.red === "green") return addTestsToReview({ projectDir, cardId, config, base, res }); // green is recorded by an add-tests card (its passing tests are the delivery), by a retry that only renames values (HU-6127) or by a card already met, in its first round or a retry after a rejection of its tests (HU-6237)
+    if (res.correction) return addTestsToReview({ projectDir, cardId, config, base, res }); // HU-6423: another AI confirmed it and it passes on the committed code: nothing for a coder
     if (res.red !== "verified") return { stop: anomaly("kj could not verify that the tests fail: kj code takes only a proven red") };
     if (readContract(projectDir, cardId)?.passesNow) return addTestsToReview({ projectDir, cardId, config, base, res }); // HU-6262: red only without the card's code, they pass on the present code (or kj could not run them there): nothing for a coder
     const { legal } = await assertStep({ projectDir, cardId, step: "code", base, config });
@@ -134,7 +138,7 @@ async function afterTester({ projectDir, cardId, config, base, res, diffTests = 
   }
   const foreign = await foreignBranch({ projectDir, cardId, config, base });
   if (foreign) return { stop: anomaly(`kj cannot attribute the repository's implementation changes (${code.join(", ")}) to ${cardId} nor launch their review: ${foreign}`) };
-  stageWithWaiting(projectDir, cardId, [...res.files.map((f) => f.path), ...(res.retired ?? [])]); // kj recorded them as the card's: staged even when unstaged code stops the chain; HU-6259: with the parts of a split that wait
+  stageWithWaiting(projectDir, cardId, deliveredPaths(projectDir, res)); // kj recorded them as the card's: staged even when unstaged code stops the chain; HU-6259: with the parts of a split that wait
   const route = unlessUnstaged(cardId, "review", codeIn(projectDir, cardId).unstaged);
   if (route.stop) return route;
   // HU-6366: the code is in the tree, so the round's tests run here: red ones never wait for the review to refuse them.
