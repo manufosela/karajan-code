@@ -81,6 +81,36 @@ it("continues when the coder changes only the executable bit of a pending workfl
   expect(JSON.stringify(events()) + printed.join("\n")).not.toContain("the coder changed no file in the tree");
   expect(launch).toHaveBeenCalled();
 });
+it("reports protected files when the coder replaces .karajan with a regular file", async () => {
+  coder = async () => { fs.rmSync(path.join(dir, ".karajan"), { recursive: true }); put(".karajan", "MARKER_REPLACEMENT\n"); };
+  const error = await run().then(() => null, (err) => err);
+  expect(error).toBeInstanceOf(Error);
+  expect(error?.message).toMatch(/only.*(person|human).*(seal|approv)/i);
+  expect(error?.message).toContain(".karajan/hooks/pre-commit");
+  expect(error?.message).toContain(".karajan/policy.yml");
+  expect(staged()).toEqual([]); expect(launch).not.toHaveBeenCalled();
+});
+it.each([".karajan/hooks/pre-commit", ".karajan/policy.yml", ".karajan/rules.yml", ".karajan/supervisor-signers.json", ".karajan/custom-sealed.md"])("stops before launching another step when the coder changes %s", async (file) => {
+  coder = async () => { put(src, "MARKER_CODE_EDIT\n"); put(file, "MARKER_SEALED_EDIT\n"); }; await run();
+  const last = events().at(-1);
+  expect(last?.stop).toBeTruthy(); expect(last?.reason).toContain(file); expect(last?.reason).toMatch(/only.*(person|human).*(seal|approv)/i);
+  expect(staged()).not.toContain(file); expect(launch).not.toHaveBeenCalled();
+});
+it("stops when the coder deletes a hook", async () => {
+  const file = ".karajan/hooks/pre-commit";
+  coder = async () => { put(src, "MARKER_CODE_EDIT\n"); fs.unlinkSync(path.join(dir, file)); }; await run();
+  const last = events().at(-1);
+  expect(last?.stop).toBeTruthy(); expect(last?.reason).toContain(file); expect(last?.reason).toMatch(/only.*(person|human).*(seal|approv)/i);
+  expect(staged()).not.toContain(file); expect(launch).not.toHaveBeenCalled();
+});
+it("stops when the coder stages a hook edit and restores its working copy", async () => {
+  const file = ".karajan/hooks/pre-commit";
+  coder = async () => { put(src, "MARKER_CODE_EDIT\n"); put(file, "MARKER_HOOK_INDEX\n"); git("add", "-f", file); git("restore", "--source=HEAD", "--worktree", file); }; await run();
+  expect(events().at(-1)?.stop).toBeTruthy();
+  expect(JSON.stringify(events()) + printed.join("\n")).toContain(file);
+  expect(JSON.stringify(events()) + printed.join("\n")).toMatch(/only.*(person|human).*(seal|approv)/i);
+  expect(launch).not.toHaveBeenCalled();
+});
 it("leaves untouched pending seal files unstaged and continues", async () => {
   const file = ".karajan/hooks/pre-commit"; put(file, "MARKER_PENDING_SEAL\n"); recordPendingSeal(dir, [file]);
   coder = async () => put(src, "MARKER_CODE_EDIT\n"); await run();
@@ -95,6 +125,21 @@ it("kj next names an unstaged tracked ADR when code is written", async () => {
   put(src, "MARKER_CODE_EDIT\n"); put(adr, "MARKER_PRIOR_EDIT\n"); const out = [];
   const result = await nextCommand({ config: { projectDir: dir }, flags: { card, base: "main" }, log: (line) => out.push(line) });
   expect(result.step).toBe("review"); expect(JSON.stringify(result) + out.join("\n")).toContain(adr);
+});
+it("stops when the coder commits a hook edit, restores it in a second commit, and edits code", async () => {
+  const file = ".karajan/hooks/pre-commit";
+  coder = async () => {
+    put(file, "MARKER_HOOK_COMMIT\n"); git("add", "-f", file); git("commit", "-qm", "hook edit");
+    git("restore", "--source=HEAD^", "--staged", "--worktree", file); git("commit", "-qm", "restore hook");
+    put(src, "MARKER_CODE_EDIT\n");
+  };
+  await run();
+  const last = events().at(-1);
+  expect(last?.stop).toBeTruthy();
+  expect(last?.reason).toContain(file);
+  expect(last?.reason).toMatch(/only.*(person|human).*(seal|approv)/i);
+  expect(staged()).toEqual([]);
+  expect(launch).not.toHaveBeenCalled();
 });
 it("stages a new file re-included by the repository .gitignore under .karajan/* and continues", async () => {
   put(".gitignore", ".karajan/*\n!.karajan/adrs/\n!.karajan/team-docs/\n");
