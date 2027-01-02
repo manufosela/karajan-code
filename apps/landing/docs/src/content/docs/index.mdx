@@ -80,7 +80,24 @@ The full page: [karajancode.com/family](/family.html).
 
 The most recent releases, newest first. Older versions live in [Architecture › History](/docs/architecture/history/) and the [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.62.2: the pre-commit hook no longer rewrites your files (current)
+### v5.63.0: an agent that does not answer no longer stops your work (current)
+
+Every call kj makes to an agent has a time limit, and an agent that does not answer gives its turn to its backup.
+
+- **Pull requests**: `kj pr` reviews only what a merge of the base adds by hand, and no longer rejects a defect that a later commit already fixed. What does harm by being in the history, such as a credential, always blocks. A review thread that is already fixed is confirmed by the reviewer and resolved without Solomon.
+- **New projects**: kj asks you to commit your project before it installs itself in a folder with no commit.
+- **Models**: `kj update` and `kj doctor` offer to replace a retired pinned model, and `kj models` proposes the newest Claude models.
+- **Lanes**: `kj worktree start` and `kj worktree done` fetch the base first.
+- **Tests**: `kj test --retry` accepts a correction of the card's own tests that passes when another AI confirms it.
+- **Security**: the lockfiles take the patched versions of three dependencies: js-yaml, ws and minimatch.
+
+After updating, run `kj harden` again in each repo, because some of the files it generates change:
+
+- The pre-commit hook never runs a `lint` script that carries a fixing flag.
+- The `kj-quality` workflow runs only tests that can pass on a plain runner.
+- The pre-push hook checks the gh session of the host the push goes to.
+
+### v5.62.2: the pre-commit hook no longer rewrites your files
 
 A version of fixes. The pre-commit hook `kj harden` writes only checks the format and never runs a script that writes in your files. Claude roles run on the newest Claude models, and an account that does not have them goes on with the alias of its family. The reviewer reads the project's own review rules, from the base branch. `kj test` names a test file its runner did not run instead of refusing the whole round. When a commit is over the size limit, the card cycle commits it in reviewed parts. kj also sees a submodule whose commit moved whatever the repo's ignore settings say: in a repo that ignores its submodules, a CI with an older kj blocks a commit that moves one until you run `kj harden`. Run `kj harden` in each repo to get the new hook and to move the kj version its CI workflows use.
 

@@ -80,7 +80,24 @@ La página completa: [karajancode.com/family](/family.html).
 
 Las versiones más recientes, la última primero. Las anteriores están en [Arquitectura › Historia](/docs/es/architecture/history/) y en el [CHANGELOG](https://github.com/manufosela/karajan-code/blob/main/CHANGELOG.md).
 
-### v5.62.2: el hook pre-commit ya no reescribe tus ficheros (actual)
+### v5.63.0: un agente que no contesta ya no detiene tu trabajo (actual)
+
+Cada llamada de kj a un agente tiene un límite de tiempo, y un agente que no contesta cede su turno a su suplente.
+
+- **Pull requests**: `kj pr` revisa solo lo que un merge de la base añade a mano, y ya no rechaza un defecto que un commit posterior ya arregló. Lo que hace daño por estar en el historial, como una credencial, bloquea siempre. El revisor confirma el hilo de revisión que ya está arreglado, y kj lo resuelve sin Solomon.
+- **Proyectos nuevos**: kj te pide que hagas un commit de tu proyecto antes de instalarse en una carpeta sin ningún commit.
+- **Modelos**: `kj update` y `kj doctor` ofrecen sustituir un modelo fijado que se ha retirado, y `kj models` propone los modelos de Claude más nuevos.
+- **Carriles**: `kj worktree start` y `kj worktree done` hacen antes un fetch de la base.
+- **Tests**: `kj test --retry` acepta una corrección de los tests de la propia card que pasa cuando otra IA la confirma.
+- **Seguridad**: los lockfiles toman las versiones parcheadas de tres dependencias: js-yaml, ws y minimatch.
+
+Después de actualizar, ejecuta `kj harden` de nuevo en cada repo, porque cambian algunos de los ficheros que genera:
+
+- El hook pre-commit nunca ejecuta un script `lint` que lleve una opción que corrige ficheros, como `--fix`.
+- El workflow `kj-quality` ejecuta solo los tests que pueden pasar en un runner sin nada más instalado.
+- El hook pre-push comprueba la sesión de gh del host al que va el push.
+
+### v5.62.2: el hook pre-commit ya no reescribe tus ficheros
 
 Una versión de arreglos. El hook pre-commit que escribe `kj harden` solo comprueba el formato y nunca ejecuta un script que escriba en tus ficheros. Los roles de Claude usan los modelos de Claude más nuevos, y una cuenta que no los tiene sigue con el alias de su familia. El revisor lee las reglas de revisión del propio proyecto, desde la rama base. `kj test` nombra el fichero de test que su runner no ejecutó en vez de rechazar la ronda entera. Cuando un commit supera el límite de tamaño, el ciclo de la card lo hace en partes revisadas. kj también ve el submódulo cuyo commit ha cambiado, diga lo que diga la configuración del repo: en un repo que ignora sus submódulos, una CI con un kj anterior bloquea el commit que mueve uno hasta que ejecutes `kj harden`. Ejecuta `kj harden` en cada repo para recibir el hook nuevo y subir la versión de kj que usan sus workflows de CI.
 
