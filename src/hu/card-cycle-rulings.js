@@ -59,13 +59,14 @@ function mixedReason(projectDir, doing) {
 
 /**
  * HU-6259: a size refusal kj can split in whole files: once no staged path differs from its working copy, the rest leaves the index
- * by name (the working copy keeps it) and the first part goes to the review again; the hop records the paths that wait.
+ * by name (the working copy keeps it) and the first part goes to the review again; the hop records the paths that wait and, HU-6430,
+ * the executable bits git would not stage again by itself.
  */
 function splitRoute(projectDir, { first, rest }, why) {
   const mixed = mixedReason(projectDir, `split the staged diff refused for ${why}`);
   if (mixed) return { stop: anomaly(mixed) };
-  unstageByName(projectDir, rest);
-  return { outcome: `refused for ${why}, split: ${first.map(printable).join(", ")} first`, next: "review", extra: { waiting: rest } };
+  const waitingBits = unstageByName(projectDir, rest);
+  return { outcome: `refused for ${why}, split: ${first.map(printable).join(", ")} first`, next: "review", extra: { waiting: rest, ...(waitingBits.length && { waitingBits }) } };
 }
 
 /** The gates that propose a split in whole files, and what each refuses the diff for. */

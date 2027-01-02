@@ -1,7 +1,7 @@
 // HU-6259: the card cycle splits an oversized staged diff in whole files, reviews and commits each part, then launches kj pr.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -320,6 +320,7 @@ describe("HU-6259: card cycle splits oversized commits in whole files", () => {
     expect(launchedCmd(launch)).toBe("kj review --staged --cycle");
     expect(ev.stop).toBeUndefined();
     expect(ev.next).toBe("kj review --staged --cycle");
+    expect(Object.hasOwn(ev, "waitingBits")).toBe(false);
     expect(JSON.stringify(ev)).toContain("src/b.js");
     expect(JSON.stringify(ev)).toContain("tests/b.test.js");
     expect(workOf(Object.keys(work))).toEqual(work);
@@ -796,5 +797,24 @@ describe("HU-6259: card cycle splits oversized commits in whole files", () => {
     expect(git("diff", "--name-only", "HEAD~1..HEAD").trim()).toBe("src/d.js");
     expect(existsSync(join(repo, "src/b.js"))).toBe(replaceWithFile);
     if (replaceWithFile) expect(readFileSync(join(repo, "src/b.js"), "utf8")).toBe("// MARKER_B_FILE\n");
+  });
+
+  it("preserves waitingBits [[path, '+x']] across split, part 1 commit, re-staging, and part 2 commit under core.fileMode false, and omits waitingBits when no bit is staged", async () => {
+    git("config", "core.fileMode", "false");
+    const work = work4();
+    stageAll(work);
+    chmodSync(join(repo, "src/b.js"), 0o644);
+    git("update-index", "--chmod=+x", "src/b.js");
+    const [lSplit, lRev1, lCom1, lRev2, lCom2] = Array.from({ length: 5 }, mkLaunch);
+    await runReview(lSplit);
+    expect(lastEvent().waitingBits).toEqual([["src/b.js", "+x"]]);
+    await runReview(lRev1);
+    await runCommit(lCom1);
+    expect(git("ls-files", "--stage", "--", "src/b.js").trim()).toMatch(/^100755 /);
+    await runReview(lRev2);
+    await runCommit(lCom2);
+    expect(git("ls-tree", "HEAD", "--", "src/b.js").trim()).toMatch(/^100755 blob /);
+    expect(launchedCmd(lCom2)).toBe(`kj pr --card ${CARD} --cycle --base main`);
+    expect(git("status", "--porcelain").trim()).toBe("");
   });
 });

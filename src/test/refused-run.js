@@ -7,22 +7,13 @@ import fs from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { treeChanges } from "../usage/tree-lines.js";
+import { lstatOf } from "../utils/plain-dir.js";
 import { insideProject } from "./contract.js";
 
 /** HU-6264: the one extension of a copy kj keeps, so that no test runner collects it. */
 export const REFUSED_EXT = ".refused";
 const REFUSED_ROOT = ".karajan/harness/refused-tests";
 const git = (dir, args, env = process.env) => execFileSync("git", args, { cwd: dir, env, maxBuffer: Infinity, stdio: "pipe" }); // a git that fails throws
-function lstatOf(file) { // the entry at file, a link never followed; no entry either when one of its directories is now a file (ENOTDIR)
-  try {
-    return fs.lstatSync(file, { throwIfNoEntry: false });
-  } catch (err) {
-    if (err.code === "ENOTDIR") {
-      return undefined;
-    }
-    throw err;
-  }
-}
 function throughLink(root, rel) { // whether a directory on the way from root to rel is a link or a file: kj never reads, writes nor deletes through one
   const dirs = rel.split("/").slice(0, -1);
   return dirs.some((_, i) => {

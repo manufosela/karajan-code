@@ -62,6 +62,7 @@ import { cooldownAdvisories, cooldownGate, DEFAULT_COOLDOWN_HOURS, formatCooldow
 import { branchOverlaps, formatOverlaps } from "../review/branch-overlap.js";
 import { gateHookStatus } from "../review/gate-hook.js";
 import { isPersonalMode } from "../harden/personal-mode.js";
+import { unstagedTracked, unstagedTrackedNote } from "../git/pr-branch.js";
 import { baseBranchFrom } from "../config/base-branch.js";
 import { findBoardHu } from "../hu/board-lookup.js";
 import { tierOfHu } from "../hu/hu-tier.js";
@@ -1448,6 +1449,10 @@ async function runReviewGate({ config, logger = null, flags: given = {} }) {
   const { base, named } = await targetBase({ config, projectDir, flags, binding });
 
   const diff = await rawDiff(flags.range);
+
+  // HU-6430: named before any gate can reject and the reviewer is launched, the files that wait for the person's seal too.
+  const leftOut = flags.staged && !flags.range && !flags.check ? unstagedTrackedNote(await unstagedTracked(projectDir)) : null;
+  if (leftOut) console.log(leftOut);
 
   const card = await enforceCardFirst({ config, projectDir, flags, diff });
   if (!card.ok) return { verdict: "rejected", reviewer: "card-first", issues: [{ severity: "high", description: card.reason }] };

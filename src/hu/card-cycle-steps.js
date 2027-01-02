@@ -12,6 +12,7 @@ import { diffHash } from "../review/verdict-store.js";
 import { contractFilesChangedSinceHead, readContract, recordContractHead, testFiles, workingTreeFiles } from "../test/contract.js";
 import { stagedPaths, treeChanges, unstagedPaths } from "../usage/tree-lines.js";
 import { withoutPendingSeal } from "../harden/pending-seal.js";
+import { personOnlyChanges, personOnlyMark } from "../harden/person-only.js";
 import { handOvers } from "../review/pr-threads.js";
 import { fixedAnswers } from "./already-fixed.js";
 import { cannotFixIn, cannotFixProblem } from "./cannot-fix.js";
@@ -23,7 +24,7 @@ import { takeTestRequests } from "./card-cycle-test-requests.js";
 import { cannotRun, redRoundRoute, splitRedTests, toTester } from "./card-cycle-red-tests.js";
 import { COMMITER_ROLE } from "./commit-writer.js";
 import { readPrState } from "./next-command.js";
-import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stageWithWaiting, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot, waitingPaths } from "./card-cycle.js";
+import { anomaly, bitsChangedSince, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stageWithWaiting, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot, waitingPaths } from "./card-cycle.js";
 
 /** The coder's rule in a cycle: it never edits a test; it disputes instead, and kj takes the dispute to Solomon. */
 export const DISPUTE_RULE = [
@@ -177,7 +178,10 @@ const fixedOutcome = ({ alreadyFixed = [], refusedFixed = [] }) => `${alreadyFix
 
 /** HU-6351: the coder's route, whose hop carries the threads it answered as already fixed, whatever else the run did; with nothing else, they go to kj pr, where the reviewer checks them. */
 function coderRoute({ config, ...ctx }) {
-  const { projectDir, base, res } = ctx;
+  const { projectDir, base, res, personOnly } = ctx;
+  const sealed = personOnlyChanges(projectDir, personOnly); // HU-6430: whatever else the run did, nothing is staged nor launched
+  const failedToo = res.ok ? "" : `. The run failed too: ${res.error}`;
+  if (sealed.length) return { outcome: "failed", stop: anomaly(`the coder changed files that only a person may seal or approve: ${sealed.join(", ")}. kj staged nothing: undo those changes, also where the coder staged or committed them, or have the person seal or approve them${failedToo}`) };
   const fixed = res.ok ? fixedAnswers({ projectDir, output: res.output, handed: res.handed, base, config }) : null;
   const route = afterCoder({ ...ctx, fixed });
   return fixed ? { ...route, extra: { ...route.extra, ...fixed } } : route;
@@ -200,7 +204,7 @@ function afterCoder({ projectDir, cardId, agent, base, res, before, head, fixed 
   const kept = asked ? asked.kept : changed;
   const weakened = fewerAssertions(projectDir, kept, cardId);
   if (weakened.length) return { outcome: "failed", stop: anomaly(`the coder weakened existing tests, they lost assertions: ${weakened.join(", ")}`) };
-  stageWithWaiting(projectDir, cardId, [...kept, ...contractPaths(projectDir, cardId)]); // HU-6259: a rejected part's fix goes back with the parts that wait, and the review splits again
+  stageWithWaiting(projectDir, cardId, [...kept, ...contractPaths(projectDir, cardId)], bitsChangedSince(projectDir, before, kept)); // HU-6259: a rejected part's fix goes back with the parts that wait, and the review splits again
   if (asked) return { outcome: `${kept.length} file(s) changed, tests for the tester`, extra: { testRequest: asked.request }, ...unlessUnstaged(cardId, "test_retry", codeIn(projectDir, cardId).unstaged, base) };
   const gap = readGap(projectDir, cardId).length; // HU-5953: the tester covers the new exports before the review
   const untested = gap ? `, ${gap} new export(s) no test names` : "";
@@ -214,8 +218,9 @@ export async function cycleCode({ config, flags, deps = {}, run }) {
   return stepOrAnomaly({ projectDir, cardId, hop, run: async () => {
     const foreign = await foreignBranch({ projectDir, cardId, config, base: flags.base });
     const [before, head] = [treeSnapshot(projectDir), headOf(projectDir)];
+    const personOnly = personOnlyMark(projectDir);
     const res = foreign ? { ok: false, error: `kj did not run ${cardId}'s coder: ${foreign}` } : await run();
-    const { outcome, ...route } = coderRoute({ config, projectDir, cardId, agent, base: flags.base, res, before, head });
+    const { outcome, ...route } = coderRoute({ config, projectDir, cardId, agent, base: flags.base, res, before, head, personOnly });
     return { ...res, ok: outcome !== "failed", cycle: await cycleHop({ projectDir, cardId, launch: deps.launch, worked: res, hop: { ...hop, outcome }, ...route }) };
   } });
 }

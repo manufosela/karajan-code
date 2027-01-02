@@ -10,7 +10,8 @@ import { syncMerged } from "../hu/board-sync.js";
 import { readContract } from "../test/contract.js";
 import { unstagedPaths } from "../usage/tree-lines.js";
 import { resolveCardContext } from "../prompts/card-context.js";
-import { unsealedNotice, withoutPendingSeal } from "../harden/pending-seal.js";
+import { repoPrefix, unsealedNotice, withoutPendingSeal } from "../harden/pending-seal.js";
+import { unstagedTracked, unstagedTrackedNote } from "../git/pr-branch.js";
 import { alreadyMetOf, describeNext, formatNext, nextJson, readPrState, testerContract, userTurn } from "../hu/next-command.js";
 
 /** The refusal as kj next prints it: the text, or --json with state, step and command null and foreign_branch holding the branch, its owner and the way on. */
@@ -28,6 +29,14 @@ async function cardTextOf(projectDir, cardId) {
   const card = await resolveCardContext({ projectDir, ref: cardId }).catch(() => null);
   if (!card || card.external) return null;
   return [card.section, ...[...(card.acceptanceTests ?? []), ...(card.tests ?? [])].map((t) => t.content)].join("\n");
+}
+
+/** HU-6430: the tracked files kj pr would refuse that the step does not name already (`outside`); asked from the review on. */
+async function uncommittedFor(projectDir, step, outside) {
+  if (!["review", "commit", "pr"].includes(step)) return [];
+  const prefix = repoPrefix(projectDir);
+  const named = new Set(outside.map((file) => `${prefix}${file}`));
+  return (await unstagedTracked(projectDir)).filter((file) => !named.has(file));
 }
 
 /** `runGh` runs gh with the given args and resolves its stdout; left out, the real gh in projectDir. */
@@ -53,6 +62,7 @@ export async function nextCommand({ config, flags = {}, log = console.log, runGh
   const next = { card: flags.card, ...described, pendingHandoffs, warning: warnings.length ? warnings.join("; ") : null };
   // HU-6213: an installation not sealed yet is said once: a field of the JSON, a line of the text.
   const unsealed = unsealedNotice(projectDir);
-  log(flags.json ? JSON.stringify({ ...nextJson(next), alternative: next.alternative ?? null, waiting: next.waiting ?? null, foreign_branch: null, unsealed }) /* HU-6236, HU-6251, HU-6282 */ : [formatNext(next), unsealed].filter(Boolean).join("\n"));
+  const uncommitted = await uncommittedFor(projectDir, next.step, outside);
+  log(flags.json ? JSON.stringify({ ...nextJson(next), alternative: next.alternative ?? null, waiting: next.waiting ?? null, foreign_branch: null, unsealed, ...(uncommitted.length && { uncommitted }) }) /* HU-6236, HU-6251, HU-6282 */ : [formatNext(next), unsealed, unstagedTrackedNote(uncommitted)].filter(Boolean).join("\n"));
   return next;
 }

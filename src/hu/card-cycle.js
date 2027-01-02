@@ -5,12 +5,16 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { treeChanges, treeStamp } from "../usage/tree-lines.js";
+import { stagedPaths, treeChanges, treeStamp } from "../usage/tree-lines.js";
+import { isContract } from "../environment/contract-commit.js";
+import { indexState, stagesModeChange, tracksMode } from "../git/index-state.js";
+import { withoutKjWrites } from "../harden/pending-seal.js";
 import { readContract } from "../test/contract.js";
 import { TEST_FILE } from "../review/diff-facts.js";
 import { parseLoose, walk } from "../steward/phantom-coverage.js";
-import { appendCardEvent, readCardEvents } from "./card-events.js";
+import { appendCardEvent, formatCardEvent, readCardEvents } from "./card-events.js";
 import { SUBMODULE_DIFF_ARG, SUBMODULE_TREE_ARG } from "../utils/git-diff-format.js";
+import { lstatOf } from "../utils/plain-dir.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 
@@ -64,13 +68,30 @@ export function entryOf(file) {
   } catch { return null; }
 }
 
-/** Each path that differs from HEAD (untracked ones too, kj's own state aside; a submodule with edits inside too, whatever the repo ignores), with its entry. */
-export const treeSnapshot = (projectDir) => new Map(treeChanges(projectDir, "HEAD", { submodules: SUBMODULE_TREE_ARG }).map((c) => [c.path, entryOf(join(projectDir, c.path))]));
+/** Each path that differs from HEAD (untracked ones too, kj's own state aside; a submodule with edits inside too, whatever the repo ignores; HU-6430: one of kj's contract by its executable bit alone, even where git does not track it), with its entry. */
+export const treeSnapshot = (projectDir) => new Map(treeChanges(projectDir, "HEAD", { submodules: SUBMODULE_TREE_ARG, bitCounts: isContract }).map((c) => [c.path, entryOf(join(projectDir, c.path))]));
 
-/** The paths whose bytes, mode or type differ between a snapshot and the tree now. */
+/** Whether both entries are a regular file's and its executable bit is another one. */
+const modeDiffers = (was, is) => [was, is].map((entry) => entry?.split(" ")[0]).toSorted().join(" ") === "executable file";
+
+/** The paths whose bytes, mode or type differ between a snapshot and the tree now, but the ones that hold what kj recorded as its own write, bytes and executable bit (HU-6430). */
 export function changedSince(projectDir, before) {
   const after = treeSnapshot(projectDir);
-  return [...new Set(before.keys()).union(new Set(after.keys()))].filter((p) => before.get(p) !== after.get(p)).toSorted();
+  const changed = [...new Set(before.keys()).union(new Set(after.keys()))].filter((p) => before.get(p) !== after.get(p)).toSorted();
+  return withoutKjWrites(projectDir, changed, bitsChangedSince(projectDir, before, changed).map(([path]) => path));
+}
+
+/** An executable bit as git add --chmod takes it. */
+const chmodOf = (executable) => (executable ? "+x" : "-x");
+
+/**
+ * HU-6430: of those paths, the files of kj's contract whose executable bit is not the one they had in the snapshot, or at HEAD when it does not list them, each with the one it has now: [path, "+x" or "-x"].
+ * Where git does not track that bit (core.fileMode false) git add leaves it out, so stageByName has to be told. A new file had none: its bit is git's to say.
+ */
+export function bitsChangedSince(projectDir, before, paths) {
+  const had = (path) => (before.has(path) ? before.get(path) : headOf(projectDir) && headEntryKind(projectDir, path));
+  const now = paths.filter((path) => isContract(path)).map((path) => [path, entryOf(join(projectDir, path))]);
+  return now.filter(([path, entry]) => modeDiffers(had(path), entry)).map(([path, entry]) => [path, chmodOf(entry.startsWith("executable "))]);
 }
 
 const git = (projectDir, ...args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
@@ -109,20 +130,23 @@ function deletionDone(projectDir, missing) {
   return new Set(missing.filter((p) => !indexed.has(p) && gitLiteral(projectDir, "rev-list", "-1", "HEAD", "--", p).trim()));
 }
 
-/** Stages the paths by name, literally (no glob), never all at once. A deletion already staged or committed has nothing left to add; any other missing path still fails. */
-export function stageByName(projectDir, paths, { force = false } = {}) {
+/**
+ * Stages the paths by name, literally (no glob), never all at once. A deletion already staged or committed has nothing left to add; any other missing path still fails.
+ * HU-6430: a regular file in `bits` (path to "+x" or "-x") goes in with that executable bit, even where git does not track it on disk (core.fileMode false).
+ */
+export function stageByName(projectDir, paths, { force = false, bits = new Map() } = {}) {
   const missing = paths.filter((p) => !fs.existsSync(join(projectDir, p)));
   const done = missing.length ? deletionDone(projectDir, missing) : new Set();
-  const todo = paths.filter((p) => !done.has(p));
-  if (todo.length) execFileSync("git", ["--literal-pathspecs", "add", ...(force ? ["-f"] : []), "--", ...todo], { cwd: projectDir, stdio: "pipe" });
+  const todo = Map.groupBy(paths.filter((p) => !done.has(p)), (p) => (lstatOf(join(projectDir, p))?.isFile() ? bits.get(p) : undefined));
+  for (const [bit, files] of todo) gitLiteral(projectDir, ...["add", force && "-f", bit && `--chmod=${bit}`, "--", ...files].filter(Boolean));
 }
 
-/** HU-6259: what HEAD records at this very path: "tree" (a folder, mode 040000), "gitlink" (a submodule's commit, mode 160000), "file", or null (nothing). */
+/** HU-6259: what HEAD records at this very path: "tree" (a folder, mode 040000), "gitlink" (a submodule's commit, mode 160000), "link", "executable" or "file" as entryOf names them (HU-6430), or null (nothing). */
 function headEntryKind(projectDir, path) {
   const [entry = ""] = gitLiteral(projectDir, "ls-tree", "-z", "HEAD", "--", path).split("\0").filter(Boolean);
   const [meta, ...listed] = entry.split("\t");
   if (listed.join("\t") !== path) return null;
-  return { "040000": "tree", "160000": "gitlink" }[meta.split(" ")[0]] ?? "file";
+  return { "040000": "tree", "160000": "gitlink", "120000": "link", "100755": "executable" }[meta.split(" ")[0]] ?? "file";
 }
 
 /** HU-6259: git takes the folder for a repository of its own, at its top level, with a commit checked out; never one above it (the ceiling) nor one the environment names (a git hook exports GIT_DIR). Any failure is a no. */
@@ -142,26 +166,49 @@ function isGitlinkDir(abs) {
  */
 function blockedFolder(projectDir, path) {
   const abs = join(projectDir, path);
-  if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) return false;
+  if (!lstatOf(abs)?.isDirectory()) return false;
   return !(headEntryKind(projectDir, path) === "gitlink" && isGitlinkDir(abs));
 }
 
-/** HU-6259: stages the paths by name with the parts of the card's split that wait; those alone go in with -f, as the person staged them even when git ignores them. A path git cannot stage stops the chain, named, and so does a folder that blocks (blockedFolder: any folder on disk but a submodule HEAD records): nothing of it is staged. */
-export function stageWithWaiting(projectDir, cardId, paths) {
+/** HU-6430: the executable bits the card's last split took out of the index (unstageByName), but those of the paths staged again since: the index holds theirs. */
+function bitsTakenOut(projectDir, cardId) {
+  const { waitingBits = [] } = readCardEvents(projectDir, cardId).findLast((e) => e.waiting) ?? {};
+  const staged = new Set(waitingBits.length ? stagedPaths(projectDir) : []);
+  return waitingBits.filter(([path]) => !staged.has(path));
+}
+
+/**
+ * HU-6259: stages the paths by name with the parts of the card's split that wait; those alone go in with -f, as the person staged them even when git ignores them. A path git cannot stage stops the chain, named, and so does a folder that blocks (blockedFolder: any folder on disk but a submodule HEAD records): nothing of it is staged.
+ * HU-6430: `changedBits` are the executable bits the run changed (bitsChangedSince): they go in, over the ones the split took out.
+ */
+export function stageWithWaiting(projectDir, cardId, paths, changedBits = []) {
   const waiting = waitingPaths(projectDir, cardId);
-  stageByName(projectDir, [...new Set(paths)].filter((p) => !waiting.includes(p)));
+  const bits = new Map([...bitsTakenOut(projectDir, cardId), ...changedBits]);
+  stageByName(projectDir, [...new Set(paths)].filter((p) => !waiting.includes(p)), { bits });
   try {
     const folders = waiting.filter((p) => blockedFolder(projectDir, p));
     if (folders.length) throw new Error(`now a folder on disk, kj stages nothing inside it: ${folders.join(", ")}; stage by name what the next part takes, then run kj review --staged --cycle`);
-    stageByName(projectDir, waiting, { force: true });
+    stageByName(projectDir, waiting, { force: true, bits });
   } catch (err) {
     throw new Error(`kj could not stage the parts of the split that wait (${waiting.join(", ")}): ${String(err.stderr ?? err.message).trim()}`, { cause: err });
   }
 }
 
-/** HU-6259: takes the paths out of the index by name, literally; the working copy keeps every byte (never a discard). */
+/** HU-6430: the executable bit the index stages for a file when it is not HEAD's, "+x" or "-x"; null when it stages none (a deletion, a link). */
+function stagedBit(projectDir, path) {
+  const held = stagesModeChange(projectDir, path) ? indexState(projectDir, path) : null;
+  return held && chmodOf(held.executable);
+}
+
+/**
+ * HU-6259: takes the paths out of the index by name, literally; the working copy keeps every byte (never a discard).
+ * HU-6430: returns the executable bits git add would not bring back, [path, "+x" or "-x"]: where git does not track them on disk (core.fileMode false) only the index held them.
+ */
 export function unstageByName(projectDir, paths) {
-  if (paths.length) execFileSync("git", ["--literal-pathspecs", "restore", "--staged", "--", ...paths], { cwd: projectDir, stdio: "pipe" });
+  if (!paths.length) return [];
+  const bits = tracksMode(projectDir) ? [] : paths.map((p) => [p, stagedBit(projectDir, p)]).filter(([, bit]) => bit);
+  gitLiteral(projectDir, "restore", "--staged", "--", ...paths);
+  return bits;
 }
 
 /**
@@ -239,6 +286,17 @@ export function currentChain(projectDir, cardId) {
   return events.slice(events.findLastIndex((e) => e.stop) + 1);
 }
 
+class UnwrittenEvent extends Error {}
+
+/** Writes an event of the card. HU-6430: one kj cannot write (the coder may leave a file where .karajan was) goes up in the error, as the terminal reads it, or nobody would know why the chain ends. */
+function writeEvent(projectDir, cardId, event) {
+  try {
+    appendCardEvent(projectDir, cardId, event);
+  } catch (err) {
+    throw new UnwrittenEvent(`${formatCardEvent(event)}\nkj could not write it among the card's events: ${err.message}`, { cause: err });
+  }
+}
+
 /** The hop with who really worked: a backup goes with its own model (null: kj does not know it), never with the declared role's. */
 function workedBy(hop, { ranBy, ranModel }) {
   const agent = ranBy ?? hop.agent;
@@ -262,13 +320,13 @@ export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = nu
   const { base } = [...readCardEvents(projectDir, cardId), hop].findLast((e) => e.base !== undefined) ?? {};
   const args = halt ? null : stepArgs(next, cardId, base);
   const command = args?.join(" ") ?? null;
-  appendCardEvent(projectDir, cardId, { ...workedBy(hop, worked), next: command, fingerprint, ...extra, ...halt });
+  writeEvent(projectDir, cardId, { ...workedBy(hop, worked), next: command, fingerprint, ...extra, ...halt });
   if (!command) return { next: null, ...halt };
   const written = readCardEvents(projectDir, cardId).length;
   const end = endOf(await launch({ command, args, cwd: projectDir, env }));
   if (!end || readCardEvents(projectDir, cardId).length > written) return { next: command };
   const silent = anomaly(`${command} ${end}`);
-  appendCardEvent(projectDir, cardId, silent);
+  writeEvent(projectDir, cardId, silent);
   return { next: command, ...silent };
 }
 
@@ -287,7 +345,7 @@ export async function stepOrAnomaly({ projectDir, cardId, hop, run }) {
     process.exitCode = stop === "done" || (!stop && answersOnly) ? 0 : 1;
     return res;
   } catch (err) {
-    appendCardEvent(projectDir, cardId, { ...hop, outcome: "failed", next: null, ...anomaly(err.message) });
+    if (!(err instanceof UnwrittenEvent)) writeEvent(projectDir, cardId, { ...hop, outcome: "failed", next: null, ...anomaly(err.message) });
     throw err;
   }
 }

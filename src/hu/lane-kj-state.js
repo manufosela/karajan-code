@@ -11,6 +11,8 @@ import path from "node:path";
 const RAG_STATE = /^\.karajan\/rag\.db([.-]|$)/;
 const DISPOSABLE = [".karajan/board-cache.json", ".karajan/traces/", ".kj/run.log"];
 export const ARCHIVED = [".karajan/policy-decisions.jsonl", ".karajan/policy-exceptions.jsonl", ".karajan/reviews/", ".karajan/handoffs/"];
+/** HU-6430: that same state as git pathspecs, the index and its companions as globs. */
+export const KJ_STATE_PATHS = [".karajan/rag.db", ".karajan/rag.db.*", ".karajan/rag.db-*", ...DISPOSABLE, ...ARCHIVED];
 const HANDOFF_FILE = /^[0-9a-f]{8}\.json$/;
 
 const listed = (rel, entry) => (entry.endsWith("/") ? rel.startsWith(entry) : rel === entry);

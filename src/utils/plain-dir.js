@@ -58,6 +58,16 @@ export function readPlainFile(name) {
   try { return fs.readFileSync(fd, "utf8"); } finally { fs.closeSync(fd); }
 }
 
+/** What is at file, a link never followed: undefined when nothing is, also when one of its directories is now a file (ENOTDIR). Any other error throws. */
+export function lstatOf(file) {
+  try {
+    return fs.lstatSync(file, { throwIfNoEntry: false });
+  } catch (err) {
+    if (err.code === "ENOTDIR") return undefined;
+    throw err;
+  }
+}
+
 /**
  * The card's lock, created exclusively by bare name in the directory kj is in (one already there, or a link, stops this run); its descriptor
  * stays open until the card is freed and gives the identity that later proves the lock is this run's.
