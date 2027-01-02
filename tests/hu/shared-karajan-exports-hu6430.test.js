@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { unstagedTracked, unstagedTrackedNote } from "../../src/git/pr-branch.js";
 import { recordPendingSeal, withoutKjWrites } from "../../src/harden/pending-seal.js";
 import { recordOwned } from "../../src/environment/contract-ownership.js";
-import { changedSince, leftUnchanged, treeMark, treeSnapshot } from "../../src/hu/card-cycle.js";
+import { bitsChangedSince, changedSince, leftUnchanged, stageWithWaiting, treeMark, treeSnapshot, unstageByName } from "../../src/hu/card-cycle.js";
+import { appendCardEvent } from "../../src/hu/card-events.js";
 import { lstatOf } from "../../src/utils/plain-dir.js";
 import { KJ_STATE_PATHS } from "../../src/hu/lane-kj-state.js";
 import { LOCAL_ARTIFACTS, sharedByContract, sharedByRule } from "../../src/review/gate-gitignore.js";
@@ -88,6 +89,56 @@ it("ignores a changed executable bit on a committed normal src file with core.fi
   fs.chmodSync(path.join(dir, normal), 0o755);
   expect(changedSince(dir, before)).not.toContain(normal);
   expect(leftUnchanged(dir, mark)).toBe(true);
+});
+
+it("bitsChangedSince reports +x and -x for committed contract files under core.fileMode false, and ignores src and new executable contract files", () => {
+  const contract = "AGENTS.md", normal = "src/normal.js", fresh = "CLAUDE.md";
+  put(contract, "MARKER_AGENTS_BASE\n"); fs.chmodSync(path.join(dir, contract), 0o644);
+  put(normal, "export const MARKER_NORMAL = 1;\n"); fs.chmodSync(path.join(dir, normal), 0o644);
+  git("add", contract, normal); git("commit", "-qm", "committed 0644");
+  git("config", "core.fileMode", "false");
+  const beforePlus = treeSnapshot(dir);
+  fs.chmodSync(path.join(dir, contract), 0o755);
+  fs.chmodSync(path.join(dir, normal), 0o755);
+  put(fresh, "MARKER_NEW_CONTRACT\n"); fs.chmodSync(path.join(dir, fresh), 0o755);
+  expect(bitsChangedSince(dir, beforePlus, [contract, normal, fresh])).toEqual([[contract, "+x"]]);
+
+  git("add", "--chmod=+x", contract); git("commit", "-qm", "committed 0755");
+  const beforeMinus = treeSnapshot(dir);
+  fs.chmodSync(path.join(dir, contract), 0o644);
+  expect(bitsChangedSince(dir, beforeMinus, [contract])).toEqual([[contract, "-x"]]);
+});
+
+it("unstageByName returns [[path, '+x']] when core.fileMode is false and [] when true", () => {
+  const script = "src/script.js";
+  put(script, "export const MARKER_SCRIPT = 1;\n"); fs.chmodSync(path.join(dir, script), 0o644);
+  git("add", script); git("commit", "-qm", "committed script");
+
+  git("config", "core.fileMode", "false");
+  git("update-index", "--chmod=+x", script);
+  expect(unstageByName(dir, [script])).toEqual([[script, "+x"]]);
+  expect(git("diff", "--cached", "--name-only").trim()).toBe("");
+
+  git("config", "core.fileMode", "true");
+  git("update-index", "--chmod=+x", script);
+  expect(unstageByName(dir, [script])).toEqual([]);
+  expect(git("diff", "--cached", "--name-only").trim()).toBe("");
+});
+
+it("stageWithWaiting restores waitingBits +x on unstaged 0644 file and preserves a later update-index --chmod=-x", () => {
+  const contract = "AGENTS.md", card = "HU-6430";
+  put(contract, "MARKER_AGENTS_BASE\n"); fs.chmodSync(path.join(dir, contract), 0o644);
+  git("add", contract); git("commit", "-qm", "committed agents");
+  git("config", "core.fileMode", "false");
+  put(contract, "MARKER_AGENTS_EDITED\n"); fs.chmodSync(path.join(dir, contract), 0o644);
+  appendCardEvent(dir, card, { waiting: [contract], waitingBits: [[contract, "+x"]] });
+
+  stageWithWaiting(dir, card, []);
+  expect(git("ls-files", "--stage", "--", contract).trim()).toMatch(/^100755 /);
+
+  git("update-index", "--chmod=-x", contract);
+  stageWithWaiting(dir, card, []);
+  expect(git("ls-files", "--stage", "--", contract).trim()).toMatch(/^100644 /);
 });
 
 it("handles a pending workflow whose parent becomes a regular file", () => {

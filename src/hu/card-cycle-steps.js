@@ -24,7 +24,7 @@ import { takeTestRequests } from "./card-cycle-test-requests.js";
 import { cannotRun, redRoundRoute, splitRedTests, toTester } from "./card-cycle-red-tests.js";
 import { COMMITER_ROLE } from "./commit-writer.js";
 import { readPrState } from "./next-command.js";
-import { anomaly, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stageWithWaiting, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot, waitingPaths } from "./card-cycle.js";
+import { anomaly, bitsChangedSince, changedSince, contractPaths, CYCLE_COMMANDS, cycleHop, fewerAssertions, headOf, human, stageByName, stageWithWaiting, stagedDiff, stepArgs, stepOrAnomaly, treeSnapshot, waitingPaths } from "./card-cycle.js";
 
 /** The coder's rule in a cycle: it never edits a test; it disputes instead, and kj takes the dispute to Solomon. */
 export const DISPUTE_RULE = [
@@ -204,7 +204,7 @@ function afterCoder({ projectDir, cardId, agent, base, res, before, head, fixed 
   const kept = asked ? asked.kept : changed;
   const weakened = fewerAssertions(projectDir, kept, cardId);
   if (weakened.length) return { outcome: "failed", stop: anomaly(`the coder weakened existing tests, they lost assertions: ${weakened.join(", ")}`) };
-  stageWithWaiting(projectDir, cardId, [...kept, ...contractPaths(projectDir, cardId)]); // HU-6259: a rejected part's fix goes back with the parts that wait, and the review splits again
+  stageWithWaiting(projectDir, cardId, [...kept, ...contractPaths(projectDir, cardId)], bitsChangedSince(projectDir, before, kept)); // HU-6259: a rejected part's fix goes back with the parts that wait, and the review splits again
   if (asked) return { outcome: `${kept.length} file(s) changed, tests for the tester`, extra: { testRequest: asked.request }, ...unlessUnstaged(cardId, "test_retry", codeIn(projectDir, cardId).unstaged, base) };
   const gap = readGap(projectDir, cardId).length; // HU-5953: the tester covers the new exports before the review
   const untested = gap ? `, ${gap} new export(s) no test names` : "";

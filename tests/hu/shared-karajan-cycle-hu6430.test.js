@@ -79,6 +79,40 @@ it("continues when the coder changes only the executable bit of a pending workfl
   fs.chmodSync(path.join(dir, file), 0o644); recordPendingSeal(dir, [file]);
   coder = async () => fs.chmodSync(path.join(dir, file), 0o755); await run();
   expect(JSON.stringify(events()) + printed.join("\n")).not.toContain("the coder changed no file in the tree");
+  expect(git("ls-files", "--stage", "--", file).trim()).toMatch(/^100755 /);
+  expect(launch).toHaveBeenCalled();
+});
+it("stages a committed 0644 contract file as 100755 with the same blob as HEAD when the coder only chmods it under core.fileMode false", async () => {
+  const file = "AGENTS.md";
+  put(file, "MARKER_AGENTS_BASE\n");
+  fs.chmodSync(path.join(dir, file), 0o644);
+  git("add", file); git("commit", "-qm", "commit agents 0644");
+  git("config", "core.fileMode", "false");
+  coder = async () => fs.chmodSync(path.join(dir, file), 0o755);
+  await run();
+  expect(git("diff", "--cached", "--raw", "--", file).trim()).toMatch(/^:100644 100755 ([0-9a-f]+) \1 M\tAGENTS\.md$/);
+  expect(launch).toHaveBeenCalled();
+});
+it("stages a committed 0755 contract file as 100644 when the coder chmods it to 0644 under core.fileMode false", async () => {
+  const file = "AGENTS.md";
+  put(file, "MARKER_AGENTS_EXEC\n");
+  fs.chmodSync(path.join(dir, file), 0o755);
+  git("add", "--chmod=+x", file); git("commit", "-qm", "commit agents 0755");
+  git("config", "core.fileMode", "false");
+  coder = async () => fs.chmodSync(path.join(dir, file), 0o644);
+  await run();
+  expect(git("diff", "--cached", "--raw", "--", file).trim()).toMatch(/^:100755 100644 ([0-9a-f]+) \1 M\tAGENTS\.md$/);
+  expect(launch).toHaveBeenCalled();
+});
+it("stages a normal src file with changed content and bit as 100644 under core.fileMode false", async () => {
+  git("config", "core.fileMode", "false");
+  coder = async () => {
+    put(src, "export const MARKER_SRC_EDIT = 2;\n");
+    fs.chmodSync(path.join(dir, src), 0o755);
+  };
+  await run();
+  expect(git("show", `:${src}`)).toBe("export const MARKER_SRC_EDIT = 2;\n");
+  expect(git("ls-files", "--stage", "--", src).trim()).toMatch(/^100644 /);
   expect(launch).toHaveBeenCalled();
 });
 it("reports protected files when the coder replaces .karajan with a regular file", async () => {
