@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, CARD, PR_URL, SRC, TEST, TEST_V1, mkLaunch, mkThread, roleFn, setupPrCycleFixture } from "../_helpers/pr-cycle-fixture.js";
+import { linkRepoNodeModules } from "../_helpers/link-node-modules.js";
 import { registerMeta } from "../../src/cli/register-meta.js";
 import { CYCLE_COMMANDS, currentChain, headOf, launchStep, stepArgs } from "../../src/hu/card-cycle.js";
 import { cyclePr } from "../../src/hu/card-cycle-pr.js";
@@ -308,6 +309,7 @@ it("uses the handed review thread as the note for a confirmed green correction a
 
 
 it.each([false, true])("stages a confirmed replacement for review (pending code: %s)", async (pendingCode) => {
+  linkRepoNodeModules(fx.repo);
   const original = "import { it, expect } from 'vitest'; it('required', () => { expect(1).toBe(1); expect(2).toBe(2); });\n";
   const replacement = "tests/replacement.test.js";
   const corrected = "import { it, expect } from 'vitest'; it('required', () => { expect(1).toBe(1); });\n";

@@ -6,10 +6,21 @@
 // removes it until the run ends: tests/global-setup.js removes the per-run
 // folder (karajan-vitest-run-*) that holds them at teardown.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import net from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SETUP_PATH = fileURLToPath(new URL("./setup.js", import.meta.url));
+const NPM_BIN = process.platform === "win32" ? "npm.cmd" : "npm";
+const runNpm = (args, opts) => new Promise((resolve) => {
+  execFile(NPM_BIN, args, { encoding: "utf8", shell: process.platform === "win32", timeout: 15000, ...opts }, (error, stdout = "", stderr = "") => {
+    resolve({ status: error ? (typeof error.code === "number" ? error.code : 1) : 0, output: `${stdout}\n${stderr}${error && typeof error.code !== "number" ? `\n${error.message}` : ""}` });
+  });
+});
 
 describe("tests/setup.js home isolation", () => {
   let shellHome;
@@ -179,6 +190,143 @@ describe("tests/setup.js home isolation", () => {
     } finally {
       rmSync(workerClaude, { force: true });
       rmSync(workerCodexDir, { recursive: true, force: true });
+    }
+  });
+
+  it("overrides inherited npm registry, retry, and proxy variants case-insensitively in worker and child processes", async () => {
+    process.env.NPM_CONFIG_REGISTRY = "https://registry.npmjs.org";
+    process.env.Npm_Config_Registry = "https://example.invalid";
+    process.env.NPM_CONFIG_FETCH_RETRIES = "5";
+    process.env.Npm_Config_Fetch_Retries = "3";
+    process.env.NPM_CONFIG_PROXY = "http://127.0.0.1:8888";
+    process.env.Npm_Config_Https_Proxy = "http://127.0.0.1:8889";
+    process.env.NO_PROXY = "internal.local";
+    delete process.env.npm_config_offline;
+    vi.resetModules();
+    await import("./setup.js");
+
+    expect(process.env.npm_config_registry).toBe("http://127.0.0.1:9");
+    expect(process.env.npm_config_fetch_retries).toBe("0");
+    expect(process.env.NPM_CONFIG_REGISTRY).toBeUndefined();
+    expect(process.env.Npm_Config_Registry).toBeUndefined();
+    expect(process.env.NPM_CONFIG_FETCH_RETRIES).toBeUndefined();
+    expect(process.env.Npm_Config_Fetch_Retries).toBeUndefined();
+    expect(process.env.NPM_CONFIG_PROXY).toBeUndefined();
+    expect(process.env.Npm_Config_Https_Proxy).toBeUndefined();
+    expect(process.env.npm_config_offline).toBeUndefined();
+    expect(process.env.NO_PROXY.split(",")).toContain("127.0.0.1");
+    expect(process.env.no_proxy.split(",")).toContain("127.0.0.1");
+    expect(process.env.npm_config_noproxy).toContain("127.0.0.1");
+
+    const childScript = `
+      import { pathToFileURL } from "node:url";
+      import { execFileSync } from "node:child_process";
+      await import(pathToFileURL(${JSON.stringify(SETUP_PATH)}).href);
+      const grandchild = execFileSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(process.env))"], { encoding: "utf8" });
+      process.stdout.write(grandchild);
+    `;
+    const childEnv = {
+      ...process.env,
+      NPM_CONFIG_REGISTRY: "https://registry.npmjs.org",
+      Npm_Config_Registry: "https://mixed.invalid",
+      NPM_CONFIG_FETCH_RETRIES: "9",
+      Npm_Config_Fetch_Retries: "4",
+      NPM_CONFIG_PROXY: "http://127.0.0.1:8888",
+      NPM_CONFIG_HTTPS_PROXY: "http://127.0.0.1:8889",
+    };
+    const grandchildEnv = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", childScript], { env: childEnv, encoding: "utf8" }));
+    expect(grandchildEnv.npm_config_registry).toBe("http://127.0.0.1:9");
+    expect(grandchildEnv.npm_config_fetch_retries).toBe("0");
+    expect(grandchildEnv.NPM_CONFIG_REGISTRY).toBeUndefined();
+    expect(grandchildEnv.Npm_Config_Registry).toBeUndefined();
+    expect(grandchildEnv.NPM_CONFIG_FETCH_RETRIES).toBeUndefined();
+    expect(grandchildEnv.Npm_Config_Fetch_Retries).toBeUndefined();
+    expect(grandchildEnv.NPM_CONFIG_PROXY).toBeUndefined();
+    expect(grandchildEnv.NPM_CONFIG_HTTPS_PROXY).toBeUndefined();
+
+    const overrideOut = execFileSync(
+      process.execPath,
+      ["-e", "process.stdout.write(process.env.npm_config_registry ?? '')"],
+      { encoding: "utf8", env: { ...process.env, npm_config_registry: "http://127.0.0.1:45678" } },
+    );
+    expect(overrideOut).toBe("http://127.0.0.1:45678");
+  });
+
+  it("fails immediately against the unreachable loopback registry with empty cache and never contacts registry.npmjs.org", async () => {
+    const probeError = await new Promise((resolve) => {
+      const sock = net.createConnection({ host: "127.0.0.1", port: 9 });
+      sock.once("connect", () => { sock.destroy(); resolve("UNEXPECTED_OPEN_PORT_9"); });
+      sock.once("error", (err) => resolve(err.code));
+    });
+    expect(probeError).toBe("ECONNREFUSED");
+
+    const emptyCache = join(shellHome, "empty-cache");
+    const userNpmrc = join(shellHome, "user.npmrc");
+    const globalNpmrc = join(shellHome, "global.npmrc");
+    const isolatedCwd = join(shellHome, "pkg");
+    mkdirSync(emptyCache, { recursive: true });
+    mkdirSync(isolatedCwd, { recursive: true });
+    writeFileSync(userNpmrc, "", "utf8");
+    writeFileSync(globalNpmrc, "", "utf8");
+
+    const startedAt = Date.now();
+    const res = await runNpm(["view", "marker-uninstalled-pkg-hu6434", "--json"], {
+      cwd: isolatedCwd,
+      env: {
+        ...process.env,
+        HTTP_PROXY: "http://127.0.0.1:1",
+        HTTPS_PROXY: "http://127.0.0.1:1",
+        npm_config_cache: emptyCache,
+        npm_config_userconfig: userNpmrc,
+        npm_config_globalconfig: globalNpmrc,
+      },
+    });
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(res.status).not.toBe(0);
+    expect(elapsedMs).toBeLessThan(10000);
+    expect(res.output).toContain("ECONNREFUSED");
+    expect(res.output).toContain("127.0.0.1:9");
+    expect(res.output).not.toContain("registry.npmjs.org");
+  });
+
+  it("lets an explicit local registry override win over tests/setup.js defaults", async () => {
+    const requests = [];
+    const server = createServer((req, res) => {
+      requests.push({ method: req.method, url: req.url });
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Not found" }));
+    });
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+
+    try {
+      const { port } = server.address();
+      const localRegistry = `http://127.0.0.1:${port}`;
+      const emptyCache = join(shellHome, "local-cache");
+      const userNpmrc = join(shellHome, "local-user.npmrc");
+      const globalNpmrc = join(shellHome, "local-global.npmrc");
+      const isolatedCwd = join(shellHome, "local-pkg");
+      mkdirSync(emptyCache, { recursive: true });
+      mkdirSync(isolatedCwd, { recursive: true });
+      writeFileSync(userNpmrc, "", "utf8");
+      writeFileSync(globalNpmrc, "", "utf8");
+
+      const res = await runNpm(["view", "marker-local-pkg-hu6434", "--json"], {
+        cwd: isolatedCwd,
+        env: {
+          ...process.env,
+          npm_config_registry: localRegistry,
+          npm_config_cache: emptyCache,
+          npm_config_userconfig: userNpmrc,
+          npm_config_globalconfig: globalNpmrc,
+        },
+      });
+
+      expect(requests.some((r) => r.url.includes("marker-local-pkg-hu6434"))).toBe(true);
+      expect(res.output).not.toContain("127.0.0.1:9");
+      expect(res.output).not.toContain("registry.npmjs.org");
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
     }
   });
 });

@@ -2,7 +2,7 @@
  * Global Vitest setup. Applied to every test file via vitest.config.js
  * `setupFiles`.
  *
- * Two effects:
+ * Three effects:
  *
  * 1) Preload API-key env vars so the token checks in the extended preflight
  *    don't fail for providers that orchestrator tests happen to reference
@@ -15,6 +15,13 @@
  *    CLI) so running extended preflight against a real machine causes flaky
  *    failures. Tests that explicitly exercise the extended preflight set
  *    `config.preflight.extended: true` or override the global.
+ *
+ * 3) Point npm at an unreachable loopback registry (`http://127.0.0.1:9`)
+ *    with zero fetch retries (`npm_config_fetch_retries=0`) after stripping
+ *    inherited case-insensitive registry/retry/proxy variants and bypassing
+ *    proxies for `127.0.0.1`, so tests never contact registry.npmjs.org or
+ *    hang on retries. A test that starts its own local registry still wins
+ *    by overriding `npm_config_registry` in the child env or via `--registry`.
  */
 
 import fs from "node:fs";
@@ -28,6 +35,30 @@ import path from "node:path";
 // npm_config_cache pointing at the real ~/.npm; ~/.gitconfig is never brought in.
 const realHome = (process.env.KJ_TEST_REAL_HOME ??= os.homedir());
 process.env.npm_config_cache ??= path.join(realHome, ".npm");
+
+// HU-6434: strip inherited npm registry/retry/proxy variants case-insensitively
+// and force an unreachable loopback registry with 0 retries, without offline mode.
+const NPM_STRIP_KEYS = new Set([
+  "npm_config_registry",
+  "npm_config_fetch_retries",
+  "npm_config_proxy",
+  "npm_config_http_proxy",
+  "npm_config_https_proxy",
+  "npm_config_noproxy",
+]);
+for (const key of Object.keys(process.env)) {
+  if (NPM_STRIP_KEYS.has(key.toLowerCase())) delete process.env[key];
+}
+process.env.npm_config_registry = "http://127.0.0.1:9";
+process.env.npm_config_fetch_retries = "0";
+const withLoopbackNoProxy = (val) => {
+  const parts = String(val ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!parts.includes("127.0.0.1")) parts.push("127.0.0.1");
+  return parts.join(",");
+};
+process.env.NO_PROXY = withLoopbackNoProxy(process.env.NO_PROXY);
+process.env.no_proxy = withLoopbackNoProxy(process.env.no_proxy);
+process.env.npm_config_noproxy = "127.0.0.1";
 // tests/global-setup.js already moves TMPDIR/TMP/TEMP to karajan-vitest-run-* and removes it whole on teardown.
 const workerHome = fs.mkdtempSync(path.join(os.tmpdir(), "kj-worker-home-"));
 process.env.HOME = workerHome;
