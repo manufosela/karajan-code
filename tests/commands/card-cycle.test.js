@@ -14,6 +14,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNoopLoggerWithContext } from "../_fixtures/loggers.js";
 import { isolatedGitEnv } from "../_helpers/isolated-git.js";
+import { linkRepoNodeModules } from "../_helpers/link-node-modules.js";
 import { registerMeta } from "../../src/cli/register-meta.js";
 import { registerPipeline } from "../../src/cli/register-pipeline.js";
 import { savePlan } from "../../src/plan/plan-store.js";
@@ -103,6 +104,7 @@ beforeEach(async () => {
   git("init", "-q", "-b", "main");
   git("config", "user.name", "MARKER_TESTER");
   git("config", "user.email", "tester@example.com");
+  linkRepoNodeModules(dir);
   put(".gitignore", ".karajan/\n");
   put("package.json", JSON.stringify({ devDependencies: { vitest: "^4" } }));
   put(SRC, "export const MARKER_VAL = 'BASE';\n");
