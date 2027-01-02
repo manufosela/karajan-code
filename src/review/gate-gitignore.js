@@ -62,6 +62,35 @@ export const CONTRACT_BLOCK = [
   ...HARNESS_STATE,
 ];
 
+/** HU-6430: whether the contract shares a .karajan path with the team: its lines read as git does, the last match wins. */
+export function sharedByContract(file) {
+  const matches = (pattern) => (/\/\*?$/.test(pattern) ? file.startsWith(pattern.replace(/\*$/, "")) : file === pattern);
+  return CONTRACT_BLOCK.findLast((line) => matches(line.replace(/^!/, "")))?.startsWith("!") ?? false;
+}
+
+// The parts of an ignore pattern as git splits it: a slash separates them, an escaped one too.
+const PATTERN_PARTS = /(?:[^\\/]|\\[^/])+/g;
+
+/** The whole name a part of an ignore pattern gives, its escaped characters read as git does (`\.` is a dot, `\*` an asterisk), or null when it has a wildcard, which names no file. */
+function wholeName(part) {
+  const wildcard = /[*?[]/.test(part.replaceAll(/\\./g, ""));
+  return wildcard ? null : part.replaceAll(/\\(.)/g, "$1");
+}
+
+/**
+ * HU-6430: whether an ignore rule, as `git check-ignore -v` names it (its file and its pattern), is one the repository's own .gitignore has to
+ * share a file or a folder of .karajan by its whole name, escaped or not. One for all of it (`!.karajan/*`), for a kind of file (`!*.md`, in .karajan/.gitignore too)
+ * or for any folder says nothing of a piece of kj's state it does not know, and a RETIRED one is an earlier kj's, not the repository's.
+ */
+export function sharedByRule(source, pattern) {
+  const own = path.basename(source) === ".gitignore" && !path.isAbsolute(source); // never the clone's info/exclude nor the person's global file
+  if (!own || !pattern.startsWith("!") || RETIRED.has(pattern)) return false;
+  const named = pattern.slice(1).match(PATTERN_PARTS) ?? [];
+  const names = [...path.posix.dirname(source).split("/"), ...named.map((part) => wholeName(part))]; // the folder of the rule's file is a path, never a pattern
+  const root = names.indexOf(".karajan");
+  return root >= 0 && names.slice(root + 1).some(Boolean);
+}
+
 /**
  * KJC-BUG-0123: append the canonical contract block to .gitignore when the
  * file has no `.karajan` mention at all (fresh projects — `kj init` path).
@@ -85,7 +114,7 @@ export async function ensureContractBlockPresent(projectDir) {
  * La ruta se pregunta a git para que funcione tambien en un worktree, donde
  * `.git` es un fichero y no un directorio.
  */
-const LOCAL_ARTIFACTS = [
+export const LOCAL_ARTIFACTS = [
   ".reviews/", ".kj/", ".kj-ready.json",
   // KJC-BUG-0220: lo que kj escribe DENTRO de .karajan/ y NO viaja. Sin esto
   // se quedaba en tierra de nadie (ni versionado ni ignorado) y salia como `??`
