@@ -44,10 +44,12 @@ export const repoRoot = (projectDir) => git(projectDir, ["rev-parse", "--show-to
  * whether the index stages a change to it. A staged deletion with the file back on disk is two entries: both are read.
  * Porcelain names each path from the repository's root; the map, like the record, from projectDir.
  * HU-6396: with no optional locks git answers without rewriting the index: a command that stops says it wrote nothing.
+ * HU-6430: `withMode` counts the executable bit even where git does not track it (core.fileMode false).
  */
-export function uncommitted(projectDir, files) {
+export function uncommitted(projectDir, files, { withMode = false } = {}) {
   const prefix = repoPrefix(projectDir);
-  const status = git(projectDir, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--no-renames", "-z", "--", ...files]);
+  const config = withMode ? ["-c", "core.fileMode=true"] : [];
+  const status = git(projectDir, [...config, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--no-renames", "-z", "--", ...files]);
   const open = new Map();
   for (const entry of status.split("\0").filter(Boolean)) {
     const file = entry.slice(3 + prefix.length); // every pathspec is under projectDir

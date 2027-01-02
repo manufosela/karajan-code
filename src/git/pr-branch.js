@@ -48,10 +48,15 @@ async function operationInProgress(projectDir) {
   return null;
 }
 
+/** HU-6430: the tracked files, named from the repository's root, whose changes a commit of the index leaves out. */
+export const unstagedTracked = (projectDir) => withMovedSubmodules(async (options) => lines(await gitOk(projectDir, ["diff", ...options, "--name-only"])));
+/** What kj next and kj review --staged say of them, or null with none. */
+export const unstagedTrackedNote = (files) => (files.length ? `⚠ not staged, so not in this commit, and kj pr stops while they are uncommitted: ${files.join(", ")}` : null);
+
 /** Staged and unstaged changes, each read apart: `git diff HEAD` alone misses a staged edit whose working copy went back to HEAD. */
 async function trackedChanges(projectDir) {
   const staged = lines(await gitOk(projectDir, ["diff", SUBMODULE_DIFF_ARG, "--cached", "--name-only"]));
-  const unstaged = await withMovedSubmodules(async (options) => lines(await gitOk(projectDir, ["diff", ...options, "--name-only"])));
+  const unstaged = await unstagedTracked(projectDir);
   return [...new Set([...staged, ...unstaged])];
 }
 

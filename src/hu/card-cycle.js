@@ -6,11 +6,14 @@ import fs from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { treeChanges, treeStamp } from "../usage/tree-lines.js";
+import { isContract } from "../environment/contract-commit.js";
+import { withoutKjWrites } from "../harden/pending-seal.js";
 import { readContract } from "../test/contract.js";
 import { TEST_FILE } from "../review/diff-facts.js";
 import { parseLoose, walk } from "../steward/phantom-coverage.js";
-import { appendCardEvent, readCardEvents } from "./card-events.js";
+import { appendCardEvent, formatCardEvent, readCardEvents } from "./card-events.js";
 import { SUBMODULE_DIFF_ARG, SUBMODULE_TREE_ARG } from "../utils/git-diff-format.js";
+import { lstatOf } from "../utils/plain-dir.js";
 
 const KJ_BIN = fileURLToPath(new URL("../../bin/kj.js", import.meta.url));
 
@@ -64,13 +67,17 @@ export function entryOf(file) {
   } catch { return null; }
 }
 
-/** Each path that differs from HEAD (untracked ones too, kj's own state aside; a submodule with edits inside too, whatever the repo ignores), with its entry. */
-export const treeSnapshot = (projectDir) => new Map(treeChanges(projectDir, "HEAD", { submodules: SUBMODULE_TREE_ARG }).map((c) => [c.path, entryOf(join(projectDir, c.path))]));
+/** Each path that differs from HEAD (untracked ones too, kj's own state aside; a submodule with edits inside too, whatever the repo ignores; HU-6430: one of kj's contract by its executable bit alone, even where git does not track it), with its entry. */
+export const treeSnapshot = (projectDir) => new Map(treeChanges(projectDir, "HEAD", { submodules: SUBMODULE_TREE_ARG, bitCounts: isContract }).map((c) => [c.path, entryOf(join(projectDir, c.path))]));
 
-/** The paths whose bytes, mode or type differ between a snapshot and the tree now. */
+/** Whether both entries are a regular file's and its executable bit is another one. */
+const modeDiffers = (was, is) => [was, is].map((entry) => entry?.split(" ")[0]).toSorted().join(" ") === "executable file";
+
+/** The paths whose bytes, mode or type differ between a snapshot and the tree now, but the ones that hold what kj recorded as its own write, bytes and executable bit (HU-6430). */
 export function changedSince(projectDir, before) {
   const after = treeSnapshot(projectDir);
-  return [...new Set(before.keys()).union(new Set(after.keys()))].filter((p) => before.get(p) !== after.get(p)).toSorted();
+  const changed = [...new Set(before.keys()).union(new Set(after.keys()))].filter((p) => before.get(p) !== after.get(p)).toSorted();
+  return withoutKjWrites(projectDir, changed, changed.filter((p) => modeDiffers(before.get(p), after.get(p))));
 }
 
 const git = (projectDir, ...args) => execFileSync("git", args, { cwd: projectDir, encoding: "utf8", stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
@@ -142,7 +149,7 @@ function isGitlinkDir(abs) {
  */
 function blockedFolder(projectDir, path) {
   const abs = join(projectDir, path);
-  if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) return false;
+  if (!lstatOf(abs)?.isDirectory()) return false;
   return !(headEntryKind(projectDir, path) === "gitlink" && isGitlinkDir(abs));
 }
 
@@ -239,6 +246,17 @@ export function currentChain(projectDir, cardId) {
   return events.slice(events.findLastIndex((e) => e.stop) + 1);
 }
 
+class UnwrittenEvent extends Error {}
+
+/** Writes an event of the card. HU-6430: one kj cannot write (the coder may leave a file where .karajan was) goes up in the error, as the terminal reads it, or nobody would know why the chain ends. */
+function writeEvent(projectDir, cardId, event) {
+  try {
+    appendCardEvent(projectDir, cardId, event);
+  } catch (err) {
+    throw new UnwrittenEvent(`${formatCardEvent(event)}\nkj could not write it among the card's events: ${err.message}`, { cause: err });
+  }
+}
+
 /** The hop with who really worked: a backup goes with its own model (null: kj does not know it), never with the declared role's. */
 function workedBy(hop, { ranBy, ranModel }) {
   const agent = ranBy ?? hop.agent;
@@ -262,13 +280,13 @@ export async function cycleHop({ projectDir, cardId, hop, worked = {}, next = nu
   const { base } = [...readCardEvents(projectDir, cardId), hop].findLast((e) => e.base !== undefined) ?? {};
   const args = halt ? null : stepArgs(next, cardId, base);
   const command = args?.join(" ") ?? null;
-  appendCardEvent(projectDir, cardId, { ...workedBy(hop, worked), next: command, fingerprint, ...extra, ...halt });
+  writeEvent(projectDir, cardId, { ...workedBy(hop, worked), next: command, fingerprint, ...extra, ...halt });
   if (!command) return { next: null, ...halt };
   const written = readCardEvents(projectDir, cardId).length;
   const end = endOf(await launch({ command, args, cwd: projectDir, env }));
   if (!end || readCardEvents(projectDir, cardId).length > written) return { next: command };
   const silent = anomaly(`${command} ${end}`);
-  appendCardEvent(projectDir, cardId, silent);
+  writeEvent(projectDir, cardId, silent);
   return { next: command, ...silent };
 }
 
@@ -287,7 +305,7 @@ export async function stepOrAnomaly({ projectDir, cardId, hop, run }) {
     process.exitCode = stop === "done" || (!stop && answersOnly) ? 0 : 1;
     return res;
   } catch (err) {
-    appendCardEvent(projectDir, cardId, { ...hop, outcome: "failed", next: null, ...anomaly(err.message) });
+    if (!(err instanceof UnwrittenEvent)) writeEvent(projectDir, cardId, { ...hop, outcome: "failed", next: null, ...anomaly(err.message) });
     throw err;
   }
 }
